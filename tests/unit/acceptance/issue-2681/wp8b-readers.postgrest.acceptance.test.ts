@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   GUARD_TEST_REVOKES,
   asCaller,
+  claimEvent,
   feeFund,
   giftIntake,
   giftOf,
@@ -14,9 +15,17 @@ import {
   removeTwoTenants,
   role,
   seedTwoTenants,
+  staff,
+  storeEvent,
   uniqueEmail,
+  worker,
   type Fixture,
 } from "./wp8a-rest1-harness";
+import {
+  matchesContributionSearch,
+  summarizeContributions,
+} from "../../../../apps/admin/app/(app)/contributions/hub-model";
+import { crmGivingByYear } from "../../../../apps/admin/app/(app)/crm/giving-by-year";
 import { loadContributionDetailFromSupabase } from "../../../../packages/api/src/admin/contribution-operations/operations";
 import { sweepAgedPendingContributionRefunds } from "../../../../packages/api/src/admin/contribution-operations/pending-refund-sweep";
 import { refundContributionThroughStripe } from "../../../../packages/api/src/admin/contribution-operations/refunds";
@@ -28,6 +37,8 @@ import {
   loadContributionRefundAttempt,
 } from "../../../../packages/api/src/admin/contribution-operations/store";
 import { getAdminCrmDonorDetail } from "../../../../packages/api/src/admin/crm/detail/service";
+import { parseAdminContributionsParams } from "../../../../packages/api/src/admin/contributions/query";
+import { listAdminContributions } from "../../../../packages/api/src/admin/contributions/service";
 import { parseAdminCrmParams } from "../../../../packages/api/src/admin/crm/query";
 import { serializeAdminCrmReportCsv } from "../../../../packages/api/src/admin/crm/reports/export-projection";
 import { parseAdminCrmReportParams } from "../../../../packages/api/src/admin/crm/reports/query";
@@ -1565,5 +1576,287 @@ describe.skipIf(!ready)(
       expect(exported.groupIds).toEqual([`donors:${ids.namedDonor}`]);
       expect(exported.anonymousGroups).toBe(1);
     });
+
+    it("keeps posted staff rows and detail current through approval, direct corrections and refund reinstatement", async () => {
+      const tenantId = fx.A.tenant;
+      const finance = {
+        user: logins.financeA!.id,
+        tenant: tenantId,
+        assignment: assignments.financeA!,
+      };
+      const manager = await commit(() => staff(db, fx.A, "admin"));
+      const owner = logins.donorA!;
+      const { donationId, pi, target, workerId } = await commit(async () => {
+        const workerId = await worker(db, fx.A, "standard");
+        const target = (
+          await db.query(
+            `insert into public.funds(tenant_id,legal_entity_id,name,missionary_id,public_visibility)
+           values($1,$2,'Row parity worker fund',$3,'direct_link_only') returning id`,
+            [tenantId, fx.A.entity, workerId],
+          )
+        ).rows[0].id as string;
+        const gift = await giftIntake(db, fx.A, {
+          actor: { user: owner.id, email: owner.email, confirmed: true },
+          contact: { email: owner.email, first: "Named", last: "Donor" },
+          lines: [{ fund: fx.A.fund, amount: 10_000 }],
+        });
+        const payment = await pay(db, gift);
+        return {
+          donationId: gift.donationId,
+          pi: payment.pi,
+          target,
+          workerId,
+        };
+      });
+
+      const command = (sql: string, args: unknown[], actor = manager) =>
+        commit(async () => {
+          const result = await asCaller(db, actor, sql, args);
+          expect(result.ok, result.message).toBe(true);
+          return result.rows[0]!.r as {
+            id: string;
+            status: string;
+            posted_gift_id: string;
+          };
+        });
+      const policy = (mode: string) =>
+        command(
+          "select public.set_contribution_approval_policy($1,'{}','{}','Reviewed policy',true) r",
+          [mode],
+        );
+      const read = async (
+        amount: number,
+        state: string,
+        refunded = 0,
+        id = donationId,
+        original = 10_000,
+      ) => {
+        const detail = await loadContributionDetailFromSupabase({
+          supabaseAdmin: admin() as never,
+          tenantId,
+          contributionId: id,
+        });
+        const crm = await getAdminCrmDonorDetail({
+          sessionClient: asScopedSession("financeA"),
+          tenantId,
+          donorId: ids.namedDonor!,
+          isTenantAdministrator: false,
+        });
+        const hub = await listAdminContributions(
+          admin() as never,
+          tenantId,
+          parseAdminContributionsParams(new URLSearchParams("limit=100")),
+        );
+        const row = hub.rows.find((gift) => gift.id === id)!;
+        const history = crm.giftHistory.find((gift) => gift.id === id)!;
+        expect(detail.original.amountCents).toBe(original);
+        expect(detail.effective.amountCents).toBe(amount);
+        const expected = {
+          amountCents: amount,
+          correctionState: state,
+          refundedAmountCents: refunded,
+          refundState: refunded ? "partial_refund" : "none",
+        };
+        expect.soft(detail.shared, "Detail").toMatchObject(expected);
+        expect.soft(row.shared, "Hub").toMatchObject(expected);
+        expect.soft(history.shared, "CRM").toMatchObject(expected);
+        expect.soft(row.amountGross).toBe(original);
+        expect.soft(row.amount).toBe(amount);
+        expect.soft(history.amountCents).toBe(amount);
+        expect
+          .soft(crm.timeline.find((event) => event.id === "gift:" + id))
+          .toMatchObject({
+            amountCents: amount,
+            description: detail.shared.designationSummary.fundName,
+          });
+        expect
+          .soft(summarizeContributions([row]).received)
+          .toEqual([{ currencyCode: "USD", cents: amount }]);
+        const year = Number(history.giftDate.slice(0, 4));
+        const chart = crmGivingByYear(
+          { giftHistory: [history], giftHistoryTruncated: false },
+          year + 1,
+        );
+        expect
+          .soft(chart.kind === "chart" && chart.years[0]?.amountCents)
+          .toBe(amount);
+        return { row, history, detail, crm, hub };
+      };
+      const before = await read(10_000, "none");
+      expect(before.row.stagedGiftStatus).not.toBe("posted");
+      const post = async (id: string) => {
+        const stage = (await giftOf(db, id))!;
+        const revision = (
+          await db.query(
+            "select updated_at::text rev from public.staged_gifts where id=$1",
+            [stage.id],
+          )
+        ).rows[0].rev;
+        const posted = await command(
+          "select public.approve_and_post_staged_gift($1,$2,$3,$4,'Post measured gift') r",
+          [tenantId, stage.id, revision, randomUUID()],
+        );
+        return posted.posted_gift_id;
+      };
+      const giftId = await post(donationId);
+      const initial = await read(10_000, "none");
+      expect(initial.row.stagedGiftStatus).toBe("posted");
+      await policy("separation_of_duties");
+      const change = (
+        action: string,
+        proposal: object,
+        rev: number,
+        id = giftId,
+      ) =>
+        command(
+          "select public.apply_posted_gift_item($1,$2,$3,$4,$5,'Reviewed correction',true) r",
+          [id, randomUUID(), action, proposal, rev],
+        );
+      const pending = await change(
+        "amount_correction",
+        { amountCents: 8000 },
+        0,
+      );
+      expect(pending.status).toBe("pending");
+      await read(10_000, "pending");
+      await command(
+        "select public.decide_contribution_change_request($1,'approve','Independent review',true) r",
+        [pending.id],
+        finance,
+      );
+      await read(8000, "applied");
+      await policy("one_approver");
+      await change("fund_correction", { fundId: target }, 1);
+      const moved = await read(8000, "applied");
+      for (const gift of [moved.row, moved.history, moved.detail]) {
+        expect.soft(gift.shared.designationSummary).toMatchObject({
+          fundId: target,
+          fundName: "Row parity worker fund",
+          missionaryId: workerId,
+        });
+      }
+      expect
+        .soft(matchesContributionSearch(moved.row, "Row parity worker fund"))
+        .toBe(true);
+      await change(
+        "designation_correction",
+        { designation: "Training grant" },
+        2,
+      );
+      const labeled = await read(8000, "applied");
+      expect(labeled.detail.shared.designationSummary.fundName).toBe(
+        "Training grant",
+      );
+      expect
+        .soft(labeled.history.shared.designationSummary)
+        .toEqual(labeled.detail.shared.designationSummary);
+      expect
+        .soft(labeled.row.shared.designationSummary)
+        .toEqual(labeled.detail.shared.designationSummary);
+      expect
+        .soft(matchesContributionSearch(labeled.row, "Training grant"))
+        .toBe(true);
+      expect
+        .soft(matchesContributionSearch(labeled.row, "Row parity worker fund"))
+        .toBe(false);
+      await change("amount_correction", { amountCents: 10_000 }, 3);
+      await read(10_000, "applied");
+      await change("amount_correction", { amountCents: 8000 }, 4);
+      await read(8000, "applied");
+      const reference = "re_" + randomUUID().replaceAll("-", "");
+      const refund = (status: "succeeded" | "failed") =>
+        commit(async () => {
+          const event = await storeEvent(db, fx.A, {
+            type: status === "failed" ? "refund.failed" : "refund.updated",
+            payload: (base) => ({
+              ...base,
+              data: {
+                object: {
+                  object: "refund",
+                  id: reference,
+                  status,
+                  amount: 1500,
+                  currency: "usd",
+                  livemode: false,
+                  payment_intent: pi,
+                },
+              },
+            }),
+          });
+          const claim = await claimEvent(db, event.id);
+          await role(db, null);
+          await db.query("select set_config('app.current_tenant_id','',true)");
+          await role(db, "service_role");
+          await db.query("select public.defer_payment_event($1,$2)", [
+            event.id,
+            claim.attempt,
+          ]);
+          const job = await db.query(
+            "select public.claim_deferred_refund($1) r",
+            [event.id],
+          );
+          const reduced = await db.query(
+            "select public.reduce_deferred_refund($1,$2) r",
+            [event.id, job.rows[0].r.attempt],
+          );
+          expect(reduced.rows[0].r.outcome).toBe("applied");
+        });
+      await refund("succeeded");
+      await read(6500, "applied", 1500);
+      await refund("failed");
+      await read(8000, "applied");
+      const snapshot = (who: "donorA" | "donorB") =>
+        getDonorPortalSnapshot({
+          sessionClient: asScopedSession(who),
+          profileId: logins[who]!.id,
+          tenantId: who === "donorA" ? tenantId : fx.B.tenant,
+        });
+      expect(
+        (await snapshot("donorA")).donations.find(
+          (gift) => gift.id === donationId,
+        )?.amountCents,
+      ).toBe(8000);
+      expect(
+        (await snapshot("donorB")).donations.some(
+          (gift) => gift.id === donationId,
+        ),
+      ).toBe(false);
+      expect(
+        labeled.crm.giftHistory.find((gift) => gift.id === ids.legacyGift)
+          ?.amountCents,
+      ).toBe(2500);
+      expect(
+        labeled.hub.rows.find((gift) => gift.id === ids.inReviewGift)?.amount,
+      ).toBe(7210);
+      const split = await commit(async () => {
+        const gift = await giftIntake(db, fx.A, {
+          actor: { user: owner.id, email: owner.email, confirmed: true },
+          contact: { email: owner.email, first: "Named", last: "Donor" },
+          lines: [
+            { fund: fx.A.fund, amount: 6000 },
+            { missionary: ids.workerA, amount: 4000 },
+            { fund: ids.feeFund, amount: 300, fee: true },
+          ],
+        });
+        await pay(db, gift);
+        return gift.donationId;
+      });
+      const splitId = await post(split);
+      await change("amount_correction", { amountCents: 8300 }, 0, splitId);
+      const corrected = await read(8300, "applied", 0, split, 10_300);
+      expect(
+        corrected.detail.designations.lines.map((line) => line.amountCents),
+      ).toEqual([4800, 3200, 300]);
+      expect(corrected.row.shared.designationSummary.lineCount).toBe(3);
+      expect(corrected.history.shared.designationSummary.lineCount).toBe(3);
+      await expect(
+        getAdminCrmDonorDetail({
+          sessionClient: asScopedSession("financeB"),
+          tenantId: fx.B.tenant,
+          donorId: ids.namedDonor!,
+          isTenantAdministrator: false,
+        }),
+      ).rejects.toMatchObject({ status: 404 });
+    }, 60_000);
   },
 );
