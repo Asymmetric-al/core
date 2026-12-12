@@ -61,7 +61,6 @@ vi.mock("@asym/env", () => ({
 function makeTask(id: string, title: string, sortKey: number): Task {
   return {
     id,
-    missionary_id: "missionary-completion-fixture",
     title,
     task_type: "call",
     status: "not_started",

@@ -9,7 +9,6 @@ import { getQueryClient } from "../providers/query-client";
 
 export type MissionaryPortalTask = {
   id: string;
-  missionary_id: string;
   donor_id: string | null;
   title: string;
   description: string | null;

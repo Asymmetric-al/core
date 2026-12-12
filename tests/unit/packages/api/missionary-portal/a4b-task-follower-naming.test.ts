@@ -315,7 +315,6 @@ describe("AL-2671 lane A4b: a task names its donor only when the reader's flag i
       }
       const task = mapMissionaryTask({
         id: "task-wren",
-        missionary_id: caller,
         donor_id: donorId,
         title: "Follow up",
         description: null,

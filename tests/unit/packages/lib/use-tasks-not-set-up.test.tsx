@@ -18,7 +18,6 @@ afterEach(() => {
 
 const TASK: Task = {
   id: "task-unset",
-  missionary_id: "missionary-test",
   title: "Call partner",
   task_type: "call",
   status: "not_started",

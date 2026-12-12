@@ -33,7 +33,6 @@ beforeEach(() => {
 function makeTask(overrides: Partial<Task>): Task {
   return {
     id: "task-1",
-    missionary_id: "missionary-1",
     title: "Call partner",
     task_type: "call",
     status: "not_started",

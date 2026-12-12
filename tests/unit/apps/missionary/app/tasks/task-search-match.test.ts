@@ -6,7 +6,6 @@ import type { Task } from "@asym/lib/hooks/use-tasks";
 
 const baseTask: Task = {
   id: "t1",
-  missionary_id: "m1",
   title: "Call donor",
   description: null,
   notes: null,

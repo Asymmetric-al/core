@@ -95,7 +95,6 @@ export interface MissionaryDonorRow {
 
 export interface MissionaryDonorSourceRow {
   id: string;
-  missionary_id?: string | null;
   ministry_assignment_id?: string | null;
   name?: string | null;
   email?: string | null;

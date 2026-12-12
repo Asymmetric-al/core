@@ -13,7 +13,6 @@ const LONG_NAME = "Grace Community Church of the Willamette Valley";
 
 const task = {
   id: "task-partner-name",
-  missionary_id: "missionary-1",
   title: "Call Grace",
   task_type: "call",
   status: "not_started",

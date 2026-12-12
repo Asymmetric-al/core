@@ -68,7 +68,6 @@ vi.mock("@asym/env", () => ({
 beforeEach(() => {
   const base: Task = {
     id: "call-high",
-    missionary_id: "missionary-refine-fixture",
     title: "Call partner",
     task_type: "call",
     status: "not_started",
