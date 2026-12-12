@@ -23,13 +23,14 @@ otherwise. Evidence E85 to E88 records what the resumption found.
 - Decision 6.16: the compiler stays on the pinned TypeScript 7.1 beta with TSRS. This change has no step to a stable
   7.1 compiler. The UP-1 cohort is frozen through M1, M2 and the manual repairs (L1, L8).
 - Decision 6.13: Landmines rules are judged one by one at LC-1; none may add or widen a pending scope (section 10).
-- Decision 6.17: the staff idle-limit sign-out retry is a behavior fix and left LC-0 for its own pull request, #3147.
+- Decision 6.17: the staff idle-limit sign-out retry left LC-0 for its own pull request, #3147. It was taken as a
+  behavior fix. No failed request reaches its new handler today, so it holds hardening and one lint repair (E101).
 - Decision 6.18: in #3144 the donor overview's failed-gift alert shows a gift dated D from D through D+45 and is
   removed at the start of D+46, in local calendar days, across clock changes.
 - Decision 6.19: the two upstream regressions behind decision 6.15 are reported, as oxc-project/tsrs#1359 and a
   comment on oxc-project/oxc#30960.
 
-**Evidence.** `evidence.md` (E1 to E100). Classes: **[X]** executed, **[I]** inspected, **[Inf]** inferred, **[U]** unverified. Facts were
+**Evidence.** `evidence.md` (E1 to E101). Classes: **[X]** executed, **[I]** inspected, **[Inf]** inferred, **[U]** unverified. Facts were
 taken at Core `develop` `e6a5ce81a` unless an entry says otherwise; implementation started from `d2402280c`.
 
 **Companions.** `tasks.md` (the tracker), `implementation-guide.md` (how to work on this machine and in this

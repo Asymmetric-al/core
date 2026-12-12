@@ -66,9 +66,10 @@ baselined pass, and for the simplest setup that does it.
 - Changing product behavior. A repair that would change what a user sees, such
   as showing a `$0` gift amount, is filed as a follow-up. Two owner decisions of
   10 December 2026 touch this rule in different ways:
-  - The staff idle-limit sign-out retry follows the rule. It is a behavior fix,
-    so it was split out of the lint repairs into its own pull request, #3147
-    (decision 6.17).
+  - The staff idle-limit sign-out retry follows the rule. It was taken as a
+    behavior fix and split out of the lint repairs into its own pull request,
+    #3147 (decision 6.17). No failed request reaches its new handler today
+    (E101).
   - The donor overview's failed-gift alert window in #3144 is an exception the
     owner authorized. It changes what a donor sees and still lands with the lint
     repairs (decision 6.18).

@@ -2412,3 +2412,54 @@ merge cleanly into their own bases. Each takes the new head in order after #3139
 `pause-handoff.md`).
 
 **Not checked.** No model of another family read the merge. Nothing here was run on Windows.
+
+## E101. #3147 on develop `7f94f3a91`, and what it changes [X]
+
+Run on 12 December 2026 (UTC), on Ubuntu.
+
+**What the request function does.** #3147's description said it fixed a failure staff could see: a sign-out
+request that fails would reject, and the Sign out button would then do nothing. `signOutOnServer`
+(`packages/auth/client-signout.ts`) cannot produce that. Its whole body is inside one `try`, and its `catch`
+returns `{ ok: false }` with a message. A temporary test called the real function with the request rejecting, with
+the request throwing, and with a 500 answer whose body is not JSON. It resolved `{ ok: false }` each time. The
+file is the same at #3147's old base (`5ad471c58`) and on develop, and the dialog already shows an unconfirmed
+sign-out with a retry. So no failed request reaches the rejection handler unless that function changes. The
+handler also receives a throw from the code that runs after the request. None is known; on develop it would be an
+unhandled rejection. What LC-0 needs from #3147 is its other part, the `eslint/no-void` repair.
+
+Decision 6.17 is unchanged: a pull request of its own. On 12 December the coordinator put the alternative to the
+owner, to fold the lint repair into #3143 and close #3147, and had no answer when this was written. The row of
+6.17 in `pause-handoff.md`, the list in `design.md` and the proposal now say what the pull request holds, and so
+do #3147's title and description.
+
+**The merge.** #3147 conflicted with develop in `packages/ui/components/staff-idle-limit.tsx`, because #3178 had
+changed the same handler. Develop's handling of the result is kept, inside the inner function #3147 added. Its
+failure branch now calls the helper that the rejection handler shares, and does what it did. The rejection
+handler writes nothing once the page is gone or the session has ended, as develop's result path does. The new
+head is `c692ffa11`, with develop `7f94f3a91` merged in.
+
+**Checks at that head.**
+
+- The unit case fails on develop's component (1 failed, 58 passed, with an unhandled rejection). That run was
+  taken during the merge, before the case was renamed; its body did not change. With the change the file passes
+  (59 of 59). A mutant whose rejection handler does nothing fails the case.
+- The six unit test files that mention `staff-idle-limit` pass (160 tests). `tests-naming-changes.mjs --run` ran
+  five files (158 tests).
+- `bun run test:e2e:staff-idle-limit:production`, the command of the spec's CI step, passes 7 of 7.
+- ESLint under the workspace configuration and under the root one, the `@asym/ui` typecheck and Prettier are
+  clean.
+- The new policy on the two files, against develop's two: with the pending list applied 1 finding becomes 0 (the
+  `no-void`), and with every rule on 289 become 288. No other row changes.
+- The fast pre-push profile passed.
+- On GitHub the eight required checks passed on `c692ffa11`, and the `instant-nav` job's run of the browser spec
+  passed 7 of 7.
+
+**Review.** The class is High, because the component signs staff out on idle. Two Claude Opus 5.5 agents read the
+resolution before the push, one independently and one to break it. Neither found a regression. A third confirmed
+a form without the guard in the rejection handler and named one moment where the guard matters: a rejection while
+the dialog closes after the session ended. The guard was put back. Its final wording, the same condition written with
+braces, was not read again by an agent; the checks above were run on it. On GitHub the repository's automatic
+Codex review ran on `c692ffa11` and reported no findings, and the review bot opened no thread.
+
+**Not checked.** No delegate of another family was briefed on it: the Codex review above is the automatic one.
+Nothing here was run on Windows.
