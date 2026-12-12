@@ -219,7 +219,7 @@ function parseIpv6Groups(ip: string): number[] | null {
   if (!left || !right) return null;
   const missing = 8 - (left.length + right.length);
   if (missing < 1) return null;
-  return [...left, ...Array<number>(missing).fill(0), ...right];
+  return [...left, ...Array.from({ length: missing }, () => 0), ...right];
 }
 
 function ipv6GroupsToBigInt(groups: readonly number[]): bigint {

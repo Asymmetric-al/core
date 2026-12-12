@@ -65,7 +65,14 @@ describe("WP7 2a: an update's images are custody images or none (never-item 7)",
 
   it("gives readers each custody image at their own app's address", () => {
     const shown = mapPostImages(
-      JSON.parse(doc(image(`/api/media/${ID}`), image("https://x.test/a.png"))),
+      {
+        type: "doc",
+        content: [
+          { type: "paragraph", content: [{ type: "text", text: "Hello" }] },
+          image(`/api/media/${ID}`),
+          image("https://x.test/a.png"),
+        ],
+      },
       (path) => `/missionary${path}`,
     );
     expect(imagesOf(JSON.stringify(shown))).toEqual([

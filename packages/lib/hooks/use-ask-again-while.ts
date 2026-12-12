@@ -4,9 +4,9 @@ import { useEffect, useRef } from "react";
 
 export const ASK_AGAIN_EVERY_MS = 30_000;
 
-export function useAskAgainWhile(
+export function useAskAgainWhile<Answer>(
   active: boolean,
-  ask: () => unknown,
+  ask: () => Answer | PromiseLike<Answer>,
   everyMs = ASK_AGAIN_EVERY_MS,
 ) {
   const askRef = useRef(ask);
@@ -23,6 +23,7 @@ export function useAskAgainWhile(
         askingRef.current = false;
       };
       try {
+        // oxlint-disable-next-line promise/no-callback-in-promise -- done only clears the in-flight flag and cannot throw, so it never runs twice (AL-2728)
         void Promise.resolve(askRef.current()).then(done, done);
       } catch {
         done();
