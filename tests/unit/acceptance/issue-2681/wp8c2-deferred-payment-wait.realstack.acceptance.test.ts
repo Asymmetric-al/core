@@ -499,6 +499,31 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
       expect(await cases(B)).toEqual([two]);
       expect(await due([a.id, b.id])).toEqual([]);
     }));
+  it("closes the unmatched task when a newer signed win is reduced before the parked loss", () =>
+    inTx(db, async () => {
+      const { A } = await seedTwoTenants(db);
+      const pi = paymentIntent();
+      const loss = await defer(A, pi, "dispute", "lost");
+      await age(loss, 7);
+      expect((await drain(loss)).outcome).toBe("needs_review");
+      await pay(db, await intake(A), pi);
+      const win = await defer(A, pi, "dispute", "won", loss.objectId);
+      expect((await drain(win)).outcome).toBe("applied");
+      if ((await due([loss.id])).length) await drain(loss);
+      expect(await fields(loss)).toMatchObject({
+        status: "processed",
+        outcome: "applied",
+      });
+      expect(await due([loss.id, win.id])).toEqual([]);
+      expect(await cases(A)).toMatchObject([
+        {
+          status: "completed",
+          resolved_at: expect.any(Date),
+          resolution: "matched",
+        },
+      ]);
+      expect((await amounts(A)).entries).toEqual([]);
+    }));
   it("folds pre-existing duplicate tasks into one case and recovers both stored refunds", () =>
     inTx(db, async () => {
       const { A } = await seedTwoTenants(db),
