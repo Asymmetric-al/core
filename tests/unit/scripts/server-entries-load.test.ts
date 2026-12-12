@@ -757,7 +757,7 @@ describe("AL-2671 issue 2874 item 32 final list F5: the report keeps what it kno
         path.join(root, "spawning.ts"),
         `import { spawn } from "node:child_process";\nimport { writeFileSync } from "node:fs";\nconst child = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60_000)"], { stdio: "ignore" });\nwriteFileSync(${JSON.stringify(pidFile)}, String(child.pid));\nawait new Promise((resolve) => setTimeout(resolve, 30_000));\nexport const late = true;\n`,
       );
-      outcomeOf(
+      const outcome = outcomeOf(
         inBun(LOAD_WITH_LIMIT, {
           FIXTURE: root,
           ENTRIES: JSON.stringify([
@@ -770,9 +770,14 @@ describe("AL-2671 issue 2874 item 32 final list F5: the report keeps what it kno
           LIMIT: "5000",
         }),
       );
+      expect(outcome.failures).toEqual([
+        expect.objectContaining({ name: "spawning", code: "LOAD_TIMEOUT" }),
+      ]);
       const grandchild = Number(readFileSync(pidFile, "utf8"));
       expect(grandchild).toBeGreaterThan(0);
-      expect(() => process.kill(grandchild, 0)).toThrow();
+      expect(() => process.kill(grandchild, 0)).toThrow(
+        expect.objectContaining({ code: "ESRCH" }),
+      );
     },
     120_000,
   );
