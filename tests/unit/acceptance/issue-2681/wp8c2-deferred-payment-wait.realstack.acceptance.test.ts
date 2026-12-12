@@ -291,6 +291,121 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
         { status: "open", resolved_at: null },
       ]);
     }));
+  it.each([
+    { order: "old", exhaust: true },
+    { order: "new", exhaust: true },
+    { order: "old", exhaust: false },
+    { order: "new", exhaust: false },
+  ])(
+    "keeps a live case owner after completion and closes it on the $order event (exhaust=$exhaust)",
+    ({ order, exhaust }) =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db),
+          pi = paymentIntent(),
+          first = await defer(A, pi, "refund", "failed");
+        await age(first, 7);
+        await drain(first);
+        const [parked] = await cases(A);
+        await db.query(
+          "update public.mission_control_attention_items set status='dismissed',dismissed_at=now() where task_id=$1",
+          [first.task],
+        );
+        await db.query(
+          "update public.mission_control_tasks set status='completed',completed_at=now(),description='Checked by staff' where id=$1",
+          [first.task],
+        );
+        const second = await defer(A, pi, "dispute", "won");
+        expect(second.task).not.toBe(first.task);
+        if (exhaust) {
+          await age(second, 7);
+          await drain(second);
+        }
+        expect(await openTasks(A)).toMatchObject([{ id: second.task }]);
+        const third = await defer(A, pi, "dispute", "won", second.objectId);
+        expect(third.task).toBe(second.task);
+        if (exhaust) {
+          await age(third, 7);
+          await drain(third);
+        }
+        for (const e of [second, third])
+          expect(await fields(e)).toMatchObject({
+            task: second.task,
+            ...(exhaust && { case_id: parked.id }),
+            task_status: "open",
+          });
+        const links = await cases(A);
+        expect(links).toHaveLength(2);
+        expect(links).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({
+              id: parked.id,
+              task: first.task,
+              status: "completed",
+              description: "Checked by staff",
+            }),
+            expect.objectContaining({
+              id: parked.id,
+              task: second.task,
+              status: "open",
+              resolved_at: null,
+            }),
+          ]),
+        );
+        const attention = async () =>
+          (
+            await db.query(
+              "select task_id,status from public.mission_control_attention_items where tenant_id=$1 and status='open'",
+              [A.tenant],
+            )
+          ).rows;
+        expect(await attention()).toEqual([
+          { task_id: second.task, status: "open" },
+        ]);
+        const gift = await intake(A);
+        await pay(db, gift, pi);
+        const [one, two] =
+          order === "old"
+            ? ([first, second] as const)
+            : ([second, first] as const);
+        await drain(one);
+        expect(await openTasks(A)).toHaveLength(1);
+        expect(await cases(A)).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({
+              id: parked.id,
+              task: first.task,
+              resolution: "matched",
+              description: "Checked by staff",
+            }),
+            expect.objectContaining({
+              id: parked.id,
+              task: second.task,
+              resolution: "matched",
+              status: "completed",
+            }),
+          ]),
+        );
+        expect(
+          await post((await giftOf(db, gift.donationId))!.id),
+        ).toMatchObject({ waiting_on: "deferred_event" });
+        await drain(two);
+        await drain(third);
+        const current = (await fields(first)).task;
+        expect(current).not.toBe(second.task);
+        expect(await openTasks(A)).toMatchObject([{ id: current }]);
+        expect(await attention()).toEqual([
+          { task_id: current, status: "open" },
+        ]);
+        expect(
+          (
+            await db.query(
+              "select status,dismissed_at from public.mission_control_attention_items where task_id=$1",
+              [first.task],
+            )
+          ).rows,
+        ).toEqual([{ status: "dismissed", dismissed_at: expect.any(Date) }]);
+      }),
+  );
   it("reports both changes when a charge reinstates and confirms equal refunds", () =>
     inTx(db, async () => {
       const { A } = await seedTwoTenants(db);
@@ -511,6 +626,102 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
         });
       }),
   );
+  it.each(["refund", "dispute"] as const)(
+    "uses only positive staging evidence for a pre-upgrade final %s lease",
+    (kind) =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db),
+          gift = await intake(A),
+          pi = paymentIntent();
+        await recordReference(db, gift.donationId, pi);
+        const e = await defer(
+          A,
+          pi,
+          kind,
+          kind === "refund" ? "succeeded" : "won",
+        );
+        await age(e, 7);
+        expect((await claim(e)).attempt).toBe(8);
+        await db.query(
+          "update public.stripe_connect_events set processing_outcome=processing_outcome-'stage_missing_at_claim' where id=$1",
+          [e.id],
+        );
+        const stage = await stageLinkedGift(A, pi, gift.donationId);
+        expect(await claim(e)).toMatchObject({
+          claimed: false,
+          terminal: false,
+        });
+        await db.query(
+          "update public.stripe_connect_events set next_attempt_at=now()-interval '1 minute' where id=$1",
+          [e.id],
+        );
+        expect(await claim(e)).toMatchObject({
+          claimed: false,
+          terminal: true,
+        });
+        expect(await post(stage)).toMatchObject({
+          waiting_on: "deferred_event",
+        });
+        expect(await due([e.id])).toEqual([e.id]);
+        expect(await claim(e)).toMatchObject({ claimed: true, attempt: 9 });
+        await expect(reduce(e, 8)).rejects.toThrow(/55000/);
+        expect((await reduce(e, 9)).outcome).toBe("applied");
+        expect(await fields(e)).toMatchObject({
+          status: "processed",
+          recovery: "9",
+        });
+        expect(await due([e.id])).toEqual([]);
+        expect(await claim(e)).toMatchObject({
+          claimed: false,
+          terminal: true,
+        });
+      }),
+  );
+  it.each(["before", "equal", "wrong generation", "unlinked before"] as const)(
+    "keeps an old final claim terminal with insufficient evidence (%s)",
+    (timing) =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db),
+          gift = await intake(A),
+          pi = paymentIntent();
+        const early =
+          timing === "unlinked before" ? await defer(A, pi, "refund") : null;
+        await pay(db, gift, pi);
+        const e = early ?? (await defer(A, pi, "refund"));
+        await db.query(
+          `update public.staged_gifts set created_at=now()-interval '3 minutes' + $2::interval
+            where donation_id=$1`,
+          [
+            gift.donationId,
+            timing === "equal"
+              ? "0 seconds"
+              : timing === "wrong generation"
+                ? "1 second"
+                : "-1 second",
+          ],
+        );
+        await db.query(
+          `update public.stripe_connect_events set process_attempts=8,next_attempt_at=now()-interval '1 minute',
+             processing_outcome=processing_outcome||jsonb_build_object('outcome','refund_claimed','refund_attempt',$2::int)
+            where id=$1`,
+          [e.id, timing === "wrong generation" ? 7 : 8],
+        );
+        expect(await claim(e)).toMatchObject({
+          claimed: false,
+          terminal: true,
+        });
+        expect(await due([e.id])).toEqual([]);
+        expect(await claim(e)).toMatchObject({
+          claimed: false,
+          terminal: true,
+        });
+        expect(await fields(e)).toMatchObject({
+          attempts: 8,
+          outcome: "needs_review",
+          task_status: "open",
+        });
+      }),
+  );
   it("fences the old attempt and never renews a lost recovery lease indefinitely", () =>
     inTx(db, async () => {
       const { A } = await seedTwoTenants(db),
@@ -683,6 +894,84 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
           facts: [10000, 3000],
           deductible: [10000, 3000],
         });
+      }),
+  );
+  it.each(["refund", "dispute"] as const)(
+    "releases a clean gift when the recovered first failure and win settle, %s first",
+    (first) =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db),
+          gift = await intake(A),
+          pi = paymentIntent();
+        await recordReference(db, gift.donationId, pi);
+        const failure = await defer(A, pi, "refund", "failed"),
+          win = await defer(A, pi, "dispute", "won");
+        expect(win.task).toBe(failure.task);
+        await age(failure, 7);
+        expect((await drain(failure)).outcome).toBe("awaiting_stage");
+        expect((await drain(win)).outcome).toBe("waiting_for_evidence");
+        const stage = await stageLinkedGift(A, pi, gift.donationId);
+        await age(win);
+        const [one, two] =
+          first === "refund"
+            ? ([failure, win] as const)
+            : ([win, failure] as const);
+        expect((await drain(one)).outcome).toBe("applied");
+        expect(await post(stage)).toMatchObject({
+          waiting_on: "deferred_event",
+        });
+        expect((await drain(two)).outcome).toBe("applied");
+        expect(await disputes(A)).toMatchObject([
+          { status: "won", reserved: 0, loss_posted: false },
+        ]);
+        expect(await fields(failure)).toMatchObject({
+          status: "processed",
+          recovery: "9",
+        });
+        expect(await fields(win)).toMatchObject({
+          status: "processed",
+          task: failure.task,
+        });
+        expect((await post(stage)).outcome).toBe("posted");
+        expect(await amounts(A)).toEqual({
+          refunded: 0,
+          posted: 10000,
+          entries: [],
+          facts: [10000],
+          deductible: [10000],
+        });
+      }),
+  );
+  it.each(["pending", "requires_action"])(
+    "keeps %s refund evidence after a recovered failure and a win settle",
+    (status) =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db),
+          gift = await intake(A),
+          pi = paymentIntent();
+        await recordReference(db, gift.donationId, pi);
+        const failure = await defer(A, pi, "refund", "failed");
+        await age(failure, 7);
+        await drain(failure);
+        const stage = await stageLinkedGift(A, pi, gift.donationId);
+        const pending = await defer(A, pi, "refund", status);
+        const win = await defer(A, pi, "dispute", "won");
+        for (const e of [pending, failure, win]) await drain(e);
+        expect(
+          (
+            await db.query(
+              "select amount::int cents from private.gift_refunds where donation_id=$1 and state='pending'",
+              [gift.donationId],
+            )
+          ).rows,
+        ).toEqual([{ cents: 4000 }]);
+        expect(await fields(win)).toMatchObject({
+          issue_type: "payment_event_deferred",
+        });
+        expect(await post(stage)).toMatchObject({
+          waiting_on: "deferred_event",
+        });
+        expect((await amounts(A)).posted).toBeNull();
       }),
   );
   it.each(["pending", "requires_action"])(
@@ -960,6 +1249,65 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
         expect(
           await post((await giftOf(db, gift.donationId))!.id),
         ).toMatchObject({ waiting_on: "dispute_reserved" });
+      }),
+  );
+  it.each([
+    { initial: "needs_response", next: "won", final: "won" },
+    { initial: "won", next: "under_review", final: "won" },
+    {
+      initial: "warning_needs_response",
+      next: "warning_closed",
+      final: "closed",
+    },
+    {
+      initial: "warning_closed",
+      next: "warning_under_review",
+      final: "closed",
+    },
+    { initial: "needs_response", next: "under_review", final: "open" },
+  ])(
+    "attaches once across a payment commit between claim and reduce ($initial then $next)",
+    ({ initial, next, final }) =>
+      twoSessions(db, ADMIN_URL, async (worker, _writer, { A }) => {
+        await db.query("begin");
+        const gift = await intake(A),
+          pi = paymentIntent(),
+          first = await defer(A, pi, "dispute", initial);
+        await db.query("commit");
+        await worker.query("begin");
+        const got = await claim(first, worker);
+        await worker.query("commit");
+        await db.query("begin");
+        await pay(db, gift, pi);
+        await db.query("commit");
+        await inTx(db, async () => {
+          expect((await reduce(first, got.attempt)).outcome).toBe("applied");
+          const second = await defer(A, pi, "dispute", next, first.objectId);
+          await drain(second);
+          const repeat = await defer(A, pi, "dispute", next, first.objectId);
+          await drain(repeat);
+          expect(await openTasks(A)).toMatchObject([{ id: second.task }]);
+          expect((await fields(first)).task).toBe(second.task);
+          expect(repeat.task).toBe(second.task);
+          expect(await disputes(A)).toMatchObject([
+            { status: final, reserved: final === "open" ? 1327 : 0 },
+          ]);
+          expect(
+            (
+              await db.query(
+                `select record_type,record_id from public.mission_control_task_links
+              where task_id=$1 order by record_type,record_id`,
+                [second.task],
+              )
+            ).rows,
+          ).toEqual([
+            { record_type: "donation", record_id: gift.donationId },
+            ...[first.id, second.id, repeat.id].sort().map((record_id) => ({
+              record_type: "stripe_connect_event",
+              record_id,
+            })),
+          ]);
+        });
       }),
   );
   it("closes the unmatched task when a newer signed win is reduced before the parked loss", () =>
