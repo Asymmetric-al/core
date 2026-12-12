@@ -236,14 +236,18 @@ LANGUAGE sql STABLE PARALLEL UNSAFE SECURITY INVOKER SET search_path='' AS $obse
    SELECT * FROM unsettled
    UNION ALL
    -- A processed event can explain a snapshot, never create a new hold.
-   -- Fetch the gift's recorded successes by ID, and only look for newer
-   -- complete charges when this payment actually has a charge to reconcile.
+   -- Keep the first event for a recorded ID, including a processed pending
+   -- observation. Consult the payment history only to reconcile a charge.
    SELECT x.* FROM public.stripe_connect_events x
    WHERE x.tenant_id=d.tenant_id AND x.provider_account_id=d.provider_account_ref AND x.livemode=d.livemode
      AND x.processing_status='processed' AND x.raw_payload#>>'{data,object,payment_intent}'=d.stripe_payment_intent_id
-     AND EXISTS (SELECT FROM unsettled WHERE event_type='charge.refunded')
-     AND x.id=ANY(ARRAY(SELECT a.event_id FROM public.payment_observations a
-       WHERE a.tenant_id=d.tenant_id AND a.donation_id=d.id AND a.effect_kind='refund_confirmed'))
+     AND x.id=ANY(ARRAY(
+       SELECT f.first_event_id FROM private.gift_refunds f
+       WHERE f.tenant_id=d.tenant_id AND f.donation_id=d.id
+       UNION
+       SELECT a.event_id FROM public.payment_observations a
+       WHERE a.tenant_id=d.tenant_id AND a.donation_id=d.id AND a.effect_kind='refund_confirmed'
+         AND EXISTS (SELECT FROM unsettled WHERE event_type='charge.refunded')))
    UNION ALL
    SELECT x.* FROM public.stripe_connect_events x
    WHERE x.tenant_id=d.tenant_id AND x.provider_account_id=d.provider_account_ref AND x.livemode=d.livemode
@@ -335,7 +339,7 @@ DECLARE
     $new$AND to_jsonb(v.amount)=p_object->'amount'
        AND NOT EXISTS (SELECT 1 FROM private.posted_refund_observations(p_tenant,p_donation) s
          WHERE s.refund_id=reference AND s.cents=v.amount AND NOT s.marked
-           AND s.seen_at<o.first_sent_at AND s.seen_at<>o.created_at)) THEN RETURN 'waiting_for_payment';$new$];
+         HAVING min(s.seen_at)<o.first_sent_at AND min(s.seen_at)<>o.created_at)) THEN RETURN 'waiting_for_payment';$new$];
 BEGIN
   FOR i IN 1..array_length(original,1) LOOP
     IF strpos(body,revised[i])>0 THEN CONTINUE; END IF;

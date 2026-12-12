@@ -1,6 +1,6 @@
 {
   "reasons": [
-    "D-18, AL-2681: the existing worker records a fenced provider read for an entered refund. The staff listing and command share one check for current evidence."
+    "D-18, AL-2681: the existing worker records a fenced provider read for an entered refund. The staff listing and command share one check for current evidence. The cash limit and booking wait use the same signed observations for the entered gift."
   ],
   "entries": [
     "private.claim_parked_refund_read(uuid,uuid,integer) EXECUTE",
