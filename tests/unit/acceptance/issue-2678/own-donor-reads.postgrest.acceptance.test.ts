@@ -11,7 +11,6 @@ import {
   service,
   url,
 } from "./identity-keys.postgrest-fixture";
-import { expectSecondDonorRefused } from "../shared/donor-party";
 import { GET as getDonations } from "../../../../packages/api/src/donations";
 import { GET as getPortal } from "../../../../packages/api/src/donor-portal";
 import { loadAnnualActivity } from "../../../../packages/api/src/donor-portal/annual-activity";
@@ -23,6 +22,7 @@ import { GET as annualExport } from "../../../../packages/api/src/donor-portal/s
 import { GET as getFeedPreferences } from "../../../../packages/api/src/feed-preferences";
 import { findOwnDonor } from "../../../../packages/api/src/shared/queries";
 import { membershipsForRole } from "../../../fixtures/auth-memberships";
+import { expectSecondDonorRefused } from "../shared/donor-party";
 
 import type { RequestSessionClient } from "../../../../packages/api/src/shared/request-session-client";
 import type { AuthContext } from "../../../../packages/auth/context";

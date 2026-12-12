@@ -1,4 +1,3 @@
-import { fixtureSessionId } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 
 import pg from "pg";
@@ -6,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
 import { expectSecondDonorRefused } from "../shared/donor-party";
+import { fixtureSessionId } from "../shared/provider-session";
 
 const GENERIC_ACCEPT_REFUSAL = "Invitation is invalid or no longer available";
 
