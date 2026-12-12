@@ -592,7 +592,7 @@ BEGIN
  definition:=pg_get_functiondef('tenant_guard.reduce_deferred_dispute(uuid,uuid,integer)'::regprocedure);
  IF strpos(definition,dispute_exit)=0 OR strpos(definition,'s.process_attempts,s.processing_outcome,s.next_attempt_at')=0
     OR strpos(definition,dispute_guard)=0 OR strpos(definition,intake_lock)=0
-    OR strpos(definition,dispute_outcome)=0 OR strpos(definition,'prior_state text;')=0
+    OR strpos(definition,dispute_outcome)=0
     OR strpos(definition,'prior.id=reviewed.event_id AND reviewed.dispute_id=c.dispute_id')=0 THEN
    RAISE EXCEPTION 'Unexpected deferred dispute reducer';
  END IF;
@@ -600,15 +600,16 @@ BEGIN
    's.process_attempts,s.max_attempts,s.processing_outcome,s.next_attempt_at');
  definition:=replace(definition,dispute_guard,dispute_guard||failure_check);
  -- Claim and reduction commit separately. If the intake appeared between
- -- them, attach under the same lock as deferral and persist the new owner
- -- with the decision, before the task and posting checks.
- definition:=replace(definition,'prior_state text;','prior_state text; attachment jsonb;');
+ -- them, save the task on the locked event before writing gift_disputes.
+ -- Its trigger reads the current event owner. A shared refund task may
+ -- already be in review and receive no further task update.
  definition:=replace(definition,intake_lock,intake_lock||$attach$
      IF e.processing_outcome->>'donation_id' IS NULL THEN
        task:=private.deferred_payment_task(p_tenant_id,p_event_id,intake.id,obj->>'payment_intent');
-       attachment:=jsonb_build_object('task_id',task,'donation_id',intake.id);
+       UPDATE public.stripe_connect_events s
+          SET processing_outcome=s.processing_outcome||pg_catalog.jsonb_build_object('task_id',task,'donation_id',intake.id)
+        WHERE s.tenant_id=p_tenant_id AND s.id=p_event_id;
      END IF;$attach$);
- definition:=replace(definition,dispute_outcome,dispute_outcome||$merge$||coalesce(attachment,'{}'::jsonb)$merge$);
  -- A newer win can make an older loss a no-op. The parked observation must
  -- still traverse the match claim to close its case and attach its task.
  definition:=replace(definition,'prior.id=reviewed.event_id AND reviewed.dispute_id=c.dispute_id',
