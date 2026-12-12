@@ -9,7 +9,9 @@ BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL search_path = '';
 
-CREATE FUNCTION private.refresh_deferred_payment_attention(p_tenant uuid, p_task uuid)
+CREATE FUNCTION private.refresh_deferred_payment_attention(
+  p_tenant uuid, p_task uuid, p_reopened boolean DEFAULT false
+)
 RETURNS void LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY INVOKER
 SET search_path = '' AS $$
 DECLARE
@@ -91,11 +93,17 @@ BEGIN
   link := CASE WHEN gift IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('contributionId',gift) END;
 
   IF kept IS NULL THEN
-    INSERT INTO public.mission_control_attention_items
+    -- Only an explicit reopening can reactivate this projection's own
+    -- resolved row. Keep its identity and first-seen time across grouping.
+    INSERT INTO public.mission_control_attention_items AS prior
       (tenant_id, task_id, dedupe_key, issue_type, urgency, summary, details, first_seen_at, last_seen_at)
     VALUES (p_tenant, p_task, 'deferred-payment:' || p_task, t.issue_type, t.urgency,
             instruction, link, t.created_at, seen)
-    ON CONFLICT (tenant_id, dedupe_key) DO NOTHING;
+    ON CONFLICT (tenant_id, dedupe_key) DO UPDATE
+       SET status = 'open', resolved_at = NULL, issue_type = excluded.issue_type,
+           urgency = excluded.urgency, summary = excluded.summary, details = excluded.details,
+           last_seen_at = seen, updated_at = seen
+     WHERE p_reopened AND prior.task_id = p_task AND prior.status = 'resolved';
   ELSE
     UPDATE public.mission_control_attention_items AS a
        SET issue_type = t.issue_type, urgency = t.urgency, summary = instruction,
@@ -113,14 +121,16 @@ RETURNS trigger LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY DEFINER
 SET search_path = '' AS $$
 BEGIN
   IF TG_TABLE_NAME = 'mission_control_tasks' THEN
-    PERFORM private.refresh_deferred_payment_attention(NEW.tenant_id, NEW.id);
+    PERFORM private.refresh_deferred_payment_attention(
+      NEW.tenant_id, NEW.id, OLD.status = 'completed' AND NEW.status IN ('open','in_progress')
+    );
   ELSE
     PERFORM private.refresh_deferred_payment_attention(NEW.tenant_id, NEW.task_id);
   END IF;
   RETURN NEW;
 END $$;
 
-REVOKE ALL ON FUNCTION private.refresh_deferred_payment_attention(uuid,uuid),
+REVOKE ALL ON FUNCTION private.refresh_deferred_payment_attention(uuid,uuid,boolean),
   private.deferred_payment_attention_changed() FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 
 CREATE TRIGGER deferred_payment_attention_task
