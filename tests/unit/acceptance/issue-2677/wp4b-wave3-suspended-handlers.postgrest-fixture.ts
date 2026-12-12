@@ -103,11 +103,21 @@ export async function cleanupWave3Fixtures({
   const failures: string[] = [];
   try {
     await removeRows(failures);
-  } finally {
+  } catch {
+    failures.push("tenant fixture removal failed");
+  }
+  try {
     await close();
-    for (const user of authUsers) {
+  } catch {
+    failures.push("database close failed");
+  }
+  for (const [index, user] of authUsers.entries()) {
+    const label = `Auth user ${index + 1}`;
+    try {
       const deleted = await removeUser(user);
-      if (!deleted.ok) failures.push(`Auth user: ${deleted.status}`);
+      if (!deleted.ok) failures.push(`${label}: ${deleted.status}`);
+    } catch {
+      failures.push(`${label}: deletion failed`);
     }
   }
   return failures;
@@ -195,14 +205,15 @@ export function suspendedHandlersFixture() {
         email: `wave3-suspended-${who}-${randomUUID()}@example.test`,
         password: randomUUID(),
       };
+      const user = randomUUID();
+      authUsers.push(user);
       const created = await api("auth/v1/admin/users", {
         key: service,
         method: "POST",
-        body: JSON.stringify({ ...credentials, email_confirm: true }),
+        body: JSON.stringify({ ...credentials, id: user, email_confirm: true }),
       });
       expect(created.ok, `Auth fixture ${who}: ${created.status}`).toBe(true);
-      const user = (await created.json()).id as string;
-      authUsers.push(user);
+      expect((await created.json()).id).toBe(user);
       const login = await api("auth/v1/token?grant_type=password", {
         key: anon,
         method: "POST",
