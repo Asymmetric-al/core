@@ -120,7 +120,9 @@ async function defer(
     first.attempt,
   ]);
   expect(answer.outcome).toBe("deferred");
-  return { id, kind, task: answer.task_id as string, objectId };
+  if (typeof answer.task_id !== "string" || !answer.task_id)
+    throw new Error("Missing task ID after payment deferral");
+  return { id, kind, task: answer.task_id, objectId };
 }
 
 async function reduce(event: Awaited<ReturnType<typeof defer>>, last = false) {
@@ -634,11 +636,13 @@ describe.skipIf(!ADMIN_URL)(
               [id, claim.attempt],
             );
             expect(result.outcome).toBe("deferred");
+            if (typeof result.task_id !== "string" || !result.task_id)
+              throw new Error("Missing task ID after charge deferral");
             return {
               id,
               kind: "refund" as const,
               objectId,
-              task: result.task_id as string,
+              task: result.task_id,
             };
           };
           const pending =

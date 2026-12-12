@@ -50,25 +50,27 @@ type AttentionIssueType =
   | "payment_refund_review"
   | "payment_dispute";
 
-const ISSUE_LABELS: Partial<Record<AttentionIssueType, string>> = {
-  payment_event_deferred: "Payment review",
-  payment_unmatched: "Unmatched payment",
-  payment_refund_review: "Refund review",
-  payment_dispute: "Payment dispute",
-  receipt_failed: "Receipt",
-  statement_failed: "Statement",
-  donor_notification_failed: "Donor notification",
-  crm_post_failed: "CRM post",
-  provider_failed: "Provider",
-  failed_refund: "Refund",
-  pending_refund: "Pending refund",
-  correction_review: "Correction review",
-  batch_completed_with_issues: "Batch issue",
-  missing_donor: "Missing donor",
-  missing_designation: "Missing designation",
-  staged_gift_review: "Staged gift review",
-  recurring_gift_issue: "Recurring gift",
-};
+const ISSUE_LABELS = new Map<string, string>(
+  Object.entries({
+    payment_event_deferred: "Payment review",
+    payment_unmatched: "Unmatched payment",
+    payment_refund_review: "Refund review",
+    payment_dispute: "Payment dispute",
+    receipt_failed: "Receipt",
+    statement_failed: "Statement",
+    donor_notification_failed: "Donor notification",
+    crm_post_failed: "CRM post",
+    provider_failed: "Provider",
+    failed_refund: "Refund",
+    pending_refund: "Pending refund",
+    correction_review: "Correction review",
+    batch_completed_with_issues: "Batch issue",
+    missing_donor: "Missing donor",
+    missing_designation: "Missing designation",
+    staged_gift_review: "Staged gift review",
+    recurring_gift_issue: "Recurring gift",
+  } satisfies Partial<Record<AttentionIssueType, string>>),
+);
 
 /**
  * Issue kinds from retired integrations. CRM posting to the old CRM is
@@ -113,7 +115,7 @@ export function mapNeedsAttentionRow(
     id: row.id,
     taskId: row.task_id,
     issueType,
-    issueLabel: ISSUE_LABELS[issueType as AttentionIssueType] ?? issueType,
+    issueLabel: ISSUE_LABELS.get(issueType) ?? issueType,
     urgency: normalizeUrgency(row.urgency),
     status: row.status,
     summary: row.summary,

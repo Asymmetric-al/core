@@ -448,7 +448,13 @@ gift_already_completed`, never `gift_closed`), `closed` once it is
     their own checks. A lost last lease or an already exhausted row stops
     on its next due pass without another ordinary claim. The last ordinary
     claim records whether the stage was missing, so a payment staged during
-    that lease can still trigger recovery. A payment with no local intake has one
+    that lease can still trigger recovery. A claim reads the stage after
+    acquiring the intake lock. For an earlier unflagged claim, compare the
+    start of its 120-second lease with the stage transaction start and the
+    creating payment event's database completion time. The claim generation
+    must match and at least one timestamp must be strictly later. A duplicate
+    success cannot qualify because it did not create the stage.
+    A payment with no local intake has one
     `unmatched_payment` event case and one open task across refunds and
     disputes for its organization, account, mode and PaymentIntent. Each
     payload stays stored. A known intake still awaiting success keeps its

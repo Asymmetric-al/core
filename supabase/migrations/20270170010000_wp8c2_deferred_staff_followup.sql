@@ -1,10 +1,10 @@
 -- AL-2681 WP8c2. Deferred payment tasks own the work. The existing staff
 -- list carries only a safe instruction and, when readable, the donation id.
 -- Build both indexes first (SHARE on links and attention). Triggers take
--- SHARE ROW EXCLUSIVE on tasks, links, gift_disputes and donations through
--- reconciliation of existing deferred work. Install the donation trigger last.
--- Change the read policy last (ACCESS EXCLUSIVE on attention).
--- 5s bounds lock acquisition, not the scan. Down: roll forward with corrected
+-- Install the policy (ACCESS EXCLUSIVE on attention) and triggers in this
+-- transaction. Take SHARE ROW EXCLUSIVE on donations last. Commit before
+-- the next migration reads historical tasks so giving can continue.
+-- 5s bounds lock acquisition. Down: roll forward with corrected
 -- projections, retaining the finance restriction and all staff decisions.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -47,7 +47,13 @@ BEGIN
 
   -- Earlier items may have a different dedupe key. Reuse the oldest open
   -- item, never resurrect dismissed or suppressed work, and retain history.
-  SELECT (array_agg(a.id ORDER BY a.first_seen_at, a.id) FILTER (WHERE a.status = 'open'))[1],
+  -- On an explicit reopening, completion's most recently resolved item
+  -- can have a legacy key. Prefer it to an earlier discarded duplicate.
+  SELECT (array_agg(a.id ORDER BY (a.status = 'open') DESC,
+           CASE WHEN a.status = 'resolved' THEN a.resolved_at END DESC NULLS LAST,
+           a.first_seen_at, a.id) FILTER (WHERE a.status = 'open' OR
+             (p_reopened AND a.status = 'resolved' AND a.issue_type IN
+               ('payment_event_deferred','payment_unmatched','payment_refund_review','payment_dispute'))))[1],
          coalesce(bool_or(a.status IN ('dismissed','suppressed')), false)
     INTO kept, hidden
     FROM public.mission_control_attention_items AS a
@@ -91,6 +97,8 @@ BEGIN
     SELECT bool_or(f.state = 'confirmed'),
            bool_or(CASE
              WHEN f.state <> 'failed' THEN false
+             WHEN e.event_type = 'charge.refunded' AND e.processing_outcome ? 'reinstated_refund_ids'
+               THEN (e.processing_outcome->'reinstated_refund_ids') ? f.refund_id
              WHEN f.posted OR o.effect_kind = 'refund_failed' THEN true
              WHEN e.event_type = 'charge.refunded' AND f.first_event_id <> f.last_event_id THEN
                EXISTS (
@@ -105,7 +113,10 @@ BEGIN
                    ON prior.tenant_id = debit.tenant_id AND prior.id = debit.event_id
                   WHERE debit.tenant_id = f.tenant_id AND debit.donation_id = f.donation_id
                     AND debit.effect_kind = 'refund_confirmed'
-                    AND prior.raw_payload#>>'{data,object,id}' = f.refund_id
+                    AND (prior.raw_payload#>>'{data,object,id}' = f.refund_id OR
+                      (prior.event_type = 'charge.refunded' AND prior.processing_status = 'processed'
+                       AND prior.raw_payload#>'{data,object,refunds,data}' @>
+                         jsonb_build_array(jsonb_build_object('id',f.refund_id,'status','succeeded'))))
                )
              ELSE false
            END)
@@ -155,24 +166,19 @@ BEGIN
   END IF;
 
   IF kept IS NULL THEN
-    -- Only an explicit reopening can reactivate this projection's own
-    -- resolved row. Keep its identity and first-seen time across grouping.
-    INSERT INTO public.mission_control_attention_items AS prior
+    INSERT INTO public.mission_control_attention_items
       (tenant_id, task_id, dedupe_key, issue_type, urgency, summary, details, first_seen_at, last_seen_at)
     VALUES (p_tenant, p_task, 'deferred-payment:' || p_task, issue, t.urgency,
             instruction, link, t.created_at, seen)
-    ON CONFLICT (tenant_id, dedupe_key) DO UPDATE
-       SET status = 'open', resolved_at = NULL, issue_type = excluded.issue_type,
-           urgency = excluded.urgency, summary = excluded.summary, details = excluded.details,
-           last_seen_at = seen, updated_at = seen
-     WHERE p_reopened AND prior.task_id = p_task AND prior.status = 'resolved';
+    ON CONFLICT (tenant_id, dedupe_key) DO NOTHING;
   ELSE
     UPDATE public.mission_control_attention_items AS a
-       SET issue_type = issue, urgency = t.urgency, summary = instruction,
+       SET status = 'open', resolved_at = NULL, issue_type = issue, urgency = t.urgency, summary = instruction,
            details = link, last_seen_at = seen, updated_at = seen
-     WHERE a.tenant_id = p_tenant AND a.task_id = p_task AND a.id = kept AND a.status = 'open'
-       AND (a.issue_type, a.urgency, a.summary, a.details)
-           IS DISTINCT FROM (issue, t.urgency, instruction, link);
+     WHERE a.tenant_id = p_tenant AND a.task_id = p_task AND a.id = kept
+       AND ((p_reopened AND a.status = 'resolved') OR
+            (a.status = 'open' AND (a.issue_type, a.urgency, a.summary, a.details)
+             IS DISTINCT FROM (issue, t.urgency, instruction, link)));
   END IF;
 END $$;
 
@@ -184,6 +190,7 @@ SET search_path = '' AS $$
 DECLARE
   kind text;
   target text;
+  prior_target text;
 BEGIN
   IF TG_TABLE_NAME = 'mission_control_tasks' THEN
     PERFORM private.refresh_deferred_payment_attention(
@@ -197,16 +204,22 @@ BEGIN
          IS NOT DISTINCT FROM (NEW.status, NEW.last_event_id) THEN RETURN NEW; END IF;
       kind := 'stripe_connect_event';
       target := NEW.last_event_id::text;
+      -- The previous owner can still be open when a different task is
+      -- reopened. Drop its deadline as well as updating the current task.
+      IF TG_OP = 'UPDATE' THEN prior_target := OLD.last_event_id::text; END IF;
     ELSE
       kind := 'donation';
       target := NEW.id::text;
     END IF;
-    PERFORM private.refresh_deferred_payment_attention(l.tenant_id, l.task_id)
-      FROM public.mission_control_task_links AS l
-      JOIN public.mission_control_tasks AS t ON t.tenant_id = l.tenant_id AND t.id = l.task_id
-     WHERE l.tenant_id = NEW.tenant_id AND l.record_type = kind AND l.record_id = target
-       AND l.relationship = 'payment_event_deferred' AND t.status IN ('open','in_progress')
-     ORDER BY l.task_id;
+    PERFORM private.refresh_deferred_payment_attention(NEW.tenant_id, affected.task_id)
+      FROM (
+        SELECT DISTINCT l.task_id
+          FROM public.mission_control_task_links AS l
+          JOIN public.mission_control_tasks AS t ON t.tenant_id = l.tenant_id AND t.id = l.task_id
+         WHERE l.tenant_id = NEW.tenant_id AND l.record_type = kind AND l.record_id IN (target, prior_target)
+           AND l.relationship = 'payment_event_deferred' AND t.status IN ('open','in_progress')
+         ORDER BY l.task_id
+      ) AS affected;
   END IF;
   RETURN NEW;
 END $$;
@@ -241,6 +254,13 @@ CREATE TRIGGER deferred_payment_attention_dispute
 AFTER INSERT OR UPDATE OF status, last_event_id ON public.gift_disputes
 FOR EACH ROW EXECUTE FUNCTION private.deferred_payment_attention_changed();
 
+-- All staff still see ordinary follow-ups. Use the finance review capability
+-- even on a direct table read. This grants no provider actions or raw task access.
+ALTER POLICY "mission control attention items staff select" ON public.mission_control_attention_items
+  USING (tenant_id = (SELECT authz.current_tenant_id()) AND (SELECT authz.staff_read())
+    AND (issue_type NOT IN ('payment_event_deferred','payment_unmatched','payment_refund_review','payment_dispute')
+         OR (SELECT authz.assignment_holds('contributions.apply_corrections'))));
+
 -- The success worker need not touch the task again. Refresh in either
 -- direction only when contribution detail visibility actually changes.
 CREATE TRIGGER deferred_payment_attention_readable
@@ -252,26 +272,4 @@ FOR EACH ROW WHEN (
 )
 EXECUTE FUNCTION private.deferred_payment_attention_changed();
 
--- Include work opened before deployment and close old open projections for
--- already completed tasks. No task, event, or financial record is rewritten.
-DO $backfill$
-BEGIN
-  PERFORM private.refresh_deferred_payment_attention(t.tenant_id, t.id)
-    FROM (SELECT DISTINCT tenant_id,task_id FROM public.mission_control_task_links
-           WHERE relationship = 'payment_event_deferred' AND record_type = 'stripe_connect_event') AS l
-    JOIN public.mission_control_tasks AS t ON t.tenant_id = l.tenant_id AND t.id = l.task_id
-   WHERE t.source_module = 'payments' AND t.created_by_kind = 'system'
-     AND t.issue_type IN ('payment_event_deferred','payment_unmatched','payment_refund_review','payment_dispute')
-     AND (t.status IN ('open','in_progress') OR EXISTS (
-       SELECT 1 FROM public.mission_control_attention_items AS a
-        WHERE a.tenant_id = t.tenant_id AND a.task_id = t.id AND a.status = 'open'
-     ));
-END $backfill$;
-
--- All staff still see ordinary follow-ups. Use the finance review capability
--- even on a direct table read. This grants no provider actions or raw task access.
-ALTER POLICY "mission control attention items staff select" ON public.mission_control_attention_items
-  USING (tenant_id = (SELECT authz.current_tenant_id()) AND (SELECT authz.staff_read())
-    AND (issue_type NOT IN ('payment_event_deferred','payment_unmatched','payment_refund_review','payment_dispute')
-         OR (SELECT authz.assignment_holds('contributions.apply_corrections'))));
 COMMIT;
