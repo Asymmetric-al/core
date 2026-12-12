@@ -6,8 +6,8 @@ resumes it, after develop had moved about 2,300 commits. The pause is over: the 
 This file says where the work stands, what changed during the pause, what is left in order, and what to do first.
 `design.md` remains the plan (v11), `tasks.md` the checklist and `implementation-guide.md` the working rules.
 
-**Read section 0 first.** It is the current state and the one current order of the remaining work, as of
-11 December 2026. Section 6 is the current decision list. Sections 1 to 5 and 7 to 11 are the body of 1 December
+**Read section 0 first.** The 12 December train update governs the landing order.
+Section 6 is the current decision list. Sections 1 to 5 and 7 to 11 are the body of 1 December
 2026, kept as history: their figures, their order and their recommendations are superseded wherever section 0,
 section 6, `design.md`, `tasks.md` or `implementation-guide.md` say otherwise. The step-by-step lists of section 7
 still apply where section 0 does not contradict them.
@@ -21,9 +21,25 @@ regressions (decision 6.15, E91). The owner's decisions of the same day are 6.13
 The 20 November version of this file is in the git history at `ac61fe5bd`. Delete this file at close-out; the final
 handoff of task CL-1 replaces it.
 
-## 0. Current state and order (11 December 2026)
+## 0. Current state and order (12 December 2026)
 
-### 0.1 Open pull requests
+### Merge train update
+
+The owner confirmed #3147 stays separate and authorized merging all ten pull requests. #3139 landed on
+`develop` as `28e2751f86`. The remaining nine heads in section 0.1 are ancestors of the train commit
+`efbc8b836a`, with a separate merge for #3147. The train preserves the GraphQL retirement in `19f9f836d1`.
+The original branch order and measurements in sections 0.1 and 0.2 describe the inputs to the train.
+
+At `efbc8b836a`, `node tooling/quality/lint.mts --typed --format json` checked 5,911 files with zero diagnostics
+after applying the pending list. The pending verifier accepted 787 scopes against `28e2751f86`. The program
+inventory and lint counts were regenerated in `beeae13a73` and `f85ecdc4eb`. The latter records 195,375
+findings with all rules enabled. These tools remain inactive in the default lint and formatting commands.
+Use the records on the merged revision for subsequent work.
+
+After the train lands, steps 1 to 3 below are integrated. Continue with the pre-cutover measurements and
+formatter work in steps 4 and 5. The formatter and lint cutovers and the removal of pending entries remain open.
+
+### 0.1 Pull requests before integration
 
 Heads and bases checked on 11 December 2026, and #3147's on 12 December.
 
@@ -514,7 +530,7 @@ This section is current. **Status on 10 December 2026.**
 | 6.14 | How a deliberate no-op is written, when the preset's `unicorn/no-useless-undefined` flags `() => undefined` and its `no-empty-function` flags `() => {}` | The LC-0 repairs | Taken: set `checkArrowFunctionBody: false`, so an arrow returning `undefined` is the no-op, and keep `no-empty-function` on to catch unfinished functions. A redundant `return undefined` or `= undefined` stays an error. Rewrite the remaining `() => {}` no-ops during the repairs (E89) |
 | 6.15 | Which releases UP-1 installs, when the newest TSRS and Oxlint regress on Core | UP-1 | Taken: Ultracite 8.3.2, Oxlint 1.96.0, Oxfmt 0.81.0 and TSRS 7.1.0-beta.tsrs7. TSRS 7.1.0-beta.tsrs8 to 7.1.0-rc.3 pass a 6 GiB cap on the root files of `tests/fixtures/base-ui-compliance` through `typescript/no-base-to-string` (oxc-project/tsrs#1359); Oxlint 1.97.0 crashes `anti-slop/require-readable-spacing` through `getNodeByRangeIndex` (oxc-project/oxc#30960). Oxfmt 0.81.0 writes the same bytes as 0.82.0. Each pin is at least a week old. The two rules new to the policy (`unicorn/prefer-export-from`, `typescript/no-unsafe-class-instance-assignment`) stay off in the adaptation block until task 7.3 repairs their findings, so the pending list only shrinks; `typescript/no-meaningless-void-operator`, already in the policy, stays on with its findings repaired. A later upgrade first reruns E91's two reproducers |
 | 6.16 | **Owner.** The compiler, and how long the cohort holds | UP-1 onward | Taken on 10 December 2026. The owner's words: "Just keep at TS 7.1 and continue to use TSRS ( https://github.com/oxc-project/tsrs )" The resulting decision: the change stays on the pinned TypeScript 7.1 build (`@typescript/native` = `typescript@7.1.0-beta`) with TSRS. There is no separate stable-7.1 compiler step in this change. The UP-1 cohort (Oxlint 1.96.0, TSRS 7.1.0-beta.tsrs7, Oxfmt 0.81.0, Ultracite 8.3.2) is frozen through the repairs (M1, M2, manual repairs). A newer tool needs a new, separate decision with the same qualification as UP-1 (design L1, L8) |
-| 6.17 | **Owner.** The staff idle-limit sign-out retry found in #3143 | LC-0 | Taken on 10 December 2026. The owner's words: "make and move to it's own PR." The resulting decision: the retry was taken as a behavior fix, not a lint repair, and moved out of LC-0 to its own pull request, #3147, from develop. #3147 also repairs the one `eslint/no-void` in `packages/ui/components/staff-idle-limit.tsx`, so LC-0's completion depends on it. Checked on 12 December 2026 (E101): `signOutOnServer` catches its own failures, so no failed request reaches the new handler today, and the pull request holds hardening and that lint repair. The alternative was put to the owner that day, to fold the repair into #3143 and close #3147, and is unanswered |
+| 6.17 | **Owner.** The staff idle-limit sign-out retry found in #3143 | LC-0 | Taken on 10 December 2026. The owner's words: "make and move to it's own PR." The resulting decision: the retry was taken as a behavior fix, not a lint repair, and moved out of LC-0 to its own pull request, #3147, from develop. #3147 also repairs the one `eslint/no-void` in `packages/ui/components/staff-idle-limit.tsx`, so LC-0's completion depends on it. Checked on 12 December 2026 (E101): `signOutOnServer` catches its own failures, so no failed request reaches the new handler today, and the pull request holds hardening and that lint repair. The owner confirmed on 12 December that #3147 stays separate from #3143 |
 | 6.18 | **Owner.** How long the donor overview's "A gift didn't go through" alert stays | LC-0 (#3144) | Taken on 10 December 2026. The owner's words: "Do modern best practice." The resulting decision: a failed gift dated D is shown from D through D+45 and removed at the start of D+46, counted in local calendar days, so a clock change neither shortens nor lengthens the window. #3144 implements it (`FAILED_WINDOW_DAYS` in `overview-model.ts`, with day-45 and day-46 tests across both clock changes in America/New_York). It changes what a donor sees and lands inside LC-0 as an owner-authorized exception to the proposal's follow-up rule |
 | 6.19 | **Owner.** Report the two upstream regressions of 6.15 | None | Taken on 10 December 2026. The owner's words: "Yes go ahead. Be sure it hasn't been posted before. Make sure you are correct and accurate before you do it and don't come off as AI slop." The resulting action, done the same day after verification and a search for duplicates: oxc-project/tsrs#1359 (the `no-base-to-string` memory growth from 7.1.0-beta.tsrs8), and a comment on the existing oxc-project/oxc#30960 (the Oxlint 1.97.0 JS plugin crash; the fix is oxc-project/oxc#30961). A fixed release does not by itself end the freeze of 6.16 |
 | 6.20 | The scope of a parity rule that a preset also turns on, and what becomes of the findings it hid | PS-1 | Taken on 11 December 2026 in three rulings by independent arbiters, after the coordinator's recommendation: such a rule keeps its preset's scope, with ESLint's paths as a floor. The `prefer-const`, `import/no-duplicates` and `react/jsx-key` findings are repaired. Nineteen rule and workspace pairs are listed once in the pending list, each capped at its measured count and none on a parity path; the 16 React pairs are deleted before LC-1, and the three others by close-out. A deleted one-time entry is refused if it is added back; a test pins the fixed list row for row, so restoring one means editing the script and that pin. Design L5 (the amendments of 11 December 2026), E96 to E98. |
