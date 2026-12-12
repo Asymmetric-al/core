@@ -403,7 +403,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         const postV = randomUUID();
         const wMembership = randomUUID();
         const commentBy = new Map<string, string>();
-        const avatar = (who: string) => `https://example.test/${who}.png`;
+        const giverAvatar = `https://example.test/${randomUUID()}.png`;
         const publicEnv = {
           url: process.env.NEXT_PUBLIC_SUPABASE_URL,
           key: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
@@ -485,8 +485,12 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
               [user.giver],
             );
             await db.query(
-              "update public.profiles set avatar_url = 'https://example.test/' || id || '.png' where id = any($1::uuid[])",
-              [[...Object.values(worker), ...Object.values(user)]],
+              "update public.profiles set avatar_url = case when id = $1 then $2 else 'https://example.test/' || gen_random_uuid() || '.png' end where id = any($3::uuid[])",
+              [
+                user.giver,
+                giverAvatar,
+                [...Object.values(worker), ...Object.values(user)],
+              ],
             );
             await db.query(
               "insert into authz.memberships (id, user_id, tenant_id, role) values ($1, $2, $3, 'missionary')",
@@ -520,7 +524,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = publicEnv.key;
         });
 
-        it("r2a test 2, amended by AL-2671 (a member reads commenters by name, never by login id): a post's commenters through rpc/post_comments_for_reader with a donor's token and through the comments route's own code: W as Cedar with no photo, V as Party Vale with the photo, X nameless with no photo, D as Donor Dee with the photo; no body holds a forbidden name or a commenter's login id", async () => {
+        it("r2a test 2, amended by AL-2671 (a member reads commenters by name, with independent avatar filenames and no login ids): a post's commenters through rpc/post_comments_for_reader with a donor's token and through the comments route's own code: W as Cedar with no photo, V as Party Vale with no photo, X nameless with no photo, D as Donor Dee with the photo; no body holds a forbidden name or a commenter's login id", async () => {
           const rpc = await as(
             "giver",
             "rest/v1/rpc/post_comments_for_reader",
@@ -543,7 +547,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             [worker.W]: ["Cedar", null],
             [worker.V]: ["Party Vale", null],
             [worker.X]: [null, null],
-            [user.giver]: ["Donor Dee", avatar(user.giver)],
+            [user.giver]: ["Donor Dee", giverAvatar],
           });
 
           s.auth = asMember(user.giver, ids.mGiver!, "donor");
@@ -571,7 +575,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             [worker.W]: ["Cedar", null],
             [worker.V]: ["Party Vale", null],
             [worker.X]: ["", null],
-            [user.giver]: ["Donor Dee", avatar(user.giver)],
+            [user.giver]: ["Donor Dee", giverAvatar],
           });
           expect(JSON.stringify([rows, routeBody])).not.toMatch(FORBIDDEN);
           for (const who of commentBy.values())

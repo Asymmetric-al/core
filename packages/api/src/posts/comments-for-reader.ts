@@ -10,7 +10,7 @@ export interface CommentForReader {
   post_id: string;
   parent_id: string | null;
   content: string;
-  created_at: string;
+  created_at: string | null;
   updated_at: string | null;
   author_name: string | null;
   author_avatar_url: string | null;
@@ -50,7 +50,7 @@ export async function readCommentsForReader(
       typeof record.post_id !== "string" ||
       !nullableText(record.parent_id) ||
       typeof record.content !== "string" ||
-      typeof record.created_at !== "string" ||
+      !nullableText(record.created_at) ||
       !nullableText(record.updated_at) ||
       !nullableText(record.author_name) ||
       !nullableText(record.author_avatar_url)

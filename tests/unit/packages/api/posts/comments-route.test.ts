@@ -164,6 +164,24 @@ describe("GET /api/posts/[postId]/comments", () => {
     ]);
   });
 
+  it("answers a comment with no creation time (post_comments.created_at is nullable) with created_at null beside the others, not as a server error for the whole list (AL-2671)", async () => {
+    state.comments = [
+      row("c1", "first", "Blair Admin", null),
+      { ...row("c2", "second", null, null), created_at: null },
+    ];
+    const { status, body } = await get();
+    expect(status, JSON.stringify(body)).toBe(200);
+    expect(
+      body.comments.map((c: { id: string; created_at: unknown }) => [
+        c.id,
+        c.created_at,
+      ]),
+    ).toEqual([
+      ["c1", "2026-11-19T00:00:00Z"],
+      ["c2", null],
+    ]);
+  });
+
   it("fails as a server error when the comments cannot be read, rather than showing none silently", async () => {
     state.comments = null;
     state.commentsError = { message: "boom" };
