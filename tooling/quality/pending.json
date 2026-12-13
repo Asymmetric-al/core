@@ -2791,11 +2791,6 @@
     "count": 7
   },
   {
-    "rule": "unicorn/explicit-timer-delay",
-    "task": "RS-unicorn",
-    "count": 4
-  },
-  {
     "rule": "unicorn/import-style",
     "task": "RS-unicorn",
     "count": 65

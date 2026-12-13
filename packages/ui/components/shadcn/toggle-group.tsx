@@ -80,7 +80,7 @@ function ToggleGroup({
       if (!rootRef.current?.contains(document.activeElement)) {
         setPlacement((count) => count + 1);
       }
-    });
+    }, 0);
 
     return () => window.clearTimeout(timer);
   }, [activeValue]);

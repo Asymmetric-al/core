@@ -326,7 +326,7 @@ export function useLoadRetry<E>({
           dispatch({ type: "settle", press, failed, rendered });
 
         update(false);
-        setTimeout(() => update(true));
+        setTimeout(() => update(true), 0);
       };
 
       result.then(
