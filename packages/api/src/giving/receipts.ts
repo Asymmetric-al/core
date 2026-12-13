@@ -21,6 +21,7 @@ import {
   type MailSubmission,
   type PostedReceiptFacts,
 } from "../email/gateway";
+import { formatMoney } from "../money";
 import {
   correctedReceiptFileUnavailable,
   needsCorrectedReceiptFile,
@@ -49,13 +50,6 @@ export interface DonationReceiptEmail {
   html: string;
   text: string;
   idempotencyKey: string;
-}
-
-function formatMoney(cents: number, currency: string) {
-  return new Intl.NumberFormat("en-US", {
-    currency: currency.toUpperCase(),
-    style: "currency",
-  }).format(cents / 100);
 }
 
 function formatReceiptDate(value: Date) {
@@ -154,7 +148,7 @@ export function buildDonationReceiptEmail(input: {
   currency: string;
   receiptDate: Date;
 }): DonationReceiptEmail {
-  const formattedAmount = formatMoney(input.amount, input.currency);
+  const formattedAmount = formatMoney(input.amount, input.currency, "en-US");
   const receiptDate = formatReceiptDate(input.receiptDate);
   const safeName = escapeHtml(input.donorName);
 
@@ -372,6 +366,7 @@ function buildPostedReceiptEmail(input: {
   const formattedAmount = formatMoney(
     input.facts.amountCents,
     input.facts.currency,
+    "en-US",
   );
   const giftDate = formatPostedGiftDate(input.facts.giftDate);
   const safeName = escapeHtml(input.facts.donorName);
