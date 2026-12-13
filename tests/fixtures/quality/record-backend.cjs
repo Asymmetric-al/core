@@ -2,6 +2,7 @@
 const { spawnSync } = require("node:child_process");
 const { appendFileSync } = require("node:fs");
 const { join } = require("node:path");
+
 const { backend, record } = require(join(__dirname, "settings.json"));
 
 appendFileSync(

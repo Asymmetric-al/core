@@ -1256,12 +1256,6 @@
     "count": 9
   },
   {
-    "rule": "import/newline-after-import",
-    "workspace": "tests",
-    "task": "RS-tests",
-    "count": 61
-  },
-  {
     "rule": "import/no-cycle",
     "workspace": "packages/api",
     "task": "RS-packages-api",
