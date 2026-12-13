@@ -473,11 +473,9 @@ function foldStates(
     );
   });
 
-  const leftAlone = SCALAR_FIELDS.some((field) => {
-    return latestSuppliers(plan, field).some(
-      (entry) => microsOf(entry) < latestAt,
-    );
-  });
+  const leftAlone = SCALAR_FIELDS.some((field) =>
+    latestSuppliers(plan, field).some((entry) => microsOf(entry) < latestAt),
+  );
 
   return [
     ...(plan.entries.length === 0 ? [NO_CORRECTIONS] : []),

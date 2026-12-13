@@ -593,8 +593,8 @@ function useLegacyUnlayerController({
   const loadingLabel = isDocumentMode ? "document" : "email";
 
   const exportHtml = useCallback(
-    (options?: ExportOptions): Promise<UnlayerExportHTML> => {
-      return new Promise((resolve, reject) => {
+    (options?: ExportOptions): Promise<UnlayerExportHTML> =>
+      new Promise((resolve, reject) => {
         const unlayer = emailEditorRef.current?.editor;
 
         if (!unlayer) {
@@ -614,14 +614,13 @@ function useLegacyUnlayerController({
           resolve(payload);
           onExport?.(payload);
         }, exportOptions);
-      });
-    },
+      }),
     [onExport, studioConfig.export],
   );
 
   const exportPdf = useCallback(
-    (options?: PdfExportOptions): Promise<UnlayerPdfExportResult> => {
-      return new Promise((resolve, reject) => {
+    (options?: PdfExportOptions): Promise<UnlayerPdfExportResult> =>
+      new Promise((resolve, reject) => {
         const unlayer = emailEditorRef.current?.editor;
 
         if (!unlayer) {
@@ -640,26 +639,27 @@ function useLegacyUnlayerController({
           },
           exportOptions,
         );
-      });
-    },
+      }),
     [],
   );
 
-  const exportDesign = useCallback((): Promise<UnlayerDesignJSON> => {
-    return new Promise((resolve, reject) => {
-      const unlayer = emailEditorRef.current?.editor;
+  const exportDesign = useCallback(
+    (): Promise<UnlayerDesignJSON> =>
+      new Promise((resolve, reject) => {
+        const unlayer = emailEditorRef.current?.editor;
 
-      if (!unlayer) {
-        reject(new Error("Editor not ready"));
+        if (!unlayer) {
+          reject(new Error("Editor not ready"));
 
-        return;
-      }
+          return;
+        }
 
-      unlayer.saveDesign((design: UnlayerDesignJSON) => {
-        resolve(design);
-      });
-    });
-  }, []);
+        unlayer.saveDesign((design: UnlayerDesignJSON) => {
+          resolve(design);
+        });
+      }),
+    [],
+  );
 
   const loadDesign = useCallback((design: UnlayerDesignJSON) => {
     const unlayer = emailEditorRef.current?.editor;

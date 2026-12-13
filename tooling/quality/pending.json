@@ -610,11 +610,6 @@
     "count": 2
   },
   {
-    "rule": "eslint/arrow-body-style",
-    "task": "RS-javascript",
-    "count": 60
-  },
-  {
     "rule": "eslint/curly",
     "workspace": "packages/auth",
     "task": "RS-packages-auth",

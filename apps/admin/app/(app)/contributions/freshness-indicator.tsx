@@ -15,13 +15,14 @@ export function useContributionFreshness() {
   const [showFreshness, setShowFreshness] = useState(false);
   const freshnessTimerRef = useRef<number | null>(null);
 
-  useEffect(() => {
-    return () => {
+  useEffect(
+    () => () => {
       if (freshnessTimerRef.current !== null) {
         window.clearTimeout(freshnessTimerRef.current);
       }
-    };
-  }, []);
+    },
+    [],
+  );
 
   const markFreshness = useCallback(() => {
     setShowFreshness(true);

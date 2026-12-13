@@ -152,9 +152,10 @@ export const ReactEmailEditor = forwardRef<
     [],
   );
 
-  const exportDesign = useCallback(async () => {
-    return asRecord(editorRef.current?.getJSON());
-  }, []);
+  const exportDesign = useCallback(
+    async () => asRecord(editorRef.current?.getJSON()),
+    [],
+  );
 
   const exportEmail = useCallback(
     async (
@@ -221,13 +222,15 @@ export const ReactEmailEditor = forwardRef<
     editorRef.current?.editor?.commands.focus();
   }, []);
 
-  const canUndo = useCallback(() => {
-    return editorRef.current?.editor?.can().undo() ?? false;
-  }, []);
+  const canUndo = useCallback(
+    () => editorRef.current?.editor?.can().undo() ?? false,
+    [],
+  );
 
-  const canRedo = useCallback(() => {
-    return editorRef.current?.editor?.can().redo() ?? false;
-  }, []);
+  const canRedo = useCallback(
+    () => editorRef.current?.editor?.can().redo() ?? false,
+    [],
+  );
 
   const insertMergeTag = useCallback((key: string) => {
     editorRef.current?.editor

@@ -30,9 +30,10 @@ export function useSupportInboxStats(
   const inboxId = options.inboxId ?? null;
   const now = useSupportNow();
 
-  const data = React.useMemo<SupportInboxStats>(() => {
-    return computeInboxStats(query.data ?? [], now, inboxId);
-  }, [inboxId, now, query.data]);
+  const data = React.useMemo<SupportInboxStats>(
+    () => computeInboxStats(query.data ?? [], now, inboxId),
+    [inboxId, now, query.data],
+  );
 
   return {
     data,

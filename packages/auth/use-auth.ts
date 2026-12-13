@@ -15,9 +15,7 @@ export function useAuth() {
     loading: true,
   });
 
-  useEffect(() => {
-    return subscribeToClientAuthState(setState);
-  }, []);
+  useEffect(() => subscribeToClientAuthState(setState), []);
 
   const signOut = useCallback(async () => {
     await signOutClientSession();

@@ -163,20 +163,18 @@ export function SocialIcon({
 const previewOption: Extract<
   React.ComponentProps<typeof ToggleGroupItem>["render"],
   (...args: never[]) => unknown
-> = (props, state) => {
-  return (
-    <button
-      {...props}
-      type="button"
-      className={cn(
-        "press-feedback relative z-10 rounded-md px-2.5 py-2 outline-none focus-visible:ring-2 focus-visible:ring-ring",
-        state.pressed
-          ? "text-foreground"
-          : "text-muted-foreground hover:text-muted-foreground",
-      )}
-    />
-  );
-};
+> = (props, state) => (
+  <button
+    {...props}
+    type="button"
+    className={cn(
+      "press-feedback relative z-10 rounded-md px-2.5 py-2 outline-none focus-visible:ring-2 focus-visible:ring-ring",
+      state.pressed
+        ? "text-foreground"
+        : "text-muted-foreground hover:text-muted-foreground",
+    )}
+  />
+);
 
 export function PreviewToggle({
   value,

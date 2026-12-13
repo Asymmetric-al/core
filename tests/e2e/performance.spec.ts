@@ -10,62 +10,63 @@ const TTFB_THRESHOLD_MS = 1000;
 const FCP_THRESHOLD_MS = 1800;
 
 async function measureWebVitals(page: Page) {
-  return page.evaluate(() => {
-    return new Promise<{
-      lcp: number | null;
-      fcp: number | null;
-      ttfb: number | null;
-      cls: number | null;
-    }>((resolve) => {
-      let lcp: number | null = null;
-      let fcp: number | null = null;
-      let ttfb: number | null = null;
-      let cls: number | null = 0;
+  return page.evaluate(
+    () =>
+      new Promise<{
+        lcp: number | null;
+        fcp: number | null;
+        ttfb: number | null;
+        cls: number | null;
+      }>((resolve) => {
+        let lcp: number | null = null;
+        let fcp: number | null = null;
+        let ttfb: number | null = null;
+        let cls: number | null = 0;
 
-      const navEntry = performance.getEntriesByType(
-        "navigation",
-      )[0] as PerformanceNavigationTiming;
+        const navEntry = performance.getEntriesByType(
+          "navigation",
+        )[0] as PerformanceNavigationTiming;
 
-      if (navEntry) {
-        ttfb = navEntry.responseStart - navEntry.requestStart;
-      }
-
-      const paintEntries = performance.getEntriesByType("paint");
-
-      for (const entry of paintEntries) {
-        if (entry.name === "first-contentful-paint") {
-          fcp = entry.startTime;
+        if (navEntry) {
+          ttfb = navEntry.responseStart - navEntry.requestStart;
         }
-      }
 
-      new PerformanceObserver((list) => {
-        const entries = list.getEntries();
+        const paintEntries = performance.getEntriesByType("paint");
 
-        for (const entry of entries) {
-          if (entry.entryType === "largest-contentful-paint") {
-            lcp = entry.startTime;
+        for (const entry of paintEntries) {
+          if (entry.name === "first-contentful-paint") {
+            fcp = entry.startTime;
           }
         }
-      }).observe({ type: "largest-contentful-paint", buffered: true });
 
-      new PerformanceObserver((list) => {
-        for (const entry of list.getEntries()) {
-          const layoutShift = entry as PerformanceEntry & {
-            hadRecentInput: boolean;
-            value: number;
-          };
+        new PerformanceObserver((list) => {
+          const entries = list.getEntries();
 
-          if (!layoutShift.hadRecentInput) {
-            cls = (cls || 0) + layoutShift.value;
+          for (const entry of entries) {
+            if (entry.entryType === "largest-contentful-paint") {
+              lcp = entry.startTime;
+            }
           }
-        }
-      }).observe({ type: "layout-shift", buffered: true });
+        }).observe({ type: "largest-contentful-paint", buffered: true });
 
-      setTimeout(() => {
-        resolve({ lcp, fcp, ttfb, cls });
-      }, 3000);
-    });
-  });
+        new PerformanceObserver((list) => {
+          for (const entry of list.getEntries()) {
+            const layoutShift = entry as PerformanceEntry & {
+              hadRecentInput: boolean;
+              value: number;
+            };
+
+            if (!layoutShift.hadRecentInput) {
+              cls = (cls || 0) + layoutShift.value;
+            }
+          }
+        }).observe({ type: "layout-shift", buffered: true });
+
+        setTimeout(() => {
+          resolve({ lcp, fcp, ttfb, cls });
+        }, 3000);
+      }),
+  );
 }
 
 test.describe("@perf Performance Budgets", () => {

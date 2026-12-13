@@ -238,9 +238,10 @@ export function useDataTableWithLiveQuery<
   // and the adapter exports a no-op outside development builds.
   useTanStackTableDevtools(table, { enabled: Boolean(devtoolsKey) });
 
-  const selectedRows = React.useMemo(() => {
-    return table.getFilteredSelectedRowModel().rows.map((row) => row.original);
-  }, [table]);
+  const selectedRows = React.useMemo(
+    () => table.getFilteredSelectedRowModel().rows.map((row) => row.original),
+    [table],
+  );
 
   const clearSelection = React.useCallback(() => {
     setRowSelection({});

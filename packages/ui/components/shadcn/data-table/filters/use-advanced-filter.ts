@@ -126,19 +126,22 @@ export function useAdvancedFilter({
     [commit],
   );
 
-  const toColumnFilters = useCallback((): ColumnFiltersState => {
-    return filterState.conditions.map((condition: FilterCondition) => ({
-      id: condition.field,
-      value: {
-        operator: condition.operator,
-        value: condition.value,
-      },
-    }));
-  }, [filterState]);
+  const toColumnFilters = useCallback(
+    (): ColumnFiltersState =>
+      filterState.conditions.map((condition: FilterCondition) => ({
+        id: condition.field,
+        value: {
+          operator: condition.operator,
+          value: condition.value,
+        },
+      })),
+    [filterState],
+  );
 
-  const toUrlParam = useCallback((): string => {
-    return serializeFilter(filterState);
-  }, [filterState]);
+  const toUrlParam = useCallback(
+    (): string => serializeFilter(filterState),
+    [filterState],
+  );
 
   const fromUrlParam = useCallback(
     (param: string) => {

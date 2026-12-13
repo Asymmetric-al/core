@@ -183,36 +183,38 @@ export function MCProvider({
     dispatch({ type: "setLoadingComplete" });
   }, []);
 
-  useEffect(() => {
-    return subscribeToClientAuthState(
-      ({ user: sessionUser }) => {
-        if (!sessionUser) {
-          applySignedOutState(hadBrowserSessionRef.current);
+  useEffect(
+    () =>
+      subscribeToClientAuthState(
+        ({ user: sessionUser }) => {
+          if (!sessionUser) {
+            applySignedOutState(hadBrowserSessionRef.current);
 
-          return;
-        }
+            return;
+          }
 
-        hadBrowserSessionRef.current = true;
+          hadBrowserSessionRef.current = true;
 
-        // Another person's session in this document: never show the first
-        // person as signed in. The document's scope retires and the page
-        // reloads once, where the proxy decides (plan 5.2; AL-2675, JB1).
-        const bootstrapUser = currentUserRef.current;
+          // Another person's session in this document: never show the first
+          // person as signed in. The document's scope retires and the page
+          // reloads once, where the proxy decides (plan 5.2; AL-2675, JB1).
+          const bootstrapUser = currentUserRef.current;
 
-        if (bootstrapUser && bootstrapUser.id !== sessionUser.id) {
-          applySignedOutState(true);
-          retireDocumentScope();
+          if (bootstrapUser && bootstrapUser.id !== sessionUser.id) {
+            applySignedOutState(true);
+            retireDocumentScope();
 
-          return;
-        }
+            return;
+          }
 
-        if (!currentUserRef.current) {
-          markLoadingComplete();
-        }
-      },
-      { includeProfile: false },
-    );
-  }, [applySignedOutState, markLoadingComplete]);
+          if (!currentUserRef.current) {
+            markLoadingComplete();
+          }
+        },
+        { includeProfile: false },
+      ),
+    [applySignedOutState, markLoadingComplete],
+  );
 
   const signOut = useCallback(async () => {
     await signOutClientSession();

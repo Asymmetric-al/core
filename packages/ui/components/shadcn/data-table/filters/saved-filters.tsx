@@ -526,9 +526,10 @@ export function useSavedFilters({
     [onApply],
   );
 
-  const defaultFilter = useMemo(() => {
-    return savedFilters.find((f) => f.isDefault)?.filter ?? null;
-  }, [savedFilters]);
+  const defaultFilter = useMemo(
+    () => savedFilters.find((f) => f.isDefault)?.filter ?? null,
+    [savedFilters],
+  );
 
   return {
     savedFilters,

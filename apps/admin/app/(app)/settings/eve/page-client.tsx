@@ -490,9 +490,10 @@ function collectGovernedFailures(
         : [],
     ),
   ]
-    .sort((first, second) => {
-      return Date.parse(second.timestamp) - Date.parse(first.timestamp);
-    })
+    .sort(
+      (first, second) =>
+        Date.parse(second.timestamp) - Date.parse(first.timestamp),
+    )
     .slice(0, 10);
 }
 

@@ -903,12 +903,13 @@ function InviteMemberDialog({
     }
   }, [onOpenChange, pathname, resetForm]);
 
-  useEffect(() => {
-    return () => {
+  useEffect(
+    () => () => {
       requestIdRef.current += 1;
       setCreated(null);
-    };
-  }, []);
+    },
+    [],
+  );
 
   const handleOpenChange = (next: boolean) => {
     if (!next) {

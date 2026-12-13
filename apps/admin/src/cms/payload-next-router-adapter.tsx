@@ -182,52 +182,48 @@ const NextLinkAdapter: React.FC<LinkAdapterProps> = ({
   replace,
   scroll,
   ...rest
-}) => {
-  return (
-    <TenantLink
-      href={stripStudioBasePath(href)}
-      prefetch={prefetch}
-      ref={ref}
-      replace={replace}
-      scroll={scroll}
-      onClick={(event) => {
-        onClick?.(event);
+}) => (
+  <TenantLink
+    href={stripStudioBasePath(href)}
+    prefetch={prefetch}
+    ref={ref}
+    replace={replace}
+    scroll={scroll}
+    onClick={(event) => {
+      onClick?.(event);
 
-        if (event.defaultPrevented || !isPlainClick(event)) {
-          return;
-        }
+      if (event.defaultPrevented || !isPlainClick(event)) {
+        return;
+      }
 
-        const url = new URL(event.currentTarget.href);
+      const url = new URL(event.currentTarget.href);
 
-        if (url.origin !== window.location.origin) {
-          return;
-        }
+      if (url.origin !== window.location.origin) {
+        return;
+      }
 
-        if (isWebStudioPageAddress(url.href, window.location.href)) {
-          return;
-        }
+      if (isWebStudioPageAddress(url.href, window.location.href)) {
+        return;
+      }
 
-        event.preventDefault();
-        loadDocument(`${url.pathname}${url.search}${url.hash}`, {
-          replace: replace === true,
-        });
-      }}
-      {...rest}
-    >
-      {children}
-    </TenantLink>
-  );
-};
+      event.preventDefault();
+      loadDocument(`${url.pathname}${url.search}${url.hash}`, {
+        replace: replace === true,
+      });
+    }}
+    {...rest}
+  >
+    {children}
+  </TenantLink>
+);
 
 export const NextRouterAdapter: React.FC<{ children: React.ReactNode }> = ({
   children,
-}) => {
-  return (
-    <React.Suspense fallback={<StudioFlowLoading />}>
-      <NextRouterAdapterProvider>{children}</NextRouterAdapterProvider>
-    </React.Suspense>
-  );
-};
+}) => (
+  <React.Suspense fallback={<StudioFlowLoading />}>
+    <NextRouterAdapterProvider>{children}</NextRouterAdapterProvider>
+  </React.Suspense>
+);
 
 function NextRouterAdapterProvider({
   children,

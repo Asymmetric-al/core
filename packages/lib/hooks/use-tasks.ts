@@ -252,76 +252,78 @@ export function useTasks(options: UseTasksOptions = {}): UseTasksReturn {
 
   useAskAgainWhile(notSetUp && askAgain, readTasks);
 
-  const filteredTasks = useMemo(() => {
-    return tasks.filter((task) => {
-      if (
-        filters.status &&
-        filters.status !== "all" &&
-        task.status !== filters.status
-      ) {
-        return false;
-      }
-
-      if (
-        filters.priority &&
-        filters.priority !== "all" &&
-        task.priority !== filters.priority
-      ) {
-        return false;
-      }
-
-      if (
-        filters.task_type &&
-        filters.task_type !== "all" &&
-        task.task_type !== filters.task_type
-      ) {
-        return false;
-      }
-
-      if (filters.donor_id && task.donor_id !== filters.donor_id) {
-        return false;
-      }
-
-      if (filters.search) {
-        const searchLower = filters.search.toLowerCase();
-        const matchesTitle = task.title.toLowerCase().includes(searchLower);
-
-        const matchesDescription = task.description
-          ?.toLowerCase()
-          .includes(searchLower);
-
-        const matchesDonor = task.donor?.name
-          .toLowerCase()
-          .includes(searchLower);
-
-        if (!matchesTitle && !matchesDescription && !matchesDonor) {
+  const filteredTasks = useMemo(
+    () =>
+      tasks.filter((task) => {
+        if (
+          filters.status &&
+          filters.status !== "all" &&
+          task.status !== filters.status
+        ) {
           return false;
         }
-      }
 
-      if (filters.due_date_range) {
-        if (task.due_date) {
-          const dueDate = new Date(task.due_date);
+        if (
+          filters.priority &&
+          filters.priority !== "all" &&
+          task.priority !== filters.priority
+        ) {
+          return false;
+        }
 
-          if (
-            filters.due_date_range.start &&
-            dueDate < filters.due_date_range.start
-          ) {
-            return false;
-          }
+        if (
+          filters.task_type &&
+          filters.task_type !== "all" &&
+          task.task_type !== filters.task_type
+        ) {
+          return false;
+        }
 
-          if (
-            filters.due_date_range.end &&
-            dueDate > filters.due_date_range.end
-          ) {
+        if (filters.donor_id && task.donor_id !== filters.donor_id) {
+          return false;
+        }
+
+        if (filters.search) {
+          const searchLower = filters.search.toLowerCase();
+          const matchesTitle = task.title.toLowerCase().includes(searchLower);
+
+          const matchesDescription = task.description
+            ?.toLowerCase()
+            .includes(searchLower);
+
+          const matchesDonor = task.donor?.name
+            .toLowerCase()
+            .includes(searchLower);
+
+          if (!matchesTitle && !matchesDescription && !matchesDonor) {
             return false;
           }
         }
-      }
 
-      return true;
-    });
-  }, [tasks, filters]);
+        if (filters.due_date_range) {
+          if (task.due_date) {
+            const dueDate = new Date(task.due_date);
+
+            if (
+              filters.due_date_range.start &&
+              dueDate < filters.due_date_range.start
+            ) {
+              return false;
+            }
+
+            if (
+              filters.due_date_range.end &&
+              dueDate > filters.due_date_range.end
+            ) {
+              return false;
+            }
+          }
+        }
+
+        return true;
+      }),
+    [tasks, filters],
+  );
 
   const currentDay = useCalendarNow("day");
   const [calendar, setCalendar] = useState(() => ({ tasks, now: new Date() }));

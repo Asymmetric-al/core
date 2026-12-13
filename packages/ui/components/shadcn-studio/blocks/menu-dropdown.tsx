@@ -84,31 +84,27 @@ function CollapsibleMenuSection({ navItem }: { navItem: NavigationSection }) {
   );
 }
 
-const MenuDropdown = ({ trigger, navigationData, align = "start" }: Props) => {
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger render={trigger} />
-      <DropdownMenuContent className="w-56" align={align}>
-        {navigationData.map((navItem) => {
-          if (navItem.href) {
-            return (
-              <DropdownMenuItem
-                key={navItem.title}
-                render={<a href={navItem.href} aria-label={navItem.title} />}
-              >
-                {navItem.icon}
-                {navItem.title}
-              </DropdownMenuItem>
-            );
-          }
-
+const MenuDropdown = ({ trigger, navigationData, align = "start" }: Props) => (
+  <DropdownMenu>
+    <DropdownMenuTrigger render={trigger} />
+    <DropdownMenuContent className="w-56" align={align}>
+      {navigationData.map((navItem) => {
+        if (navItem.href) {
           return (
-            <CollapsibleMenuSection key={navItem.title} navItem={navItem} />
+            <DropdownMenuItem
+              key={navItem.title}
+              render={<a href={navItem.href} aria-label={navItem.title} />}
+            >
+              {navItem.icon}
+              {navItem.title}
+            </DropdownMenuItem>
           );
-        })}
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
-};
+        }
+
+        return <CollapsibleMenuSection key={navItem.title} navItem={navItem} />;
+      })}
+    </DropdownMenuContent>
+  </DropdownMenu>
+);
 
 export default MenuDropdown;

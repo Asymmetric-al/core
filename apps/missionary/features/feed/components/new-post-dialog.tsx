@@ -38,11 +38,12 @@ export function NewPostDialog({ open, onOpenChange }: NewPostDialogProps) {
     previewUrlsRef.current.clear();
   }, []);
 
-  useEffect(() => {
-    return () => {
+  useEffect(
+    () => () => {
       revokeAllPreviewUrls();
-    };
-  }, [revokeAllPreviewUrls]);
+    },
+    [revokeAllPreviewUrls],
+  );
 
   const createPost = useMutation({
     mutationFn: async (data: { content: string; media: MediaItem[] }) => {

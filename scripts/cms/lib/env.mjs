@@ -220,9 +220,9 @@ export function writeLocalEnv({
     }
   }
 
-  const finalLines = lines.filter((line, index) => {
-    return index < lines.length - 1 || line !== "";
-  });
+  const finalLines = lines.filter(
+    (line, index) => index < lines.length - 1 || line !== "",
+  );
 
   fs.writeFileSync(filePath, `${finalLines.join("\n")}\n`);
 
