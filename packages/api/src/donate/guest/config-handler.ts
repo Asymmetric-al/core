@@ -64,6 +64,7 @@ const configRowSchema = z.object({
   way_back_host: z.string().min(1).max(300).nullable(),
   recipient_name: z.string().nullish(),
   verified_held_key: z.string().optional(),
+  needs_legal_name: z.boolean().optional(),
 });
 
 const rowsSchema = z.tuple([configRowSchema]);
@@ -94,6 +95,7 @@ export type GivingConfig = {
   connectedAccountId: string;
   wayBackHost: string | null;
   recipientName: string | null;
+  needsLegalName?: boolean;
 };
 
 const configOf = (publishableKey: string, row: ConfigRow): GivingConfig => ({
@@ -243,6 +245,9 @@ export function createGivingConfigHandler(deps: GivingConfigDeps) {
                 verifiedHeldKey: row.data.verified_held_key,
                 actorUserId: actor.user_id,
               }
+            : {}),
+          ...(row.data.needs_legal_name !== undefined
+            ? { needsLegalName: row.data.needs_legal_name }
             : {}),
         })
       : unavailable();

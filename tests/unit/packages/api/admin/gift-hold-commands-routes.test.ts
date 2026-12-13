@@ -1,0 +1,464 @@
+import { NextRequest } from "next/server";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const TENANT = "00000000-0000-4000-8000-0000000000a1";
+const OTHER_TENANT = "00000000-0000-4000-8000-0000000000b2";
+const HOLD = "00000000-0000-4000-8000-00000000c001";
+const GIFT = "00000000-0000-4000-8000-00000000c002";
+const RAW_DATABASE_TEXT =
+  'tenant_guard: relation "public.staged_gift_holds" leaked internals';
+
+const h = vi.hoisted(() => ({
+  auth: vi.fn(),
+  session: vi.fn(),
+  serviceKeyUsed: vi.fn(),
+  captureError: vi.fn(),
+}));
+
+vi.mock("@asym/auth/staff-session", () => ({
+  readStaffSession: async () => ({
+    state: "active",
+    userId: "00000000-0000-4000-9000-000000000001",
+    sessionId: "session",
+    proof: "password",
+  }),
+}));
+
+vi.mock("@asym/auth/context", async (importOriginal) => ({
+  ...(await importOriginal<typeof AuthModule>()),
+  getAuthContext: h.auth,
+}));
+
+vi.mock("@asym/database/supabase/admin", () => ({
+  getAdminClient: () => ({
+    client: new Proxy(
+      {},
+      {
+        get: (_target, key) => {
+          h.serviceKeyUsed(String(key));
+          throw new Error(`service-key client used: ${String(key)}`);
+        },
+      },
+    ),
+    error: null,
+  }),
+}));
+
+vi.mock("@asym/lib/audit/logger", () => ({
+  createAuditLogger: vi.fn(() => ({ log: vi.fn() })),
+}));
+
+vi.mock("@asym/lib/monitoring/sentry", () => ({
+  captureError: h.captureError,
+}));
+
+vi.mock(
+  "../../../../../packages/api/src/shared/request-session-client",
+  async (original) => ({
+    ...(await original<typeof RequestSessionClientModule>()),
+    createRequestSessionClient: h.session,
+  }),
+);
+
+import {
+  giftHoldResolutionAnswerSchema,
+  largeGiftThresholdAnswerSchema,
+} from "../../../../../packages/api/src/admin/contribution-operations/answers";
+import {
+  largeGiftThresholdPATCH,
+  resolveHoldPOST,
+} from "../../../../../packages/api/src/admin/contributions/posting-commands";
+
+import type * as RequestSessionClientModule from "../../../../../packages/api/src/shared/request-session-client";
+import type * as AuthModule from "../../../../../packages/auth/context";
+import type { AuthContext } from "../../../../../packages/auth/context";
+
+function makeAuth(
+  staffRole: "finance" | "development",
+  isTenantAdmin = false,
+): AuthContext {
+  return {
+    userId: "00000000-0000-4000-9000-000000000001",
+    email: "staff@example.org",
+    tenantId: TENANT,
+    role: isTenantAdmin ? "admin" : "staff",
+    memberships: [
+      {
+        tenantId: TENANT,
+        role: "staff",
+        staffRole,
+        isActive: true,
+        isTenantAdmin,
+      },
+    ],
+    assignment: {
+      assignmentId: "00000000-0000-4000-8000-00000000a0a1",
+      userId: "00000000-0000-4000-9000-000000000001",
+      tenantId: TENANT,
+      revision: "1",
+      membershipRole: "staff",
+      staffRole,
+      isTenantAdmin,
+    },
+    assignmentDenial: null,
+    profileId: "00000000-0000-4000-8000-000000000001",
+    isAuthenticated: true,
+  };
+}
+
+function makeReq(method: "POST" | "PATCH", path: string, body: unknown) {
+  return new NextRequest(`https://admin.example.test${path}`, {
+    method,
+    headers: {
+      "content-type": "application/json",
+      authorization: "Bearer caller-token",
+      "x-asym-tenant": OTHER_TENANT,
+    },
+    body: JSON.stringify(body),
+  });
+}
+
+const resolveHold = (body: unknown) =>
+  resolveHoldPOST(
+    makeReq("POST", "/api/admin/contributions/resolve-hold", body),
+  );
+
+const setThreshold = (body: unknown) =>
+  largeGiftThresholdPATCH(
+    makeReq("PATCH", "/api/admin/contributions/large-gift-threshold", body),
+  );
+
+const RESOLVED = {
+  tenant_id: TENANT,
+  hold_id: HOLD,
+  staged_gift_id: GIFT,
+  hold_reason: "large_gift",
+  recheck: { rechecked: false },
+  open_holds: 0,
+};
+
+async function bodyOf(response: Response) {
+  return (await response.json()) as Record<string, unknown>;
+}
+
+describe("AL-2681: caller-token gift hold and large-gift threshold commands", () => {
+  const rpc = vi.fn();
+
+  beforeEach(() => {
+    vi.stubGlobal("fetch", () => {
+      throw new Error("Unexpected external fetch in route unit test");
+    });
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    rpc.mockReset();
+    h.auth.mockReset();
+    h.session.mockReset();
+    h.serviceKeyUsed.mockReset();
+    h.captureError.mockReset();
+    h.session.mockReturnValue({ rpc });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  describe("POST /api/admin/contributions/resolve-hold", () => {
+    it("resolves the hold on the caller's token under auth.tenantId, never the tenant header, with the trimmed reason, and answers the open hold count", async () => {
+      h.auth.mockResolvedValue(makeAuth("finance"));
+      rpc.mockResolvedValueOnce({ data: RESOLVED, error: null });
+
+      const res = await resolveHold({
+        holdId: HOLD,
+        reason: "  Confirmed the large gift with the donor  ",
+      });
+
+      expect(res.status).toBe(200);
+      expect(rpc).toHaveBeenCalledTimes(1);
+      expect(rpc).toHaveBeenCalledWith("resolve_gift_hold", {
+        p_tenant_id: TENANT,
+        p_hold_id: HOLD,
+        p_reason: "Confirmed the large gift with the donor",
+      });
+      const answer = giftHoldResolutionAnswerSchema.parse(await bodyOf(res));
+      expect(answer.result).toEqual({
+        holdId: HOLD,
+        stagedGiftId: GIFT,
+        holdReason: "large_gift",
+        openHolds: 0,
+      });
+      expect(h.serviceKeyUsed).not.toHaveBeenCalled();
+    });
+
+    it("refuses an assignment without contributions.apply_corrections before reaching the database", async () => {
+      h.auth.mockResolvedValue(makeAuth("development"));
+      const res = await resolveHold({
+        holdId: HOLD,
+        reason: "Confirmed the large gift",
+      });
+      expect(res.status).toBe(403);
+      expect(rpc).not.toHaveBeenCalled();
+      expect(h.serviceKeyUsed).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["a hold id that is not a UUID", { holdId: "hold-1", reason: "Valid" }],
+      ["a missing hold id", { reason: "Valid reason" }],
+      [
+        "a reason under 3 characters after trimming",
+        { holdId: HOLD, reason: "  ab  " },
+      ],
+      [
+        "a reason over 500 characters",
+        { holdId: HOLD, reason: "x".repeat(501) },
+      ],
+      ["a missing reason", { holdId: HOLD }],
+      ["a reason that is not text", { holdId: HOLD, reason: 42 }],
+    ])("answers 400 for %s without calling the database", async (_, body) => {
+      h.auth.mockResolvedValue(makeAuth("finance"));
+      const res = await resolveHold(body);
+      expect(res.status).toBe(400);
+      expect(typeof (await bodyOf(res)).error).toBe("string");
+      expect(rpc).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      [
+        "a hold outside the entered organization (42501 not_found)",
+        { code: "42501", message: "not_found" },
+        404,
+        "This hold was not found in your organization.",
+      ],
+      [
+        "a hold that is already resolved (55000)",
+        { code: "55000", message: "gift_hold_already_resolved" },
+        409,
+        "This hold is already resolved. Reload the gift to see its current holds.",
+      ],
+      [
+        "a caller whose authority lapsed (42501)",
+        {
+          code: "42501",
+          message:
+            "tenant_guard: the caller no longer holds the authority this command requires",
+        },
+        403,
+        "Resolving a gift hold needs a finance assignment that can apply corrections.",
+      ],
+      [
+        "a reason the database refuses (22023)",
+        { code: "22023", message: "gift_hold_reason_invalid" },
+        400,
+        "A reason of 3 to 500 characters is required.",
+      ],
+      [
+        "a concurrent write (40001)",
+        { code: "40001", message: "could not serialize access" },
+        409,
+        "The gift changed while the hold was being resolved. Reload the gift and try again.",
+      ],
+    ])(
+      "maps %s to a fixed message without the database's words",
+      async (_, error, status, message) => {
+        h.auth.mockResolvedValue(makeAuth("finance"));
+        rpc.mockResolvedValueOnce({ data: null, error });
+        const res = await resolveHold({
+          holdId: HOLD,
+          reason: "Confirmed the large gift",
+        });
+        expect(res.status).toBe(status);
+        const body = await bodyOf(res);
+        expect(body.error).toBe(message);
+        expect(JSON.stringify(body)).not.toContain(error.message);
+        expect(JSON.stringify(body)).not.toContain("tenant_guard");
+      },
+    );
+
+    it("answers 401 SESSION_EXPIRED when the staff session lapsed in the database", async () => {
+      h.auth.mockResolvedValue(makeAuth("finance"));
+      rpc.mockResolvedValueOnce({
+        data: null,
+        error: {
+          code: "42501",
+          message: "Staff verification required.",
+          hint: "SESSION_EXPIRED",
+        },
+      });
+      const res = await resolveHold({
+        holdId: HOLD,
+        reason: "Confirmed the large gift",
+      });
+      expect(res.status).toBe(401);
+      expect(await bodyOf(res)).toMatchObject({ code: "SESSION_EXPIRED" });
+    });
+
+    it("answers a non-leaking 500 and reports a sanitized failure for an unexpected database error", async () => {
+      h.auth.mockResolvedValue(makeAuth("finance"));
+      rpc.mockResolvedValueOnce({
+        data: null,
+        error: { code: "XX000", message: RAW_DATABASE_TEXT },
+      });
+      const res = await resolveHold({
+        holdId: HOLD,
+        reason: "Confirmed the large gift",
+      });
+      expect(res.status).toBe(500);
+      const body = await bodyOf(res);
+      expect(body.error).toBe("Failed to resolve gift hold.");
+      expect(typeof body.requestId).toBe("string");
+      expect(JSON.stringify(body)).not.toContain(RAW_DATABASE_TEXT);
+      expect(h.captureError).toHaveBeenCalledTimes(1);
+      expect(JSON.stringify(h.captureError.mock.calls)).not.toContain(
+        RAW_DATABASE_TEXT,
+      );
+    });
+
+    it("answers a non-leaking 500 when the database call throws", async () => {
+      h.auth.mockResolvedValue(makeAuth("finance"));
+      rpc.mockRejectedValueOnce(new Error(RAW_DATABASE_TEXT));
+      const res = await resolveHold({
+        holdId: HOLD,
+        reason: "Confirmed the large gift",
+      });
+      expect(res.status).toBe(500);
+      expect(JSON.stringify(await bodyOf(res))).not.toContain(
+        RAW_DATABASE_TEXT,
+      );
+    });
+
+    it("answers 500 rather than a success when the database's answer has an unexpected shape", async () => {
+      h.auth.mockResolvedValue(makeAuth("finance"));
+      rpc.mockResolvedValueOnce({ data: { hold_id: HOLD }, error: null });
+      const res = await resolveHold({
+        holdId: HOLD,
+        reason: "Confirmed the large gift",
+      });
+      expect(res.status).toBe(500);
+      expect((await bodyOf(res)).error).toBe("Failed to resolve gift hold.");
+    });
+  });
+
+  describe("PATCH /api/admin/contributions/large-gift-threshold", () => {
+    it.each([
+      [250_000, 250_000],
+      [null, null],
+    ])(
+      "sets the threshold to %s on the caller's token under auth.tenantId",
+      async (thresholdCents, answered) => {
+        h.auth.mockResolvedValue(makeAuth("finance", true));
+        rpc.mockResolvedValueOnce({
+          data: { tenant_id: TENANT, large_gift_threshold_cents: answered },
+          error: null,
+        });
+        const res = await setThreshold({
+          thresholdCents,
+          reason: " Board set a new review level ",
+        });
+        expect(res.status).toBe(200);
+        expect(rpc).toHaveBeenCalledWith("set_large_gift_threshold", {
+          p_tenant_id: TENANT,
+          p_threshold_cents: thresholdCents,
+          p_reason: "Board set a new review level",
+        });
+        const answer = largeGiftThresholdAnswerSchema.parse(await bodyOf(res));
+        expect(answer.result).toEqual({ largeGiftThresholdCents: answered });
+        expect(h.serviceKeyUsed).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each([
+      ["finance staff without contributions.manage_settings", "finance"],
+      ["development staff", "development"],
+    ] as const)(
+      "refuses %s before reaching the database",
+      async (_, staffRole) => {
+        h.auth.mockResolvedValue(makeAuth(staffRole, false));
+        const res = await setThreshold({
+          thresholdCents: 100_000,
+          reason: "Board set a new review level",
+        });
+        expect(res.status).toBe(403);
+        expect(rpc).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each([
+      ["zero", { thresholdCents: 0, reason: "Valid reason" }],
+      ["a negative amount", { thresholdCents: -100, reason: "Valid reason" }],
+      [
+        "a fraction of a cent",
+        { thresholdCents: 10.5, reason: "Valid reason" },
+      ],
+      ["text", { thresholdCents: "1000", reason: "Valid reason" }],
+      [
+        "an amount beyond a safe integer",
+        { thresholdCents: Number.MAX_SAFE_INTEGER + 2, reason: "Valid reason" },
+      ],
+      ["a missing threshold", { reason: "Valid reason" }],
+      ["a short reason", { thresholdCents: 1000, reason: "no" }],
+      ["a missing reason", { thresholdCents: 1000 }],
+    ])("answers 400 for %s without calling the database", async (_, body) => {
+      h.auth.mockResolvedValue(makeAuth("finance", true));
+      const res = await setThreshold(body);
+      expect(res.status).toBe(400);
+      expect(rpc).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      [
+        { code: "22023", message: "large_gift_threshold_invalid" },
+        400,
+        "The large-gift threshold must be a positive number of cents, or none.",
+      ],
+      [
+        { code: "22023", message: "large_gift_threshold_reason_invalid" },
+        400,
+        "A reason of 3 to 500 characters is required.",
+      ],
+      [
+        {
+          code: "42501",
+          message:
+            "tenant_guard: the caller no longer holds the authority this command requires",
+        },
+        403,
+        "Changing the large-gift threshold needs an assignment that can manage contribution settings.",
+      ],
+      [
+        { code: "40001", message: "could not serialize access" },
+        409,
+        "The setting changed at the same time. Reload and try again.",
+      ],
+    ])(
+      "maps database refusal %o to a fixed message",
+      async (error, status, message) => {
+        h.auth.mockResolvedValue(makeAuth("finance", true));
+        rpc.mockResolvedValueOnce({ data: null, error });
+        const res = await setThreshold({
+          thresholdCents: 100_000,
+          reason: "Board set a new review level",
+        });
+        expect(res.status).toBe(status);
+        const body = await bodyOf(res);
+        expect(body.error).toBe(message);
+        expect(JSON.stringify(body)).not.toContain(error.message);
+      },
+    );
+
+    it("answers a non-leaking 500 for an unexpected database error", async () => {
+      h.auth.mockResolvedValue(makeAuth("finance", true));
+      rpc.mockResolvedValueOnce({
+        data: null,
+        error: { code: "XX000", message: RAW_DATABASE_TEXT },
+      });
+      const res = await setThreshold({
+        thresholdCents: 100_000,
+        reason: "Board set a new review level",
+      });
+      expect(res.status).toBe(500);
+      const body = await bodyOf(res);
+      expect(body.error).toBe("Failed to update the large-gift threshold.");
+      expect(JSON.stringify(body)).not.toContain(RAW_DATABASE_TEXT);
+      expect(h.captureError).toHaveBeenCalledTimes(1);
+    });
+  });
+});

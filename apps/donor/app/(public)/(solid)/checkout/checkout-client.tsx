@@ -102,6 +102,7 @@ type Config =
       account: string;
       wayBackHost: string | null;
       recipientName: string | null;
+      needsLegalName: boolean;
     };
 
 type ReadyConfig = Extract<Config, { state: "ready" }>;
@@ -406,6 +407,7 @@ function askGiving(
 function readyConfigOf(
   body: Record<string, unknown>,
   requestedKey: string | null,
+  surface: CheckoutSurface,
 ): ReadyConfig | null {
   const { publishableKey, connectedAccountId: account } = body;
   if (typeof publishableKey !== "string" || typeof account !== "string")
@@ -426,16 +428,19 @@ function readyConfigOf(
     account,
     wayBackHost: typeof body.wayBackHost === "string" ? body.wayBackHost : null,
     recipientName: recipientName || null,
+    needsLegalName: surface === "donor_account" && body.needsLegalName === true,
   };
 }
 
 async function readConfigAnswer(
   response: Response,
+  surface: CheckoutSurface,
   requestedKey: string | null = null,
 ): Promise<ConfigAnswer> {
   const raw: unknown = await response.json().catch(() => null);
   const body = isRecord(raw) ? raw : null;
-  const ready = response.ok && body ? readyConfigOf(body, requestedKey) : null;
+  const ready =
+    response.ok && body ? readyConfigOf(body, requestedKey, surface) : null;
   if (ready) return { kind: "ready", config: ready };
   const refused = !response.ok && response.status < 500 && body !== null;
   return {
@@ -477,6 +482,7 @@ async function refusalToGive(
   try {
     const answer = await readConfigAnswer(
       await askGiving(target, surface, sourceSiteId, heldKey),
+      surface,
     );
     if (answer.kind === "ready") return null;
     if (answer.kind === "unknown" && typeof answer.body?.error !== "string")
@@ -627,6 +633,7 @@ function GiveForm(props: {
   const [email, setEmail] = useState("");
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
+  const [nameChecked, setNameChecked] = useState(false);
   const [anonymous, setAnonymous] = useState(false);
   const [token, setToken] = useState<string | null>(null);
   const [resetSignal, setResetSignal] = useState(0);
@@ -643,6 +650,7 @@ function GiveForm(props: {
   const total =
     props.amountCents + feeCents(props.amountCents, props.coverFees);
   const signedIn = props.mode === "signed_in";
+  const needsLegalName = signedIn && props.config.needsLegalName;
   const shown = touched ? outcome : (outcome ?? props.heldOutcome);
   const { onFinal, onBusy } = props;
   const isFinal = Boolean(shown?.final);
@@ -660,7 +668,20 @@ function GiveForm(props: {
   };
 
   const contactEmail = signedIn ? (props.client.signedInEmail ?? "") : email;
-  const name = signedIn ? "" : `${firstName} ${lastName}`.trim();
+  const trimmedFirstName = firstName.trim();
+  const trimmedLastName = lastName.trim();
+  const firstNameError =
+    nameChecked && needsLegalName && trimmedFirstName === ""
+      ? "Enter your first name."
+      : null;
+  const lastNameError =
+    nameChecked && needsLegalName && trimmedLastName === ""
+      ? "Enter your last name."
+      : null;
+  const collectName = !signedIn || needsLegalName;
+  const name = collectName
+    ? `${trimmedFirstName} ${trimmedLastName}`.trim()
+    : "";
 
   const giftInputs = (): GiftKeyInputs => ({
     lines: [targetLine(props.client.link.target, props.amountCents)],
@@ -668,9 +689,13 @@ function GiveForm(props: {
     isAnonymous: anonymous,
     surface: props.client.surface,
     mode: props.mode,
-    contact: signedIn
-      ? { email: contactEmail }
-      : { email, firstName, lastName },
+    contact: collectName
+      ? {
+          email: contactEmail,
+          firstName: needsLegalName ? trimmedFirstName : firstName,
+          lastName: needsLegalName ? trimmedLastName : lastName,
+        }
+      : { email: contactEmail },
     sourceSiteId: props.sourceSiteId,
   });
 
@@ -836,6 +861,17 @@ function GiveForm(props: {
     if (giving.current || !stripe || !elements || !props.amountValid) return;
     if (!props.amountInBounds) {
       props.onAmountRefused();
+      return;
+    }
+    if (needsLegalName && (trimmedFirstName === "" || trimmedLastName === "")) {
+      setNameChecked(true);
+      document
+        .getElementById(
+          trimmedFirstName === ""
+            ? "checkout-first-name"
+            : "checkout-last-name",
+        )
+        ?.focus();
       return;
     }
     const signal = mounted.current?.signal;
@@ -1040,9 +1076,13 @@ function GiveForm(props: {
           coverFees: props.coverFees,
           paymentMethod: "card",
           isAnonymous: anonymous,
-          contact: signedIn
-            ? { email: contactEmail }
-            : { email, firstName, lastName },
+          contact: collectName
+            ? {
+                email: contactEmail,
+                firstName: needsLegalName ? trimmedFirstName : firstName,
+                lastName: needsLegalName ? trimmedLastName : lastName,
+              }
+            : { email: contactEmail },
           challengeToken: token,
           ...(props.sourceSiteId ? { sourceSiteId: props.sourceSiteId } : {}),
           ...(decision && signedIn ? { repeatDecision: decision } : {}),
@@ -1225,9 +1265,70 @@ function GiveForm(props: {
       }}
     >
       {signedIn ? (
-        <div className="flex flex-col items-start gap-2">
-          <p className="text-sm">Giving as {props.client.signedInEmail}</p>
-          {guestButton}
+        <div className="flex flex-col gap-4">
+          <div className="flex flex-col items-start gap-2">
+            <p className="text-sm">Giving as {props.client.signedInEmail}</p>
+            {guestButton}
+          </div>
+          {needsLegalName ? (
+            <div className="grid gap-4 sm:grid-cols-2">
+              <p className="text-sm text-muted-foreground sm:col-span-2">
+                Enter your legal name for your tax receipt.
+              </p>
+              <Field>
+                <FieldLabel htmlFor="checkout-first-name">
+                  First name
+                </FieldLabel>
+                <Input
+                  id="checkout-first-name"
+                  autoComplete="given-name"
+                  required
+                  disabled={busy}
+                  value={firstName}
+                  aria-invalid={firstNameError !== null}
+                  aria-describedby={
+                    firstNameError === null
+                      ? undefined
+                      : "checkout-first-name-error"
+                  }
+                  onChange={(event) => setFirstName(event.target.value)}
+                />
+                {firstNameError === null ? null : (
+                  <p
+                    id="checkout-first-name-error"
+                    className="text-sm text-destructive"
+                  >
+                    {firstNameError}
+                  </p>
+                )}
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="checkout-last-name">Last name</FieldLabel>
+                <Input
+                  id="checkout-last-name"
+                  autoComplete="family-name"
+                  required
+                  disabled={busy}
+                  value={lastName}
+                  aria-invalid={lastNameError !== null}
+                  aria-describedby={
+                    lastNameError === null
+                      ? undefined
+                      : "checkout-last-name-error"
+                  }
+                  onChange={(event) => setLastName(event.target.value)}
+                />
+                {lastNameError === null ? null : (
+                  <p
+                    id="checkout-last-name-error"
+                    className="text-sm text-destructive"
+                  >
+                    {lastNameError}
+                  </p>
+                )}
+              </Field>
+            </div>
+          ) : null}
         </div>
       ) : (
         <div className="grid gap-4 sm:grid-cols-2">
@@ -1576,7 +1677,9 @@ function CheckoutGift(props: CheckoutPageClientProps) {
         ? returnHostFor(props.surface, link.returnUrl)
         : props.websiteHost,
     )
-      .then((response) => readConfigAnswer(response, requestedKey))
+      .then((response) =>
+        readConfigAnswer(response, props.surface, requestedKey),
+      )
       .then((answer) => {
         if (!active) return;
         setAnswered({ owner: asked, config: configOf(answer, props.surface) });

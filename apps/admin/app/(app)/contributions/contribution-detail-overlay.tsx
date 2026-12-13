@@ -141,7 +141,9 @@ function contributionFromDetail(detail: ContributionDetail): Contribution {
     donorLocation: detail.donor?.location ?? null,
     organizationName: detail.donor?.organization ?? null,
     amount: shared.amountCents,
-    amountGross: shared.amountCents,
+    amountGross: shared.amountNetOfRefunds
+      ? detail.original.amountCents
+      : shared.amountCents,
     amountNet: detail.amount.net,
     amountFee: detail.amount.fee,
     amountTaxDeductible: detail.amount.taxDeductible,
@@ -416,6 +418,8 @@ export function ContributionDetailOverlay({
         }
         writeHold={detailReread}
         onDecided={onActionSuccess}
+        giftHolds={detailQuery.data?.stagedGift?.holds}
+        canResolveGiftHolds={detailQuery.data?.canResolveHolds === true}
         isLoading={Boolean(validDonationId && detailQuery.isPending)}
         isOpen={Boolean(donationId)}
         onClose={onClose}

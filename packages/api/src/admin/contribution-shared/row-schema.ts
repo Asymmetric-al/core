@@ -37,6 +37,7 @@ export const sharedContributionCorrectionStateSchema = z.enum([
 
 export const sharedContributionRowFieldsSchema = z.object({
   receiptSuppressed: z.literal(true).optional(),
+  amountNetOfRefunds: z.literal(true).optional(),
   donationId: z.string(),
   amountCents: z.number(),
   currencyCode: z.string(),

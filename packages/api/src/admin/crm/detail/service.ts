@@ -550,8 +550,9 @@ export async function getAdminCrmDonorDetail(input: {
       approvalPolicy,
       isLineBasedGift: donation.intake_format === "line_based",
       isPostedLineBasedGift:
-        donation.intake_format === "line_based" &&
-        stagedGift?.status === "posted",
+        sharedInputs.postedDonationIds.has(donation.id) ||
+        (donation.intake_format === "line_based" &&
+          stagedGift?.status === "posted"),
     });
   });
 

@@ -63,6 +63,19 @@ export type GuestIntakeDeps = {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+const UNSHOWABLE = /[\p{Cc}\p{Bidi_Control}\u2028\u2029]/u;
+
+const contactNameSchema = z
+  .string()
+  .max(200)
+  .refine((value) => !UNSHOWABLE.test(value.trim()))
+  .nullish();
+
+const cleanContactName = (value: string | null | undefined) => {
+  const trimmed = value?.trim();
+  return trimmed ? trimmed : null;
+};
+
 const lineSchema = z
   .object({
     fundId: z.string().regex(UUID).optional(),
@@ -84,8 +97,8 @@ const bodySchema = z.object({
   sourceCode: z.string().max(200).nullish(),
   contact: z.object({
     email: z.string().min(3).max(254),
-    firstName: z.string().max(200).nullish(),
-    lastName: z.string().max(200).nullish(),
+    firstName: contactNameSchema,
+    lastName: contactNameSchema,
     address: z.record(z.string(), z.string().max(500)).nullish(),
   }),
   challengeToken: z.string().nullish(),
@@ -360,8 +373,8 @@ export function createGuestIntakeHandler(deps: GuestIntakeDeps) {
     );
     const contact = {
       email: body.contact.email,
-      first_name: body.contact.firstName ?? null,
-      last_name: body.contact.lastName ?? null,
+      first_name: cleanContactName(body.contact.firstName),
+      last_name: cleanContactName(body.contact.lastName),
       address: body.contact.address ?? null,
     };
     const siteId =

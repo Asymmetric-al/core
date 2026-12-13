@@ -16,7 +16,7 @@ import {
   claim,
   claimEvent,
   enqueue,
-  failEvent,
+  eventRow,
   giftIntake,
   giftOf,
   guardUpdate,
@@ -32,6 +32,7 @@ import {
   requestRow,
   seedTwoTenants,
   storeEvent,
+  syncLease,
   work,
   type Outcome,
   type Side,
@@ -377,7 +378,7 @@ describe.skipIf(!ADMIN_URL)(
         return event;
       }
 
-      it("an unmatched event before its last attempt is answered unmatched and left to the failure command; at its last attempt it parks in one event-anchored case with one task and link, and the event is processed", () =>
+      it("an unmatched event before its last attempt is answered unmatched, moved to failed with a cleared lease, and releases the account sync lease (AL-2681 E2-2); after backoff elapses, at its last attempt it parks in one event-anchored case with one task and link, and the event is processed", () =>
         inTx(db, async () => {
           const fx = await seedTwoTenants(db);
           const event = await unmatchedEvent(fx.A, 2);
@@ -390,7 +391,25 @@ describe.skipIf(!ADMIN_URL)(
             reason: "no_operation",
           });
           expect(await eventCases(fx.A.tenant)).toEqual([]);
-          await failEvent(db, event.id, 1);
+          expect(await eventRow(db, event.id)).toMatchObject({
+            processing_status: "failed",
+            lease_expires_at: null,
+            processing_outcome: expect.objectContaining({
+              outcome: "unmatched",
+              reason: "no_operation",
+              attempt: 1,
+            }),
+          });
+          expect(await syncLease(db, fx.A)).toBeNull();
+          expect(await claimEvent(db, event.id)).toMatchObject({
+            claimed: false,
+            outcome: "not_due",
+          });
+          await role(db, null);
+          await db.query(
+            "UPDATE public.stripe_connect_events SET next_attempt_at = pg_catalog.clock_timestamp() - interval '1 second' WHERE id = $1",
+            [event.id],
+          );
           expect(await claimEvent(db, event.id)).toMatchObject({
             outcome: "claimed",
             attempt: 2,

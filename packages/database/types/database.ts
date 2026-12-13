@@ -516,6 +516,18 @@ export interface ParkedProviderWorkItem {
   requestKind?: "create_payment" | "cancel_payment" | "refund";
   refundCanRetry?: boolean;
   refundCanAbandon?: boolean;
+  refundCheck?:
+    | "scheduled"
+    | "checking"
+    | "retry"
+    | "absent"
+    | "adopted"
+    | "pending"
+    | "failed"
+    | "restricted"
+    | "disconnected"
+    | "exhausted"
+    | "conflict";
   donationId?: string;
   decisionOperationId?: string;
   evidenceEventId?: string;

@@ -203,6 +203,48 @@ describe("summarizeContributions", () => {
   it("formats an empty total as zero in the fallback currency", () => {
     expect(formatCurrencyAmounts([])).toBe("$0.00");
   });
+
+  it("does not subtract recorded refunds a second time when a posted row amount is already net of refunds", () => {
+    const base = makeMobileContribution();
+    const postedPartialRefund = makeMobileContribution({
+      id: "posted-partial",
+      status: "completed",
+      amount: 6500,
+      amountGross: 10000,
+      shared: {
+        ...base.shared,
+        amountCents: 6500,
+        amountNetOfRefunds: true,
+        refundState: "partial_refund",
+        refundedAmountCents: 1500,
+      },
+    });
+    const postedFullRefund = makeMobileContribution({
+      id: "posted-full",
+      status: "completed",
+      amount: 0,
+      amountGross: 10000,
+      shared: {
+        ...base.shared,
+        amountCents: 0,
+        amountNetOfRefunds: true,
+        paymentStatus: "refunded",
+        refundState: "refunded",
+        refundedAmountCents: 10000,
+      },
+    });
+
+    const summary = summarizeContributions([
+      postedPartialRefund,
+      postedFullRefund,
+    ]);
+
+    expect(summary.received).toEqual([{ currencyCode: "USD", cents: 6500 }]);
+    expect(summary.receivedCount).toBe(1);
+    expect(summary.average).toEqual([{ currencyCode: "USD", cents: 6500 }]);
+    expect(summary.refunded).toEqual([{ currencyCode: "USD", cents: 11500 }]);
+    expect(summary.refundedCount).toBe(2);
+  });
 });
 
 describe("effectiveContributionStatus", () => {

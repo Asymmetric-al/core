@@ -38,9 +38,19 @@ export type FakeObject = FakePaymentIntent & {
   key: string | undefined;
 };
 
+type FakeRefund = {
+  id: string;
+  object: "refund";
+  amount: number;
+  currency: string;
+  metadata: Record<string, unknown>;
+  payment_intent: string;
+  status: "succeeded";
+};
+
 export type FakeCall = {
   request: FakeRequest;
-  act(): FakePaymentIntent;
+  act(): FakePaymentIntent | FakeRefund;
   wait(ms: number): Promise<void>;
 };
 
@@ -80,6 +90,17 @@ export type StripeProviderFakeOptions = {
   afterWindow?: "forget" | "remember";
   wait?: (ms: number) => Promise<void>;
 };
+
+const isMetadataRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+function decodeRefundMetadata(value: unknown): Record<string, unknown> {
+  if (value === undefined) return {};
+  if (!isMetadataRecord(value)) {
+    throw new TypeError("Refund metadata must be an object.");
+  }
+  return value;
+}
 
 const WINDOW_MS = 24 * 60 * 60 * 1000;
 
@@ -122,6 +143,13 @@ export function succeed(options: BehaviourOptions = {}): FakeBehaviour {
       return { answer: { status: 200, body: intent }, store: true };
     },
   };
+}
+
+export function refundPage(data: unknown[], hasMore = false): FakeBehaviour {
+  return answer({
+    status: 200,
+    body: { object: "list", url: "/v1/refunds", data, has_more: hasMore },
+  });
 }
 
 export const refuse = (options: BehaviourOptions = {}): FakeBehaviour =>
@@ -349,7 +377,11 @@ function headerOf(
   return Array.isArray(hit[1]) ? hit[1].join(",") : String(hit[1]);
 }
 
-function responseOf(reply: FakeAnswer, replayed: boolean): FakeResponse {
+function responseOf(
+  reply: FakeAnswer,
+  replayed: boolean,
+  method = "POST",
+): FakeResponse {
   const headers: FakeHeaders = {
     "request-id": `req_${randomUUID().replaceAll("-", "").slice(0, 14)}`,
     ...Object.fromEntries(
@@ -373,7 +405,7 @@ function responseOf(reply: FakeAnswer, replayed: boolean): FakeResponse {
               reject(error);
             }
           }),
-    getRawResponse: () => ({}),
+    getRawResponse: () => (method === "GET" ? { status: reply.status } : {}),
     toStream: () => null,
   };
 }
@@ -388,6 +420,7 @@ export function createStripeProviderFake(
   const script: FakeBehaviour[] = [];
   const recorded: FakeRequest[] = [];
   const created: FakeObject[] = [];
+  const refunds: { account: string | undefined; refund: FakeRefund }[] = [];
   const store = new Map<string, Stored>();
   let nowMs = 0;
   let calls = 0;
@@ -436,6 +469,39 @@ export function createStripeProviderFake(
         ),
       };
       recorded.push(request);
+      if (
+        !script.length &&
+        method === "GET" &&
+        path.startsWith("/v1/refunds?")
+      ) {
+        const query = new URLSearchParams(path.slice(path.indexOf("?") + 1));
+        const rows = refunds
+          .filter(
+            (row) =>
+              row.account === request.account &&
+              row.refund.payment_intent === query.get("payment_intent"),
+          )
+          .map((row) => row.refund);
+        const cursor = query.get("starting_after");
+        const start = cursor
+          ? rows.findIndex((row) => row.id === cursor) + 1
+          : 0;
+        if (cursor && !start) throw new Error("Unknown fake refund cursor");
+        const end = start + Number(query.get("limit") ?? 10);
+        return responseOf(
+          {
+            status: 200,
+            body: {
+              object: "list",
+              url: "/v1/refunds",
+              data: rows.slice(start, end),
+              has_more: end < rows.length,
+            },
+          },
+          false,
+          method,
+        );
+      }
       const slot = `${request.account ?? ""}|${request.key ?? ""}`;
       const params = canonical(request.body);
       const kept = request.key ? store.get(slot) : undefined;
@@ -469,6 +535,24 @@ export function createStripeProviderFake(
         request,
         wait,
         act() {
+          if (request.method === "POST" && request.path === "/v1/refunds") {
+            const payment = String(request.body.payment_intent);
+            const refund: FakeRefund = {
+              id: `re_${randomUUID().replaceAll("-", "")}`,
+              object: "refund",
+              amount: Number(request.body.amount),
+              currency:
+                created.find(
+                  (row) =>
+                    row.id === payment && row.account === request.account,
+                )?.currency ?? "usd",
+              payment_intent: payment,
+              metadata: decodeRefundMetadata(request.body.metadata),
+              status: "succeeded",
+            };
+            refunds.unshift({ account: request.account, refund });
+            return refund;
+          }
           const cancel =
             /^\/v1\/payment_intents\/(pi_[A-Za-z0-9]+)\/cancel$/.exec(
               request.path,
@@ -549,7 +633,7 @@ export function createStripeProviderFake(
         else store.delete(slot);
       }
       if ("reject" in outcome) throw outcome.reject;
-      return responseOf(outcome.answer, false);
+      return responseOf(outcome.answer, false, method);
     },
   };
 
