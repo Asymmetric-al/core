@@ -1,19 +1,24 @@
 import { createClient } from "@supabase/supabase-js";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { getPostReactionStatus } from "../../../../../packages/api/src/posts/queries";
 
 type ReactionResult = {
-  data: Array<{ post_id: string }> | null;
+  data: { post_id: string }[] | null;
   error: { message: string } | null;
 };
 
 function createReactionClient(results: Record<string, ReactionResult>) {
+  const requests: URL[] = [];
+
   const supabase = createClient("https://example.test", "unit-test", {
     auth: { persistSession: false, autoRefreshToken: false },
     global: {
       fetch: async (input) => {
         const url = new URL(input instanceof Request ? input.url : input);
+
+        requests.push(url);
+
         const table = url.pathname.split("/").at(-1);
         const result = table === undefined ? undefined : results[table];
 
@@ -27,31 +32,32 @@ function createReactionClient(results: Record<string, ReactionResult>) {
       },
     },
   });
-  const from = supabase.from.bind(supabase);
-  const likesTable = from("post_likes");
-  const query = likesTable.select("post_id");
-  const projection: { select: (columns: "post_id") => typeof query } =
-    likesTable;
-  const likes = {
-    select: vi.spyOn(projection, "select").mockReturnValue(query),
-    inFn: vi.spyOn(query, "in"),
-    eq: vi.spyOn(query, "eq"),
-  };
 
-  vi.spyOn(supabase, "from").mockImplementation((name) => {
-    if (!Object.hasOwn(results, name)) {
-      throw new Error(`Unexpected table: ${name}`);
-    }
+  return { supabase, requests };
+}
 
-    return name === "post_likes" ? likesTable : from(name);
-  });
+function expectReactionQueries(requests: URL[], postIds: string[]) {
+  expect(requests).toHaveLength(3);
+  expect(requests.map((request) => request.pathname)).toEqual(
+    expect.arrayContaining([
+      "/rest/v1/post_fires",
+      "/rest/v1/post_likes",
+      "/rest/v1/post_prayers",
+    ]),
+  );
 
-  return { supabase, likes };
+  for (const { searchParams } of requests) {
+    expect(searchParams.getAll("select")).toEqual(["post_id"]);
+    expect(searchParams.getAll("post_id")).toEqual([
+      `in.(${postIds.join(",")})`,
+    ]);
+    expect(searchParams.getAll("user_id")).toEqual(["eq.user-1"]);
+  }
 }
 
 describe("api/posts/queries", () => {
   it("returns reaction sets for a user (happy path)", async () => {
-    const { supabase, likes } = createReactionClient({
+    const { supabase, requests } = createReactionClient({
       post_likes: {
         data: [{ post_id: "post-1" }],
         error: null,
@@ -75,17 +81,11 @@ describe("api/posts/queries", () => {
     expect(result.likedSet.has("post-1")).toBe(true);
     expect(result.prayedSet.has("post-2")).toBe(true);
     expect(result.firedSet.has("post-3")).toBe(true);
-    expect(likes.select).toHaveBeenCalledWith("post_id");
-    expect(likes.inFn).toHaveBeenCalledWith("post_id", [
-      "post-1",
-      "post-2",
-      "post-3",
-    ]);
-    expect(likes.eq).toHaveBeenCalledWith("user_id", "user-1");
+    expectReactionQueries(requests, ["post-1", "post-2", "post-3"]);
   });
 
   it("returns empty sets when queries return no rows", async () => {
-    const { supabase } = createReactionClient({
+    const { supabase, requests } = createReactionClient({
       post_likes: { data: null, error: null },
       post_prayers: { data: null, error: null },
       post_fires: { data: null, error: null },
@@ -96,10 +96,11 @@ describe("api/posts/queries", () => {
     expect(result.likedSet.size).toBe(0);
     expect(result.prayedSet.size).toBe(0);
     expect(result.firedSet.size).toBe(0);
+    expectReactionQueries(requests, ["post-1"]);
   });
 
   it("returns partial sets when one query errors", async () => {
-    const { supabase } = createReactionClient({
+    const { supabase, requests } = createReactionClient({
       post_likes: {
         data: null,
         error: { message: "likes query failed" },
@@ -123,5 +124,6 @@ describe("api/posts/queries", () => {
     expect(result.likedSet.size).toBe(0);
     expect(result.prayedSet.has("post-2")).toBe(true);
     expect(result.firedSet.has("post-3")).toBe(true);
+    expectReactionQueries(requests, ["post-2", "post-3"]);
   });
 });
