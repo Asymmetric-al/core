@@ -127,8 +127,8 @@ describe("skill scanner context preservation", () => {
       expect(result.status, result.stderr).toBe(0);
 
       for (const [file, original] of Object.entries(samples)) {
-        const before = path.join(source, file),
-          after = path.join(destination, file);
+        const before = path.join(source, file);
+        const after = path.join(destination, file);
 
         if (file.endsWith(".tsx")) {
           expect(jsxMarkup(await readFile(after, "utf-8"))).toBe(

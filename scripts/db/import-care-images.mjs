@@ -672,8 +672,8 @@ export async function importCareParents(
 }
 
 async function main() {
-  const tenant = setting("CARE_TENANT_ID"),
-    author = setting("CARE_AUTHOR_ID");
+  const tenant = setting("CARE_TENANT_ID");
+  const author = setting("CARE_AUTHOR_ID");
 
   const storage = new URL(setting("NEXT_PUBLIC_SUPABASE_URL"));
 

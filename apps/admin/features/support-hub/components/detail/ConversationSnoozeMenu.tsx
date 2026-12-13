@@ -34,9 +34,9 @@ export function ConversationSnoozeMenu({
 }: {
   conversation: SupportConversation;
 }) {
-  const nowIso = useSupportNow(),
-    snooze = useSnoozeSupportConversation(),
-    unsnooze = useUnsnoozeSupportConversation();
+  const nowIso = useSupportNow();
+  const snooze = useSnoozeSupportConversation();
+  const unsnooze = useUnsnoozeSupportConversation();
 
   const [open, setOpen] = React.useState(false);
   const request = useSupportSnoozeMenuRequest();

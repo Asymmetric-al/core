@@ -187,8 +187,8 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         const { A } = await seedTwoTenants(db);
 
-        const who = await staff(db, A, "finance"),
-          pi = paymentIntent();
+        const who = await staff(db, A, "finance");
+        const pi = paymentIntent();
 
         const first = await defer(A, pi, "refund", "succeeded");
         const original = (await read(who)).items[0]!;
@@ -285,8 +285,8 @@ describe.skipIf(!ADMIN_URL)(
 
     it("removes a closed dispute deadline from the previous refund task after reopening", () =>
       inTx(db, async () => {
-        const { A } = await seedTwoTenants(db),
-          who = await staff(db, A, "finance");
+        const { A } = await seedTwoTenants(db);
+        const who = await staff(db, A, "finance");
 
         const { pi } = await pay(db, await intake(A));
         const first = await defer(A, pi, "dispute", "warning_needs_response");
@@ -387,11 +387,11 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         const { A, B } = await seedTwoTenants(db);
 
-        const finance = await staff(db, A, "finance"),
-          admin = await staff(db, A, "admin");
+        const finance = await staff(db, A, "finance");
+        const admin = await staff(db, A, "admin");
 
-        const pi = paymentIntent(),
-          refund = await defer(A, pi, "refund", "succeeded");
+        const pi = paymentIntent();
+        const refund = await defer(A, pi, "refund", "succeeded");
 
         const initial = await read(finance);
         expect(initial.items).toMatchObject([
@@ -473,11 +473,11 @@ describe.skipIf(!ADMIN_URL)(
       "keeps one finance instruction through an open dispute and a win when the %s settles first",
       (first) =>
         inTx(db, async () => {
-          const { A } = await seedTwoTenants(db),
-            who = await staff(db, A, "finance");
+          const { A } = await seedTwoTenants(db);
+          const who = await staff(db, A, "finance");
 
-          const gift = await intake(A),
-            { pi } = await pay(db, gift);
+          const gift = await intake(A);
+          const { pi } = await pay(db, gift);
 
           const refund = () =>
             defer(A, pi, "refund", "succeeded", undefined, 1000);
@@ -558,11 +558,11 @@ describe.skipIf(!ADMIN_URL)(
       "keeps the $label dispute deadline when a refund settles between claim and late attachment",
       ({ status, label }) =>
         inTx(db, async () => {
-          const { A } = await seedTwoTenants(db),
-            who = await staff(db, A, "finance");
+          const { A } = await seedTwoTenants(db);
+          const who = await staff(db, A, "finance");
 
-          const gift = await intake(A),
-            pi = paymentIntent();
+          const gift = await intake(A);
+          const pi = paymentIntent();
 
           const dispute = await defer(A, pi, "dispute", status);
 
@@ -603,8 +603,8 @@ describe.skipIf(!ADMIN_URL)(
 
     it("keeps a dispute warning through refund reinstatement and retires its deadline on closure", () =>
       inTx(db, async () => {
-        const { A } = await seedTwoTenants(db),
-          who = await staff(db, A, "finance");
+        const { A } = await seedTwoTenants(db);
+        const who = await staff(db, A, "finance");
 
         const { pi } = await pay(db, await intake(A));
         const warning = await defer(A, pi, "dispute", "warning_needs_response");
@@ -643,8 +643,8 @@ describe.skipIf(!ADMIN_URL)(
       "does not infer a credit from an older charge snapshot (legacy %s)",
       (legacy) =>
         inTx(db, async () => {
-          const { A } = await seedTwoTenants(db),
-            who = await staff(db, A, "finance");
+          const { A } = await seedTwoTenants(db);
+          const who = await staff(db, A, "finance");
 
           const { pi } = await pay(db, await intake(A));
           const a = await defer(A, pi, "refund", "pending", undefined, 4000);
@@ -729,8 +729,8 @@ describe.skipIf(!ADMIN_URL)(
       "keeps both refund effects when a %s confirmation is reversed in a zero-net charge during a dispute",
       (origin) =>
         inTx(db, async () => {
-          const { A } = await seedTwoTenants(db),
-            who = await staff(db, A, "finance");
+          const { A } = await seedTwoTenants(db);
+          const who = await staff(db, A, "finance");
 
           const { pi } = await pay(db, await intake(A));
 
@@ -792,8 +792,8 @@ describe.skipIf(!ADMIN_URL)(
 
     it("does not treat a failed first refund as a reinstatement or another dispute as this task's case", () =>
       inTx(db, async () => {
-        const { A } = await seedTwoTenants(db),
-          who = await staff(db, A, "finance");
+        const { A } = await seedTwoTenants(db);
+        const who = await staff(db, A, "finance");
 
         const { pi } = await pay(db, await intake(A));
         const failed = await defer(A, pi, "refund", "failed");
@@ -816,11 +816,11 @@ describe.skipIf(!ADMIN_URL)(
 
     it("links a pending dispute on payment success without another task or event edit", () =>
       inTx(db, async () => {
-        const { A } = await seedTwoTenants(db),
-          who = await staff(db, A, "finance");
+        const { A } = await seedTwoTenants(db);
+        const who = await staff(db, A, "finance");
 
-        const gift = await intake(A),
-          pi = paymentIntent();
+        const gift = await intake(A);
+        const pi = paymentIntent();
 
         await recordReference(db, gift.donationId, pi);
         const event = await defer(A, pi, "dispute", "needs_response");
@@ -861,11 +861,11 @@ describe.skipIf(!ADMIN_URL)(
 
     it("leaves dismissed, suppressed and completed work untouched when the gift becomes readable", () =>
       inTx(db, async () => {
-        const { A } = await seedTwoTenants(db),
-          who = await staff(db, A, "finance");
+        const { A } = await seedTwoTenants(db);
+        const who = await staff(db, A, "finance");
 
-        const gift = await intake(A),
-          pi = paymentIntent();
+        const gift = await intake(A);
+        const pi = paymentIntent();
 
         await recordReference(db, gift.donationId, pi);
 
@@ -903,11 +903,11 @@ describe.skipIf(!ADMIN_URL)(
 
     it("shows a known intake timeout without linking to a missing contribution and refreshes on recovery", () =>
       inTx(db, async () => {
-        const { A } = await seedTwoTenants(db),
-          who = await staff(db, A, "finance");
+        const { A } = await seedTwoTenants(db);
+        const who = await staff(db, A, "finance");
 
-        const gift = await intake(A),
-          pi = paymentIntent();
+        const gift = await intake(A);
+        const pi = paymentIntent();
 
         await recordReference(db, gift.donationId, pi);
         const event = await defer(A, pi, "refund", "succeeded");
@@ -934,8 +934,8 @@ describe.skipIf(!ADMIN_URL)(
 
     it("follows both new dispute tasks when a shared parked task splits on attachment", () =>
       inTx(db, async () => {
-        const { A } = await seedTwoTenants(db),
-          who = await staff(db, A, "finance");
+        const { A } = await seedTwoTenants(db);
+        const who = await staff(db, A, "finance");
 
         const pi = paymentIntent();
         const a = await defer(A, pi, "dispute", "needs_response");
@@ -966,11 +966,11 @@ describe.skipIf(!ADMIN_URL)(
 
     it("keeps distinct dispute tasks for one gift, updates in place and retires grouped work", () =>
       inTx(db, async () => {
-        const { A } = await seedTwoTenants(db),
-          who = await staff(db, A, "finance");
+        const { A } = await seedTwoTenants(db);
+        const who = await staff(db, A, "finance");
 
-        const gift = await intake(A),
-          { pi } = await pay(db, gift);
+        const gift = await intake(A);
+        const { pi } = await pay(db, gift);
 
         const a = await defer(A, pi, "dispute", "needs_response");
         await reduce(a);
@@ -1013,8 +1013,8 @@ describe.skipIf(!ADMIN_URL)(
 
     it("preserves staff dismissals, urgency and unrelated staff work across repeated changes", () =>
       inTx(db, async () => {
-        const { A } = await seedTwoTenants(db),
-          who = await staff(db, A, "finance");
+        const { A } = await seedTwoTenants(db);
+        const who = await staff(db, A, "finance");
 
         const event = await defer(A, paymentIntent(), "refund", "succeeded");
         await db.query(

@@ -171,9 +171,9 @@ test("retains a refused retry and submits the reviewed generation on confirmatio
 test("adopts only when staff allocations equal the verified partial capture", async ({
   page,
 }) => {
-  const id = "00000000-0000-4000-8000-000000000312",
-    eventId = "00000000-0000-4000-8000-000000000420",
-    fundId = "00000000-0000-4000-8000-000000000530";
+  const id = "00000000-0000-4000-8000-000000000312";
+  const eventId = "00000000-0000-4000-8000-000000000420";
+  const fundId = "00000000-0000-4000-8000-000000000530";
 
   const decisions: unknown[] = [];
   await page.route("**/api/admin/funds?*", (route) =>
@@ -256,8 +256,8 @@ test("adopts only when staff allocations equal the verified partial capture", as
 test("retires a dead-lettered cancel when the signed payment succeeded", async ({
   page,
 }) => {
-  const id = "00000000-0000-4000-8000-000000000991",
-    eventId = "00000000-0000-4000-8000-000000000992";
+  const id = "00000000-0000-4000-8000-000000000991";
+  const eventId = "00000000-0000-4000-8000-000000000992";
 
   let sent: unknown;
   await page.route("**/api/admin/contribution-operations/parked*", (route) => {

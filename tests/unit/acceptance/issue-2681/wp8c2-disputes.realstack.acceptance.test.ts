@@ -70,8 +70,8 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
   async function gift(post = true, enabled = true, anonymousWorker = false) {
     const { A, B } = await seedTwoTenants(db);
 
-    const admin = await staff(db, A, "admin"),
-      finance = await staff(db, A, "finance");
+    const admin = await staff(db, A, "admin");
+    const finance = await staff(db, A, "finance");
 
     const foreign = await staff(db, B, "finance");
     await db.query(
@@ -470,8 +470,8 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
         await db.query("begin");
         await right.query("begin");
 
-        const leftPid = await pidOf(db),
-          rightPid = await pidOf(right);
+        const leftPid = await pidOf(db);
+        const rightPid = await pidOf(right);
 
         await expect(drain(db, events[first], first)).resolves.toMatchObject({
           outcome: "applied",
@@ -701,8 +701,8 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
 
   it("releases an unposted winning dispute without adding a loss-review hold", () =>
     inTx(db, async () => {
-      const f = await gift(false, false),
-        id = disputeId();
+      const f = await gift(false, false);
+      const id = disputeId();
 
       for (const status of ["needs_response", "won"]) {
         await expect(
@@ -730,9 +730,9 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
 
   it("credits only the already-recorded local refund before settling alongside a dispute", () =>
     inTx(db, async () => {
-      const f = await gift(false, false),
-        key = randomUUID(),
-        reference = `re_${randomUUID().replaceAll("-", "")}`;
+      const f = await gift(false, false);
+      const key = randomUUID();
+      const reference = `re_${randomUUID().replaceAll("-", "")}`;
 
       await command(
         db,
@@ -800,9 +800,9 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
 
   it("escalates a closed inquiry when the chargeback has the same provider second", () =>
     inTx(db, async () => {
-      const f = await gift(),
-        id = disputeId(),
-        created = 1_736_000_000;
+      const f = await gift();
+      const id = disputeId();
+      const created = 1_736_000_000;
 
       const change = async (status: string, time = created) =>
         drain(
@@ -835,8 +835,8 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
 
   it("admits only refund exposure that fits an open dispute, through the normal refund claim", () =>
     inTx(db, async () => {
-      const f = await gift(false, false),
-        id = disputeId();
+      const f = await gift(false, false);
+      const id = disputeId();
 
       await drain(db, (await defer(f.A, f.pi, id, "needs_response", 6500)).id);
 
@@ -859,9 +859,9 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
     "closing a dispute respects auto-post enabled=$enabled and a separate hold=$held",
     ({ enabled, held }) =>
       inTx(db, async () => {
-        const f = await gift(false, enabled),
-          one = disputeId(),
-          two = disputeId();
+        const f = await gift(false, enabled);
+        const one = disputeId();
+        const two = disputeId();
 
         const change = async (id: string, status: string) =>
           drain(db, (await defer(f.A, f.pi, id, status, 2000)).id);
@@ -927,8 +927,8 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
 
   it("keeps a pre-post loss and later win in staff review even when automatic posting is enabled", () =>
     inTx(db, async () => {
-      const f = await gift(false),
-        id = disputeId();
+      const f = await gift(false);
+      const id = disputeId();
 
       for (const state of ["lost", "won", "lost"]) {
         await drain(db, (await defer(f.A, f.pi, id, state, 5000)).id);
@@ -958,13 +958,13 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
   it.each(["sent", "accepted after loss", "response lost"])(
     "links one successor at dispute loss for a receipt %s",
     async (answer) => {
-      const f = await committed(() => gift()),
-        id = disputeId();
+      const f = await committed(() => gift());
+      const id = disputeId();
 
       await files.readyFile(f.A.tenant, f.stage);
 
-      const resume = Promise.withResolvers<void>(),
-        called = Promise.withResolvers<void>();
+      const resume = Promise.withResolvers<void>();
+      const called = Promise.withResolvers<void>();
 
       const fake = provider([
         async () => {
@@ -1029,8 +1029,8 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
 
   it("shows only the net effect to the donor and masks the anonymous worker allocation", () =>
     inTx(db, async () => {
-      const f = await gift(true, true, true),
-        id = disputeId();
+      const f = await gift(true, true, true);
+      const id = disputeId();
 
       await drain(db, (await defer(f.A, f.pi, id, "lost", 3000)).id);
 
@@ -1092,8 +1092,8 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
 
   it("does not post on an inquiry close or release a chargeback on an older closure", () =>
     inTx(db, async () => {
-      const f = await gift(false),
-        id = disputeId();
+      const f = await gift(false);
+      const id = disputeId();
 
       const change = async (status: string, created: number) =>
         drain(
@@ -1125,8 +1125,8 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
 
   it("shows the current outcome on the finance task and keeps case identities out of donor and worker access", () =>
     inTx(db, async () => {
-      const f = await gift(),
-        id = disputeId();
+      const f = await gift();
+      const id = disputeId();
 
       const e = await defer(f.A, f.pi, id, "lost", 3500);
       await drain(db, e.id);
@@ -1160,8 +1160,8 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
 
   it("a late event cannot spend an expired dispute attempt, including after success", () =>
     inTx(db, async () => {
-      const f = await gift(),
-        e = await defer(f.A, f.pi, disputeId(), "needs_response", 3500);
+      const f = await gift();
+      const e = await defer(f.A, f.pi, disputeId(), "needs_response", 3500);
 
       const claim = () =>
         command(db, "select public.claim_deferred_dispute($1) r", [e.id]);
@@ -1218,8 +1218,8 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
 
   it("retains an open reservation and signed evidence while Down pauses the drain", () =>
     inTx(db, async () => {
-      const f = await gift(false, false),
-        id = disputeId();
+      const f = await gift(false, false);
+      const id = disputeId();
 
       await drain(db, (await defer(f.A, f.pi, id, "needs_response", 8000)).id);
       const next = await defer(f.A, f.pi, id, "won", 8000);
@@ -1273,11 +1273,11 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
         await files.readyFile(f.A.tenant, f.stage);
       }
 
-      const client = mailClient(),
-        fake = provider([accepted()]);
+      const client = mailClient();
+      const fake = provider([accepted()]);
 
-      const opened = Promise.withResolvers<void>(),
-        resume = Promise.withResolvers<void>();
+      const opened = Promise.withResolvers<void>();
+      const resume = Promise.withResolvers<void>();
 
       const lose = () =>
         committed(async () =>
@@ -1344,8 +1344,8 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
 
   it("parks disputed exposure that needs finance review without a timer reclaim or a repeated direct attempt", () =>
     inTx(db, async () => {
-      const f = await gift(),
-        e = await defer(f.A, f.pi, disputeId(), "under_review", 11_000);
+      const f = await gift();
+      const e = await defer(f.A, f.pi, disputeId(), "under_review", 11_000);
 
       await expect(drain(db, e.id)).resolves.toMatchObject({
         outcome: "needs_review",
@@ -1371,8 +1371,8 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
 
   it("books a reviewed pre-post loss once and restores the same allocation after a win", () =>
     inTx(db, async () => {
-      const f = await gift(false),
-        id = disputeId();
+      const f = await gift(false);
+      const id = disputeId();
 
       await drain(db, (await defer(f.A, f.pi, id, "lost", 3500)).id);
 

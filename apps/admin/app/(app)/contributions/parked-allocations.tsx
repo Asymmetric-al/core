@@ -117,8 +117,8 @@ function AllocationRow({
   currency: string;
   decision: ParkedProviderWorkItem;
 }) {
-  const scope = useDocumentScope(),
-    id = useId();
+  const scope = useDocumentScope();
+  const id = useId();
 
   const options = useInfiniteQuery({
     queryKey: [

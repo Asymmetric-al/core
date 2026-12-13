@@ -183,8 +183,8 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
           ? await giftIntake(db, A, { lines: [{ amount: 1200 }] })
           : null;
 
-        const pi = paymentIntent(),
-          foreignPi = paymentIntent();
+        const pi = paymentIntent();
+        const foreignPi = paymentIntent();
 
         const addCase = async (
           side: Side,
@@ -301,8 +301,8 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
     inTx(db, async () => {
       const { A } = await seedTwoTenants(db);
 
-      const one = await known(A),
-        two = await known(A);
+      const one = await known(A);
+      const two = await known(A);
 
       const original = await moneyRows(db, A.tenant);
       await end(A, "30 days");
@@ -330,8 +330,8 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
       await end(A, "2 days");
       await end(B, "2 days");
 
-      const a = await readPlan(A),
-        b = await readPlan(B);
+      const a = await readPlan(A);
+      const b = await readPlan(B);
 
       const foreign = await moneyRows(db, B.tenant);
       await expect(

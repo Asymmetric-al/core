@@ -35,10 +35,10 @@ interface MacroPreviewLineProps {
  * quick read of what a macro will do before running it.
  */
 export function MacroPreviewLine({ actions }: MacroPreviewLineProps) {
-  const agents = useSupportAgents(),
-    teams = useSupportTeams(),
-    labels = useSupportLabels(),
-    responses = useSupportCannedResponses();
+  const agents = useSupportAgents();
+  const teams = useSupportTeams();
+  const labels = useSupportLabels();
+  const responses = useSupportCannedResponses();
 
   const targetNames = {
     agents: agents.data,

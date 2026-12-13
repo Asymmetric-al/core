@@ -18,7 +18,9 @@ const postcss = createRequire(requireRoot.resolve("@tailwindcss/postcss"))(
   "postcss",
 );
 
-let temporaryDirectory: string, javascript: string, css: string;
+let temporaryDirectory: string;
+let javascript: string;
+let css: string;
 
 test.beforeAll(async () => {
   temporaryDirectory = mkdtempSync(
@@ -90,8 +92,8 @@ for (const surface of ["Hub", "CRM"]) {
         reducedMotion: mode.motion,
       });
 
-      const errors: string[] = [],
-        blocked: string[] = [];
+      const errors: string[] = [];
+      const blocked: string[] = [];
 
       const posts: {
         sourceSurface: string;
@@ -134,8 +136,8 @@ for (const surface of ["Hub", "CRM"]) {
       };
 
       await page.route("**/*", async (route) => {
-        const request = route.request(),
-          url = new URL(request.url());
+        const request = route.request();
+        const url = new URL(request.url());
 
         if (url.hostname !== "localhost") {
           blocked.push(request.url());

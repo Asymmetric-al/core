@@ -126,8 +126,8 @@ describe("#2402 static contract", () => {
   });
 
   it("14: exact contract rows, scope pruning and paired deploy/rollback notes", () => {
-    const doc = H.read("docs/security/function-execute-grants.md"),
-      tail = doc.split("## Same pattern, not fixed here")[1] ?? "";
+    const doc = H.read("docs/security/function-execute-grants.md");
+    const tail = doc.split("## Same pattern, not fixed here")[1] ?? "";
 
     for (const fn of H.FNS) {
       const row = doc

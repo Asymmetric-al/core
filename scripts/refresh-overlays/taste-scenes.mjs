@@ -36,8 +36,8 @@ const flag = (k, d) => {
 
 const outDir = resolve(flag("out", ".taste-skill/scenes"));
 
-const STEPS = Math.max(2, +flag("steps", 10)),
-  WAIT = +flag("wait", 900);
+const STEPS = Math.max(2, +flag("steps", 10));
+const WAIT = +flag("wait", 900);
 
 const only = flag("scene", "");
 const target = args[0];
@@ -115,8 +115,8 @@ async function run(label, vp) {
       );
     }
 
-    const frames = [],
-      labels = [];
+    const frames = [];
+    const labels = [];
 
     const span = Math.max(0, sc.height - H);
 
@@ -136,8 +136,8 @@ async function run(label, vp) {
       labels.push(`${sc.id} ${p.l}`);
     }
 
-    const cw = vp.width >= 1000 ? 480 : 240,
-      ch = Math.round((cw * H) / vp.width);
+    const cw = vp.width >= 1000 ? 480 : 240;
+    const ch = Math.round((cw * H) / vp.width);
 
     const path = join(outDir, sceneScreenshotName(sceneIndex, label));
     await sheet(frames, labels, cw, ch, vp.width >= 1000 ? 4 : 7, path);
@@ -191,8 +191,8 @@ try {
   await rp.goto(url, { timeoutMs: 40_000, settleMs: 1200 });
   const h = await rp.eval("document.documentElement.scrollHeight");
 
-  const frames = [],
-    labels = [];
+  const frames = [];
+  const labels = [];
 
   for (let y = 0, k = 0; y < h && k < 16; y += 900, k++) {
     await rp.eval(`window.scrollTo(0, ${y})`);

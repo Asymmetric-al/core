@@ -1205,11 +1205,6 @@
     "count": 50
   },
   {
-    "rule": "eslint/one-var",
-    "task": "RS-javascript",
-    "count": 43
-  },
-  {
     "rule": "eslint/prefer-arrow-callback",
     "task": "RS-javascript",
     "count": 21

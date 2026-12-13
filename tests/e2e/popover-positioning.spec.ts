@@ -15,7 +15,9 @@ const postcss = createRequire(rootRequire.resolve("@tailwindcss/postcss"))(
   "postcss",
 );
 
-let temporaryDirectory: string, javascript: string, css: string;
+let temporaryDirectory: string;
+let javascript: string;
+let css: string;
 
 test.beforeAll(async () => {
   temporaryDirectory = await mkdtemp(
@@ -104,8 +106,8 @@ test("popover preserves anchored placement when collision preference is omitted"
   await renderFixture(page);
   const { trigger, popup } = await openCalendar(page);
 
-  const anchor = await trigger.boundingBox(),
-    bounds = await popup.boundingBox();
+  const anchor = await trigger.boundingBox();
+  const bounds = await popup.boundingBox();
 
   expect(bounds!.y).toBeGreaterThanOrEqual(anchor!.y + anchor!.height);
   await popup.getByRole("button", { name: /next month/i }).click();

@@ -1302,8 +1302,8 @@ function checkEnvelopes(
   const recorded = new Map<string, FixtureInput>();
 
   for (const [i, step] of readRun(trace).steps.entries()) {
-    const cmd = plan[i]!,
-      origin = origins[i];
+    const cmd = plan[i]!;
+    const origin = origins[i];
 
     if (
       cmd.kind === "request" &&
@@ -2187,8 +2187,8 @@ function recoveryObligations(plan: History, trace: Trace) {
 
   const rivalReceipts = new Set<string>();
 
-  const delivered = new Set<string>(),
-    exhausted = new Set<string>();
+  const delivered = new Set<string>();
+  const exhausted = new Set<string>();
 
   return plan.map((cmd, i) => {
     const eligible: string[] = [];
@@ -2289,8 +2289,8 @@ function checkRecovery(
   }
 
   for (const [i, step] of readRun(trace).steps.entries()) {
-    const cmd = plan[i]!,
-      wanted = expected[i]!;
+    const cmd = plan[i]!;
+    const wanted = expected[i]!;
 
     if (step.storageFailed && !signaled(step)) {
       return violation("history", "recovery concealed a storage error", law);

@@ -109,13 +109,17 @@ const factsCopy = copyReceiptFacts(`CASE WHEN $2 = 'void' THEN
 
 describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
   const db = new pg.Client({ connectionString: ADMIN_URL });
-  let fx: Fixture, finance: Staff, other: Staff, viewer: Staff;
+  let fx: Fixture;
+  let finance: Staff;
+  let other: Staff;
+  let viewer: Staff;
 
-  let original: Awaited<ReturnType<typeof gift>>,
-    foreign: typeof original,
-    imported: typeof original;
+  let original: Awaited<ReturnType<typeof gift>>;
+  let foreign: typeof original;
+  let imported: typeof original;
 
-  let workerId: string, newFund: string;
+  let workerId: string;
+  let newFund: string;
   beforeAll(async () => {
     await db.connect();
     await installCaller(db);

@@ -152,9 +152,9 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "inbound mail of a suspended or closed organization on PostgreSQL",
   () => {
-    let replay: Awaited<ReturnType<typeof openMailReplay>>,
-      db: pg.Client,
-      client: ReturnType<typeof serviceClient>;
+    let replay: Awaited<ReturnType<typeof openMailReplay>>;
+    let db: pg.Client;
+    let client: ReturnType<typeof serviceClient>;
 
     const [active, held] = [randomUUID(), randomUUID()];
     beforeAll(async () => {
@@ -248,9 +248,9 @@ describe.skipIf(!ADMIN_URL)(
       ]);
 
     const store = tracked(async (owner: string) => {
-      const email = randomUUID(),
-        event = randomUUID(),
-        recipient = `reply@${owner}.example`;
+      const email = randomUUID();
+      const event = randomUUID();
+      const recipient = `reply@${owner}.example`;
 
       const result = await client.rpc("mail_inbound_store", {
         p_message: {

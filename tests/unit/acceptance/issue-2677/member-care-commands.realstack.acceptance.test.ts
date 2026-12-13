@@ -600,8 +600,8 @@ describe.skipIf(!ADMIN_URL)(
             `alter table public.${table} enable trigger sync_care_images`,
           );
 
-          const object = randomUUID(),
-            asset = randomUUID();
+          const object = randomUUID();
+          const asset = randomUUID();
 
           await db.query(
             "insert into storage.objects(id,bucket_id,name,owner) values ($1,'document-uploads',$2,$3)",

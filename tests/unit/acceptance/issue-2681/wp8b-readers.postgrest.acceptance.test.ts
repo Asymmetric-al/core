@@ -730,9 +730,9 @@ describe.skipIf(!ready)(
     );
 
     it("T2: a dead pre-dispatch holder releases its approval after an empty provider read and the approval retry refunds once", async () => {
-      const requestId = randomUUID(),
-        tenantId = fx.A.tenant,
-        donationId = ids.inReviewGift!;
+      const requestId = randomUUID();
+      const tenantId = fx.A.tenant;
+      const donationId = ids.inReviewGift!;
 
       const idempotencyKey = `correction-request-apply/${tenantId}/${requestId}`;
       const supabaseAdmin = admin() as never;
@@ -860,9 +860,9 @@ describe.skipIf(!ready)(
     it.each(["park", "refuse"] as const)(
       "F2–F4: a submitted approval recovers through PostgREST (%s)",
       async (mode) => {
-        const tenantId = fx.A.tenant,
-          donationId = ids.inReviewGift!,
-          requestId = randomUUID();
+        const tenantId = fx.A.tenant;
+        const donationId = ids.inReviewGift!;
+        const requestId = randomUUID();
 
         const key = `correction-request-apply/${tenantId}/${requestId}`;
         const supabaseAdmin = admin() as never;
@@ -1051,12 +1051,12 @@ describe.skipIf(!ready)(
     ] as const)(
       "F3: a pending refund from %s is linked before settlement and its correction is updated once",
       async (path) => {
-        const tenantId = fx.A.tenant,
-          donationId = ids.inReviewGift!,
-          supabaseAdmin = admin() as never;
+        const tenantId = fx.A.tenant;
+        const donationId = ids.inReviewGift!;
+        const supabaseAdmin = admin() as never;
 
-        const key = randomUUID(),
-          ref = `re_${randomUUID()}`;
+        const key = randomUUID();
+        const ref = `re_${randomUUID()}`;
 
         const charge = {
           id: `ch_${randomUUID()}`,

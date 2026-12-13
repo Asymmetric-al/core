@@ -1237,22 +1237,22 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
     it("keeps both tenants' populated CRM tables isolated without a caller-side tenant condition", async () => {
       const pairs = () => [randomUUID(), randomUUID()];
 
-      const staged = pairs(),
-        allocations = pairs(),
-        commitments = pairs(),
-        activities = pairs(),
-        care = pairs(),
-        corrections = pairs(),
-        requests = pairs(),
-        adjustments = pairs();
+      const staged = pairs();
+      const allocations = pairs();
+      const commitments = pairs();
+      const activities = pairs();
+      const care = pairs();
+      const corrections = pairs();
+      const requests = pairs();
+      const adjustments = pairs();
 
       const secondCandidate = randomUUID();
       const addedPolicies: string[] = [];
 
       try {
         for (const [i, tenant] of [tenantA, tenantB].entries()) {
-          const donor = donorIds[i === 0 ? 0 : 2],
-            gift = giftIds[i];
+          const donor = donorIds[i === 0 ? 0 : 2];
+          const gift = giftIds[i];
 
           await db.query(
             "insert into public.staged_gifts(id,tenant_id,donation_id,amount) values ($1,$2,$3,123)",
@@ -1307,11 +1307,12 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
           [secondCandidate, tenantB, donorIds[2]],
         );
 
-        const req = request("/"),
-          scoped = await createRequestSessionClient(req, {
-            tenantId: tenantA,
-            assignmentId: dual.assignment,
-          });
+        const req = request("/");
+
+        const scoped = await createRequestSessionClient(req, {
+          tenantId: tenantA,
+          assignmentId: dual.assignment,
+        });
 
         for (const [table, key, ids] of [
           ["donations", "id", giftIds],

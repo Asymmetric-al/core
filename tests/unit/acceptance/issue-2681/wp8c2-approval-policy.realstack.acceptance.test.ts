@@ -83,10 +83,14 @@ describe.skipIf(!ADMIN_URL)(
   () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
     let fx: Fixture;
-    let asker: Staff, admin: Staff, second: Staff, dualB: Staff, none: Staff;
+    let asker: Staff;
+    let admin: Staff;
+    let second: Staff;
+    let dualB: Staff;
+    let none: Staff;
 
-    let gift: Awaited<ReturnType<typeof post>>,
-      foreign: Awaited<ReturnType<typeof post>>;
+    let gift: Awaited<ReturnType<typeof post>>;
+    let foreign: Awaited<ReturnType<typeof post>>;
 
     beforeAll(async () => {
       await db.connect();

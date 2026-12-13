@@ -144,8 +144,8 @@ function DecisionForm({
   saved: (action: Action) => void;
   stale: () => void;
 }) {
-  const [reason, setReason] = useState(""),
-    [confirmed, setConfirmed] = useState(false);
+  const [reason, setReason] = useState("");
+  const [confirmed, setConfirmed] = useState(false);
 
   const [rows, setRows] = useState(() => [newAllocation("initial")]);
   const id = useId();
@@ -315,8 +315,8 @@ function ParkedItem({
     setAction(null);
   }
 
-  const requested = money(item.amount, item.currency),
-    actual = money(item.collectedAmount, item.collectedCurrency);
+  const requested = money(item.amount, item.currency);
+  const actual = money(item.collectedAmount, item.collectedCurrency);
 
   return (
     <li className="grid gap-2 rounded-md border p-3">
@@ -392,8 +392,8 @@ function ParkedItem({
 }
 
 export function ParkedWorkQueue() {
-  const scope = useDocumentScope(),
-    client = useQueryClient();
+  const scope = useDocumentScope();
+  const client = useQueryClient();
 
   const key = [
     "parked-provider-work",

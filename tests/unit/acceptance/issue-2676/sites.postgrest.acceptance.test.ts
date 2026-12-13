@@ -22,10 +22,10 @@ const COMMANDS = [
 describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
   "Sites, claimed names and the home record through PostgREST",
   () => {
-    const tenant = randomUUID(),
-      membership = randomUUID(),
-      site = randomUUID(),
-      home = randomUUID();
+    const tenant = randomUUID();
+    const membership = randomUUID();
+    const site = randomUUID();
+    const home = randomUUID();
 
     const host = `ready.${tenant}.example.org`;
     let db: pg.Client | undefined;
@@ -378,9 +378,9 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
   "The home read through PostgREST (WP3b part 2)",
   () => {
-    const tenant = randomUUID(),
-      site = randomUUID(),
-      homeRecord = randomUUID();
+    const tenant = randomUUID();
+    const site = randomUUID();
+    const homeRecord = randomUUID();
 
     const homeHost = `home.${tenant}.example.org`;
     const siteHost = `site.${tenant}.example.org`;
@@ -499,14 +499,14 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
   "Mission Control's Sites read and routes on the person's own token (WP3b part 3, T2)",
   () => {
-    const tenant = randomUUID(),
-      membership = randomUUID(),
-      site = randomUUID(),
-      home = randomUUID(),
-      other = randomUUID(),
-      otherSite = randomUUID(),
-      otherHome = randomUUID(),
-      forgedAssignment = randomUUID();
+    const tenant = randomUUID();
+    const membership = randomUUID();
+    const site = randomUUID();
+    const home = randomUUID();
+    const other = randomUUID();
+    const otherSite = randomUUID();
+    const otherHome = randomUUID();
+    const forgedAssignment = randomUUID();
 
     const ENV_KEYS = [
       "NEXT_PUBLIC_SUPABASE_URL",

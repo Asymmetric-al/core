@@ -367,8 +367,8 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
       const f = await commit(() => fixture([10_000], true));
       await files.readyFile(f.A.tenant, String(f.stage));
 
-      const release = Promise.withResolvers<void>(),
-        called = Promise.withResolvers<void>();
+      const release = Promise.withResolvers<void>();
+      const called = Promise.withResolvers<void>();
 
       const fake = provider([
         async () => {
@@ -514,8 +514,8 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
         const { A } = await seedTwoTenants(db);
         const donor = await existingDonor(db, A, { name: "Legacy Giver" });
 
-        const pi = `pi_${randomUUID().replaceAll("-", "")}`,
-          id = `re_${randomUUID().replaceAll("-", "")}`;
+        const pi = `pi_${randomUUID().replaceAll("-", "")}`;
+        const id = `re_${randomUUID().replaceAll("-", "")}`;
 
         const {
           rows: [legacy],
@@ -598,8 +598,8 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
       const client = mailClient();
       const fake = provider([accepted()]);
 
-      const gate = Promise.withResolvers<void>(),
-        opened = Promise.withResolvers<void>();
+      const gate = Promise.withResolvers<void>();
+      const opened = Promise.withResolvers<void>();
 
       const refund = () =>
         commit(async () =>
@@ -673,8 +673,8 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
 
   it("parks more than one page of review cases without starving new evidence or admitting a direct retry", () =>
     inTx(db, async () => {
-      const f = await fixture([10_000], true),
-        parked: string[] = [];
+      const f = await fixture([10_000], true);
+      const parked: string[] = [];
 
       for (let i = 0; i < 26; i++) {
         const bad = await event(f.A, f.pi, 15_000);
@@ -756,9 +756,9 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
     "keeps the confirmed partial amount visible for manual posting with a matching finalized attempt=%s",
     (finalized) =>
       inTx(db, async () => {
-        const f = await fixture([10_000], false),
-          admin = await staff(db, f.A, "admin"),
-          finance = await staff(db, f.A, "finance");
+        const f = await fixture([10_000], false);
+        const admin = await staff(db, f.A, "admin");
+        const finance = await staff(db, f.A, "finance");
 
         outcomeOf(
           await asCaller(
@@ -839,8 +839,8 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
     inTx(db, async () => {
       const f = await fixture([10_000], false);
 
-      const a = await event(f.A, f.pi, 2000),
-        b = await event(f.A, f.pi, 2500);
+      const a = await event(f.A, f.pi, 2000);
+      const b = await event(f.A, f.pi, 2500);
 
       await drain(a.event);
       expect((await giftOf(db, f.donation))!.status).not.toBe("posted");

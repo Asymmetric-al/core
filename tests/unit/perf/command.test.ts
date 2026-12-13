@@ -39,8 +39,8 @@ async function command(database: string, extra: string[] = []) {
     },
   );
 
-  let stdout = "",
-    stderr = "";
+  let stdout = "";
+  let stderr = "";
 
   child.stdout.on("data", (data) => {
     stdout += String(data);

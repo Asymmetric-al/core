@@ -11,9 +11,9 @@ const required = process.env.GITHUB_JOB === "local-supabase";
 describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
   "Tenant records on a signed-in person's token",
   () => {
-    const tenant = randomUUID(),
-      membership = randomUUID(),
-      fund = randomUUID();
+    const tenant = randomUUID();
+    const membership = randomUUID();
+    const fund = randomUUID();
 
     let db: pg.Client | undefined;
     let user: string | undefined;

@@ -206,9 +206,9 @@ describe.skipIf(!ADMIN_URL)(
 
     it("reports a signed success attached to an exhausted open repair case", () =>
       inTx(db, async () => {
-        const { A, B } = await seedTwoTenants(db),
-          actor = await staff(db, A, "admin"),
-          foreign = await staff(db, B, "admin");
+        const { A, B } = await seedTwoTenants(db);
+        const actor = await staff(db, A, "admin");
+        const foreign = await staff(db, B, "admin");
 
         const intake = await giftIntake(db, A);
         const queued = await enqueue(db, A, intake.donationId);

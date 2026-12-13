@@ -145,8 +145,8 @@ const report = {
   images: [],
 };
 
-const MOTION_MIN = 8,
-  MOTION_GOOD = 16; // distinct moving elements over load + one scroll through the page
+const MOTION_MIN = 8;
+const MOTION_GOOD = 16; // distinct moving elements over load + one scroll through the page
 
 // Runs in the page before any of its own scripts: counts the distinct elements that actually move while
 // the page loads and is scrolled (CSS animations, CSS transitions, Web Animations, and script-driven
@@ -350,8 +350,8 @@ try {
       await sleep(700);
       const shots = [];
 
-      let lastY = -1,
-        still = 0;
+      let lastY = -1;
+      let still = 0;
 
       for (let i = 0; i < 96; i++) {
         shots.push(await page.screenshot({ quality: 70 }));
@@ -766,8 +766,8 @@ line(
 
 line("");
 
-const fails = merged.filter((f) => f.level === "FAIL"),
-  warns = merged.filter((f) => f.level === "WARN");
+const fails = merged.filter((f) => f.level === "FAIL");
+const warns = merged.filter((f) => f.level === "WARN");
 
 if (!fails.length && !warns.length) {
   line("FINDINGS  none. Measurements are clean — now judge the pictures.");

@@ -36,8 +36,8 @@ const event = {
 
 const eventId = `${event.workflowName}:${event.dispatchRequestId}`;
 
-const issuer = randomUUID(),
-  profile = randomUUID();
+const issuer = randomUUID();
+const profile = randomUUID();
 
 describe("member invitation dispatch", () => {
   beforeEach(() => {

@@ -122,10 +122,10 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
   }
 
   it("two simultaneous sends attach the exact current download bytes once; the other organization's distinct file never leaves", async () => {
-    const a = await posted(world.A),
-      b = await posted(world.B),
-      store = client(),
-      sink = provider();
+    const a = await posted(world.A);
+    const b = await posted(world.B);
+    const store = client();
+    const sink = provider();
 
     expect(
       (
@@ -471,9 +471,9 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
         sha(new TextEncoder().encode('[[1,"Current public worker"]]')),
       );
 
-      const store = client(),
-        sink = provider(),
-        mail = mailDeps(replay.url, sink.send);
+      const store = client();
+      const sink = provider();
+      const mail = mailDeps(replay.url, sink.send);
 
       const restrict = async () =>
         expect(
@@ -1065,10 +1065,10 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
       mail: mailDeps(replay.url, sink.send),
     });
 
-    const message = randomUUID(),
-      ref = randomUUID(),
-      foreignRef = randomUUID(),
-      acceptedRef = randomUUID();
+    const message = randomUUID();
+    const ref = randomUUID();
+    const foreignRef = randomUUID();
+    const acceptedRef = randomUUID();
 
     await db.query("BEGIN");
 
@@ -1443,9 +1443,9 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
   });
 
   it("reopens the same linked receipt while its settle is waiting for the gift", async () => {
-    const gift = await posted(world.A),
-      store = client(),
-      sink = provider([accepted(), noAnswer()]);
+    const gift = await posted(world.A);
+    const store = client();
+    const sink = provider([accepted(), noAnswer()]);
 
     let request: unknown;
 
@@ -1468,11 +1468,11 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
         resendOf,
       });
 
-    const parent = await send(),
-      child = await send(parent.sendLogId!);
+    const parent = await send();
+    const child = await send(parent.sendLogId!);
 
-    const opened = new pg.Client({ connectionString: replay.url }),
-      settling = new pg.Client({ connectionString: replay.url });
+    const opened = new pg.Client({ connectionString: replay.url });
+    const settling = new pg.Client({ connectionString: replay.url });
 
     await Promise.all([opened.connect(), settling.connect()]);
     let settle: Promise<pg.QueryResult> | undefined;

@@ -137,8 +137,8 @@ describe.skipIf(!ADMIN_URL)("parked payment decisions on PostgreSQL", () => {
 
   it("refuses a transfer that would underfund an open dispute and keeps every source protection", () =>
     inTx(db, async () => {
-      const f = await fixture(),
-        pi = paymentIntent();
+      const f = await fixture();
+      const pi = paymentIntent();
 
       await recordReference(db, f.donationId, pi);
       const dispute = `du_${randomUUID().replaceAll("-", "")}`;
@@ -207,8 +207,8 @@ describe.skipIf(!ADMIN_URL)("parked payment decisions on PostgreSQL", () => {
 
   it("selects the newest usable signed proof before limiting the operation candidates", () =>
     inTx(db, async () => {
-      const f = await fixture(),
-        pi = paymentIntent();
+      const f = await fixture();
+      const pi = paymentIntent();
 
       await recordReference(db, f.donationId, pi);
       const metadata = { asym_operation: f.id, asym_intake: f.donationId };
@@ -280,8 +280,8 @@ describe.skipIf(!ADMIN_URL)("parked payment decisions on PostgreSQL", () => {
 
   it("identifies the parked create that owns a case decision and leaves an independent case actionable", () =>
     inTx(db, async () => {
-      const f = await fixture(),
-        pi = paymentIntent();
+      const f = await fixture();
+      const pi = paymentIntent();
 
       await recordReference(db, f.donationId, pi);
       const paid = await success(f, pi);
@@ -344,8 +344,8 @@ describe.skipIf(!ADMIN_URL)("parked payment decisions on PostgreSQL", () => {
         expect((await decide(f, "abandon")).ok).toBe(true);
 
         const deliver = async (pi: string) => {
-          const event = await success(f, pi, 10_300),
-            lease = await claimEvent(db, event.id);
+          const event = await success(f, pi, 10_300);
+          const lease = await claimEvent(db, event.id);
 
           const result = await apply(db, event.id, Number(lease.attempt));
           expect(result.outcome).toBe("operation_contradiction");
@@ -365,8 +365,8 @@ describe.skipIf(!ADMIN_URL)("parked payment decisions on PostgreSQL", () => {
           return r.rows[0].r;
         };
 
-        const pi = paymentIntent(),
-          first = await deliver(pi);
+        const pi = paymentIntent();
+        const first = await deliver(pi);
 
         const finding = { donationId: f.donationId, reason: "paid_not_staged" };
         await expect(reconcile()).resolves.toMatchObject({
@@ -399,8 +399,8 @@ describe.skipIf(!ADMIN_URL)("parked payment decisions on PostgreSQL", () => {
 
   it("offers only allocations eligible for this signed collection and rechecks the destination on adoption", () =>
     inTx(db, async () => {
-      const f = await fixture(),
-        e = await success(f, paymentIntent());
+      const f = await fixture();
+      const e = await success(f, paymentIntent());
 
       const other = await db.query(
         `insert into public.funds(tenant_id,legal_entity_id,name,public_visibility,is_active,currency)
@@ -435,12 +435,13 @@ describe.skipIf(!ADMIN_URL)("parked payment decisions on PostgreSQL", () => {
       expect(funds.ok, funds.message).toBe(true);
       expect(funds.rows[0].ids).toEqual([f.A.fund]);
 
-      const ownWorker = await worker(db, f.A, "standard"),
-        otherWorker = await worker(
-          db,
-          { ...f.A, entity: f.A.otherEntity },
-          "standard",
-        );
+      const ownWorker = await worker(db, f.A, "standard");
+
+      const otherWorker = await worker(
+        db,
+        { ...f.A, entity: f.A.otherEntity },
+        "standard",
+      );
 
       expect(
         (

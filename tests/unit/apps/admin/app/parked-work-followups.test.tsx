@@ -69,8 +69,8 @@ it("offers adoption on the owning operation and independent case only", async ()
     Response.json({ items: [operation, linked, independent], next: null }),
   );
 
-  const ui = show(),
-    rows = await ui.findAllByRole("listitem");
+  const ui = show();
+  const rows = await ui.findAllByRole("listitem");
 
   expect(
     within(rows[0]!).getByRole("button", { name: "Adopt collection" }),
@@ -131,8 +131,8 @@ it.each(["generation drift", "already decided", "evidence refusal"])(
   async (scenario) => {
     const stale = scenario !== "evidence refusal";
 
-    let generation = 1,
-      reads = 0;
+    let generation = 1;
+    let reads = 0;
 
     vi.mocked(ownApiFetch).mockImplementation(async (_url, opts) => {
       if (opts?.method === "POST") {

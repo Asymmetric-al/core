@@ -672,8 +672,8 @@ describe.skipIf(!ADMIN_URL)(
           (await call(randomUUID(), i.adminA, i.mAdminA, i.tenantB)).code,
         ).toBe("42501");
 
-        const key = randomUUID(),
-          first = await call(key);
+        const key = randomUUID();
+        const first = await call(key);
 
         expect(first.code).toBeNull();
         const hand = first.rows[0]?.r as Record<string, unknown>;

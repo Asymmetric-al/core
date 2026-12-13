@@ -90,9 +90,9 @@ describe.skipIf(!ADMIN_URL)(`giving target integrity (${D18})`, () => {
     await db.query("begin");
 
     try {
-      const tenant = randomUUID(),
-        other = randomUUID(),
-        second = randomUUID();
+      const tenant = randomUUID();
+      const other = randomUUID();
+      const second = randomUUID();
 
       await db.query(
         "insert into public.tenants(id,name,slug) values ($1,'First',$1::uuid::text),($2,'Other',$2::uuid::text)",
@@ -137,12 +137,12 @@ describe.skipIf(!ADMIN_URL)(`giving target integrity (${D18})`, () => {
     await db.query("begin");
 
     try {
-      const tenant = randomUUID(),
-        other = randomUUID(),
-        target = randomUUID(),
-        first = randomUUID(),
-        second = randomUUID(),
-        foreign = randomUUID();
+      const tenant = randomUUID();
+      const other = randomUUID();
+      const target = randomUUID();
+      const first = randomUUID();
+      const second = randomUUID();
+      const foreign = randomUUID();
 
       await db.query(
         `insert into public.tenants(id,name,slug) values ($1,'test',$1::uuid::text),($2,'other',$2::uuid::text)`,
@@ -214,13 +214,13 @@ describe.skipIf(!ADMIN_URL)(`giving target integrity (${D18})`, () => {
   ])(
     "locks both entities permanently from %s, including existing rows at upgrade",
     async (source) => {
-      const tenant = randomUUID(),
-        entity = randomUUID(),
-        fund = randomUUID(),
-        missionary = randomUUID(),
-        gift = randomUUID(),
-        donor = randomUUID(),
-        staged = randomUUID();
+      const tenant = randomUUID();
+      const entity = randomUUID();
+      const fund = randomUUID();
+      const missionary = randomUUID();
+      const gift = randomUUID();
+      const donor = randomUUID();
+      const staged = randomUUID();
 
       const migration = readFileSync(
         new URL(

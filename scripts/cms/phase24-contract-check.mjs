@@ -248,8 +248,8 @@ export async function runPhase24ContractCheck(args, executedRunnerUrl) {
       ]);
 
       for (const entry of tree.split("\0").filter(Boolean)) {
-        const separator = entry.indexOf("\t"),
-          file = entry.slice(separator + 1);
+        const separator = entry.indexOf("\t");
+        const file = entry.slice(separator + 1);
 
         if (
           file.startsWith(`${base}/`) &&
@@ -457,8 +457,8 @@ export async function runPhase24ContractCheck(args, executedRunnerUrl) {
         } else {
           writeFileSync(path.join(scratch, matrix), mutated);
 
-          const adverse = validatePhase24(scratch),
-            second = validatePhase24(scratch);
+          const adverse = validatePhase24(scratch);
+          const second = validatePhase24(scratch);
 
           writeFileSync(path.join(scratch, matrix), original);
           const recovery = validatePhase24(scratch);

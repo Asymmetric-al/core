@@ -56,8 +56,8 @@ for (const width of [320, 1280]) {
       test(`memory feedback and pending delete focus at ${width}px in ${theme}, ${motion}`, async ({
         page,
       }, testInfo) => {
-        const errors: string[] = [],
-          requests: string[] = [];
+        const errors: string[] = [];
+        const requests: string[] = [];
 
         page.on("pageerror", (e) => errors.push(e.message));
         await page.route("**/*", (route) => {

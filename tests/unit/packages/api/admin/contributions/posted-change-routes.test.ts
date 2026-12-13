@@ -90,8 +90,8 @@ it.each([
 );
 
 it("uses the staff session for an explicit execution and keeps the original key and reviewed revision", async () => {
-  const giftId = "10000000-0000-4000-8000-000000000001",
-    key = "10000000-0000-4000-8000-000000000002";
+  const giftId = "10000000-0000-4000-8000-000000000001";
+  const key = "10000000-0000-4000-8000-000000000002";
 
   rpc.mockResolvedValue({ data: { id: key, status: "queued" }, error: null });
 

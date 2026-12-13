@@ -53,10 +53,10 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
     withFee = false,
     distinctFunds = false,
   ) {
-    const { A, B } = await seedTwoTenants(db),
-      admin = await staff(db, A, "admin"),
-      other = await staff(db, A, "admin"),
-      foreign = await staff(db, B, "admin");
+    const { A, B } = await seedTwoTenants(db);
+    const admin = await staff(db, A, "admin");
+    const other = await staff(db, A, "admin");
+    const foreign = await staff(db, B, "admin");
 
     await db.query(
       "update public.legal_entities set tax_id='99-0011223' where id=$1",
@@ -85,8 +85,8 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       ),
     });
 
-    const { pi } = await pay(db, intake),
-      stage = (await giftOf(db, intake.donationId))!;
+    const { pi } = await pay(db, intake);
+    const stage = (await giftOf(db, intake.donationId))!;
 
     const rev = (
       await db.query(
@@ -164,8 +164,8 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       await enable(f.A.tenant);
       expect((await setPolicy(f.admin, "one_approver")).ok).toBe(true);
 
-      const key = randomUUID(),
-        r = await refund(f.admin, f.gift, 7000, key);
+      const key = randomUUID();
+      const r = await refund(f.admin, f.gift, 7000, key);
 
       expect(r.ok, r.message).toBe(true);
       expect(r.rows[0].r.status).toBe("queued");
@@ -700,8 +700,8 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
           },
         ]);
 
-        const confirmed = status === "succeeded",
-          net = confirmed ? 3000 : 10_000;
+        const confirmed = status === "succeeded";
+        const net = confirmed ? 3000 : 10_000;
 
         expect(
           (
@@ -790,8 +790,8 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
         const intake = await giftIntake(db, A, { lines: [{ amount: 10_000 }] });
         const { pi } = await pay(db, intake);
 
-        const ref = `re_${randomUUID().replaceAll("-", "")}`,
-          key = randomUUID();
+        const ref = `re_${randomUUID().replaceAll("-", "")}`;
+        const key = randomUUID();
 
         await machine(
           "select to_jsonb(a) r from public.claim_contribution_refund_attempt_locked($1,$2,6000,$3) a",
@@ -898,12 +898,12 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       const { pi } = await pay(db, intake);
       const gift = { id: intake.donationId };
 
-      const first = `re_${randomUUID().replaceAll("-", "")}`,
-        second = `re_${randomUUID().replaceAll("-", "")}`;
+      const first = `re_${randomUUID().replaceAll("-", "")}`;
+      const second = `re_${randomUUID().replaceAll("-", "")}`;
 
-      const key = randomUUID(),
-        next = randomUUID(),
-        identity = { A, pi, intake: { donationId: gift.id } };
+      const key = randomUUID();
+      const next = randomUUID();
+      const identity = { A, pi, intake: { donationId: gift.id } };
 
       const claimSql =
         "select to_jsonb(a) r from public.claim_contribution_refund_attempt_locked($1,$2,$3,$4) a";
@@ -1207,9 +1207,10 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
 
       await expect(available()).resolves.toBe(2000);
 
-      const key = randomUUID(),
-        claimSql =
-          "select to_jsonb(a) r from public.claim_contribution_refund_attempt_locked($1,$2,500,$3) a";
+      const key = randomUUID();
+
+      const claimSql =
+        "select to_jsonb(a) r from public.claim_contribution_refund_attempt_locked($1,$2,500,$3) a";
 
       await role(db, "service_role");
       await expect(
@@ -1254,12 +1255,12 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
 
   it("matches a signed refund that arrives before staff finish recording its provider ID", () =>
     inTx(db, async () => {
-      const { A } = await seedTwoTenants(db),
-        intake = await giftIntake(db, A, { lines: [{ amount: 10_000 }] }),
-        { pi } = await pay(db, intake);
+      const { A } = await seedTwoTenants(db);
+      const intake = await giftIntake(db, A, { lines: [{ amount: 10_000 }] });
+      const { pi } = await pay(db, intake);
 
-      const key = randomUUID(),
-        ref = `re_${randomUUID().replaceAll("-", "")}`;
+      const key = randomUUID();
+      const ref = `re_${randomUUID().replaceAll("-", "")}`;
 
       await machine(
         "select to_jsonb(a) r from public.claim_contribution_refund_attempt_locked($1,$2,6000,$3) a",
@@ -1320,8 +1321,8 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
 
   it("schedules an unposted gift only once signed refund evidence matches a finalized local-update failure", () =>
     inTx(db, async () => {
-      const { A } = await seedTwoTenants(db),
-        admin = await staff(db, A, "admin");
+      const { A } = await seedTwoTenants(db);
+      const admin = await staff(db, A, "admin");
 
       await db.query(
         "update public.legal_entities set tax_id='99-0011223' where id=$1",
@@ -1338,8 +1339,8 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       const { pi } = await pay(db, intake);
       const stage = (await giftOf(db, intake.donationId))!.id;
 
-      const key = randomUUID(),
-        ref = `re_${randomUUID().replaceAll("-", "")}`;
+      const key = randomUUID();
+      const ref = `re_${randomUUID().replaceAll("-", "")}`;
 
       await machine(
         "select to_jsonb(a) r from public.claim_contribution_refund_attempt_locked($1,$2,2500,$3) a",
@@ -1458,8 +1459,8 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
         await refund(f.admin, f.gift, 4000, randomUUID(), { [f.ids[1]!]: 4000 })
       ).rows[0].r.id;
 
-      const lease = await claim(db, op, 900),
-        id = `re_${randomUUID().replaceAll("-", "")}`;
+      const lease = await claim(db, op, 900);
+      const id = `re_${randomUUID().replaceAll("-", "")}`;
 
       const result = await signed(f, "refund", id, "succeeded", 4000);
       expect(result.outcome).toBe("waiting_for_evidence");
@@ -2269,14 +2270,14 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
     "books a marked page-two refund once across both channels: %s",
     (order) =>
       inTx(db, async () => {
-        const f = await fixture(),
-          id = await parkRefund(f);
+        const f = await fixture();
+        const id = await parkRefund(f);
 
-        const second = await fixture([9800, 2700]),
-          other = await parkRefund(second, 1100);
+        const second = await fixture([9800, 2700]);
+        const other = await parkRefund(second, 1100);
 
-        const fake = createStripeProviderFake(),
-          mark = providerRefund(f, id);
+        const fake = createStripeProviderFake();
+        const mark = providerRefund(f, id);
 
         const first = providerRefund(f, null, 1800);
         fake.script(refundPage([first], true), refundPage([mark]));
@@ -2544,11 +2545,11 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
   it.each(["received", "processing", "failed", "deferred"])(
     "protects a stored dashboard success during %s delivery",
     async (stage) => {
-      const f = await committed(() => fixture()),
-        id = await committed(() => parkRefund(f));
+      const f = await committed(() => fixture());
+      const id = await committed(() => parkRefund(f));
 
-      const outside = providerRefund(f, null),
-        event = await deliver(f, "refund.created", outside);
+      const outside = providerRefund(f, null);
+      const event = await deliver(f, "refund.created", outside);
 
       if (stage !== "received") {
         const lease = await committed(() => claimEvent(db, event));
@@ -2589,11 +2590,11 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
   it.each(["pending", "succeeded"])(
     "books an earlier %s dashboard ID independently of an equal later send",
     async (status) => {
-      const f = await committed(() => fixture()),
-        op = await committed(() => parkRefund(f, 4000));
+      const f = await committed(() => fixture());
+      const op = await committed(() => parkRefund(f, 4000));
 
-      const ref = providerRefund(f, null, 4000),
-        first = { ...ref, status };
+      const ref = providerRefund(f, null, 4000);
+      const first = { ...ref, status };
 
       const early = await deliver(f, "refund.created", first);
       await deferRefund(early);
@@ -2602,8 +2603,8 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       const next = await panelRefund(f, 4000);
       expect(next.ok, next.message).toBe(true);
 
-      const id = next.rows[0].r.id,
-        lease = await committed(() => claim(db, id, 900));
+      const id = next.rows[0].r.id;
+      const lease = await committed(() => claim(db, id, 900));
 
       expect(lease.outcome).toBe("claimed");
       const late = await deliver(f, "refund.updated", ref);
@@ -2651,12 +2652,12 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
   it.each(["failure first", "replacement first", "older booked"])(
     "settles competing dashboard successes once with the %s",
     async (order) => {
-      const f = await committed(() => fixture()),
-        op = await committed(() => parkRefund(f));
+      const f = await committed(() => fixture());
+      const op = await committed(() => parkRefund(f));
 
-      const a = providerRefund(f, null),
-        b = providerRefund(f, null),
-        failed = { ...a, status: "failed" };
+      const a = providerRefund(f, null);
+      const b = providerRefund(f, null);
+      const failed = { ...a, status: "failed" };
 
       const old = await waitingRefund(f, a, 1_700_000_000);
       const replacement = await waitingRefund(f, b, 1_700_000_120);
@@ -2730,14 +2731,14 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
   it.each(["truncated", "missing list", "complete", "corrected total"])(
     "reconciles a signed dashboard charge without booking its total: %s",
     async (mode) => {
-      const f = await committed(() => fixture()),
-        op = await committed(() => parkRefund(f, 3000));
+      const f = await committed(() => fixture());
+      const op = await committed(() => parkRefund(f, 3000));
 
-      const a = providerRefund(f, null, 3000),
-        b = providerRefund(f, null, 4000);
+      const a = providerRefund(f, null, 3000);
+      const b = providerRefund(f, null, 4000);
 
-      const full = mode === "complete",
-        absent = mode === "missing list";
+      const full = mode === "complete";
+      const absent = mode === "missing list";
 
       const charge = {
         id: `ch_${randomUUID().replaceAll("-", "")}`,
@@ -2895,14 +2896,14 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
   ] as const)(
     "protects the omitted success on a mixed charge: %s",
     async (_order, status, terminal) => {
-      const f = await committed(() => fixture()),
-        op = await committed(() => parkRefund(f, 3000));
+      const f = await committed(() => fixture());
+      const op = await committed(() => parkRefund(f, 3000));
 
       const { member, page, store, apply } = chargeTimeline(f);
 
-      const b = member(4000, 10),
-        a = member(4000, 20),
-        c = member(3000, 40);
+      const b = member(4000, 10);
+      const a = member(4000, 20);
+      const c = member(3000, 40);
 
       const failed = { ...a, status };
       await apply("refund.created", a, 20);
@@ -2984,8 +2985,8 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
   it.each(["outside refund", "pending send", "successful send"])(
     "keeps a failed member out of a short charge behind an equal reservation: %s",
     async (outcome) => {
-      const f = await committed(() => fixture()),
-        op = await committed(() => parkRefund(f, 4000));
+      const f = await committed(() => fixture());
+      const op = await committed(() => parkRefund(f, 4000));
 
       const { member, page, store, apply } = chargeTimeline(f);
       const pending = outcome === "pending send";
@@ -2996,8 +2997,8 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
         outcome === "successful send" ? op : null,
       );
 
-      const a = member(4000, 20),
-        failed = { ...a, status: "failed" };
+      const a = member(4000, 20);
+      const failed = { ...a, status: "failed" };
 
       const earlier = await waitingRefund(f, a, a.created);
       const terminal = await waitingRefund(f, failed, a.created + 10);
@@ -3091,14 +3092,14 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
   ] as const)(
     "excludes a signed failed refund when a short charge omits it behind an equal reservation: %s",
     async (_label, type, status, missingList) => {
-      const f = await committed(() => fixture()),
-        op = await committed(() => parkRefund(f, 4000));
+      const f = await committed(() => fixture());
+      const op = await committed(() => parkRefund(f, 4000));
 
       const { member, page, store, apply } = chargeTimeline(f);
 
-      const b = member(4000, 10),
-        a = member(4000, 20),
-        failed = { ...a, status };
+      const b = member(4000, 10);
+      const a = member(4000, 20);
+      const failed = { ...a, status };
 
       const earlier = await waitingRefund(f, a, a.created);
       const terminal = await deliver(f, type, failed, a.created + 10);
@@ -3162,14 +3163,14 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
   );
 
   it("excludes a refund marked failed on an older page when a newer short charge omits it", async () => {
-    const f = await committed(() => fixture()),
-      op = await committed(() => parkRefund(f, 4000));
+    const f = await committed(() => fixture());
+    const op = await committed(() => parkRefund(f, 4000));
 
     const { member, page, store, apply } = chargeTimeline(f);
 
-    const b = member(4000, 10),
-      a = member(4000, 20),
-      failed = { ...a, status: "failed" };
+    const b = member(4000, 10);
+    const a = member(4000, 20);
+    const failed = { ...a, status: "failed" };
 
     const earlier = await waitingRefund(f, a, a.created);
     const older = await store("charge.refunded", page([failed], 2000), 30);
@@ -3218,9 +3219,9 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
     });
     const { member, page, store, apply } = chargeTimeline(f);
 
-    const b = member(4000, 10),
-      a = member(4000, 20),
-      failed = { ...a, status: "failed" };
+    const b = member(4000, 10);
+    const a = member(4000, 20);
+    const failed = { ...a, status: "failed" };
 
     const earlier = await deliver(f, "refund.created", a, a.created);
     const terminal = await deliver(f, "refund.failed", failed, a.created + 10);
@@ -3282,13 +3283,13 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
     });
     await expect(refundRoom(f)).resolves.toBe(0);
 
-    const g = await committed(() => fixture()),
-      op = await committed(() => parkRefund(g, 4000));
+    const g = await committed(() => fixture());
+    const op = await committed(() => parkRefund(g, 4000));
 
     const gTimeline = chargeTimeline(g);
 
-    const a2 = gTimeline.member(4000, 10),
-      failed2 = { ...a2, status: "failed" };
+    const a2 = gTimeline.member(4000, 10);
+    const failed2 = { ...a2, status: "failed" };
 
     const earlier2 = await waitingRefund(g, a2, a2.created);
     await gTimeline.store(
@@ -3365,13 +3366,13 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
   it.each(["adoption first", "event first"])(
     "retains signed evidence for a marked success through the charge retry limit: %s",
     async (order) => {
-      const f = await committed(() => fixture()),
-        op = await committed(() => parkRefund(f, 4000));
+      const f = await committed(() => fixture());
+      const op = await committed(() => parkRefund(f, 4000));
 
       const { member, page, store, apply } = chargeTimeline(f);
 
-      const b = member(4000, 10, op),
-        c = member(3000, 20);
+      const b = member(4000, 10, op);
+      const c = member(3000, 20);
 
       let primary = null;
 
@@ -3424,8 +3425,8 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       });
       const { member, page, store, apply } = chargeTimeline(f);
 
-      const b = member(4000, 10),
-        c = member(3000, 20);
+      const b = member(4000, 10);
+      const c = member(3000, 20);
 
       const event = await store("charge.refunded", page([c]), 30);
       await deferRefund(event);
@@ -3481,8 +3482,8 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
     });
     const { member, page, store, apply } = chargeTimeline(f);
 
-    const b = member(4000, 10),
-      c = member(3000, 20);
+    const b = member(4000, 10);
+    const c = member(3000, 20);
 
     const event = await store("charge.refunded", page([c]), 30);
     await deferRefund(event);
@@ -3667,9 +3668,9 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
 
   it("keeps a waiting dashboard refund out of the available balance across abandonment and posting", () =>
     inTx(db, async () => {
-      const f = await fixture(),
-        id = await parkRefund(f),
-        outside = providerRefund(f, null);
+      const f = await fixture();
+      const id = await parkRefund(f);
+      const outside = providerRefund(f, null);
 
       const event = await signed(f, "refund", outside.id, "succeeded", 7000);
       expect(event.outcome).toBe("waiting_for_evidence");
@@ -3914,11 +3915,11 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
 
   it("counts distinct equal dashboard refunds once each when the read precedes their events", () =>
     inTx(db, async () => {
-      const f = await fixture(),
-        id = await parkRefund(f, 3000),
-        first = providerRefund(f, null, 3000),
-        second = providerRefund(f, null, 3000),
-        fake = createStripeProviderFake();
+      const f = await fixture();
+      const id = await parkRefund(f, 3000);
+      const first = providerRefund(f, null, 3000);
+      const second = providerRefund(f, null, 3000);
+      const fake = createStripeProviderFake();
 
       fake.script(refundPage([first, second]));
       await runWorker(db, id, fake);
@@ -3926,9 +3927,9 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       const deliver = (ref: string) =>
         signed(f, "refund", ref, "succeeded", 3000);
 
-      const a = await deliver(first.id),
-        duplicate = await deliver(first.id),
-        b = await deliver(second.id);
+      const a = await deliver(first.id);
+      const duplicate = await deliver(first.id);
+      const b = await deliver(second.id);
 
       for (const event of [a, duplicate, b]) {
         expect(event.outcome).toBe("waiting_for_evidence");
@@ -3954,8 +3955,8 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
 
   it("refuses evidence from the wrong account, a lost lease and a binding that changed during the read", () =>
     inTx(db, async () => {
-      const f = await fixture(),
-        id = await parkRefund(f);
+      const f = await fixture();
+      const id = await parkRefund(f);
 
       const foreign = await claim(db, id, 120);
       expect((await queuedRefund(f, id)).refundCheck).toBe("checking");
@@ -4009,9 +4010,9 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
 
   it("keeps an incomplete, ambiguous or failed read parked and stops after eight consecutive failures", () =>
     inTx(db, async () => {
-      const f = await fixture(),
-        id = await parkRefund(f),
-        mark = providerRefund(f, id);
+      const f = await fixture();
+      const id = await parkRefund(f);
+      const mark = providerRefund(f, id);
 
       const fake = createStripeProviderFake();
 
@@ -4060,9 +4061,9 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
 
   it("never reads an inactive original binding or substitutes a new binding", () =>
     inTx(db, async () => {
-      const f = await fixture(),
-        id = await parkRefund(f),
-        fake = createStripeProviderFake();
+      const f = await fixture();
+      const id = await parkRefund(f);
+      const fake = createStripeProviderFake();
 
       for (const status of ["restricted", "disconnected"]) {
         await db.query(
@@ -4085,10 +4086,10 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
     try {
       await db.query("begin");
 
-      const f = await fixture(),
-        id = await parkRefund(f),
-        fake = createStripeProviderFake(),
-        mark = providerRefund(f, id);
+      const f = await fixture();
+      const id = await parkRefund(f);
+      const fake = createStripeProviderFake();
+      const mark = providerRefund(f, id);
 
       await db.query("commit");
       await db.query("begin");
@@ -4097,8 +4098,8 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       await right.query("begin");
       await right.query("set local statement_timeout='8s'");
 
-      const pid = await pidOf(right),
-        rival = claim(right, id, 120);
+      const pid = await pidOf(right);
+      const rival = claim(right, id, 120);
 
       const blocked = await blockedBy(db, pid);
       await db.query("commit");

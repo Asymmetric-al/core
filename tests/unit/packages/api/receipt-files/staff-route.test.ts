@@ -354,8 +354,8 @@ describe("AL-2681 P4a staff receipt-file route", () => {
   it("releases a file rendered with the permitted worker alias, then withholds exactly those bytes after publication is withdrawn", async () => {
     const { GET_RECEIPT_FILE_PDF } = await routes();
 
-    const worker = "00000000-0000-4000-8000-000000000777",
-      party = "00000000-0000-4000-8000-000000000779";
+    const worker = "00000000-0000-4000-8000-000000000777";
+    const party = "00000000-0000-4000-8000-000000000779";
 
     const tables: Record<string, Row[]> = baseTables([
       fileRow({ id: FILE_V1, factsId: FACTS_V1, status: "ready" }),

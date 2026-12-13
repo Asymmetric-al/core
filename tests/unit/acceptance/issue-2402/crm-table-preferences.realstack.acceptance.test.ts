@@ -375,8 +375,8 @@ describe.skipIf(!URL)(`#2402 real-stack (${D18}) (${D18_CALLER_ORG})`, () => {
   });
   check("11: differential parity with pinned develop bodies", async () => {
     async function scenario(old: boolean) {
-      const values: unknown[] = [],
-        views: string[] = [];
+      const values: unknown[] = [];
+      const views: string[] = [];
 
       async function run(i: number, a = input(i)) {
         const r = await s.as(

@@ -9,12 +9,12 @@ import {
   succeed,
 } from "../../../../fixtures/stripe-provider-fake";
 
-const operation = "9c26777f-cd24-4440-abc0-9aa41af32afa",
-  intake = "e57f7d8e-5cf1-4e9f-8bc5-9385d2ad30b5";
+const operation = "9c26777f-cd24-4440-abc0-9aa41af32afa";
+const intake = "e57f7d8e-5cf1-4e9f-8bc5-9385d2ad30b5";
 
-const account = "acct_staffRefund",
-  pi = "pi_staffRefund",
-  refund = "re_staffRefund";
+const account = "acct_staffRefund";
+const pi = "pi_staffRefund";
+const refund = "re_staffRefund";
 
 const metadata = { asym_operation: operation, asym_intake: intake };
 

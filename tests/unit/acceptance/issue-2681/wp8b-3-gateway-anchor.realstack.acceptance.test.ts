@@ -36,8 +36,11 @@ describe.skipIf(!ADMIN_URL)(
   "stored mail gateway anchors (20261229010000_mail_gateway_anchors.sql)",
   () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
-    let a: MailSide, b: MailSide;
-    let sharedLogin: string, membershipA: string, membershipB: string;
+    let a: MailSide;
+    let b: MailSide;
+    let sharedLogin: string;
+    let membershipA: string;
+    let membershipB: string;
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());
@@ -442,8 +445,8 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("timestamps a test request at creation and preserves its creation time on retry", async () => {
-      const nonce = randomUUID(),
-        staff = membershipA;
+      const nonce = randomUUID();
+      const staff = membershipA;
 
       const {
         rows: [setting],
@@ -493,8 +496,8 @@ describe.skipIf(!ADMIN_URL)(
         return String((await db.query(`${sql} RETURNING id`, args)).rows[0].id);
       }
 
-      const user = sharedLogin,
-        membership = membershipA;
+      const user = sharedLogin;
+      const membership = membershipA;
 
       const settings = (tenant: string) =>
         id("INSERT INTO public.tenant_email_settings(tenant_id) VALUES($1)", [
@@ -592,8 +595,8 @@ describe.skipIf(!ADMIN_URL)(
         ).rows,
       ).toEqual([{ invitation: false, link: false }]);
 
-      const current = await link("address_change_current"),
-        fresh = await link("address_change_new", "new@example.test");
+      const current = await link("address_change_current");
+      const fresh = await link("address_change_new", "new@example.test");
 
       const changed = await id(
         "INSERT INTO private.login_address_changes(tenant_id,user_id,current_email_normalized,new_email_normalized,recipient_epoch,current_link_id,new_link_id,current_recorded_at,new_recorded_at,recorded_at,finished_at,status) VALUES($1,$2,$3,'new@example.test',0,$4,$5,now(),now(),now(),now(),'applied')",
@@ -1085,8 +1088,8 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("the database binds a profile to its own login and only the issuer's profile can anchor an invitation", async () => {
-      const issuer = randomUUID(),
-        other = randomUUID();
+      const issuer = randomUUID();
+      const other = randomUUID();
 
       for (const user of [issuer, other]) {
         await db.query("INSERT INTO auth.users(id) VALUES($1)", [user]);
@@ -1721,8 +1724,8 @@ describe.skipIf(!ADMIN_URL)(
         ).rows;
 
       for (const legacy of [true, false, false]) {
-        const nonce = randomUUID(),
-          source = legacy ? nonce : invite.id;
+        const nonce = randomUUID();
+        const source = legacy ? nonce : invite.id;
 
         const key = `auth/${a.tenant}/${nonce}/auth_invitation`;
 

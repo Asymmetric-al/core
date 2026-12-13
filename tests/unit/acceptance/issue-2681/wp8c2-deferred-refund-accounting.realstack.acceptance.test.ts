@@ -55,8 +55,8 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
     twoSessions(db, ADMIN_URL, async (worker, _other, { A }) => {
       await db.query("begin");
 
-      const gift = await intake(A),
-        pi = paymentIntent();
+      const gift = await intake(A);
+      const pi = paymentIntent();
 
       await recordReference(db, gift.donationId, pi);
 
@@ -253,8 +253,8 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
       inTx(db, async () => {
         const { A } = await seedTwoTenants(db);
 
-        const gift = await intake(A),
-          pi = paymentIntent();
+        const gift = await intake(A);
+        const pi = paymentIntent();
 
         const success = await defer(A, pi, "refund", {
           status: "succeeded",
@@ -348,14 +348,14 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
     "releases a clean gift when the recovered first failure and win settle, %s first",
     (first) =>
       inTx(db, async () => {
-        const { A } = await seedTwoTenants(db),
-          gift = await intake(A),
-          pi = paymentIntent();
+        const { A } = await seedTwoTenants(db);
+        const gift = await intake(A);
+        const pi = paymentIntent();
 
         await recordReference(db, gift.donationId, pi);
 
-        const failure = await defer(A, pi, "refund", { status: "failed" }),
-          win = await defer(A, pi, "dispute", { status: "won" });
+        const failure = await defer(A, pi, "refund", { status: "failed" });
+        const win = await defer(A, pi, "dispute", { status: "won" });
 
         expect(win.task).toBe(failure.task);
         await age(failure, 7);
@@ -400,9 +400,9 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
     "keeps %s refund evidence after a recovered failure and a win settle",
     (status) =>
       inTx(db, async () => {
-        const { A } = await seedTwoTenants(db),
-          gift = await intake(A),
-          pi = paymentIntent();
+        const { A } = await seedTwoTenants(db);
+        const gift = await intake(A);
+        const pi = paymentIntent();
 
         await recordReference(db, gift.donationId, pi);
         const failure = await defer(A, pi, "refund", { status: "failed" });
@@ -440,8 +440,8 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
       inTx(db, async () => {
         const { A } = await seedTwoTenants(db);
 
-        const pi = paymentIntent(),
-          gift = await intake(A);
+        const pi = paymentIntent();
+        const gift = await intake(A);
 
         const success = await defer(A, pi, "refund", {
           status: "succeeded",
@@ -476,8 +476,8 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
       inTx(db, async () => {
         const { A } = await seedTwoTenants(db);
 
-        const pi = paymentIntent(),
-          gift = await intake(A);
+        const pi = paymentIntent();
+        const gift = await intake(A);
 
         const late = await defer(A, pi, "refund", {
           status: "succeeded",
@@ -508,8 +508,8 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
     inTx(db, async () => {
       const { A } = await seedTwoTenants(db);
 
-      const gift = await intake(A),
-        pi = paymentIntent();
+      const gift = await intake(A);
+      const pi = paymentIntent();
 
       await recordReference(db, gift.donationId, pi);
       const failure = await defer(A, pi, "refund", { status: "failed" });
@@ -541,9 +541,9 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
 
   it("updates a posted refund's task and keeps the manual posting description true after staff post", () =>
     inTx(db, async () => {
-      const { A } = await seedTwoTenants(db),
-        gift = await intake(A, false),
-        { pi } = await pay(db, gift);
+      const { A } = await seedTwoTenants(db);
+      const gift = await intake(A, false);
+      const { pi } = await pay(db, gift);
 
       const e = await defer(A, pi, "refund");
       expect((await drain(e)).outcome).toBe("awaiting_staff_posting");

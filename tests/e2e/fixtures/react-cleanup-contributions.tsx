@@ -17,8 +17,8 @@ function Fixture() {
     "contributions_hub" | "donor_crm_record"
   >("contributions_hub");
 
-  const [open, setOpen] = React.useState(false),
-    [correctionOpen, setCorrectionOpen] = React.useState(false);
+  const [open, setOpen] = React.useState(false);
+  const [correctionOpen, setCorrectionOpen] = React.useState(false);
 
   const [refreshes, setRefreshes] = React.useState(0);
   const opener = React.useRef<HTMLElement | null>(null);

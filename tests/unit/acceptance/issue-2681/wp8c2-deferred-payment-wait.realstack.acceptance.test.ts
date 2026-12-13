@@ -55,9 +55,9 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
     "permits one recovery for an old %s claim when stage processing precedes the claim but commit order is unknown",
     (kind) =>
       inTx(db, async () => {
-        const { A } = await seedTwoTenants(db),
-          gift = await intake(A),
-          pi = paymentIntent();
+        const { A } = await seedTwoTenants(db);
+        const gift = await intake(A);
+        const pi = paymentIntent();
 
         await recordReference(db, gift.donationId, pi);
         const event = await defer(A, pi, kind);
@@ -100,9 +100,9 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
     "waits through the last permitted %s attempt, then retains all evidence on one case and one task",
     (kind) =>
       inTx(db, async () => {
-        const { A } = await seedTwoTenants(db),
-          pi = paymentIntent(),
-          first = await defer(A, pi, kind);
+        const { A } = await seedTwoTenants(db);
+        const pi = paymentIntent();
+        const first = await defer(A, pi, kind);
 
         for (let n = 2; n <= 7; n++) {
           expect((await drain(first)).outcome).toBe("waiting_for_evidence");
@@ -129,11 +129,12 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
         expect(parked.description).toMatch(/outside Core/i);
 
         const second = await defer(
-            A,
-            pi,
-            kind === "refund" ? "dispute" : "refund",
-          ),
-          third = await defer(A, pi, kind);
+          A,
+          pi,
+          kind === "refund" ? "dispute" : "refund",
+        );
+
+        const third = await defer(A, pi, kind);
 
         await expect(openTasks(A)).resolves.toHaveLength(1);
 
@@ -197,8 +198,8 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
       twoSessions(db, ADMIN_URL, async (worker, _writer, { A }) => {
         await db.query("begin");
 
-        const gift = await intake(A),
-          pi = paymentIntent();
+        const gift = await intake(A);
+        const pi = paymentIntent();
 
         await recordReference(db, gift.donationId, pi);
         const event = await defer(A, pi, kind);
@@ -228,8 +229,8 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
 
   it("respects a live final lease, then parks it on expiry and refuses the stale reducer", () =>
     inTx(db, async () => {
-      const { A } = await seedTwoTenants(db),
-        e = await defer(A, paymentIntent(), "dispute");
+      const { A } = await seedTwoTenants(db);
+      const e = await defer(A, paymentIntent(), "dispute");
 
       await age(e, 7);
       const got = await claim(e);
@@ -287,8 +288,8 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
     inTx(db, async () => {
       const { A } = await seedTwoTenants(db);
 
-      const gift = await intake(A),
-        pi = paymentIntent();
+      const gift = await intake(A);
+      const pi = paymentIntent();
 
       await recordReference(db, gift.donationId, pi);
       const e = await defer(A, pi, "refund");
@@ -317,8 +318,8 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
       inTx(db, async () => {
         const { A } = await seedTwoTenants(db);
 
-        const gift = await intake(A),
-          pi = paymentIntent();
+        const gift = await intake(A);
+        const pi = paymentIntent();
 
         await recordReference(db, gift.donationId, pi);
 
@@ -430,9 +431,9 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
     "proves the stage arrived during a pre-upgrade final $kind lease (early transaction start $earlyStart)",
     ({ kind, earlyStart }) =>
       inTx(db, async () => {
-        const { A } = await seedTwoTenants(db),
-          gift = await intake(A),
-          pi = paymentIntent();
+        const { A } = await seedTwoTenants(db);
+        const gift = await intake(A);
+        const pi = paymentIntent();
 
         await recordReference(db, gift.donationId, pi);
 
@@ -501,9 +502,9 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
     "keeps an old final claim terminal with insufficient evidence (%s)",
     (timing) =>
       inTx(db, async () => {
-        const { A } = await seedTwoTenants(db),
-          gift = await intake(A),
-          pi = paymentIntent();
+        const { A } = await seedTwoTenants(db);
+        const gift = await intake(A);
+        const pi = paymentIntent();
 
         const early =
           timing === "unlinked before" ? await defer(A, pi, "refund") : null;
@@ -584,9 +585,9 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
 
   it("fences the old attempt and never renews a lost recovery lease indefinitely", () =>
     inTx(db, async () => {
-      const { A } = await seedTwoTenants(db),
-        pi = paymentIntent(),
-        e = await defer(A, pi, "refund");
+      const { A } = await seedTwoTenants(db);
+      const pi = paymentIntent();
+      const e = await defer(A, pi, "refund");
 
       await age(e, 7);
       await drain(e);
@@ -612,9 +613,9 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
     "books a refund once with payment timing %s, blocks early posting and preserves the receipt history",
     (when) =>
       inTx(db, async () => {
-        const { A } = await seedTwoTenants(db),
-          gift = await intake(A),
-          pi = paymentIntent();
+        const { A } = await seedTwoTenants(db);
+        const gift = await intake(A);
+        const pi = paymentIntent();
 
         if (when === "bound before success") {
           await recordReference(db, gift.donationId, pi);

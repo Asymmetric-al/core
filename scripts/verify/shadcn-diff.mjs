@@ -1462,8 +1462,8 @@ export function createUpstreamSourceView(root, mappings) {
       }
     }
 
-    const ui = path.join(root, UI_DIRECTORY),
-      copiedUi = path.join(view, UI_DIRECTORY);
+    const ui = path.join(root, UI_DIRECTORY);
+    const copiedUi = path.join(view, UI_DIRECTORY);
 
     for (const file of SHADCN_VIEW_UI_ENTRIES) {
       if (existsSync(path.join(ui, file))) {

@@ -760,8 +760,8 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
 
   it("projects balances and lines only for posted gifts on the current page", () =>
     inTx(db, async () => {
-      const { A } = await seedTwoTenants(db),
-        donor = await existingDonor(db, A, { name: "Paged donor" });
+      const { A } = await seedTwoTenants(db);
+      const donor = await existingDonor(db, A, { name: "Paged donor" });
 
       const login = await linkLogin(A.tenant, donor);
       const ids = Array.from({ length: 103 }, () => randomUUID()).sort();
@@ -866,11 +866,11 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
 
   it("holds each verified open dispute in review once, until that dispute is reconciled", () =>
     inTx(db, async () => {
-      const f = await gift(),
-        other = await gift();
+      const f = await gift();
+      const other = await gift();
 
-      const key = randomUUID(),
-        id = `dp_${randomUUID().replaceAll("-", "")}`;
+      const key = randomUUID();
+      const id = `dp_${randomUUID().replaceAll("-", "")}`;
 
       await machine(
         "select to_jsonb(a) r from public.claim_contribution_refund_attempt_locked($1,$2,3500,$3) a",
@@ -900,8 +900,8 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
     inTx(db, async () => {
       const f = await gift();
 
-      const key = randomUUID(),
-        id = `dp_${randomUUID().replaceAll("-", "")}`;
+      const key = randomUUID();
+      const id = `dp_${randomUUID().replaceAll("-", "")}`;
 
       const event = (status: string, created: number) =>
         deliver(
@@ -955,8 +955,8 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
 
   it("reserves only the excess of conflicting loss evidence over an already booked loss", () =>
     inTx(db, async () => {
-      const f = await gift(),
-        id = `dp_${randomUUID().replaceAll("-", "")}`;
+      const f = await gift();
+      const id = `dp_${randomUUID().replaceAll("-", "")}`;
 
       expect((await dispute(f, id, "lost", 5000)).outcome).toBe("applied");
       expect((await dispute(f, id, "lost", 7000)).outcome).toBe("needs_review");
@@ -1032,8 +1032,8 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
         await db.query(sql.replace(/^BEGIN;$/m, "").replace(/^COMMIT;$/m, ""));
       };
 
-      const before = await definitions(),
-        privileges = await acl();
+      const before = await definitions();
+      const privileges = await acl();
 
       await expect(due()).resolves.toEqual(["dispute_event", "refund_event"]);
       await apply(pause);
@@ -1058,10 +1058,10 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
     "credits only a proven staff refund against an open dispute: %s",
     (mode) =>
       inTx(db, async () => {
-        const f = await gift(true),
-          dp = `dp_${randomUUID().replaceAll("-", "")}`,
-          ref = `re_${randomUUID().replaceAll("-", "")}`,
-          key = randomUUID();
+        const f = await gift(true);
+        const dp = `dp_${randomUUID().replaceAll("-", "")}`;
+        const ref = `re_${randomUUID().replaceAll("-", "")}`;
+        const key = randomUUID();
 
         expect((await dispute(f, dp, "needs_response", 2500)).outcome).toBe(
           "applied",
@@ -1210,9 +1210,9 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
     "posts a partial gift on clean dispute closure and preserves an independent hold: %s",
     (held) =>
       inTx(db, async () => {
-        const f = await gift(true),
-          id = `dp_${randomUUID().replaceAll("-", "")}`,
-          re = `re_${randomUUID().replaceAll("-", "")}`;
+        const f = await gift(true);
+        const id = `dp_${randomUUID().replaceAll("-", "")}`;
+        const re = `re_${randomUUID().replaceAll("-", "")}`;
 
         expect((await dispute(f, id, "needs_response", 2500)).outcome).toBe(
           "applied",
@@ -1278,8 +1278,8 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
     "settles only an older charge snapshot whose listed refund history accounts for the total: %s",
     (mode) =>
       inTx(db, async () => {
-        const f = await gift(),
-          id = `re_${randomUUID().replaceAll("-", "")}`;
+        const f = await gift();
+        const id = `re_${randomUUID().replaceAll("-", "")}`;
 
         const base = {
           object: "refund",

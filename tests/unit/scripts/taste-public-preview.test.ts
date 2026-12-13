@@ -19,8 +19,8 @@ import {
 } from "../../../scripts/refresh-overlays/taste-preview-boundary.mjs";
 import { applyTastePreviewCompatibility } from "../../../scripts/lib/taste-preview-adapter.mjs";
 
-const repo = process.cwd(),
-  roots: string[] = [];
+const repo = process.cwd();
+const roots: string[] = [];
 
 const source = path.join(repo, "docs/ai/skills/design-taste-frontend");
 

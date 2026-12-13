@@ -88,9 +88,9 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 );
 
 describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
-  let replay: Awaited<ReturnType<typeof openMailReplay>>,
-    db: pg.Client,
-    client: ReturnType<typeof serviceClient>;
+  let replay: Awaited<ReturnType<typeof openMailReplay>>;
+  let db: pg.Client;
+  let client: ReturnType<typeof serviceClient>;
 
   const owners = [randomUUID(), randomUUID()];
   beforeAll(async () => {
@@ -148,8 +148,8 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
   });
 
   const store = tracked(async (owner: string, email: string = randomUUID()) => {
-    const event = randomUUID(),
-      recipient = `reply@${owner}.example`;
+    const event = randomUUID();
+    const recipient = `reply@${owner}.example`;
 
     const result = await client.rpc("mail_inbound_store", {
       p_message: {
@@ -220,8 +220,8 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
       idempotencyKey: `inbound-email/${mail.email}`,
     });
 
-    const waiting = Promise.withResolvers<void>(),
-      resume = Promise.withResolvers<void>();
+    const waiting = Promise.withResolvers<void>();
+    const resume = Promise.withResolvers<void>();
 
     const staleClient = {
       ...client,
@@ -390,9 +390,9 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
   });
 
   it("takes each owner from its stored message and leaves a held envelope alone", async () => {
-    const a = await store(owners[0]!),
-      b = await store(owners[1]!),
-      held = await store(randomUUID());
+    const a = await store(owners[0]!);
+    const b = await store(owners[1]!);
+    const held = await store(randomUUID());
 
     expect(held.stored).toBe(false);
     await db.query(
@@ -543,8 +543,8 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
     async (path) => {
       const mail = await store(owners[0]!);
 
-      const entered = Promise.withResolvers<void>(),
-        release = Promise.withResolvers<void>();
+      const entered = Promise.withResolvers<void>();
+      const release = Promise.withResolvers<void>();
 
       wire.dispatch.mockImplementationOnce(async () => {
         entered.resolve();
@@ -596,8 +596,8 @@ it.runIf(ADMIN_URL)(
     try {
       await db.connect();
 
-      const a = randomUUID(),
-        b = randomUUID();
+      const a = randomUUID();
+      const b = randomUUID();
 
       await db.query(
         "INSERT INTO public.tenants(id,name,slug) SELECT id,'Mail',id::text FROM unnest($1::uuid[]) id",
@@ -615,8 +615,8 @@ it.runIf(ADMIN_URL)(
         return { id: q.rows[0].id as string, email };
       };
 
-      const linked = await store(a),
-        missing = await store(b);
+      const linked = await store(a);
+      const missing = await store(b);
 
       const initial = async (tenant: string, subject: string, email: string) =>
         (

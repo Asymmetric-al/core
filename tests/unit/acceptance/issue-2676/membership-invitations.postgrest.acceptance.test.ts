@@ -212,8 +212,8 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     });
 
     it("exposes only the anchored service mint and returns a verifier once through PostgREST", async () => {
-      const invitation = randomUUID(),
-        dispatch = randomUUID();
+      const invitation = randomUUID();
+      const dispatch = randomUUID();
 
       const body = { p_dispatch_id: dispatch, p_attempt: 1 };
       const path = "rest/v1/rpc/mint_member_invitation";

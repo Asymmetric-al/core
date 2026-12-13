@@ -3516,8 +3516,8 @@ describe.skipIf(!ADMIN_URL)(
       "F3: recovered %s creates one linked execution record while approval stays approved",
       (status) =>
         withTwoSessionsLineGift(async ({ fx, donationId }) => {
-          const requestId = randomUUID(),
-            key = `correction-request-apply/${fx.A.tenant}/${requestId}`;
+          const requestId = randomUUID();
+          const key = `correction-request-apply/${fx.A.tenant}/${requestId}`;
 
           await db.query(
             "INSERT INTO public.contribution_correction_requests(id,tenant_id,donation_id,action_type,payload,reason,source_surface) VALUES($1,$2,$3,'refund','{\"amount\":100}','Refund requested','contribution_hub')",
@@ -3679,8 +3679,8 @@ describe.skipIf(!ADMIN_URL)(
           stagedUpdatedAt,
           finance,
         }) => {
-          const key = randomUUID(),
-            reason = "The original payment cannot be identified.";
+          const key = randomUUID();
+          const reason = "The original payment cannot be identified.";
 
           const args = [fx.A.tenant, donationId, key];
 

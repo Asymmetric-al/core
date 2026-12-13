@@ -16,8 +16,8 @@ import {
 
 const endpoint = "http://localhost/api/admin/contribution-operations/parked";
 
-const id = "00000000-0000-4000-8000-000000000001",
-  event = "00000000-0000-4000-8000-000000000002";
+const id = "00000000-0000-4000-8000-000000000001";
+const event = "00000000-0000-4000-8000-000000000002";
 
 it("passes the decision and bounded directory candidates through the staff session", async () => {
   rpc.mockResolvedValueOnce({ data: [id], error: null });

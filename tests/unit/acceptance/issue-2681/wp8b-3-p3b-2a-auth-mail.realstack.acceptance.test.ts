@@ -507,8 +507,8 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("a complete sign-in link from the other organization answers like a missing link on both send and refusal", async () => {
-      const own = await side("LinkOwner"),
-        other = await side("LinkCaller");
+      const own = await side("LinkOwner");
+      const other = await side("LinkCaller");
 
       const user = await login(own.email);
       await db.query(

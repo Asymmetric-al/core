@@ -201,9 +201,9 @@ export class Stack {
     });
   }
   async fixture() {
-    const q = literal,
-      id = this.ids,
-      p = this.profiles;
+    const q = literal;
+    const id = this.ids;
+    const p = this.profiles;
 
     await this.db
       .query(`insert into public.tenants(id,name,slug) values (${q(id.A)},'acc2402 A',${q(id.A)}),(${q(id.B)},'acc2402 B',${q(id.B)});

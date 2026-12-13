@@ -289,11 +289,11 @@ export function validatePhase24(root) {
     }
   }
 
-  const source = read(matrix),
-    prdText = read(prd),
-    logText = read(log),
-    design = read(`${change}design.md`),
-    tasksText = read(`${change}tasks.md`);
+  const source = read(matrix);
+  const prdText = read(prd);
+  const logText = read(log);
+  const design = read(`${change}design.md`);
+  const tasksText = read(`${change}tasks.md`);
 
   read(`${change}proposal.md`);
   read("docs/ai/document-authority.md");
@@ -319,8 +319,8 @@ export function validatePhase24(root) {
         const keys = new Set();
 
         while (tokens[cursor]?.[0] !== "}") {
-          const keyToken = tokens[cursor++],
-            key = JSON.parse(keyToken[0]);
+          const keyToken = tokens[cursor++];
+          const key = JSON.parse(keyToken[0]);
 
           if (keys.has(key)) {
             add(
@@ -593,9 +593,9 @@ export function validatePhase24(root) {
   const specs = new Map();
 
   for (const cap of list(`${change}specs`.replace(/\/$/, ""))) {
-    const file = `${change}specs/${cap}/spec.md`,
-      text = read(file),
-      requirements = new Map();
+    const file = `${change}specs/${cap}/spec.md`;
+    const text = read(file);
+    const requirements = new Map();
 
     let requirement;
     text.split("\n").forEach((l, i) => {
@@ -636,9 +636,9 @@ export function validatePhase24(root) {
     specs.set(cap, requirements);
   }
 
-  const seen = new Set(),
-    coveredReq = new Set(),
-    coveredScenarios = new Set();
+  const seen = new Set();
+  const coveredReq = new Set();
+  const coveredScenarios = new Set();
 
   function members(value, separator, file, line, owner, field) {
     const parts = value.split(separator).map((s) => s.trim());
@@ -726,11 +726,12 @@ export function validatePhase24(root) {
     }
 
     const cells = line
-        .split("|")
-        .slice(1, -1)
-        .map((s) => s.trim()),
-      owner = cells[0],
-      loc = index + 1;
+      .split("|")
+      .slice(1, -1)
+      .map((s) => s.trim());
+
+    const owner = cells[0];
+    const loc = index + 1;
 
     const fail = (token, code, field) =>
       add(matrix, loc, owner, token, code, field);
@@ -782,8 +783,8 @@ export function validatePhase24(root) {
           let expanded = [token];
 
           if (range) {
-            const first = range[1],
-              last = range[2].startsWith("D") ? range[2] : `D${range[2]}`;
+            const first = range[1];
+            const last = range[2].startsWith("D") ? range[2] : `D${range[2]}`;
 
             if (
               !decisions.includes(first) ||
@@ -872,8 +873,8 @@ export function validatePhase24(root) {
 
         if (adr) {
           for (const id of [adr[1], ...adr[2].split("/").filter(Boolean)]) {
-            const key = `ADR-${id}`,
-              target = catalog.authorities?.[key];
+            const key = `ADR-${id}`;
+            const target = catalog.authorities?.[key];
 
             if (declared.has(key)) {
               fail(key, "authority-duplicate");
@@ -943,8 +944,8 @@ export function validatePhase24(root) {
       }
     }
 
-    const caps = members(cells[3], ";", matrix, loc, owner, "capabilities"),
-      reqs = members(cells[4], ";", matrix, loc, owner, "requirements");
+    const caps = members(cells[3], ";", matrix, loc, owner, "capabilities");
+    const reqs = members(cells[4], ";", matrix, loc, owner, "requirements");
 
     for (const cap of caps) {
       if (!specs.has(cap)) {
@@ -1144,8 +1145,8 @@ export function validatePhase24(root) {
 function main() {
   const args = process.argv.slice(2);
 
-  let root = fileURLToPath(new URL("../../", import.meta.url)),
-    json = false;
+  let root = fileURLToPath(new URL("../../", import.meta.url));
+  let json = false;
 
   for (let i = 0; i < args.length; i++) {
     if (args[i] === "--json") {

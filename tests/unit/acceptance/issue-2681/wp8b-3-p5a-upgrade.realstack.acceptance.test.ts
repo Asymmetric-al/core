@@ -27,10 +27,10 @@ it.runIf(ADMIN_URL)(
     try {
       await db.connect();
 
-      const late = await mailSide(db, "LaterReceipt"),
-        early = await mailSide(db, "EarlierReceipt"),
-        absent = await mailSide(db, "AbsentReceipt"),
-        refunded = await mailSide(db, "LaterRefund");
+      const late = await mailSide(db, "LaterReceipt");
+      const early = await mailSide(db, "EarlierReceipt");
+      const absent = await mailSide(db, "AbsentReceipt");
+      const refunded = await mailSide(db, "LaterRefund");
 
       const correct = async (
         gift: typeof late,

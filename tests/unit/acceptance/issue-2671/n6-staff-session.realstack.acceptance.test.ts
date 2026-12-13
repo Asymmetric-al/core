@@ -93,15 +93,15 @@ describe.skipIf(!ADMIN_URL)(
       async (change) => {
         expect(isLoopbackDatabaseUrl(ADMIN_URL)).toBe(true);
 
-        const actor = new pg.Client({ connectionString: ADMIN_URL }),
-          other = new pg.Client({ connectionString: ADMIN_URL });
+        const actor = new pg.Client({ connectionString: ADMIN_URL });
+        const other = new pg.Client({ connectionString: ADMIN_URL });
 
-        const user = randomUUID(),
-          tenant = randomUUID(),
-          session = randomUUID(),
-          membership = randomUUID(),
-          targetUser = randomUUID(),
-          target = randomUUID();
+        const user = randomUUID();
+        const tenant = randomUUID();
+        const session = randomUUID();
+        const membership = randomUUID();
+        const targetUser = randomUUID();
+        const target = randomUUID();
 
         await actor.connect();
 

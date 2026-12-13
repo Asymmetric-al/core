@@ -6,8 +6,8 @@ import { useReportStatus } from "../../../../../../apps/admin/features/support-h
 
 describe("report readiness", () => {
   it("retries only failed dependencies and never treats failures as ready zero series", async () => {
-    const failed = vi.fn(async () => ({ isError: false })),
-      ready = vi.fn();
+    const failed = vi.fn(async () => ({ isError: false }));
+    const ready = vi.fn();
 
     const { result } = renderHook(() =>
       useReportStatus([

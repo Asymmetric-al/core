@@ -446,8 +446,8 @@ describe.skipIf(!ADMIN_URL)(
       for (const first of ["approve", "restrict"] as const) {
         it(`manual approval racing ${form} restriction holds or reissues when ${first} commits first`, () =>
           withTwoSessions(async (a, b, fx) => {
-            const admin = await staff(db, fx.A, "admin"),
-              manager = await staff(db, fx.A, "finance");
+            const admin = await staff(db, fx.A, "admin");
+            const manager = await staff(db, fx.A, "finance");
 
             const w = await worker(db, fx.A, "standard");
 
@@ -489,8 +489,8 @@ describe.skipIf(!ADMIN_URL)(
               );
             };
 
-            const lead = first === "approve" ? approve : restrict,
-              follow = first === "approve" ? restrict : approve;
+            const lead = first === "approve" ? approve : restrict;
+            const follow = first === "approve" ? restrict : approve;
 
             const result = await race(
               a,
@@ -891,8 +891,8 @@ describe.skipIf(!ADMIN_URL)(
             );
           };
 
-          const first = restrictionFirst ? receipt.restrict : finish,
-            second = restrictionFirst ? finish : receipt.restrict;
+          const first = restrictionFirst ? receipt.restrict : finish;
+          const second = restrictionFirst ? finish : receipt.restrict;
 
           const result = await race(
             s1,
@@ -973,8 +973,8 @@ describe.skipIf(!ADMIN_URL)(
             );
           };
 
-          const first = financialFirst ? financial : process,
-            second = financialFirst ? process : financial;
+          const first = financialFirst ? financial : process;
+          const second = financialFirst ? process : financial;
 
           const result = await race(
             s1,

@@ -149,8 +149,8 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
         const { A } = await seedTwoTenants(db);
         const admin = await staff(db, A, "admin");
 
-        const op = await operation(A, true),
-          pi = paymentIntent();
+        const op = await operation(A, true);
+        const pi = paymentIntent();
 
         await recordReference(db, op.gift.donationId, pi);
 
@@ -177,8 +177,8 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
 
         expect(saved.ok, saved.message).toBe(true);
 
-        const target = saved.rows[0].r.donationId,
-          stage = (await giftOf(db, target))!.id;
+        const target = saved.rows[0].r.donationId;
+        const stage = (await giftOf(db, target))!.id;
 
         const recon = await asCaller(
           db,
@@ -291,8 +291,8 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
         const posted = await post();
         expect(posted.ok, posted.message).toBe(true);
 
-        const e = await inbound(),
-          c = await claimEvent(db, e.id);
+        const e = await inbound();
+        const c = await claimEvent(db, e.id);
 
         await expect(
           machine("select public.defer_payment_event($1,$2) r", [
@@ -338,10 +338,10 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
 
   it("keeps the prior processing observation on its source and carries an open dispute reservation to the active intake", () =>
     inTx(db, async () => {
-      const { A } = await seedTwoTenants(db),
-        admin = await staff(db, A, "admin"),
-        op = await operation(A, true),
-        pi = paymentIntent();
+      const { A } = await seedTwoTenants(db);
+      const admin = await staff(db, A, "admin");
+      const op = await operation(A, true);
+      const pi = paymentIntent();
 
       await recordReference(db, op.gift.donationId, pi);
 
@@ -474,10 +474,10 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
 
   it("reconciles the adopted object while reporting a distinct paid case on its original intake", () =>
     inTx(db, async () => {
-      const { A } = await seedTwoTenants(db),
-        f = await staff(db, A, "admin"),
-        op = await operation(A, true),
-        pi = paymentIntent();
+      const { A } = await seedTwoTenants(db);
+      const f = await staff(db, A, "admin");
+      const op = await operation(A, true);
+      const pi = paymentIntent();
 
       await recordReference(db, op.gift.donationId, pi);
 
@@ -538,9 +538,9 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
     "opens a fresh decision after another terminal claim at the same attempt (unknown=%s)",
     (unknown) =>
       inTx(db, async () => {
-        const { A } = await seedTwoTenants(db),
-          f = await staff(db, A, "admin"),
-          op = await operation(A, unknown);
+        const { A } = await seedTwoTenants(db);
+        const f = await staff(db, A, "admin");
+        const op = await operation(A, unknown);
 
         expect((await resolve(db, f, op.id, "retry")).ok).toBe(true);
         await makeDue(db, op.id);
@@ -582,12 +582,12 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
 
   it("adopts the signed success that the worker classified as request_dead_letter", () =>
     inTx(db, async () => {
-      const { A } = await seedTwoTenants(db),
-        f = await staff(db, A, "admin"),
-        op = await operation(A);
+      const { A } = await seedTwoTenants(db);
+      const f = await staff(db, A, "admin");
+      const op = await operation(A);
 
-      const paid = await evidence(A, op.id),
-        c = await claimEvent(db, paid.id);
+      const paid = await evidence(A, op.id);
+      const c = await claimEvent(db, paid.id);
 
       await expect(
         apply(db, paid.id, Number(c.attempt)),
@@ -609,9 +609,9 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
 
   it("retires the known-unsent request after the unpaid sweep without rewriting who closed its intake", () =>
     inTx(db, async () => {
-      const { A } = await seedTwoTenants(db),
-        f = await staff(db, A, "admin"),
-        op = await operation(A);
+      const { A } = await seedTwoTenants(db);
+      const f = await staff(db, A, "admin");
+      const op = await operation(A);
 
       await ageIntake(db, op.gift.donationId, 8);
       await machine("select public.abandon_unpaid_intake($1) r", [
@@ -631,10 +631,10 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
 
   it("binds a comparison case by intake when signed metadata omits the operation, and closes it with the decision", () =>
     inTx(db, async () => {
-      const { A } = await seedTwoTenants(db),
-        f = await staff(db, A, "admin"),
-        op = await operation(A, true),
-        pi = paymentIntent();
+      const { A } = await seedTwoTenants(db);
+      const f = await staff(db, A, "admin");
+      const op = await operation(A, true);
+      const pi = paymentIntent();
 
       await recordReference(db, op.gift.donationId, pi);
 
@@ -701,10 +701,10 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
 
   it("records the worker and threshold holds on the adopted gift", () =>
     inTx(db, async () => {
-      const { A } = await seedTwoTenants(db),
-        f = await staff(db, A, "admin"),
-        op = await operation(A, true),
-        w = await worker(db, A, "restricted");
+      const { A } = await seedTwoTenants(db);
+      const f = await staff(db, A, "admin");
+      const op = await operation(A, true);
+      const w = await worker(db, A, "restricted");
 
       await setThreshold(db, A, 5000);
 
@@ -740,10 +740,10 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
     "closes an expired unknown cancel only with a terminal signed %s on its original PaymentIntent",
     (status) =>
       inTx(db, async () => {
-        const { A } = await seedTwoTenants(db),
-          f = await staff(db, A, "admin"),
-          intake = await giftIntake(db, A),
-          pi = paymentIntent();
+        const { A } = await seedTwoTenants(db);
+        const f = await staff(db, A, "admin");
+        const intake = await giftIntake(db, A);
+        const pi = paymentIntent();
 
         await recordReference(db, intake.donationId, pi);
         await ageIntake(db, intake.donationId, 8);
@@ -789,10 +789,10 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
 
   it("seals staff decisions even in replica mode and rejects a replay with different allocations", () =>
     inTx(db, async () => {
-      const { A } = await seedTwoTenants(db),
-        f = await staff(db, A, "admin"),
-        op = await operation(A, true),
-        w = await worker(db, A, "standard");
+      const { A } = await seedTwoTenants(db);
+      const f = await staff(db, A, "admin");
+      const op = await operation(A, true);
+      const w = await worker(db, A, "standard");
 
       const paid = await evidence(
         A,
@@ -847,14 +847,14 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
 
   it("pages two organizations independently, projects provider references and fences a foreign or unauthorized decision", () =>
     inTx(db, async () => {
-      const { A, B } = await seedTwoTenants(db),
-        finance = await staff(db, A, "admin"),
-        foreign = await staff(db, B, "admin"),
-        limited = await staff(db, A, "finance");
+      const { A, B } = await seedTwoTenants(db);
+      const finance = await staff(db, A, "admin");
+      const foreign = await staff(db, B, "admin");
+      const limited = await staff(db, A, "finance");
 
-      const a = await operation(A),
-        a2 = await operation(A, true),
-        b = await operation(B);
+      const a = await operation(A);
+      const a2 = await operation(A, true);
+      const b = await operation(B);
 
       const first = await read(db, finance, 1);
       expect(first.ok, first.message).toBe(true);
@@ -950,9 +950,9 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
 
   it("raises the allowance on each new dead letter, never resets attempts, and refuses a partly fitting lease", () =>
     inTx(db, async () => {
-      const { A } = await seedTwoTenants(db),
-        f = await staff(db, A, "admin"),
-        op = await operation(A);
+      const { A } = await seedTwoTenants(db);
+      const f = await staff(db, A, "admin");
+      const op = await operation(A);
 
       expect((await resolve(db, f, op.id, "retry")).rows[0]?.r).toMatchObject({
         outcome: "retried",
@@ -988,10 +988,10 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
 
   it("adopts the signed success once through payment apply and rejects a different tenant's proof", () =>
     inTx(db, async () => {
-      const { A, B } = await seedTwoTenants(db),
-        f = await staff(db, A, "admin"),
-        op = await operation(A, true),
-        pi = paymentIntent();
+      const { A, B } = await seedTwoTenants(db);
+      const f = await staff(db, A, "admin");
+      const op = await operation(A, true);
+      const pi = paymentIntent();
 
       expect(
         (
@@ -1024,10 +1024,10 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
 
   it("requires proof to abandon, closes the unpaid intake, and holds repeated later successes on one open contradiction", () =>
     inTx(db, async () => {
-      const { A } = await seedTwoTenants(db),
-        f = await staff(db, A, "admin"),
-        op = await operation(A, true),
-        pi = paymentIntent();
+      const { A } = await seedTwoTenants(db);
+      const f = await staff(db, A, "admin");
+      const op = await operation(A, true);
+      const pi = paymentIntent();
 
       expect((await resolve(db, f, op.id, "abandon")).code).toBe("55000");
       const proof = await evidence(A, op.id, pi, "payment_intent.canceled");
@@ -1044,8 +1044,8 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
       ).toEqual({ status: "abandoned", abandoned_by: "staff" });
 
       for (let i = 0; i < 2; i++) {
-        const e = await evidence(A, op.id, pi),
-          c = await claimEvent(db, e.id);
+        const e = await evidence(A, op.id, pi);
+        const c = await claimEvent(db, e.id);
 
         await apply(db, e.id, Number(c.attempt));
         expect(
@@ -1071,19 +1071,20 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
 
   it("holds an actual partial capture against the original signed evidence and the staff allocation, without a fee or posting", () =>
     inTx(db, async () => {
-      const { A } = await seedTwoTenants(db),
-        f = await staff(db, A, "admin"),
-        op = await operation(A, true);
+      const { A } = await seedTwoTenants(db);
+      const f = await staff(db, A, "admin");
+      const op = await operation(A, true);
 
       const paid = await evidence(
-          A,
-          op.id,
-          paymentIntent(),
-          "payment_intent.succeeded",
-          10_300,
-          9000,
-        ),
-        lease = await claimEvent(db, paid.id);
+        A,
+        op.id,
+        paymentIntent(),
+        "payment_intent.succeeded",
+        10_300,
+        9000,
+      );
+
+      const lease = await claimEvent(db, paid.id);
 
       expect((await apply(db, paid.id, Number(lease.attempt))).outcome).toBe(
         "contradiction",
@@ -1130,19 +1131,20 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
 
   it("shows the proved collection separately from the request and closes its linked case", () =>
     inTx(db, async () => {
-      const { A } = await seedTwoTenants(db),
-        f = await staff(db, A, "admin"),
-        op = await operation(A, true);
+      const { A } = await seedTwoTenants(db);
+      const f = await staff(db, A, "admin");
+      const op = await operation(A, true);
 
-      const pi = paymentIntent(),
-        e = await evidence(
-          A,
-          op.id,
-          pi,
-          "payment_intent.succeeded",
-          10_300,
-          8200,
-        );
+      const pi = paymentIntent();
+
+      const e = await evidence(
+        A,
+        op.id,
+        pi,
+        "payment_intent.succeeded",
+        10_300,
+        8200,
+      );
 
       await enterAs(db, "tenant_guard", A.tenant);
       await db.query(
@@ -1174,9 +1176,9 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
 
   it("adopts an unmatched signed collection into staff review on the original binding", () =>
     inTx(db, async () => {
-      const { A, B } = await seedTwoTenants(db),
-        f = await staff(db, A, "admin"),
-        pi = paymentIntent();
+      const { A, B } = await seedTwoTenants(db);
+      const f = await staff(db, A, "admin");
+      const pi = paymentIntent();
 
       const e = await storeEvent(db, A, {
         pi,
@@ -1237,9 +1239,9 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
 
   it("requeues a dead-lettered inbound payment by generation without resetting attempts", () =>
     inTx(db, async () => {
-      const { A, B } = await seedTwoTenants(db),
-        f = await staff(db, A, "admin"),
-        foreign = await staff(db, B, "admin");
+      const { A, B } = await seedTwoTenants(db);
+      const f = await staff(db, A, "admin");
+      const foreign = await staff(db, B, "admin");
 
       const e = await storeEvent(db, A, { type: "payment_intent.processing" });
 
@@ -1298,16 +1300,16 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
 
   it("keeps duplicate late evidence linked to the contradiction staff already adopted", () =>
     inTx(db, async () => {
-      const { A } = await seedTwoTenants(db),
-        f = await staff(db, A, "admin"),
-        op = await operation(A),
-        pi = paymentIntent();
+      const { A } = await seedTwoTenants(db);
+      const f = await staff(db, A, "admin");
+      const op = await operation(A);
+      const pi = paymentIntent();
 
       expect((await resolve(db, f, op.id, "abandon")).ok).toBe(true);
 
       const deliver = async () => {
-        const e = await evidence(A, op.id, pi),
-          lease = await claimEvent(db, e.id);
+        const e = await evidence(A, op.id, pi);
+        const lease = await claimEvent(db, e.id);
 
         return apply(db, e.id, Number(lease.attempt));
       };
@@ -1327,17 +1329,17 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
 
   it("keeps a different recorded payment object in contradiction instead of adopting it through the amount exception", () =>
     inTx(db, async () => {
-      const { A } = await seedTwoTenants(db),
-        f = await staff(db, A, "admin"),
-        op = await operation(A, true);
+      const { A } = await seedTwoTenants(db);
+      const f = await staff(db, A, "admin");
+      const op = await operation(A, true);
 
-      const recorded = paymentIntent(),
-        observed = paymentIntent();
+      const recorded = paymentIntent();
+      const observed = paymentIntent();
 
       await recordReference(db, op.gift.donationId, recorded);
 
-      const e = await evidence(A, op.id, observed),
-        lease = await claimEvent(db, e.id);
+      const e = await evidence(A, op.id, observed);
+      const lease = await claimEvent(db, e.id);
 
       await expect(
         apply(db, e.id, Number(lease.attempt)),
@@ -1366,10 +1368,10 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
 
   it("adopts an existing amount contradiction without replacing the original PaymentIntent or checkout lines", () =>
     inTx(db, async () => {
-      const { A } = await seedTwoTenants(db),
-        f = await staff(db, A, "admin"),
-        op = await operation(A, true),
-        pi = paymentIntent();
+      const { A } = await seedTwoTenants(db);
+      const f = await staff(db, A, "admin");
+      const op = await operation(A, true);
+      const pi = paymentIntent();
 
       await recordReference(db, op.gift.donationId, pi);
 
@@ -1427,9 +1429,9 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
     "refuses a %s fund for a held collection without resolving the operation",
     (state) =>
       inTx(db, async () => {
-        const { A } = await seedTwoTenants(db),
-          f = await staff(db, A, "admin"),
-          op = await operation(A, true);
+        const { A } = await seedTwoTenants(db);
+        const f = await staff(db, A, "admin");
+        const op = await operation(A, true);
 
         const paid = await evidence(
           A,
@@ -1472,7 +1474,9 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
 
   it("serializes opposite resolutions on a real row lock", async () => {
     await db.query("begin");
-    let f: Staff, competingStaff: Staff, id: string;
+    let f: Staff;
+    let competingStaff: Staff;
+    let id: string;
 
     try {
       const { A } = await seedTwoTenants(db);

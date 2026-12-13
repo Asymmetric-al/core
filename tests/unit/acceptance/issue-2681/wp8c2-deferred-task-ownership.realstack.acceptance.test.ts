@@ -152,9 +152,9 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
     "keeps a live case owner after completion and closes it on the $order event (exhaust=$exhaust)",
     ({ order, exhaust }) =>
       inTx(db, async () => {
-        const { A } = await seedTwoTenants(db),
-          pi = paymentIntent(),
-          first = await defer(A, pi, "refund", { status: "failed" });
+        const { A } = await seedTwoTenants(db);
+        const pi = paymentIntent();
+        const first = await defer(A, pi, "refund", { status: "failed" });
 
         await age(first, 7);
         await drain(first);
@@ -281,8 +281,8 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
     twoSessions(db, ADMIN_URL, async (worker, _writer, { A }) => {
       await db.query("begin");
 
-      const gift = await intake(A),
-        pi = paymentIntent();
+      const gift = await intake(A);
+      const pi = paymentIntent();
 
       const event = await defer(A, pi, "refund");
       await db.query("commit");
@@ -347,18 +347,18 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
 
   it("keeps identical payment ids separate across organizations, then recovers only the staged dispute", () =>
     inTx(db, async () => {
-      const { A, B } = await seedTwoTenants(db),
-        pi = paymentIntent(),
-        a = await defer(A, pi, "dispute", { status: "lost" }),
-        b = await defer(B, pi, "refund");
+      const { A, B } = await seedTwoTenants(db);
+      const pi = paymentIntent();
+      const a = await defer(A, pi, "dispute", { status: "lost" });
+      const b = await defer(B, pi, "refund");
 
       for (const e of [a, b]) {
         await age(e, 41);
         await claim(e);
       }
 
-      const [one] = await cases(A),
-        [two] = await cases(B);
+      const [one] = await cases(A);
+      const [two] = await cases(B);
 
       expect(one).toMatchObject({ pi, status: "open" });
       expect(two).toMatchObject({ pi, status: "open" });
@@ -464,8 +464,8 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
           { dispute_id: won.objectId, status: "won", cents: 2456, reserved: 0 },
         ]);
 
-        const a = await fields(open),
-          b = await fields(won);
+        const a = await fields(open);
+        const b = await fields(won);
 
         expect(a.task).not.toBe(b.task);
         expect((await fields(repeat)).task).toBe(a.task);
@@ -542,9 +542,9 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
       twoSessions(db, ADMIN_URL, async (worker, _writer, { A }) => {
         await db.query("begin");
 
-        const gift = await intake(A),
-          pi = paymentIntent(),
-          first = await defer(A, pi, "dispute", { status: initial });
+        const gift = await intake(A);
+        const pi = paymentIntent();
+        const first = await defer(A, pi, "dispute", { status: initial });
 
         await db.query("commit");
         await worker.query("begin");
@@ -649,9 +649,9 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
 
   it("folds pre-existing duplicate tasks into one case and recovers both stored refunds", () =>
     inTx(db, async () => {
-      const { A } = await seedTwoTenants(db),
-        pi = paymentIntent(),
-        first = await defer(A, pi, "refund");
+      const { A } = await seedTwoTenants(db);
+      const pi = paymentIntent();
+      const first = await defer(A, pi, "refund");
 
       await db.query(
         "update public.mission_control_tasks set status='completed' where id=$1",
@@ -698,9 +698,9 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
       twoSessions(db, ADMIN_URL, async (left, right, { A }) => {
         await db.query("begin");
 
-        const pi = paymentIntent(),
-          first = await defer(A, pi, "refund"),
-          second = await defer(A, pi, "dispute");
+        const pi = paymentIntent();
+        const first = await defer(A, pi, "refund");
+        const second = await defer(A, pi, "dispute");
 
         await age(first, 7);
         await drain(first);
@@ -784,15 +784,15 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
     twoSessions(db, ADMIN_URL, async (left, right, { A }) => {
       await db.query("begin");
 
-      const pi = paymentIntent(),
-        refund = await defer(A, pi, "refund"),
-        dispute = await defer(A, pi, "dispute");
+      const pi = paymentIntent();
+      const refund = await defer(A, pi, "refund");
+      const dispute = await defer(A, pi, "dispute");
 
       await age(refund, 7);
       await age(dispute, 7);
 
-      const one = await claim(refund),
-        two = await claim(dispute);
+      const one = await claim(refund);
+      const two = await claim(dispute);
 
       await db.query("commit");
       await left.query("begin");

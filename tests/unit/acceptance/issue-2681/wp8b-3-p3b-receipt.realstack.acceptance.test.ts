@@ -682,8 +682,8 @@ describe.skipIf(!ADMIN_URL)(
         const s = await side("DonationRefund");
         const first = await correctWithReceipt(s, 1800);
 
-        const sql = serviceClient(replay.url),
-          p = provider();
+        const sql = serviceClient(replay.url);
+        const p = provider();
 
         const reader = {
           ...sql,
@@ -737,9 +737,9 @@ describe.skipIf(!ADMIN_URL)(
     it("replays a claim-withheld obsolete snapshot as superseded", async () => {
       const s = await side("RecordedSupersession");
 
-      const first = await correctWithReceipt(s, 1850),
-        p = provider(),
-        client = serviceClient(replay.url);
+      const first = await correctWithReceipt(s, 1850);
+      const p = provider();
+      const client = serviceClient(replay.url);
 
       const reader = {
         ...client,
@@ -776,8 +776,8 @@ describe.skipIf(!ADMIN_URL)(
     it.each(["original", "corrected"] as const)(
       "a stale %s submission superseded after the provider call remains unknown",
       async (kind) => {
-        const s = await side("UnknownSuperseded"),
-          p = provider([noAnswer()]);
+        const s = await side("UnknownSuperseded");
+        const p = provider([noAnswer()]);
 
         const first =
           kind === "corrected" ? await correctWithReceipt(s, 1850) : null;
@@ -816,9 +816,9 @@ describe.skipIf(!ADMIN_URL)(
       async (at) => {
         const s = await side("SuppressedPointer");
 
-        const p = provider(),
-          deps = mailDeps(replay.url, p.send),
-          client = serviceClient(replay.url);
+        const p = provider();
+        const deps = mailDeps(replay.url, p.send);
+        const client = serviceClient(replay.url);
 
         if (at === "claim") {
           await expect(

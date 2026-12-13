@@ -71,10 +71,10 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
 
   it("returns 1,001 owned gifts once across numbered pages, including an anonymous previous-system gift, with separate currency and refund/dispute reversal amounts (D-18, AL-2681: refunded includes dispute_reversal net of dispute_reinstatement so gross - refunded matches donor_portal_login_lifetime)", () =>
     inTx(db, async () => {
-      const { A, B } = await seedTwoTenants(db),
-        owner = await viewer(A),
-        peer = await viewer(A),
-        outsider = await viewer(B);
+      const { A, B } = await seedTwoTenants(db);
+      const owner = await viewer(A);
+      const peer = await viewer(A);
+      const outsider = await viewer(B);
 
       const legacy = await db.query(
         "INSERT INTO public.donations(tenant_id,donor_id,amount,currency,status,gift_date) SELECT $1,$2,125,'jpy','completed','2024-02-01'::date FROM generate_series(1,999) RETURNING id",

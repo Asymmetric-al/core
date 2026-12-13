@@ -143,11 +143,11 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)("inbound mail settings on PostgreSQL", () => {
   const db = new pg.Client({ connectionString: ADMIN_URL });
 
-  const owner = randomUUID(),
-    other = randomUUID();
+  const owner = randomUUID();
+  const other = randomUUID();
 
-  const domain = `${owner}.example.test`,
-    otherDomain = `${other}.example.test`;
+  const domain = `${owner}.example.test`;
+  const otherDomain = `${other}.example.test`;
 
   beforeAll(async () => {
     await db.connect();
@@ -292,10 +292,10 @@ describe.skipIf(!ADMIN_URL)("inbound mail settings on PostgreSQL", () => {
   });
 
   it("AL-2681 E3: proof recovers recent replies only for this tenant and its provider account, once (D-18, AL-2677 WP4b Wave 3: the connection route runs on the administrator's own session, so the fixture signs in a real tenant administrator of each organization; the route can neither read the stored key nor call the service-role store, so it answers that recovery is pending and the dispatch recovery scan recovers the replies, which the fixture runs after each connect, and the incomplete notice is read from the connection's next read; since fix W7 the scan runs at the current time, with no grace period to step past)", async () => {
-    const mine = randomUUID(),
-      theirs = randomUUID(),
-      separate = randomUUID(),
-      old = randomUUID();
+    const mine = randomUUID();
+    const theirs = randomUUID();
+    const separate = randomUUID();
+    const old = randomUUID();
 
     const recent = new Date().toISOString();
 
@@ -606,9 +606,9 @@ it.runIf(ADMIN_URL)(
       replay.apply(migration);
       await db.connect();
 
-      const owner = randomUUID(),
-        other = randomUUID(),
-        otherDomain = "contradiction.example";
+      const owner = randomUUID();
+      const other = randomUUID();
+      const otherDomain = "contradiction.example";
 
       await db.query(
         "INSERT INTO public.tenants(id,name,slug) SELECT id,'Envelope',id::text FROM unnest($1::uuid[]) id",
@@ -1255,8 +1255,8 @@ describe.skipIf(!ADMIN_URL)(
     it.each(["not a mailbox", "", null])(
       "keeps a mixed recipient list with an unreadable entry (%s) from suppressing an address",
       async (invalid) => {
-        const s = await side("Mixed"),
-          sent = await receipt(s);
+        const s = await side("Mixed");
+        const sent = await receipt(s);
 
         const warning = vi
           .spyOn(console, "warn")
@@ -2131,15 +2131,15 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("treats omitted and null recipient lists as empty when deciding ownership", async () => {
-      const owner = await side("NullRecipients"),
-        domain = domainOf();
+      const owner = await side("NullRecipients");
+      const domain = domainOf();
 
       await settle(owner, domain, domain);
       const fields = ["to_recipients", "cc_recipients", "bcc_recipients"];
 
       for (const [i, field] of fields.entries()) {
-        const id = message(),
-          address = `reply@${domain}`;
+        const id = message();
+        const address = `reply@${domain}`;
 
         const result = await serviceClient(ADMIN_URL).rpc(
           "mail_inbound_store",
@@ -2176,8 +2176,8 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("holds all three null recipient lists without assigning an organization", async () => {
-      const id = message(),
-        signed = eventId();
+      const id = message();
+      const signed = eventId();
 
       const result = await serviceClient(ADMIN_URL).rpc("mail_inbound_store", {
         p_message: {
@@ -2243,12 +2243,12 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("holds a new message when the earlier caller's organization conflicts with domain proof", async () => {
-      const owner = await side("EnvelopeOwner"),
-        other = await side("Caller");
+      const owner = await side("EnvelopeOwner");
+      const other = await side("Caller");
 
-      const domain = domainOf(),
-        id = message(),
-        signed = eventId();
+      const domain = domainOf();
+      const id = message();
+      const signed = eventId();
 
       await settle(owner, domain, domain);
 

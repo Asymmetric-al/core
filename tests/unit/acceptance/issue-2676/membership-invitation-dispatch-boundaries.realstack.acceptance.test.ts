@@ -15,8 +15,8 @@ describe.skipIf(!ADMIN_URL)("invitation dispatch database boundaries", () => {
   afterAll(() => db.end());
 
   it("allows the guard to enqueue member invitations only", async () => {
-    const tenant = randomUUID(),
-      subject = randomUUID();
+    const tenant = randomUUID();
+    const subject = randomUUID();
 
     await db.query("begin");
 

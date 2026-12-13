@@ -1326,8 +1326,8 @@ describe("contribution operations action executor", () => {
   });
 
   it("F3: a replay returns the recovered correction and audit without recording them again", async () => {
-    const createCorrectionRecord = vi.fn(),
-      appendAuditEvent = vi.fn();
+    const createCorrectionRecord = vi.fn();
+    const appendAuditEvent = vi.fn();
 
     const result = await executeContributionAction({
       tenantId: "tenant_1",

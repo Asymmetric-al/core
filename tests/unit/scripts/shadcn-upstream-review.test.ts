@@ -1987,9 +1987,9 @@ describe("split TypeScript public component review", () => {
   });
 
   it("cleans a failed source view only after both in-flight preview reads finish", async () => {
-    const input = splitFixture(),
-      original = input.runCli.getMockImplementation()!,
-      before = sourceViewNames();
+    const input = splitFixture();
+    const original = input.runCli.getMockImplementation()!;
+    const before = sourceViewNames();
 
     let active = 0;
     input.runCli.mockImplementation(async (args) => {
@@ -2030,11 +2030,11 @@ describe("split TypeScript public component review", () => {
 it.skipIf(process.platform === "win32")(
   "waits for delayed CLI process close before source-view cleanup",
   async () => {
-    const input = splitFixture(),
-      view = createUpstreamSourceView(input.root, input.sourceMappings);
+    const input = splitFixture();
+    const view = createUpstreamSourceView(input.root, input.sourceMappings);
 
-    const marker = path.join(input.root, "exited.json"),
-      script = path.join(input.root, "delayed-cli.cjs");
+    const marker = path.join(input.root, "exited.json");
+    const script = path.join(input.root, "delayed-cli.cjs");
 
     const canonical = path.join(view.cwd, input.sourceMappings[0].registryPath);
     writeFileSync(

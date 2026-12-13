@@ -384,8 +384,8 @@ class LedgerQuery {
     const rows = response
       .sort((a, b) => {
         for (const { column, ascending, nullsFirst } of this.orders) {
-          const left = comparable(column, a[column]),
-            right = comparable(column, b[column]);
+          const left = comparable(column, a[column]);
+          const right = comparable(column, b[column]);
 
           if (left === right) {
             continue;

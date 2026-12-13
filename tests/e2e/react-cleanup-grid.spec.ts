@@ -60,8 +60,8 @@ for (const width of [320, 1280]) {
     test(`editable grid keeps Delete and Ctrl+C with its editor at ${width}px in ${theme}`, async ({
       page,
     }, testInfo) => {
-      const errors: string[] = [],
-        requests: string[] = [];
+      const errors: string[] = [];
+      const requests: string[] = [];
 
       page.on("pageerror", (error) => errors.push(error.message));
       await page.route("**/*", (route) => {

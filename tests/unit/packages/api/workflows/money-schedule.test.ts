@@ -3796,8 +3796,12 @@ describe("ended account payment reads", () => {
           created: kind === "intent" ? 30 : 1200,
         };
 
-        const retrieve = vi.fn(async () => intent),
-          list = vi.fn(async () => ({ payments: [intent], hasMore: false }));
+        const retrieve = vi.fn(async () => intent);
+
+        const list = vi.fn(async () => ({
+          payments: [intent],
+          hasMore: false,
+        }));
 
         const result = await runMoneySchedule(
           deps({ paymentReader: () => ({ retrieve, list }) }, rpc),

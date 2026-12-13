@@ -538,8 +538,8 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
       const sorted = ids.rows.map((row) => row.id as string).sort();
 
-      const first = sorted[0]!,
-        last = sorted.at(-1)!;
+      const first = sorted[0]!;
+      const last = sorted.at(-1)!;
 
       const late = (
         await db.query(

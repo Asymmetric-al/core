@@ -277,8 +277,8 @@ export class Stack {
   }
   /** Per-test fixture: tenants, users, profiles and seeded profiles objects. */
   async fixture() {
-    const id = this.ids,
-      p = this.profiles;
+    const id = this.ids;
+    const p = this.profiles;
 
     const users = ACTORS.filter((k) => !k.startsWith("T")).flatMap((k) => [
       id[k],

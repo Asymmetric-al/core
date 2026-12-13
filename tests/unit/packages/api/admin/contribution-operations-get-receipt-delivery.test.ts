@@ -533,8 +533,8 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
         assignment: { tenantId: "tenant-1", assignmentId: "active" },
       });
 
-      const giftId = "80000000-0000-4000-8000-000000000003",
-        parentId = "80000000-0000-4000-8000-000000000004";
+      const giftId = "80000000-0000-4000-8000-000000000003";
+      const parentId = "80000000-0000-4000-8000-000000000004";
 
       const current = detail({ receiptStatus: "pending" });
       loadContributionDetailMock.mockResolvedValue({

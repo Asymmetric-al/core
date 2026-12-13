@@ -104,8 +104,8 @@ for (const width of [320, 768, 1280]) {
       test(`missionary charts retain container geometry and tooltip values at ${width}px in ${theme}, motion ${reducedMotion}`, async ({
         page,
       }) => {
-        const errors: string[] = [],
-          requests: string[] = [];
+        const errors: string[] = [];
+        const requests: string[] = [];
 
         page.on("pageerror", (e) => errors.push(e.message));
         await page.route("**/*", (route) => {
@@ -127,10 +127,11 @@ for (const width of [320, 768, 1280]) {
 
         const sizes = await page.locator("[data-chart]").evaluateAll((nodes) =>
           nodes.map((n) => {
-            const r = n.getBoundingClientRect(),
-              svg = n
-                .querySelector("svg.recharts-surface")!
-                .getBoundingClientRect();
+            const r = n.getBoundingClientRect();
+
+            const svg = n
+              .querySelector("svg.recharts-surface")!
+              .getBoundingClientRect();
 
             return {
               width: r.width,
@@ -186,10 +187,11 @@ for (const width of [320, 768, 1280]) {
           )
           .evaluateAll((nodes) =>
             nodes.map((n) => {
-              const r = n.getBoundingClientRect(),
-                svg = n
-                  .closest("svg.recharts-surface")!
-                  .getBoundingClientRect();
+              const r = n.getBoundingClientRect();
+
+              const svg = n
+                .closest("svg.recharts-surface")!
+                .getBoundingClientRect();
 
               return {
                 text: n.textContent,

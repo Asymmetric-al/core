@@ -675,8 +675,8 @@ describe.each([
     });
 
     it("shows the mapped issuer handoff once and never dispatches it", async () => {
-      const selector = "s".repeat(32),
-        verifier = "v".repeat(43);
+      const selector = "s".repeat(32);
+      const verifier = "v".repeat(43);
 
       rpc
         .mockResolvedValueOnce({
