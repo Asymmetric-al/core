@@ -57,7 +57,7 @@ export function createDatabase(label: string) {
 
 export function dropDatabase(name: string) {
   if (!name.startsWith("wp13r_")) {
-    throw new Error("refusing to drop " + name);
+    throw new Error(`refusing to drop ${name}`);
   }
 
   psql(adminDatabaseUrl, `DROP DATABASE IF EXISTS ${name} WITH (FORCE);`);

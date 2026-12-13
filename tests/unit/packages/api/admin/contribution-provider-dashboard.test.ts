@@ -12,12 +12,11 @@ describe("frozen gift dashboard links", () => {
   it.each([true, false])(
     "uses the gift account and mode (live %s)",
     (livemode) => {
-      const base =
-        "https://dashboard.stripe.com/acct_Gift1" + (livemode ? "" : "/test");
+      const base = `https://dashboard.stripe.com/acct_Gift1${livemode ? "" : "/test"}`;
 
       expect(stripeDashboardUrls({ ...gift, livemode })).toEqual({
-        paymentIntent: base + "/payments/pi_1",
-        charge: base + "/charges/ch_1",
+        paymentIntent: `${base}/payments/pi_1`,
+        charge: `${base}/charges/ch_1`,
       });
     },
   );

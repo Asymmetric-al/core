@@ -28,6 +28,6 @@ export function buildPostgresUpgradeProbe() {
 
   return probe.replace(
     marker,
-    query.trim().replace(/;$/, "") + "\n\\gset readiness_",
+    `${query.trim().replace(/;$/, "")}\n\\gset readiness_`,
   );
 }

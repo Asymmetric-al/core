@@ -1284,9 +1284,9 @@ const R2A_FAILS: [string, string, string | null][] = [
   ],
   [
     "P8c: the same with use cache as the file's first statement",
-    '"use cache";\n' +
-      FEED_IMPORT +
-      'export async function g(db) { return db.from("posts").select(FEED_POST_SELECT); }',
+    `"use cache";\n${
+      FEED_IMPORT
+    }export async function g(db) { return db.from("posts").select(FEED_POST_SELECT); }`,
     FEED_SELECT_MODULE,
   ],
   [
@@ -1306,14 +1306,16 @@ const R2A_FAILS: [string, string, string | null][] = [
   ],
   [
     "P11: P7 as a cached arrow function, single-quoted",
-    FEED_IMPORT +
-      "export const g = async (db) => { 'use cache'; return db.from(\"posts\").select(FEED_POST_SELECT); };",
+    `${
+      FEED_IMPORT
+    }export const g = async (db) => { 'use cache'; return db.from("posts").select(FEED_POST_SELECT); };`,
     FEED_SELECT_MODULE,
   ],
   [
     "P12: P7 as a cached object method",
-    FEED_IMPORT +
-      'export const o = { async g(db) { "use cache"; return db.from("posts").select(FEED_POST_SELECT); } };',
+    `${
+      FEED_IMPORT
+    }export const o = { async g(db) { "use cache"; return db.from("posts").select(FEED_POST_SELECT); } };`,
     FEED_SELECT_MODULE,
   ],
   [
@@ -1388,8 +1390,9 @@ const R2A_FAILS: [string, string, string | null][] = [
   ],
   [
     "P25 (F3.4): a cached function whose use cache directive follows use strict",
-    FEED_IMPORT +
-      'export async function g(db) { "use strict"; "use cache"; return db.from("posts").select(FEED_POST_SELECT); }',
+    `${
+      FEED_IMPORT
+    }export async function g(db) { "use strict"; "use cache"; return db.from("posts").select(FEED_POST_SELECT); }`,
     FEED_SELECT_MODULE,
   ],
   [
@@ -1439,9 +1442,9 @@ const R2A_FAILS: [string, string, string | null][] = [
   ],
   [
     "P26 (F3.4): a file whose use cache directive follows use strict",
-    '"use strict";\n"use cache";\n' +
-      FEED_IMPORT +
-      'export async function g(db) { return db.from("posts").select(FEED_POST_SELECT); }',
+    `"use strict";\n"use cache";\n${
+      FEED_IMPORT
+    }export async function g(db) { return db.from("posts").select(FEED_POST_SELECT); }`,
     FEED_SELECT_MODULE,
   ],
 ];
@@ -1509,8 +1512,9 @@ const R2A_PASSES: [string, string, string | null][] = [
   ],
   [
     "K9 (F3.4, guard): use strict alone, and a use cache string that is not a directive",
-    FEED_IMPORT +
-      'export async function g(db) { "use strict"; return db.from("posts").select(FEED_POST_SELECT); }\nexport async function h(db) { const x = 1; "use cache"; return db.from("posts").select(FEED_POST_SELECT); }',
+    `${
+      FEED_IMPORT
+    }export async function g(db) { "use strict"; return db.from("posts").select(FEED_POST_SELECT); }\nexport async function h(db) { const x = 1; "use cache"; return db.from("posts").select(FEED_POST_SELECT); }`,
     FEED_SELECT_MODULE,
   ],
 ];

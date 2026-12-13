@@ -55,7 +55,7 @@ export function coreSurfaceOrigin(
 
   if (
     admission.labels.some((label) =>
-      CORE_SUFFIXES.some((suffix) => url.hostname === label + "." + suffix),
+      CORE_SUFFIXES.some((suffix) => url.hostname === `${label}.${suffix}`),
     )
   ) {
     return origin;

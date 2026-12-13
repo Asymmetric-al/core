@@ -22,7 +22,7 @@ describe.skipIf(!ADMIN_URL)("invitation dispatch database boundaries", () => {
     try {
       await db.query(
         "insert into public.tenants(id,name,slug) values ($1,'Dispatch scope',$2)",
-        [tenant, "invite-" + tenant],
+        [tenant, `invite-${tenant}`],
       );
       await db.query("set local role tenant_guard");
       await db.query("select tenant_guard.enter($1)", [tenant]);
@@ -30,7 +30,7 @@ describe.skipIf(!ADMIN_URL)("invitation dispatch database boundaries", () => {
       const insert = (workflow: string) =>
         db.query(
           "insert into public.workflow_dispatch_requests(tenant_id,product_area,workflow_name,subject_type,subject_id,idempotency_key) values($1,'identity',$2,'membership_invitation',$3,$4)",
-          [tenant, workflow, subject, "membership/invitation/" + subject],
+          [tenant, workflow, subject, `membership/invitation/${subject}`],
         );
 
       await db.query("savepoint refusal");

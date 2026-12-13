@@ -18,7 +18,7 @@ it.each([
   "read_contribution_change_approvals",
 ])("sets %s privileges as its owner", (name) => {
   const signature = new RegExp(
-    "FUNCTION tenant_guard\\." + name + "\\([^)]*\\)",
+    `FUNCTION tenant_guard\\.${name}\\([^)]*\\)`,
     "i",
   );
 

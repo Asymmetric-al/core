@@ -47,7 +47,7 @@ describe("Eve GitHub channel boundary", () => {
     expect(guards).toHaveLength(3);
 
     for (const handler of ["onComment", "onCheckSuite", "onPullRequest"]) {
-      const start = source.indexOf("async " + handler + "(");
+      const start = source.indexOf(`async ${handler}(`);
       expect(start).toBeGreaterThan(-1);
       expect(source.slice(start, start + 240)).toContain(
         "ctx.repository.fullName !== CORE_REPOSITORY",

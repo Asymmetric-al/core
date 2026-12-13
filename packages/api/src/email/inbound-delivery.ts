@@ -68,7 +68,7 @@ export async function findInboundMessagesWithoutDispatch(
     .limit(limit);
 
   if (error) {
-    throw new Error("inbound_dispatch_scan_failed: " + error.message);
+    throw new Error(`inbound_dispatch_scan_failed: ${error.message}`);
   }
 
   return (
@@ -103,7 +103,7 @@ async function readDispatchRequest(
     .maybeSingle();
 
   if (error) {
-    throw new Error("inbound_dispatch_link_failed: " + error.message);
+    throw new Error(`inbound_dispatch_link_failed: ${error.message}`);
   }
 
   return data
@@ -124,7 +124,7 @@ async function readInboundLink(
     .maybeSingle();
 
   if (error) {
-    throw new Error("inbound_dispatch_link_failed: " + error.message);
+    throw new Error(`inbound_dispatch_link_failed: ${error.message}`);
   }
 
   return (
@@ -195,7 +195,7 @@ export async function dispatchInboundMessage(
 
   if (earlier.error) {
     throw new Error(
-      "inbound_dispatch_history_failed: " + earlier.error.message,
+      `inbound_dispatch_history_failed: ${earlier.error.message}`,
     );
   }
 

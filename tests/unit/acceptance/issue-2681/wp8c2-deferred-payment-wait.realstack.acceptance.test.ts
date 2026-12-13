@@ -251,7 +251,7 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
   it("keeps verified live evidence outside the test tenant and every work queue", () =>
     inTx(db, async () => {
       const { A } = await seedTwoTenants(db);
-      const event = "evt_" + randomUUID().replaceAll("-", "");
+      const event = `evt_${randomUUID().replaceAll("-", "")}`;
       await role(db, "service_role");
 
       const id = (

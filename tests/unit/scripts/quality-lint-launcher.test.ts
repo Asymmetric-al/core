@@ -706,10 +706,9 @@ it("refuses to fix through a supplied link path", { timeout }, () => {
   try {
     writeFileSync(
       join(repo, ".gitignore"),
-      "node_modules/" +
-        String.fromCharCode(10) +
-        "hidden/" +
-        String.fromCharCode(10),
+      `node_modules/${String.fromCharCode(10)}hidden/${String.fromCharCode(
+        10,
+      )}`,
     );
     mkdirSync(join(repo, "hidden"));
     symlinkSync(outside, join(repo, "hidden/external"), "junction");

@@ -364,7 +364,7 @@ test("a thirteen-hour session ends for staff and remains usable for a donor-only
     return;
   }
 
-  const email = uniqueTestEmail("n6-age-" + surface.membership.role);
+  const email = uniqueTestEmail(`n6-age-${surface.membership.role}`);
 
   const user = await createConfirmedUser(env, {
     email,
@@ -445,7 +445,7 @@ test("an unattended staff session expires on the next read of a page a tenant ad
 
     const [initial] = await Promise.all([
       page.waitForResponse((response) => isRead(response.request())),
-      page.goto(TENANT_HOME + "/settings/teams"),
+      page.goto(`${TENANT_HOME}/settings/teams`),
     ]);
 
     expect(initial.status(), initial.url()).toBe(200);

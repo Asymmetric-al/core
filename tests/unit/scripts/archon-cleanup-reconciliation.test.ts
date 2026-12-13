@@ -75,7 +75,7 @@ function fixture() {
 function artifactFixture() {
   const base = fixture();
   const { receipt, ...identity } = base.request.cleanup;
-  const content = Buffer.from(JSON.stringify(receipt, null, 2) + "\n");
+  const content = Buffer.from(`${JSON.stringify(receipt, null, 2)}\n`);
 
   const file = path.join(
     base.trusted.artifactsDir,

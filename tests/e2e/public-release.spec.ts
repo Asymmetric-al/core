@@ -143,7 +143,7 @@ test("the donor optimizer accepts a bundled PNG and rejects custody media before
   expect(good.headers["content-type"]).toMatch(/^image\//);
   const path = `/api/media/${randomUUID()}`;
 
-  for (const url of [path, path + "?variant=w960"]) {
+  for (const url of [path, `${path}?variant=w960`]) {
     const denied = await optimize(url);
     expect(denied.status).toBe(400);
     expect(denied.body).toContain('"url" parameter is not allowed');

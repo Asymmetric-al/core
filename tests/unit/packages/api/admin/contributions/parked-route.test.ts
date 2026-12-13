@@ -37,7 +37,7 @@ describe("parked provider command routes", () => {
 
     const resp = await parkedGET(
       new NextRequest(
-        endpoint + "?" + new URLSearchParams({ before: time, id, limit: "12" }),
+        `${endpoint}?${new URLSearchParams({ before: time, id, limit: "12" })}`,
       ),
     );
 
@@ -90,7 +90,7 @@ describe("parked provider command routes", () => {
     rpc.mockClear();
 
     const res = await parkedGET(
-      new NextRequest(endpoint + "?before=2027-01-01T00:00:00Z"),
+      new NextRequest(`${endpoint}?before=2027-01-01T00:00:00Z`),
     );
 
     expect(res.status).toBe(400);

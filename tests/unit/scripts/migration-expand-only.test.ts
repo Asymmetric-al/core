@@ -625,11 +625,11 @@ describe("objects and privileges used by the running release", () => {
       "REVOKE GRANT OPTION FOR SELECT ON public.t FROM authenticated;";
 
     const grant = "GRANT SELECT ON public.t TO authenticated";
-    expect(findDestructiveStatements(revoke + grant + ";")).toMatchObject([
+    expect(findDestructiveStatements(`${revoke + grant};`)).toMatchObject([
       { kind: "REVOKE_TABLE" },
     ]);
     expect(
-      findDestructiveStatements(revoke + grant + " WITH GRANT OPTION;"),
+      findDestructiveStatements(`${revoke + grant} WITH GRANT OPTION;`),
     ).toEqual([]);
   });
 
@@ -865,14 +865,14 @@ describe("objects and privileges used by the running release", () => {
         rebuild + grant.replace("tenant_guard.", "public."),
         rebuild + grant.replace("service_role", "authenticated"),
         rebuild + grant.replace("SELECT", "SELECT (id)"),
-        rebuild + `DO $$ BEGIN IF false THEN ${grant} END IF; END $$;`,
+        `${rebuild}DO $$ BEGIN IF false THEN ${grant} END IF; END $$;`,
         `BEGIN; ${rebuild} SAVEPOINT s; ${grant} ROLLBACK TO s; COMMIT;`,
         `BEGIN; ${rebuild} COMMIT; ${grant}`,
         rebuild + grant + rebuild,
       ]) {
         expect(checkFile(sql, earlier).violations, sql).toMatchObject([
           {
-            kind: "DROP_" + kind.replace(" ", "_"),
+            kind: `DROP_${kind.replace(" ", "_")}`,
             detail: expect.stringContaining("tenant_guard.anchors"),
           },
         ]);
@@ -887,18 +887,19 @@ describe("objects and privileges used by the running release", () => {
 
   it("accounts for schema-wide access, owner scope and conditional grants on prior views", () => {
     const view = "CREATE VIEW app.v AS SELECT 1 AS id;";
-    const rebuild = "DROP VIEW app.v;" + view;
+    const rebuild = `DROP VIEW app.v;${view}`;
     const grant = "GRANT SELECT ON app.v TO authenticated;";
     const bulk = "GRANT SELECT ON ALL TABLES IN SCHEMA app TO authenticated;";
 
     for (const earlier of [
       view,
       view + bulk,
-      view + "ALTER VIEW app.v OWNER TO tenant_guard;",
-      "SET ROLE tenant_guard;" + view + "RESET ROLE;",
-      "ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA app GRANT SELECT ON TABLES TO authenticated;" +
-        view,
-      view + `DO $$ BEGIN IF ready THEN ${grant} END IF; END $$;`,
+      `${view}ALTER VIEW app.v OWNER TO tenant_guard;`,
+      `SET ROLE tenant_guard;${view}RESET ROLE;`,
+      `ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA app GRANT SELECT ON TABLES TO authenticated;${
+        view
+      }`,
+      `${view}DO $$ BEGIN IF ready THEN ${grant} END IF; END $$;`,
     ]) {
       expect(checkFile(rebuild, earlier).violations, earlier).toMatchObject([
         { kind: "DROP_VIEW", line: 1 },
@@ -917,7 +918,7 @@ describe("objects and privileges used by the running release", () => {
     expect(
       checkFile(
         rebuild + grant,
-        view + grant + "ALTER VIEW app.v OWNER TO tenant_guard;",
+        `${view + grant}ALTER VIEW app.v OWNER TO tenant_guard;`,
       ).ok,
     ).toBe(false);
   });
@@ -925,21 +926,20 @@ describe("objects and privileges used by the running release", () => {
   it("honors each earlier column and grant option independently on a replacement", () => {
     const create = "CREATE VIEW app.v AS SELECT 1 AS id, 2 AS n;";
 
-    const prior =
-      create +
-      "GRANT SELECT (id, n) ON app.v TO authenticated WITH GRANT OPTION;";
+    const prior = `${
+      create
+    }GRANT SELECT (id, n) ON app.v TO authenticated WITH GRANT OPTION;`;
 
-    const sql =
-      "DROP VIEW app.v;" +
-      create +
-      "GRANT SELECT (id) ON app.v TO authenticated WITH GRANT OPTION;";
+    const sql = `DROP VIEW app.v;${
+      create
+    }GRANT SELECT (id) ON app.v TO authenticated WITH GRANT OPTION;`;
 
     expect(
-      checkFile(sql + "GRANT SELECT (n) ON app.v TO authenticated;", prior).ok,
+      checkFile(`${sql}GRANT SELECT (n) ON app.v TO authenticated;`, prior).ok,
     ).toBe(false);
     expect(
       checkFile(
-        sql + "GRANT SELECT (n) ON app.v TO authenticated WITH GRANT OPTION;",
+        `${sql}GRANT SELECT (n) ON app.v TO authenticated WITH GRANT OPTION;`,
         prior,
       ).ok,
     ).toBe(true);
@@ -1084,7 +1084,7 @@ describe("objects and privileges used by the running release", () => {
     ]);
 
     for (const sql of [
-      drop + "SELECT 1;" + build,
+      `${drop}SELECT 1;${build}`,
       drop + build.replace("public.", "app."),
       drop + build.replace("CONCURRENTLY", ""),
       drop.replace("IF EXISTS", "") + build,

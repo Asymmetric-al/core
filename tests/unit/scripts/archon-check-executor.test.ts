@@ -147,7 +147,7 @@ function dockerFake(settings: Settings = {}) {
             stdout = JSON.stringify([
               {
                 Id: containerId,
-                Image: settings.wrongImage ? "sha256:" + "c".repeat(64) : image,
+                Image: settings.wrongImage ? `sha256:${"c".repeat(64)}` : image,
                 Mounts: [
                   {
                     Type: "bind",
@@ -301,7 +301,7 @@ it("runs only a bounded pinned candidate with argument arrays and no inherited c
   expect(create.args).toContain("--read-only");
   expect(create.args.filter((arg) => arg === "--mount")).toHaveLength(1);
   expect(create.args).toContain(
-    'type=bind,"source=' + input.workspaceDirectory + '","target=/candidate"',
+    `type=bind,"source=${input.workspaceDirectory}","target=/candidate"`,
   );
   expect(create.args).toContain(
     "/tmp:rw,exec,nosuid,nodev,size=256m,mode=1777",
@@ -690,9 +690,9 @@ it("quotes mount targets so a comma in a writer-created path cannot add mount op
   );
   const create = fake.calls.find((call) => call.args[4] === "create")!;
   expect(create.args).toContain(
-    'type=bind,"source=' +
-      source +
-      '","target=/candidate/a,readonly=false/node_modules",readonly',
+    `type=bind,"source=${
+      source
+    }","target=/candidate/a,readonly=false/node_modules",readonly`,
   );
 });
 

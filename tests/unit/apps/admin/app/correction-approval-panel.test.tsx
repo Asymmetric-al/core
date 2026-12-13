@@ -410,7 +410,7 @@ describe("CorrectionApprovalPanel", () => {
       const view = render(
         <QueryProvider>
           <CorrectionApprovalPanel
-            postedChangeIntakeId={"visibility-review-" + String(retry)}
+            postedChangeIntakeId={`visibility-review-${String(retry)}`}
             correctionRequests={[]}
           />
         </QueryProvider>,

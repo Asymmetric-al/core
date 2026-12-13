@@ -10,7 +10,7 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@asym/auth/context")>()),
   requireCapability: (ctx: typeof auth, capability: string) => {
     if (!ctx.grants.has(capability)) {
-      throw new Error("Forbidden: requires " + capability);
+      throw new Error(`Forbidden: requires ${capability}`);
     }
   },
 }));

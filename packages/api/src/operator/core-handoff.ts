@@ -52,7 +52,7 @@ const fail = (status: number) =>
     { status },
   );
 
-const bytea = (value: Buffer) => "\\x" + value.toString("hex");
+const bytea = (value: Buffer) => `\\x${value.toString("hex")}`;
 
 async function issueHandoff(
   client: HandoffClient,

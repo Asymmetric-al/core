@@ -304,11 +304,12 @@ export async function loadCommand(): Promise<LoadedCommand> {
 
   if (!entry) {
     throw new Error(
-      "#2066 minimal test seam missing (dependency of #2067): scripts/document-cutover/assess-document-cutover.ts " +
-        "must export `runDocumentCutoverCommand(deps)` or `main(deps)` taking " +
-        "{ argv, env, detectors?, store? } and resolving to the exit code " +
-        "(spec #2066 rev 2 §2). Exports found: " +
-        (Object.keys(module).join(", ") || "(none)"),
+      `#2066 minimal test seam missing (dependency of #2067): scripts/document-cutover/assess-document-cutover.ts ` +
+        `must export \`runDocumentCutoverCommand(deps)\` or \`main(deps)\` taking ` +
+        `{ argv, env, detectors?, store? } and resolving to the exit code ` +
+        `(spec #2066 rev 2 §2). Exports found: ${
+          Object.keys(module).join(", ") || "(none)"
+        }`,
     );
   }
 
@@ -424,8 +425,9 @@ function sortedKeys(value: Record<string, unknown>): string[] {
 function schemaError(detail: string): Error {
   return new Error(
     `#2067: ${ALLOWLIST_REL} does not match the addendum-2 schema ` +
-      '{ "owners": [{ "id", "role" }], "nonProductionProjects": [ ... ] }: ' +
-      detail,
+      `{ "owners": [{ "id", "role" }], "nonProductionProjects": [ ... ] }: ${
+        detail
+      }`,
   );
 }
 

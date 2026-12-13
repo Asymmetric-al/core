@@ -29,7 +29,7 @@ export function buildVitestInvocation(reportFile, cli = vitestCli) {
       ...(process.env.GITHUB_ACTIONS === "true"
         ? ["--reporter=github-actions"]
         : []),
-      ...failureSummaryReporters(repoRoot).map((file) => "--reporter=" + file),
+      ...failureSummaryReporters(repoRoot).map((file) => `--reporter=${file}`),
       `--outputFile.json=${reportFile}`,
       // The module cache lives in node_modules and is wiped when the lockfile
       // hash differs. A run from a fixture root that shares node_modules would

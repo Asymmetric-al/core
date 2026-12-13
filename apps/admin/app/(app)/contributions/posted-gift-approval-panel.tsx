@@ -67,10 +67,11 @@ async function send(body: object, method: "POST" | "PATCH") {
 
   if (!response.ok && response.status >= 500) {
     throw new IndeterminatePostedChange(
-      (typeof data?.error === "string"
-        ? data.error
-        : "Could not save the request.") +
-        " Could not confirm the result. Retry the same decision.",
+      `${
+        typeof data?.error === "string"
+          ? data.error
+          : "Could not save the request."
+      } Could not confirm the result. Retry the same decision.`,
     );
   }
 
@@ -143,12 +144,12 @@ function ReasonFields({
       </Field>
       <Field orientation="horizontal">
         <Checkbox
-          id={id + "-confirm"}
+          id={`${id}-confirm`}
           disabled={disabled}
           checked={confirmed}
           onCheckedChange={setConfirmed}
         />
-        <FieldLabel htmlFor={id + "-confirm"}>
+        <FieldLabel htmlFor={`${id}-confirm`}>
           {decision ? "Confirm this decision" : "Confirm this request"}
         </FieldLabel>
       </Field>
@@ -502,7 +503,7 @@ function RequestForm({
         </Field>
         {action !== "imported_void" && (
           <Field>
-            <FieldLabel htmlFor={id + "-value"}>
+            <FieldLabel htmlFor={`${id}-value`}>
               {numeric
                 ? "Amount in cents"
                 : action === "designation_correction"
@@ -526,7 +527,7 @@ function RequestForm({
                 )}
                 onValueChange={(v) => edit(() => setValue(v ?? ""))}
               >
-                <SelectTrigger id={id + "-value"}>
+                <SelectTrigger id={`${id}-value`}>
                   <SelectValue placeholder="Choose an option" />
                 </SelectTrigger>
                 <SelectContent>
@@ -545,7 +546,7 @@ function RequestForm({
               </Select>
             ) : (
               <Input
-                id={id + "-value"}
+                id={`${id}-value`}
                 disabled={make.isPending}
                 inputMode={numeric ? "numeric" : "text"}
                 value={value}
@@ -556,13 +557,13 @@ function RequestForm({
         )}
         {lineAction && gift.lines.length > 1 && (
           <Field>
-            <FieldLabel htmlFor={id + "-line"}>Allocation</FieldLabel>
+            <FieldLabel htmlFor={`${id}-line`}>Allocation</FieldLabel>
             <Select
               disabled={make.isPending}
               value={lineId || null}
               onValueChange={(v) => edit(() => setLineId(v ?? ""))}
             >
-              <SelectTrigger id={id + "-line"}>
+              <SelectTrigger id={`${id}-line`}>
                 <SelectValue placeholder="Choose an allocation" />
               </SelectTrigger>
               <SelectContent>
@@ -649,7 +650,7 @@ export function PostedGiftApprovalPanel({
     retry: false,
     queryFn: async ({ signal }): Promise<PostedChangesView | null> => {
       const response = await ownApiFetch(
-        endpoint + "?donationId=" + encodeURIComponent(donationId),
+        `${endpoint}?donationId=${encodeURIComponent(donationId)}`,
         { signal },
       );
 

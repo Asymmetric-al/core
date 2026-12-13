@@ -146,7 +146,7 @@ describe("Taste chart untrusted text rendering", () => {
     expect(center?.firstElementChild?.textContent).toBe(label);
     expect(center?.lastElementChild?.textContent).toBe(value);
     expect(el.querySelector("svg")?.getAttribute("aria-label")).toBe(
-      label + " " + value,
+      `${label} ${value}`,
     );
   });
 
@@ -191,10 +191,10 @@ describe("Taste chart untrusted text rendering", () => {
     expect(rows[0].children[1].children).toHaveLength(2);
     expect(rows[0].querySelector("b")?.textContent).toBe(value);
     expect(rows[0].lastElementChild?.textContent).toBe(
-      value + " +" + value + " vs " + value,
+      `${value} +${value} vs ${value}`,
     );
     expect(rows[1].lastElementChild?.textContent).toBe(
-      value + " −" + value + " vs " + value,
+      `${value} −${value} vs ${value}`,
     );
   });
 });

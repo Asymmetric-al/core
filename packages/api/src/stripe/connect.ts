@@ -284,7 +284,7 @@ export function resolveAdminConfiguredOrigin(
 export function requireConnectOrigin(candidate: string): string {
   const configured = resolveAdminConfiguredOrigin();
 
-  if (candidate !== configured && candidate !== configured + "/") {
+  if (candidate !== configured && candidate !== `${configured}/`) {
     throw new Error("Connect requires the configured Core admin origin.");
   }
 

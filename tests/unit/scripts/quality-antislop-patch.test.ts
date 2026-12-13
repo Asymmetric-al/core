@@ -76,16 +76,16 @@ function lint(
   fixture: string,
   rule: string,
 ) {
-  const filename = fixture + ".ts";
+  const filename = `${fixture}.ts`;
   copyFileSync(
-    join(root, "tests/fixtures/quality/antislop", filename + ".txt"),
+    join(root, "tests/fixtures/quality/antislop", `${filename}.txt`),
     join(directory, filename),
   );
 
   const config = {
     categories: { correctness: "off" },
     jsPlugins: [{ name: "anti-slop", specifier: plugin }],
-    rules: { ["anti-slop/" + rule]: "error" },
+    rules: { [`anti-slop/${rule}`]: "error" },
   };
 
   writeFileSync(join(directory, "config.json"), JSON.stringify(config));
@@ -126,7 +126,7 @@ function check(
   expect(report).toMatchObject({
     diagnostics: lines.map((line) => ({
       filename,
-      code: "anti-slop(" + rule + ")",
+      code: `anti-slop(${rule})`,
       severity: "error",
       labels: [{ span: { line } }],
     })),
@@ -154,7 +154,7 @@ describe("Ultracite anti-slop alias scopes", () => {
 
     expect(hash(pristine), "unmodified upstream plugin").toBe(pristineHash);
     expect(readFileSync(pristine, "utf-8")).toContain(
-      "at commit " + bundleRevision + ".",
+      `at commit ${bundleRevision}.`,
     );
     copyFileSync(pristine, patched);
     applyPatch(patchedRoot);
@@ -183,7 +183,7 @@ describe("Ultracite anti-slop alias scopes", () => {
       expect(result.stdout).toContain("Error running JS plugin");
       expect(result.stdout).toContain("Maximum call stack size exceeded");
       // The upstream crash hides the real finding: that is why it cannot be left in place.
-      expect(result.stdout).not.toContain("anti-slop(" + rule + ")");
+      expect(result.stdout).not.toContain(`anti-slop(${rule})`);
       check(directory, patched, fixture, rule, lines);
     },
     testTimeoutMs,

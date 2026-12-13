@@ -135,7 +135,7 @@ function resolveFile(base: string): string | null {
   for (const candidate of [
     base,
     ...EXT.map((e) => base + e),
-    ...EXT.map((e) => join(base, "index" + e)),
+    ...EXT.map((e) => join(base, `index${e}`)),
   ]) {
     if (
       EXT.some((e) => candidate.endsWith(e)) &&
@@ -171,7 +171,7 @@ function resolveImport(from: string, specifier: string): string | null {
     return null;
   }
 
-  const target = pkg.exports.get("." + specifier.slice(name.length));
+  const target = pkg.exports.get(`.${specifier.slice(name.length)}`);
 
   return target ? resolveFile(join(pkg.dir, target)) : null;
 }

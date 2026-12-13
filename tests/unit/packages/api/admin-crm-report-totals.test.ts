@@ -74,7 +74,7 @@ function matchesTerm(row: Row, term: string): boolean {
     return text < value;
   }
 
-  throw new Error("Unsupported filter term: " + term);
+  throw new Error(`Unsupported filter term: ${term}`);
 }
 
 class QueryBuilder implements PromiseLike<{ data: Row[]; error: null }> {

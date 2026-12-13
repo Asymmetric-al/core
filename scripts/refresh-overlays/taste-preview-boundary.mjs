@@ -41,7 +41,7 @@ export function renderSceneContactSheet(a) {
     const figure = document.createElement("figure");
     figure.style.margin = "0";
     const image = document.createElement("img");
-    image.src = "data:image/jpeg;base64," + frame;
+    image.src = `data:image/jpeg;base64,${frame}`;
     image.style.cssText = `width:${a.cellW}px;height:${a.cellH}px;display:block;outline:1px solid #777`;
     const caption = document.createElement("figcaption");
     caption.style.cssText = "padding-left:6px;background:#111";

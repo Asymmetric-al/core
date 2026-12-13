@@ -127,7 +127,7 @@ export const websiteRecheck = inngest.createFunction(
 
     while (cursor !== null) {
       const after: string = cursor;
-      cursor = await step.run("website-page-" + after, () =>
+      cursor = await step.run(`website-page-${after}`, () =>
         recheckPage(after, requireWorkflowAdminClient("website_recheck")),
       );
     }

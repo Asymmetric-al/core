@@ -364,7 +364,7 @@ describe("Bun Windows compiler shim ownership", () => {
         mkdirSync(path.dirname(bin), { recursive: true });
         mkdirSync(path.dirname(owned), { recursive: true });
         writeFileSync(owned, "owned compiler");
-        writeFileSync(bin + ".exe", "wrapper");
+        writeFileSync(`${bin}.exe`, "wrapper");
 
         const target = Buffer.from(
           variant === "shadowed" ? "other\\tsc" : "native\\tsc",
@@ -402,7 +402,7 @@ describe("Bun Windows compiler shim ownership", () => {
         }
 
         if (variant !== "missing metadata") {
-          writeFileSync(bin + ".bunx", shim);
+          writeFileSync(`${bin}.bunx`, shim);
         }
 
         const resolved = resolveRootCompilerCommand(temporary, "win32");

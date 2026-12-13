@@ -146,7 +146,7 @@ it.each([" ", "  "])(
     checkBearer.mockResolvedValue({ state: "expired" });
 
     const req = new Request("https://eve.test/eve/v1/session", {
-      headers: { authorization: "Bearer" + space + "direct-token" },
+      headers: { authorization: `Bearer${space}direct-token` },
     });
 
     await expect(resolveAdminEveSessionIdentity(req)).resolves.toEqual({

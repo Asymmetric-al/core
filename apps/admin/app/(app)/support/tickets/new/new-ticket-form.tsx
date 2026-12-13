@@ -162,7 +162,7 @@ export function NewTicketForm({ contacts, queues }: NewTicketFormProps) {
   const invalidProps = (field: keyof typeof fieldErrors) => ({
     "aria-invalid": Boolean(fieldErrors[field]),
     "aria-describedby": fieldErrors[field]
-      ? pendingActionLabelId + "-" + field + "-error"
+      ? `${pendingActionLabelId}-${field}-error`
       : undefined,
   });
 
@@ -411,7 +411,7 @@ export function NewTicketForm({ contacts, queues }: NewTicketFormProps) {
               <SelectItem value={NEW_CONTACT}>Someone new</SelectItem>
             </SelectContent>
           </Select>
-          <FieldError id={pendingActionLabelId + "-contact-error"}>
+          <FieldError id={`${pendingActionLabelId}-contact-error`}>
             {fieldErrors.contact}
           </FieldError>
         </Field>
@@ -429,7 +429,7 @@ export function NewTicketForm({ contacts, queues }: NewTicketFormProps) {
               {...invalidProps("contactName")}
               onChange={() => clearFieldError("contactName")}
             />
-            <FieldError id={pendingActionLabelId + "-contactName-error"}>
+            <FieldError id={`${pendingActionLabelId}-contactName-error`}>
               {fieldErrors.contactName}
             </FieldError>
           </Field>
@@ -446,7 +446,7 @@ export function NewTicketForm({ contacts, queues }: NewTicketFormProps) {
               {...invalidProps("contactEmail")}
               onChange={() => clearFieldError("contactEmail")}
             />
-            <FieldError id={pendingActionLabelId + "-contactEmail-error"}>
+            <FieldError id={`${pendingActionLabelId}-contactEmail-error`}>
               {fieldErrors.contactEmail}
             </FieldError>
           </Field>
@@ -463,7 +463,7 @@ export function NewTicketForm({ contacts, queues }: NewTicketFormProps) {
           placeholder="Briefly describe the support request"
           required
         />
-        <FieldError id={pendingActionLabelId + "-subject-error"}>
+        <FieldError id={`${pendingActionLabelId}-subject-error`}>
           {fieldErrors.subject}
         </FieldError>
       </Field>
@@ -499,7 +499,7 @@ export function NewTicketForm({ contacts, queues }: NewTicketFormProps) {
               ))}
             </SelectContent>
           </Select>
-          <FieldError id={pendingActionLabelId + "-queueId-error"}>
+          <FieldError id={`${pendingActionLabelId}-queueId-error`}>
             {fieldErrors.queueId}
           </FieldError>
         </Field>
@@ -534,7 +534,7 @@ export function NewTicketForm({ contacts, queues }: NewTicketFormProps) {
               ))}
             </SelectContent>
           </Select>
-          <FieldError id={pendingActionLabelId + "-priority-error"}>
+          <FieldError id={`${pendingActionLabelId}-priority-error`}>
             {fieldErrors.priority}
           </FieldError>
         </Field>
@@ -550,7 +550,7 @@ export function NewTicketForm({ contacts, queues }: NewTicketFormProps) {
           placeholder="Describe the request and the next best action."
           required
         />
-        <FieldError id={pendingActionLabelId + "-summary-error"}>
+        <FieldError id={`${pendingActionLabelId}-summary-error`}>
           {fieldErrors.summary}
         </FieldError>
       </Field>

@@ -1047,7 +1047,7 @@ it("passes the configured state to deployment steps and each existing bypass to 
   );
 
   for (const name of Object.values(BYPASS_SECRETS)) {
-    expect(plan).toContain(name + ": ${{ secrets." + name + " }}");
+    expect(plan).toContain(`${name}: \${{ secrets.${name} }}`);
   }
 });
 
@@ -1074,7 +1074,7 @@ it("exits 1 with a sanitized part-way recovery instruction on the CLI", () => {
     process.execPath,
     [
       "--import",
-      "data:text/javascript," + encodeURIComponent(preload),
+      `data:text/javascript,${encodeURIComponent(preload)}`,
       "scripts/release/vercel-release.mjs",
       "deploy",
     ],

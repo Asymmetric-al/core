@@ -22,7 +22,7 @@ import { Browser, sleep } from "./lib/cdp.mjs";
 const args = process.argv.slice(2);
 
 const flag = (k, d) => {
-  const i = args.indexOf("--" + k);
+  const i = args.indexOf(`--${k}`);
 
   if (i === -1) {
     return d;
@@ -214,7 +214,7 @@ if (problems.length) {
   console.log("\nPROBLEMS");
 
   for (const p of problems) {
-    console.log("  " + p);
+    console.log(`  ${p}`);
   }
 }
 

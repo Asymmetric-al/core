@@ -691,7 +691,7 @@ describe("profile revision review", () => {
       "from:ministry_profile_revisions": { data: [] },
     });
 
-    const response = await GET(send(path + "?offset=20", "GET"));
+    const response = await GET(send(`${path}?offset=20`, "GET"));
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toContain("no-store");
     expect(rpc.reads).toContainEqual(["from", "ministry_profile_revisions"]);

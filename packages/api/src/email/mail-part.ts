@@ -207,7 +207,7 @@ export async function runMailPart(input: {
         client,
         {
           ...submission,
-          submissionKey: "receipt-reissue/" + task.facts_id,
+          submissionKey: `receipt-reissue/${task.facts_id}`,
           followUp: false,
           metadata: {
             ...submission.metadata,

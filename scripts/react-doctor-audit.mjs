@@ -324,7 +324,7 @@ export function createAuditSnapshot({
     config.rules["react-doctor/react-in-jsx-scope"] = "warn";
   }
 
-  writeFileSync(configPath, JSON.stringify(config, null, 2) + "\n");
+  writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`);
 
   return snapshot;
 }
@@ -692,7 +692,7 @@ export function runReactDoctorAudit({
 
   writeFileSync(
     path.join(output, "snapshot.json"),
-    JSON.stringify({ snapshot, original: absoluteRoot }, null, 2) + "\n",
+    `${JSON.stringify({ snapshot, original: absoluteRoot }, null, 2)}\n`,
   );
   assertAuditSourcesUnchanged({ root: absoluteRoot, expected: originalHashes });
   const snapshotHashes = auditSourceHashes(snapshot, { inventory: "physical" });
@@ -750,7 +750,7 @@ export function runReactDoctorAudit({
 
     writeFileSync(
       path.join(output, `${target.replaceAll("/", "-")}.json`),
-      JSON.stringify(report, null, 2) + "\n",
+      `${JSON.stringify(report, null, 2)}\n`,
     );
     const scan = parseReactDoctorReport(report, target, directory);
     scans.push(scan);
@@ -761,7 +761,7 @@ export function runReactDoctorAudit({
 
   writeFileSync(
     path.join(output, "scans.json"),
-    JSON.stringify(scans, null, 2) + "\n",
+    `${JSON.stringify(scans, null, 2)}\n`,
   );
   assertAuditSourcesUnchanged({ root: absoluteRoot, expected: originalHashes });
   assertAuditSourcesUnchanged({
@@ -771,11 +771,11 @@ export function runReactDoctorAudit({
   });
   writeFileSync(
     path.join(output, "integrity.json"),
-    JSON.stringify(
+    `${JSON.stringify(
       { originalHashes, snapshotHashes, verifiedAt: new Date().toISOString() },
       null,
       2,
-    ) + "\n",
+    )}\n`,
   );
 
   const report = createReactDoctorReport({
@@ -787,7 +787,7 @@ export function runReactDoctorAudit({
 
   const findingsPath = path.join(output, "findings.json");
   const summaryPath = path.join(output, "summary.md");
-  writeFileSync(findingsPath, JSON.stringify(report.findings, null, 2) + "\n");
+  writeFileSync(findingsPath, `${JSON.stringify(report.findings, null, 2)}\n`);
   writeFileSync(summaryPath, report.summary);
   const { totals } = report.findings;
   log(

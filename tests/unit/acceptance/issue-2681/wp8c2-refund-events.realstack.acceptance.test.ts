@@ -57,7 +57,7 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
     await role(db, null);
 
     if (!result.ok) {
-      throw Error(result.code + " " + result.message);
+      throw Error(`${result.code} ${result.message}`);
     }
 
     return result.rows[0]!.r as Record<string, unknown>;
@@ -78,7 +78,7 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
         [A.tenant, "Post clean gifts"],
       ),
     );
-    const email = randomUUID() + "@example.test";
+    const email = `${randomUUID()}@example.test`;
     const donor = await existingDonor(db, A, { name: "Ada Giver", email });
     const fee = hasFee ? await feeFund(db, A) : undefined;
 
@@ -115,7 +115,7 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
     side: Side,
     pi: string,
     amount: number,
-    id = "re_" + randomUUID().replaceAll("-", ""),
+    id = `re_${randomUUID().replaceAll("-", "")}`,
     status = "succeeded",
   ) {
     const type = status === "failed" ? "refund.failed" : "refund.updated";
@@ -454,7 +454,7 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
       const f = await fixture([10_000], false);
 
       const refunds = [4000, 6000].map((amount) => ({
-        id: "re_" + randomUUID().replaceAll("-", ""),
+        id: `re_${randomUUID().replaceAll("-", "")}`,
         object: "refund",
         payment_intent: f.pi,
         currency: "usd",
@@ -513,8 +513,8 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
         const { A } = await seedTwoTenants(db);
         const donor = await existingDonor(db, A, { name: "Legacy Giver" });
 
-        const pi = "pi_" + randomUUID().replaceAll("-", ""),
-          id = "re_" + randomUUID().replaceAll("-", "");
+        const pi = `pi_${randomUUID().replaceAll("-", "")}`,
+          id = `re_${randomUUID().replaceAll("-", "")}`;
 
         const {
           rows: [legacy],
@@ -544,7 +544,7 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
             [
               A.tenant,
               legacy.id,
-              "evt_" + randomUUID(),
+              `evt_${randomUUID()}`,
               A.account,
               pi,
               {

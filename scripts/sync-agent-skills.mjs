@@ -624,7 +624,7 @@ async function writeCanonicalManifest(
   await mkdir(targetRoot, { recursive: true });
   await writeFile(
     manifestPath,
-    JSON.stringify(manifest, null, 2) + "\n",
+    `${JSON.stringify(manifest, null, 2)}\n`,
     "utf-8",
   );
 }
@@ -920,9 +920,7 @@ async function restoreWizardExplicitInvocation() {
       "policy:\n  allow_implicit_invocation: false",
     );
   } else {
-    nativeMetadata =
-      nativeMetadata.trimEnd() +
-      "\n\npolicy:\n  allow_implicit_invocation: false\n";
+    nativeMetadata = `${nativeMetadata.trimEnd()}\n\npolicy:\n  allow_implicit_invocation: false\n`;
   }
 
   await mkdir(path.dirname(metadataPath), { recursive: true });

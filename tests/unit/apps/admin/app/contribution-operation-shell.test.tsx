@@ -2853,7 +2853,7 @@ describe("ContributionOperationShell", () => {
         });
 
         const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
-          if (url === "/api/admin/contribution-operations/" + donationId) {
+          if (url === `/api/admin/contribution-operations/${donationId}`) {
             await detailReady;
           }
 

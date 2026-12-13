@@ -69,9 +69,9 @@ describe("reviewed Taste chart refresh repair", () => {
     const marker = path.join(root, "config-executed");
     await writeFile(
       path.join(root, ".prettierrc.mjs"),
-      "import fs from 'node:fs'; fs.writeFileSync(" +
-        JSON.stringify(marker) +
-        ", 'unsafe'); export default {};",
+      `import fs from 'node:fs'; fs.writeFileSync(${JSON.stringify(
+        marker,
+      )}, 'unsafe'); export default {};`,
     );
     await writeFile(
       path.join(root, "package.json"),
@@ -97,9 +97,9 @@ describe("reviewed Taste chart refresh repair", () => {
       const changed =
         kind === "upstream drift"
           ? raw.replace("function ring(", "function unreviewedRing(")
-          : (await readFile(canonicalPath, "utf-8")) +
-            "\n// mixed stale copy\n" +
-            raw;
+          : `${await readFile(canonicalPath, "utf-8")}\n// mixed stale copy\n${
+              raw
+            }`;
 
       expect(changed).not.toBe(raw);
       await writeFile(file, changed);

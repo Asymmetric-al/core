@@ -26,6 +26,6 @@ async function ReportsRedirect({ searchParams }: Props): Promise<never> {
   }
 
   return redirectInTenant(
-    "/support/reports/overview" + (query.size ? "?" + query.toString() : ""),
+    `/support/reports/overview${query.size ? `?${query.toString()}` : ""}`,
   );
 }

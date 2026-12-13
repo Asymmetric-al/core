@@ -373,7 +373,7 @@ describe("Eve final launch readiness", () => {
   });
 
   it("loads the view when an older stored manifest carries a token in a runbook path, withholding that path", async () => {
-    const token = ["eyJ" + "a".repeat(12), "b".repeat(12), "c".repeat(12)].join(
+    const token = [`eyJ${"a".repeat(12)}`, "b".repeat(12), "c".repeat(12)].join(
       ".",
     );
 
@@ -474,7 +474,7 @@ describe("Eve final launch readiness", () => {
   it("rejects a runbook path that carries a compact token", () => {
     const tokenPath = validManifest();
     tokenPath.runbooks[0]!.path = `docs/guides/operations/eve-launch.md?t=${[
-      "eyJ" + "a".repeat(12),
+      `eyJ${"a".repeat(12)}`,
       "b".repeat(12),
       "c".repeat(12),
     ].join(".")}`;

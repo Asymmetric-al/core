@@ -140,7 +140,7 @@ describe.skipIf(!ADMIN_URL)("parked payment decisions on PostgreSQL", () => {
         pi = paymentIntent();
 
       await recordReference(db, f.donationId, pi);
-      const dispute = "du_" + randomUUID().replaceAll("-", "");
+      const dispute = `du_${randomUUID().replaceAll("-", "")}`;
 
       const event = await storeEvent(db, f.A, {
         pi,

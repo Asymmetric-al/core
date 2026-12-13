@@ -86,7 +86,7 @@ function standingRecords(text: string) {
     const id = signature(fn ?? "");
 
     if (id && roles && /^(DEFINER|INVOKER)$/.test(security)) {
-      records.set(id, security + ":" + grants(roles));
+      records.set(id, `${security}:${grants(roles)}`);
     }
   }
 
@@ -119,7 +119,7 @@ function problems(
   if (
     !heading ||
     (slug &&
-      (!new RegExp("\\b" + slug[1] + "\\b", "i").test(heading) ||
+      (!new RegExp(`\\b${slug[1]}\\b`, "i").test(heading) ||
         !heading.toLowerCase().includes(slug[2].split("-")[0])))
   ) {
     result.push("missing section heading");
@@ -162,7 +162,7 @@ function problems(
       result.push("invalid function, security mode or grantees");
     } else {
       const values = observed.get(id) ?? new Set<string>();
-      values.add(mode + ":" + grants(roles));
+      values.add(`${mode}:${grants(roles)}`);
       observed.set(id, values);
     }
   }
@@ -237,7 +237,7 @@ it.each([
 
 function ledgerProblems(securityDir: string) {
   const directory = path.join(securityDir, "function-execute-grants");
-  const records = standingRecords(readFileSync(directory + ".md", "utf-8"));
+  const records = standingRecords(readFileSync(`${directory}.md`, "utf-8"));
   const failures: string[] = [];
   const observed = new Map<string, Set<string>>();
 
@@ -254,17 +254,17 @@ function ledgerProblems(securityDir: string) {
           ? problems(entry.name, readFileSync(file, "utf-8"), observed)
           : ["expected a fragment file"];
 
-        failures.push(...issues.map((issue) => entry.name + ": " + issue));
+        failures.push(...issues.map((issue) => `${entry.name}: ${issue}`));
       } else if (entry.isDirectory()) {
         inspect(file);
       } else if (
-        file !== directory + ".md" &&
+        file !== `${directory}.md` &&
         entry.isFile() &&
         entry.name.endsWith(".md") &&
         (/^al-\d+-/.test(entry.name) ||
           readFileSync(file, "utf-8").includes("EXECUTE grantees (exact)"))
       ) {
-        failures.push(file + ": place grant fragments in " + directory);
+        failures.push(`${file}: place grant fragments in ${directory}`);
       }
     }
   }
@@ -297,7 +297,7 @@ function ledgerProblems(securityDir: string) {
         (line) => line.includes(header[2]) && line.includes("|"),
       )
     ) {
-      failures.push(file + ": place grant fragments in " + directory);
+      failures.push(`${file}: place grant fragments in ${directory}`);
     }
   }
 
@@ -307,7 +307,7 @@ function ledgerProblems(securityDir: string) {
     const standing = records.get(id);
 
     if (standing !== undefined && !values.has(standing)) {
-      failures.push(id + ": no fragment agrees with the Contract row");
+      failures.push(`${id}: no fragment agrees with the Contract row`);
     }
   }
 
@@ -324,9 +324,9 @@ it("validates every ledger fragment on disk", () => {
 
 const oldRecord = "| `example()` | INVOKER | owner |";
 
-const oldLedger =
-  "## Contract\n\n| Function | Security | EXECUTE grantees (exact) |\n| --- | --- | --- |\n" +
-  oldRecord;
+const oldLedger = `## Contract\n\n| Function | Security | EXECUTE grantees (exact) |\n| --- | --- | --- |\n${
+  oldRecord
+}`;
 
 function planted(
   name: string,
@@ -340,7 +340,7 @@ function planted(
     execFileSync("git", ["init", "-q", root]);
     const directory = path.join(root, folder);
     mkdirSync(directory, { recursive: true });
-    writeFileSync(directory + ".md", ledger);
+    writeFileSync(`${directory}.md`, ledger);
 
     for (const [file, content] of Object.entries(other)) {
       writeFileSync(path.join(directory, file), content);
@@ -374,10 +374,10 @@ it.each([
   [goodName, example.replace("| --- | --- | --- |", " --- | --- | --- ")],
   [goodName, example.replace("example() |", "- |")],
   [goodName, example.replace("owner |", "--- |")],
-  [goodName, example + "\n\n| Other | Table |\n| --- | --- |\n| a | b |"],
-  ["../" + goodName, example],
-  ["../../../" + goodName, example],
-  [goodName, example + "\n\n| stray | INVOKER | owner |"],
+  [goodName, `${example}\n\n| Other | Table |\n| --- | --- |\n| a | b |`],
+  [`../${goodName}`, example],
+  [`../../../${goodName}`, example],
+  [goodName, `${example}\n\n| stray | INVOKER | owner |`],
   [goodName, example.replace("INVOKER", "DEFINER")],
   [goodName, example.replace("owner |", "owner, anonymous |")],
 ])(
@@ -391,8 +391,7 @@ it("accepts the ledger's matching standing record", () =>
   expect(planted(goodName, example)).toEqual([]));
 
 it("compares a fragment with Contract even when a historical section records different grants", () => {
-  const ledger =
-    oldLedger + "\n\n## History\n\n" + oldRecord.replace("INVOKER", "DEFINER");
+  const ledger = `${oldLedger}\n\n## History\n\n${oldRecord.replace("INVOKER", "DEFINER")}`;
 
   expect(planted(goodName, example, ledger)).toEqual([]);
 });

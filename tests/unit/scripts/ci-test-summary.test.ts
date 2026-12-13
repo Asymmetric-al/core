@@ -321,7 +321,7 @@ it.each(["missing", "load", "event"])(
     for (const expected of [0, 1]) {
       writeFileSync(
         path.join(dir, "proof.test.ts"),
-        'test("fixture outcome", () => expect(0).toBe(' + expected + "));",
+        `test("fixture outcome", () => expect(0).toBe(${expected}));`,
       );
       const reference = run(false);
       const result = run(true);

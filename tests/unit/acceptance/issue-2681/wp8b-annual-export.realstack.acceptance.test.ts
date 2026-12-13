@@ -36,13 +36,13 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
     const user = randomUUID();
     await db.query("INSERT INTO auth.users(id,email) VALUES($1,$2)", [
       user,
-      user + "@example.test",
+      `${user}@example.test`,
     ]);
 
     if (withProfile) {
       await db.query(
         "INSERT INTO public.profiles(id,email) VALUES($1,$2) ON CONFLICT(id) DO NOTHING",
-        [user, user + "@example.test"],
+        [user, `${user}@example.test`],
       );
     } else {
       await db.query("DELETE FROM public.profiles WHERE user_id=$1", [user]);
@@ -57,7 +57,7 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
 
     const donor = await existingDonor(db, side, {
       name: "Avery Donor",
-      email: user + "@example.test",
+      email: `${user}@example.test`,
     });
 
     await db.query(

@@ -117,7 +117,7 @@ describe("the staff session's deadlines", () => {
     answer(active);
 
     const response = await gate(
-      new NextRequest("http://admin.localhost" + path, {
+      new NextRequest(`http://admin.localhost${path}`, {
         headers: { host: "admin.localhost", cookie },
       }),
     );

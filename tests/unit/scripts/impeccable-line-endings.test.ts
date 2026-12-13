@@ -118,7 +118,7 @@ describe("reviewed Impeccable launcher line endings", () => {
 
   it("checks out the reviewed launcher with LF in canonical and all runtime locations", () => {
     for (const prefix of ["docs/ai", ".agents", ".cursor", ".claude"]) {
-      const file = prefix + "/skills/impeccable/scripts/impeccable.cmd";
+      const file = `${prefix}/skills/impeccable/scripts/impeccable.cmd`;
 
       const attributes = spawnSync(
         "git",
@@ -127,8 +127,8 @@ describe("reviewed Impeccable launcher line endings", () => {
       );
 
       expect(attributes.status, attributes.stderr).toBe(0);
-      expect(attributes.stdout, file).toContain(file + ": text: set");
-      expect(attributes.stdout, file).toContain(file + ": eol: lf");
+      expect(attributes.stdout, file).toContain(`${file}: text: set`);
+      expect(attributes.stdout, file).toContain(`${file}: eol: lf`);
     }
   });
 });

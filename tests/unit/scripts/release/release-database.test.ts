@@ -3822,7 +3822,7 @@ describe("Core surface hosts: the reviewed file, the write after the push, the r
     "admin..example",
     "admin.-x.example",
     "admin.x-.example",
-    "a".repeat(64) + ".example",
+    `${"a".repeat(64)}.example`,
     ["a".repeat(63), "b".repeat(63), "c".repeat(63), "d".repeat(62)].join("."),
     "admin.asymmetric.al/",
     "admin.asymmetric.al:443",

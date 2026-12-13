@@ -1131,7 +1131,7 @@ describe("reviewed installed skill inventory", () => {
 
       expect(
         canonical || Object.hasOwn(skills, name) || retainedSnapshots.has(name),
-        "unowned installed skill: " + name,
+        `unowned installed skill: ${name}`,
       ).toBe(true);
     }
   });
@@ -1145,11 +1145,11 @@ describe("reviewed installed skill inventory", () => {
 
     for (const root of ["docs/ai/skills", ...runtimeRoots]) {
       for (const name of installedSkills(root)) {
-        const source = readRepoFile(root + "/" + name + "/SKILL.md");
+        const source = readRepoFile(`${root}/${name}/SKILL.md`);
         const header = /^---\r?\n([\s\S]*?)\r?\n---/.exec(source)?.[1];
 
         if (header === undefined) {
-          broken.push(root + "/" + name + ": no frontmatter");
+          broken.push(`${root}/${name}: no frontmatter`);
           continue;
         }
 
@@ -1175,7 +1175,7 @@ describe("reviewed installed skill inventory", () => {
             content &&
             (/:\s/.test(content) || content.endsWith(":"))
           ) {
-            broken.push(root + "/" + name + ": " + line.slice(0, 80));
+            broken.push(`${root}/${name}: ${line.slice(0, 80)}`);
           }
         }
       }
@@ -1210,9 +1210,9 @@ describe("reviewed installed skill inventory", () => {
     "keeps the reviewed source, provenance, license, and Core adapter for $name",
     (skill) => {
       const { skills } = readLock();
-      const root = ".agents/skills/" + skill.name;
-      const provenance = readRepoFile(root + "/references/upstream.md");
-      const entrypoint = readRepoFile(root + "/SKILL.md");
+      const root = `.agents/skills/${skill.name}`;
+      const provenance = readRepoFile(`${root}/references/upstream.md`);
+      const entrypoint = readRepoFile(`${root}/SKILL.md`);
 
       expect(skills[skill.name]).toMatchObject({
         source: skill.source,
@@ -1220,15 +1220,15 @@ describe("reviewed installed skill inventory", () => {
         skillPath: skill.skillPath,
         computedHash: skill.computedHash,
       });
-      expect(provenance).toContain("reviewed_commit: " + skill.reviewedCommit);
-      expect(provenance).toContain("skills_lock_hash: " + skill.computedHash);
+      expect(provenance).toContain(`reviewed_commit: ${skill.reviewedCommit}`);
+      expect(provenance).toContain(`skills_lock_hash: ${skill.computedHash}`);
       expect(provenance).toContain("ownership: ecosystem");
-      expect(entrypoint).toContain("\nname: " + skill.name + "\n");
+      expect(entrypoint).toContain(`\nname: ${skill.name}\n`);
       expect(entrypoint).toContain("<!-- CORE-OVERLAY-START -->");
       expect(entrypoint).toContain("<!-- CORE-OVERLAY-END -->");
 
       for (const [licensePath, hash] of Object.entries(skill.licenses)) {
-        expect(digest(root + "/" + licensePath), licensePath).toBe(hash);
+        expect(digest(`${root}/${licensePath}`), licensePath).toBe(hash);
       }
     },
   );
@@ -1324,13 +1324,13 @@ describe("reviewed installed skill inventory", () => {
 
   it("resolves vendored Markdown file links within the refreshed skill packages", () => {
     for (const skill of reviewedEcosystemSkills) {
-      const root = ".agents/skills/" + skill.name;
+      const root = `.agents/skills/${skill.name}`;
       const absoluteRoot = path.join(repoRoot, root);
 
       for (const file of filesUnder(root).filter((name) =>
         name.endsWith(".md"),
       )) {
-        for (const match of readRepoFile(root + "/" + file).matchAll(
+        for (const match of readRepoFile(`${root}/${file}`).matchAll(
           /\]\(([^)]+)\)/g,
         )) {
           const target = match[1]!.split("#")[0]!;
@@ -1349,12 +1349,10 @@ describe("reviewed installed skill inventory", () => {
           expect(
             path.isAbsolute(relative) ||
               relative === ".." ||
-              relative.startsWith(".." + path.sep),
-            root + "/" + file + ": package-escaping link " + target,
+              relative.startsWith(`..${path.sep}`),
+            `${root}/${file}: package-escaping link ${target}`,
           ).toBe(false);
-          expect(existsSync(resolved), root + "/" + file + ": " + target).toBe(
-            true,
-          );
+          expect(existsSync(resolved), `${root}/${file}: ${target}`).toBe(true);
         }
       }
     }
@@ -1389,7 +1387,7 @@ describe("reviewed installed skill inventory", () => {
     );
 
     for (const skill of audit.skills) {
-      const root = ".agents/skills/" + skill.name;
+      const root = `.agents/skills/${skill.name}`;
       const hash = createHash("sha256");
       let entrypointHash: string | undefined;
 
@@ -1498,7 +1496,7 @@ describe("reviewed installed skill inventory", () => {
       ).toBe(skill.examinedRef);
 
       const provenance = readRepoFile(
-        "docs/ai/skills/" + name + "/references/upstream.md",
+        `docs/ai/skills/${name}/references/upstream.md`,
       );
 
       expect(provenance).toContain("Do not reinstall");
@@ -1510,11 +1508,11 @@ describe("reviewed installed skill inventory", () => {
     const expectedFiles = Object.keys(pdfBaselineHashes).sort();
 
     for (const runtimeRoot of runtimeRoots) {
-      const root = runtimeRoot + "/pdf";
+      const root = `${runtimeRoot}/pdf`;
       expect(filesUnder(root), root).toEqual(expectedFiles);
 
       for (const [file, expectedHash] of Object.entries(pdfBaselineHashes)) {
-        const relativePath = root + "/" + file;
+        const relativePath = `${root}/${file}`;
         expect(lstatSync(path.join(repoRoot, relativePath)).isFile()).toBe(
           true,
         );

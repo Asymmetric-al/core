@@ -161,45 +161,43 @@ export function controlFiles({ node, claude, runtime }) {
       '    settingSources: ["project"]',
       "",
     ].join("\n"),
-    ".claude/settings.json":
-      JSON.stringify(
-        {
-          hooks: {
-            PreToolUse: [
-              {
-                matcher: "*",
-                hooks: [
-                  {
-                    type: "command",
-                    command: guardHookCommand({
-                      node,
-                      guard: `${runtime}/guard.mjs`,
-                    }),
-                    timeout: GUARD_TIMEOUT.hook,
-                  },
-                ],
-              },
-            ],
-          },
-          permissions: { deny: ["Bash", "WebFetch", "WebSearch", "Task"] },
+    ".claude/settings.json": `${JSON.stringify(
+      {
+        hooks: {
+          PreToolUse: [
+            {
+              matcher: "*",
+              hooks: [
+                {
+                  type: "command",
+                  command: guardHookCommand({
+                    node,
+                    guard: `${runtime}/guard.mjs`,
+                  }),
+                  timeout: GUARD_TIMEOUT.hook,
+                },
+              ],
+            },
+          ],
         },
-        null,
-        2,
-      ) + "\n",
+        permissions: { deny: ["Bash", "WebFetch", "WebSearch", "Task"] },
+      },
+      null,
+      2,
+    )}\n`,
     "CLAUDE.md":
       "This folder is the Core factory's trusted control folder. Work only in the absolute paths your assignment names.\n",
-    "mcp/core-check.json":
-      JSON.stringify(
-        {
-          "core-check": {
-            command: node,
-            args: [`${runtime}/check-mcp.mjs`],
-            env: {},
-          },
+    "mcp/core-check.json": `${JSON.stringify(
+      {
+        "core-check": {
+          command: node,
+          args: [`${runtime}/check-mcp.mjs`],
+          env: {},
         },
-        null,
-        2,
-      ) + "\n",
+      },
+      null,
+      2,
+    )}\n`,
   };
 }
 
@@ -234,7 +232,7 @@ export function nativeClaudeLauncher({ node, identityModule, configFile }) {
       throw new Error("identity-launcher-path-invalid");
     }
 
-    return "'" + value.replaceAll("'", "'\\''") + "'";
+    return `'${value.replaceAll("'", "'\\''")}'`;
   };
 
   return `#!/bin/sh\nexec ${quote(node)} ${quote(identityModule)} launch --config ${quote(configFile)} -- "$@"\n`;

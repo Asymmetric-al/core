@@ -270,7 +270,7 @@ function fakeAdmin() {
         };
       }
 
-      throw new Error("Unexpected profile RPC: " + name);
+      throw new Error(`Unexpected profile RPC: ${name}`);
     },
   };
 }

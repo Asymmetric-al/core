@@ -58,33 +58,27 @@ async function fixtureRequest(
 }
 
 function giftPath(offset = 0, limit = 1000): string {
-  return (
-    "/rest/v1/donations?" +
-    new URLSearchParams({
-      select: GIFT_SELECT,
-      tenant_id: `eq.${FIXTURE_TENANT_ID}`,
-      intake_format: "neq.line_based",
-      or: "(gift_date.gte.2025-11-01,and(gift_date.is.null,created_at.gte.2025-11-01T00:00:00.000Z))",
-      order: "id.asc",
-      offset: String(offset),
-      limit: String(limit),
-    })
-  );
+  return `/rest/v1/donations?${new URLSearchParams({
+    select: GIFT_SELECT,
+    tenant_id: `eq.${FIXTURE_TENANT_ID}`,
+    intake_format: "neq.line_based",
+    or: "(gift_date.gte.2025-11-01,and(gift_date.is.null,created_at.gte.2025-11-01T00:00:00.000Z))",
+    order: "id.asc",
+    offset: String(offset),
+    limit: String(limit),
+  })}`;
 }
 
 function correctionPath(offset = 0, donationId = CORRECTED_GIFT_ID): string {
-  return (
-    "/rest/v1/contribution_adjustments?" +
-    new URLSearchParams({
-      select: CORRECTION_SELECT,
-      tenant_id: `eq.${FIXTURE_TENANT_ID}`,
-      status: "eq.applied",
-      donation_id: `in.(${donationId})`,
-      order: "created_at.asc,id.asc",
-      offset: String(offset),
-      limit: "1000",
-    })
-  );
+  return `/rest/v1/contribution_adjustments?${new URLSearchParams({
+    select: CORRECTION_SELECT,
+    tenant_id: `eq.${FIXTURE_TENANT_ID}`,
+    status: "eq.applied",
+    donation_id: `in.(${donationId})`,
+    order: "created_at.asc,id.asc",
+    offset: String(offset),
+    limit: "1000",
+  })}`;
 }
 
 afterEach(async () => {
@@ -151,7 +145,7 @@ describe("round13 local dashboard HTTP fixture", () => {
 
   it("loads through an explicit loopback SDK client in an env-isolated Bun process", async () => {
     const fixture = await startDashboardHttpFixture({
-      asOf: new Date().toISOString().slice(0, 7) + "-01T00:00:00.000Z",
+      asOf: `${new Date().toISOString().slice(0, 7)}-01T00:00:00.000Z`,
     });
 
     running.push(fixture);
@@ -204,11 +198,11 @@ describe("round13 local dashboard HTTP fixture", () => {
           `logs/http-proof-${fixture.proof.runId}.json`,
           fixtureDirectory,
         ),
-        JSON.stringify(
+        `${JSON.stringify(
           { fixture: fixture.proof, probe, requests: fixture.requests },
           null,
           2,
-        ) + "\n",
+        )}\n`,
         { flag: "wx" },
       );
     }
@@ -326,12 +320,12 @@ describe("round13 local dashboard HTTP fixture", () => {
     ],
     [
       "duplicate tenant",
-      () => giftPath() + `&tenant_id=eq.${FIXTURE_TENANT_ID}`,
+      () => `${giftPath()}&tenant_id=eq.${FIXTURE_TENANT_ID}`,
       400,
     ],
     [
       "raw-status prefilter",
-      () => giftPath() + "&status=in.(completed,succeeded,success)",
+      () => `${giftPath()}&status=in.(completed,succeeded,success)`,
       400,
     ],
     [
@@ -346,7 +340,7 @@ describe("round13 local dashboard HTTP fixture", () => {
     ],
     ["negative page", () => giftPath(-1), 400],
     ["noninteger page", () => giftPath(0, 1.5), 400],
-    ["unscoped query", () => giftPath() + "&or=(tenant_id.neq.fixture)", 400],
+    ["unscoped query", () => `${giftPath()}&or=(tenant_id.neq.fixture)`, 400],
     [
       "wildcard projection",
       () => giftPath().replace(encodeURIComponent(GIFT_SELECT), "*"),
@@ -623,16 +617,15 @@ describe("round13 local dashboard HTTP fixture", () => {
     ]) {
       const response = await fixtureRequest(
         fixture,
-        "/rest/v1/contribution_adjustments?" +
-          new URLSearchParams({
-            select,
-            tenant_id: `eq.${FIXTURE_TENANT_ID}`,
-            status: "eq.applied",
-            donation_id: `in.(${CORRECTED_GIFT_ID})`,
-            order: "created_at.asc,id.asc",
-            offset: "0",
-            limit: "1000",
-          }),
+        `/rest/v1/contribution_adjustments?${new URLSearchParams({
+          select,
+          tenant_id: `eq.${FIXTURE_TENANT_ID}`,
+          status: "eq.applied",
+          donation_id: `in.(${CORRECTED_GIFT_ID})`,
+          order: "created_at.asc,id.asc",
+          offset: "0",
+          limit: "1000",
+        })}`,
       );
 
       expect(response.status, select).toBe(400);

@@ -101,14 +101,14 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
     wire.client = client;
 
     for (const tenant of owners) {
-      const domain = tenant + ".example";
+      const domain = `${tenant}.example`;
       await db.query(
         "INSERT INTO public.tenants(id,name,slug) VALUES($1,'Mail',$1::uuid::text)",
         [tenant],
       );
       await db.query(
         "INSERT INTO public.tenant_email_settings(tenant_id,is_connected,default_from_email,inbound_domain_proven) VALUES($1,true,$2,$3)",
-        [tenant, "team@" + domain, domain],
+        [tenant, `team@${domain}`, domain],
       );
     }
   }, 240_000);
@@ -148,7 +148,7 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
 
   const store = tracked(async (owner: string, email: string = randomUUID()) => {
     const event = randomUUID(),
-      recipient = "reply@" + owner + ".example";
+      recipient = `reply@${owner}.example`;
 
     const result = await client.rpc("mail_inbound_store", {
       p_message: {
@@ -216,7 +216,7 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
       productArea: "email",
       workflowName: "email/inbound-email.process.requested",
       subject: { type: "email_inbound_message", id: mail.id },
-      idempotencyKey: "inbound-email/" + mail.email,
+      idempotencyKey: `inbound-email/${mail.email}`,
     });
 
     const waiting = Promise.withResolvers<void>(),
@@ -354,7 +354,7 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
       {
         tenant_id: mail.tenant,
         subject_id: mail.id,
-        idempotency_key: "inbound-email/" + mail.email,
+        idempotency_key: `inbound-email/${mail.email}`,
         status: "dispatched",
         dispatch_attempts: 1,
       },
@@ -375,13 +375,13 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
     expect(requests).toContainEqual(
       expect.objectContaining({
         subject_id: fits.id,
-        idempotency_key: "inbound-email/" + fits.email,
+        idempotency_key: `inbound-email/${fits.email}`,
       }),
     );
     expect(requests).toContainEqual(
       expect.objectContaining({
         subject_id: longer.id,
-        idempotency_key: "inbound-email-row/" + longer.id,
+        idempotency_key: `inbound-email-row/${longer.id}`,
         status: "dispatched",
         dispatch_attempts: 1,
       }),
@@ -621,7 +621,7 @@ it.runIf(ADMIN_URL)(
         (
           await db.query(
             "INSERT INTO public.workflow_dispatch_requests(tenant_id,product_area,workflow_name,subject_type,subject_id,idempotency_key,status) VALUES($1,'email','email/inbound-email.process.requested','email_inbound_message',$2,$3,'dispatched') RETURNING id",
-            [tenant, subject, "inbound-email/" + email],
+            [tenant, subject, `inbound-email/${email}`],
           )
         ).rows[0].id;
 

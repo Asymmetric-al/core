@@ -96,7 +96,7 @@ describe("current official Stripe bundle adapters", () => {
     for (const [file, hash] of Object.entries(manifest.files)) {
       expect(
         createHash("sha256")
-          .update(await readFile(path.join(source, file + ".raw")))
+          .update(await readFile(path.join(source, `${file}.raw`)))
           .digest("hex"),
       ).toBe(hash);
     }
@@ -138,7 +138,7 @@ describe("current official Stripe bundle adapters", () => {
       expect(payments).toContain("Preserve Core's quoted payment method");
       expect(payments).not.toContain("Never include");
       expect(payments).not.toContain(
-        "use " + String.fromCharCode(96) + "allowed_payment_method_types",
+        `use ${String.fromCharCode(96)}allowed_payment_method_types`,
       );
       expect(payments).toContain("2026-11-18.endive");
     }

@@ -77,7 +77,7 @@ export async function loadAnnualActivity(
     }
 
     for (const item of page.gifts) {
-      if (ids.has(item.id) || !item.date.startsWith(year + "-")) {
+      if (ids.has(item.id) || !item.date.startsWith(`${year}-`)) {
         throw incompleteActivity();
       }
 

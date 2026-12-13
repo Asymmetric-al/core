@@ -76,27 +76,23 @@ async function fixture() {
   for (const skill of overlays.skills) {
     await put(
       root,
-      ".agents/skills/" + skill.name + "/SKILL.md",
-      skill.upstreamFrontmatter + "\n\n# Reinstalled upstream skill\n",
+      `.agents/skills/${skill.name}/SKILL.md`,
+      `${skill.upstreamFrontmatter}\n\n# Reinstalled upstream skill\n`,
     );
   }
 
   for (const replacement of guidance.replacements) {
-    const relativePath = ".agents/skills/" + replacement.path;
+    const relativePath = `.agents/skills/${replacement.path}`;
     const target = path.join(root, relativePath);
     const original = existsSync(target) ? await readFile(target, "utf-8") : "";
 
     if (!original.includes(replacement.upstream)) {
-      await put(
-        root,
-        relativePath,
-        original + "\n" + replacement.upstream + "\n",
-      );
+      await put(root, relativePath, `${original}\n${replacement.upstream}\n`);
     }
   }
 
   for (const prefix of overlays.prefixes) {
-    const relativePath = ".agents/skills/" + prefix.path;
+    const relativePath = `.agents/skills/${prefix.path}`;
 
     if (!existsSync(path.join(root, relativePath))) {
       await put(root, relativePath, "# Reinstalled upstream reference\n");
@@ -112,13 +108,13 @@ async function fixture() {
     );
 
     for (const replacement of guidance.replacements.filter(
-      (entry) => entry.path === name + "/SKILL.md",
+      (entry) => entry.path === `${name}/SKILL.md`,
     )) {
       expect(skill).toContain(replacement.core);
       skill = skill.replace(replacement.core, replacement.upstream);
     }
 
-    await put(root, ".agents/skills/" + name + "/SKILL.md", skill);
+    await put(root, `.agents/skills/${name}/SKILL.md`, skill);
   }
 
   // Exercise the existing Base UI adapter with its real reviewed example.
@@ -168,11 +164,10 @@ async function fixture() {
   await put(
     root,
     ".agents/skills/shadcn/SKILL.md",
-    "---\nname: shadcn\ndescription: Fixture\n---\n\n- **Toast follows the project base.** Use `toast` from the `toast` component for\n  Base UI projects. Use `toast()` from `sonner` for Radix and React Aria\n  projects.\n" +
-      guidance.replacements
-        .filter((entry) => entry.path === "shadcn/SKILL.md")
-        .map((entry) => "\n" + entry.upstream + "\n")
-        .join(""),
+    `---\nname: shadcn\ndescription: Fixture\n---\n\n- **Toast follows the project base.** Use \`toast\` from the \`toast\` component for\n  Base UI projects. Use \`toast()\` from \`sonner\` for Radix and React Aria\n  projects.\n${guidance.replacements
+      .filter((entry) => entry.path === "shadcn/SKILL.md")
+      .map((entry) => `\n${entry.upstream}\n`)
+      .join("")}`,
   );
   await put(
     root,
@@ -317,10 +312,10 @@ describe("ecosystem Core adapters through skills:sync", () => {
           "utf-8",
         );
 
-        expect(content, runtime + "/" + skill.name).toContain(
+        expect(content, `${runtime}/${skill.name}`).toContain(
           "<!-- CORE-OVERLAY-START -->",
         );
-        expect(content, runtime + "/" + skill.name).toContain(
+        expect(content, `${runtime}/${skill.name}`).toContain(
           "<!-- CORE-OVERLAY-END -->",
         );
       }
@@ -468,7 +463,7 @@ describe("ecosystem Core adapters through skills:sync", () => {
       expect(createHash("sha256").update(upstream).digest("hex"), name).toBe(
         lock.skills[name]?.computedHash,
       );
-      await put(root, ".agents/skills/" + name + "/SKILL.md", upstream);
+      await put(root, `.agents/skills/${name}/SKILL.md`, upstream);
     }
 
     const result = run(root);
@@ -495,12 +490,12 @@ describe("ecosystem Core adapters through skills:sync", () => {
 
     const skill = await readFile(path.join(root, skillPath), "utf-8");
     const asset = await readFile(path.join(root, assetPath), "utf-8");
-    await put(root, skillPath, skill + "\n<!-- CORE-OVERLAY-START -->\n");
+    await put(root, skillPath, `${skill}\n<!-- CORE-OVERLAY-START -->\n`);
     const result = run(root);
     expect(result.status).not.toBe(0);
     expect(result.stderr).toContain("Malformed Core overlay markers");
     await expect(readFile(path.join(root, skillPath), "utf-8")).resolves.toBe(
-      skill + "\n<!-- CORE-OVERLAY-START -->\n",
+      `${skill}\n<!-- CORE-OVERLAY-START -->\n`,
     );
     await expect(readFile(path.join(root, assetPath), "utf-8")).resolves.toBe(
       asset,

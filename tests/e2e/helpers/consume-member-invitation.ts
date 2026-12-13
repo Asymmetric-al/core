@@ -26,7 +26,7 @@ if (id === "recover") {
 } else {
   const envelope = memberInvitationEvent.parse(JSON.parse(raw!));
 
-  if (id !== envelope.workflowName + ":" + envelope.dispatchRequestId) {
+  if (id !== `${envelope.workflowName}:${envelope.dispatchRequestId}`) {
     throw new Error("Invalid test event identity");
   }
 

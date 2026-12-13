@@ -572,7 +572,7 @@ export async function readCareOriginal({
 
   const original = await fetch(
     new URL(
-      "/storage/v1/object/authenticated/document-uploads/" + key,
+      `/storage/v1/object/authenticated/document-uploads/${key}`,
       storage,
     ),
     {
@@ -725,7 +725,7 @@ async function main() {
 
     const uploaded = await fetch(
       new URL(
-        admin.pathname.replace(/\/$/, "") + "/api/upload/editor-image",
+        `${admin.pathname.replace(/\/$/, "")}/api/upload/editor-image`,
         admin,
       ),
       {

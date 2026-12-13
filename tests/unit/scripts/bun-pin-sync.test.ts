@@ -356,10 +356,9 @@ describe("workflow setup-bun step ownership", () => {
   it("rejects a wrong setup pin masked by a commented env pin", () => {
     expect(
       drift(
-        prefix +
-          "    steps:\n" +
-          badStep +
-          "# bun-version: ${{ env.BUN_VERSION }}\n",
+        `${prefix}    steps:\n${
+          badStep
+        }# bun-version: \${{ env.BUN_VERSION }}\n`,
       ),
     ).not.toEqual([]);
   });
@@ -367,10 +366,9 @@ describe("workflow setup-bun step ownership", () => {
   it("rejects a wrong setup pin masked by an unrelated action input", () => {
     expect(
       drift(
-        prefix +
-          "    steps:\n" +
-          badStep +
-          "      - uses: example/action@v1\n        with:\n          bun-version: ${{ env.BUN_VERSION }}\n",
+        `${prefix}    steps:\n${
+          badStep
+        }      - uses: example/action@v1\n        with:\n          bun-version: \${{ env.BUN_VERSION }}\n`,
       ),
     ).not.toEqual([]);
   });
@@ -378,8 +376,9 @@ describe("workflow setup-bun step ownership", () => {
   it("does not take another job's BUN_VERSION as the setup job's environment", () => {
     expect(
       drift(
-        'jobs:\n  unrelated:\n    env:\n      BUN_VERSION: "1.4.0"\n    runs-on: ubuntu-latest\n    steps: []\n  check:\n    runs-on: ubuntu-latest\n    steps:\n' +
-          pinnedStep,
+        `jobs:\n  unrelated:\n    env:\n      BUN_VERSION: "1.4.0"\n    runs-on: ubuntu-latest\n    steps: []\n  check:\n    runs-on: ubuntu-latest\n    steps:\n${
+          pinnedStep
+        }`,
       ),
     ).not.toEqual([]);
   });
@@ -387,9 +386,9 @@ describe("workflow setup-bun step ownership", () => {
   it("rejects a shadowing job environment with a different quoted pin", () => {
     expect(
       drift(
-        prefix +
-          "    env:\n      BUN_VERSION: '9.9.9'\n    steps:\n" +
-          pinnedStep,
+        `${prefix}    env:\n      BUN_VERSION: '9.9.9'\n    steps:\n${
+          pinnedStep
+        }`,
       ),
     ).not.toEqual([]);
   });
@@ -397,10 +396,9 @@ describe("workflow setup-bun step ownership", () => {
   it("rejects a shadowing setup-step environment with a different unquoted pin", () => {
     expect(
       drift(
-        prefix +
-          "    steps:\n" +
-          pinnedStep +
-          "        env:\n          BUN_VERSION: 9.9.9\n",
+        `${prefix}    steps:\n${
+          pinnedStep
+        }        env:\n          BUN_VERSION: 9.9.9\n`,
       ),
     ).not.toEqual([]);
   });
@@ -408,9 +406,10 @@ describe("workflow setup-bun step ownership", () => {
   it("checks quoted action references rather than skipping their setup step", () => {
     expect(
       drift(
-        prefix +
-          "    steps:\n" +
-          badStep.replace("oven-sh/setup-bun@v2", '"oven-sh/setup-bun@v2"'),
+        `${prefix}    steps:\n${badStep.replace(
+          "oven-sh/setup-bun@v2",
+          '"oven-sh/setup-bun@v2"',
+        )}`,
       ),
     ).not.toEqual([]);
   });
@@ -418,11 +417,9 @@ describe("workflow setup-bun step ownership", () => {
   it("checks every setup step even when a comment balances the old counts", () => {
     expect(
       drift(
-        prefix +
-          "    steps:\n" +
-          pinnedStep +
-          badStep +
-          "# bun-version: ${{ env.BUN_VERSION }}\n",
+        `${prefix}    steps:\n${pinnedStep}${
+          badStep
+        }# bun-version: \${{ env.BUN_VERSION }}\n`,
       ),
     ).not.toEqual([]);
   });
@@ -430,8 +427,9 @@ describe("workflow setup-bun step ownership", () => {
   it("does not read a run-script string as an environment declaration", () => {
     expect(
       drift(
-        'jobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n      - run: |\n          BUN_VERSION: "1.4.0"\n' +
-          pinnedStep,
+        `jobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n      - run: |\n          BUN_VERSION: "1.4.0"\n${
+          pinnedStep
+        }`,
       ),
     ).not.toEqual([]);
   });
@@ -440,7 +438,7 @@ describe("workflow setup-bun step ownership", () => {
     "accepts a canonical YAML scalar pin %s",
     (value) => {
       expect(
-        drift(prefix.replace('"1.4.0"', value) + "    steps:\n" + pinnedStep),
+        drift(`${prefix.replace('"1.4.0"', value)}    steps:\n${pinnedStep}`),
       ).toEqual([]);
     },
   );
@@ -448,9 +446,9 @@ describe("workflow setup-bun step ownership", () => {
   it("accepts correctly scoped job and step env indirection", () => {
     expect(
       drift(
-        'jobs:\n  check:\n    runs-on: ubuntu-latest\n    env:\n      BUN_VERSION: "1.4.0"\n    steps:\n' +
-          pinnedStep +
-          '        env:\n          BUN_VERSION: "1.4.0"\n',
+        `jobs:\n  check:\n    runs-on: ubuntu-latest\n    env:\n      BUN_VERSION: "1.4.0"\n    steps:\n${
+          pinnedStep
+        }        env:\n          BUN_VERSION: "1.4.0"\n`,
       ),
     ).toEqual([]);
   });
@@ -458,9 +456,10 @@ describe("workflow setup-bun step ownership", () => {
   it("supports YAML aliases for the workflow environment", () => {
     expect(
       drift(
-        prefix.replace("env:", "env: &toolchain") +
-          "    env: *toolchain\n    steps:\n" +
-          pinnedStep,
+        `${prefix.replace(
+          "env:",
+          "env: &toolchain",
+        )}    env: *toolchain\n    steps:\n${pinnedStep}`,
       ),
     ).toEqual([]);
   });

@@ -34,9 +34,9 @@ async function fixture() {
       path.join(
         repo,
         "tests/fixtures/managed-skill-refresh/design-taste-frontend/scripts",
-        name + ".mjs.raw",
+        `${name}.mjs.raw`,
       ),
-      path.join(root, "scripts", name + ".mjs"),
+      path.join(root, "scripts", `${name}.mjs`),
     );
   }
 
@@ -44,7 +44,7 @@ async function fixture() {
     const from = path.join(
       repo,
       "tests/fixtures/managed-skill-refresh/design-taste-frontend",
-      relative + ".raw",
+      `${relative}.raw`,
     );
 
     const to = path.join(root, relative);
@@ -148,7 +148,7 @@ describe("Core taste browser boundaries", () => {
       );
 
       const run = (input: string) =>
-        spawnSync(process.execPath, ["scripts/" + name + ".mjs", input], {
+        spawnSync(process.execPath, [`scripts/${name}.mjs`, input], {
           cwd: root,
           encoding: "utf-8",
         });

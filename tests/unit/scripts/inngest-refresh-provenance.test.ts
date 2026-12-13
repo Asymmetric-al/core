@@ -41,7 +41,7 @@ const cloudRoute =
   "For Cloud operations with connected MCP tools, use `inngest-cloud` first.";
 
 function url(repo: string, ref: string, source: string) {
-  return "https://raw.githubusercontent.com/" + repo + "/" + ref + "/" + source;
+  return `https://raw.githubusercontent.com/${repo}/${ref}/${source}`;
 }
 
 async function fixture() {
@@ -61,18 +61,17 @@ async function fixture() {
       url(
         core ? "inngest/inngest-skills" : "inngest/inngest-codex-plugin",
         core ? coreRef : codexRef,
-        (core ? "skills/" : "plugins/inngest/skills/") + name + "/SKILL.md",
+        `${(core ? "skills/" : "plugins/inngest/skills/") + name}/SKILL.md`,
       )
-    ] =
-      "---\nname: " +
-      name +
-      "\ndescription: Synthetic upstream fixture\n---\n\n[Expressions](../references/expressions.md)\n\n" +
-      (name === "inngest-agents"
+    ] = `---\nname: ${
+      name
+    }\ndescription: Synthetic upstream fixture\n---\n\n[Expressions](../references/expressions.md)\n\n${
+      name === "inngest-agents"
         ? agentExample
         : name === "inngest-api" || name === "inngest-api-cli"
           ? cloudRoute
-          : "Synthetic skill guidance.") +
-      "\n";
+          : "Synthetic skill guidance."
+    }\n`;
   }
 
   for (const source of [

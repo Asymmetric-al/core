@@ -139,7 +139,7 @@ function main() {
   }
 
   const manifestFile = path.join(pack, ".shared", "roles", "manifest.json");
-  const expectedManifest = JSON.stringify(manifest(), null, 2) + "\n";
+  const expectedManifest = `${JSON.stringify(manifest(), null, 2)}\n`;
   let actualManifest = null;
 
   try {

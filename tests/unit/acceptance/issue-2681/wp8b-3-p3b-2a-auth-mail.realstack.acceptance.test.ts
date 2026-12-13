@@ -462,7 +462,7 @@ describe.skipIf(!ADMIN_URL)(
         ["staff", false, true],
         ["revoked", true, false],
       ] as const) {
-        const asker = await login(label + "-" + own.email);
+        const asker = await login(`${label}-${own.email}`);
 
         const inserted = await db.query(
           "INSERT INTO authz.memberships(user_id,tenant_id,role,staff_role,is_tenant_admin,is_active,revoked_at) VALUES($1,$2,'staff','finance',$3,$4,CASE WHEN $4 THEN NULL ELSE now() END) RETURNING id",

@@ -544,7 +544,7 @@ describe("dispatch recovery scan (#289)", () => {
 
     const dispatch = vi.fn(async (_client: unknown, tenant: string) => {
       throw new HandoffAndReleaseError(
-        "request-" + tenant,
+        `request-${tenant}`,
         new Error("handoff unavailable"),
       );
     });
@@ -564,7 +564,7 @@ describe("dispatch recovery scan (#289)", () => {
       "failures",
       [TENANT_A, TENANT_B].flatMap((tenant) => [
         { operation: "dispatch-message", messageId: tenant },
-        { operation: "release-claim", requestId: "request-" + tenant },
+        { operation: "release-claim", requestId: `request-${tenant}` },
       ]),
     );
 

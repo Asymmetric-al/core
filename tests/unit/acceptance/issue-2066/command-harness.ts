@@ -228,11 +228,12 @@ export async function loadCommand(): Promise<LoadedCommand> {
 
   if (!entry) {
     throw new Error(
-      "#2066 minimal test seam missing: scripts/document-cutover/assess-document-cutover.ts " +
-        "must export `runDocumentCutoverCommand(deps)` or `main(deps)` taking " +
-        "{ argv, env, detectors?, store? } and resolving to the exit code " +
-        "(spec #2066 rev 2 §2). Exports found: " +
-        (Object.keys(module).join(", ") || "(none)"),
+      `#2066 minimal test seam missing: scripts/document-cutover/assess-document-cutover.ts ` +
+        `must export \`runDocumentCutoverCommand(deps)\` or \`main(deps)\` taking ` +
+        `{ argv, env, detectors?, store? } and resolving to the exit code ` +
+        `(spec #2066 rev 2 §2). Exports found: ${
+          Object.keys(module).join(", ") || "(none)"
+        }`,
     );
   }
 

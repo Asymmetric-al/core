@@ -128,7 +128,7 @@ function resolveFile(base: string): string | null {
   const candidates = [
     base,
     ...SOURCE_EXTENSIONS.map((extension) => base + extension),
-    ...SOURCE_EXTENSIONS.map((extension) => join(base, "index" + extension)),
+    ...SOURCE_EXTENSIONS.map((extension) => join(base, `index${extension}`)),
   ];
 
   for (const candidate of candidates) {
@@ -195,7 +195,7 @@ function resolveWorkspaceSpecifier(specifier: string): Resolution {
       : UNRESOLVED(specifier);
   }
 
-  const subpath = "." + specifier.slice(name.length);
+  const subpath = `.${specifier.slice(name.length)}`;
   const exact = workspace.exports.get(subpath);
 
   if (exact) {

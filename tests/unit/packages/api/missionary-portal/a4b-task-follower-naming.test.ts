@@ -143,7 +143,7 @@ const listRequests = async () => {
 
 const decide = async () => {
   const response = await follower.PATCH(
-    new NextRequest("https://app.test/api/follower-requests/" + requestId, {
+    new NextRequest(`https://app.test/api/follower-requests/${requestId}`, {
       method: "PATCH",
       headers: {
         authorization: "Bearer test-token",

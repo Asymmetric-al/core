@@ -234,7 +234,7 @@ function request(method: string, path: string, body?: unknown) {
     headers["content-type"] = "application/json";
   }
 
-  return new NextRequest("http://localhost" + path, {
+  return new NextRequest(`http://localhost${path}`, {
     method,
     headers,
     ...(body ? { body: JSON.stringify(body) } : {}),

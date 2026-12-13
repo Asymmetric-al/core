@@ -47,7 +47,7 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
     await role(db, null);
 
     if (!r.ok) {
-      throw Error(r.code + " " + r.message);
+      throw Error(`${r.code} ${r.message}`);
     }
 
     return r.rows[0].r as Record<string, unknown>;
@@ -67,10 +67,10 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
       "update public.legal_entities set tax_id='99-0011223' where id=$1",
       [side.entity],
     );
-    const email = randomUUID() + "@example.test";
+    const email = `${randomUUID()}@example.test`;
 
     const donor = await existingDonor(db, side, {
-      name: "Ada " + surname,
+      name: `Ada ${surname}`,
       email,
     });
 

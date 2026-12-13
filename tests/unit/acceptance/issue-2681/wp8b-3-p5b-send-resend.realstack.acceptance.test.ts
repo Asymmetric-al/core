@@ -148,7 +148,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
     expect(sha(attachment!.content)).toBe(sha(downloaded));
     expect(download.headers.get("etag")).toBe(`"${sha(attachment!.content)}"`);
     expect(sha(downloaded)).not.toBe(
-      sha(files.objects.get("gift-files/" + b.key)!),
+      sha(files.objects.get(`gift-files/${b.key}`)!),
     );
     expect(
       (
@@ -186,7 +186,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
       code: "receipt_awaiting_safe_reissue",
     });
     files.projections.delete(gift.key);
-    const objectKey = "gift-files/" + gift.key;
+    const objectKey = `gift-files/${gift.key}`;
     const originalBytes = files.objects.get(objectKey)!;
     const changedBytes = originalBytes.slice();
     const firstByte = changedBytes.at(0);
@@ -244,7 +244,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
         )
       ).rowCount,
     ).toBe(1);
-    const key = "gift-files/" + gift.key;
+    const key = `gift-files/${gift.key}`;
     const bytes = files.objects.get(key)!;
     files.objects.delete(key);
     await expect(send()).rejects.toMatchObject({
@@ -596,8 +596,8 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
       expect(successors.rowCount).toBe(2);
 
       for (const row of successors.rows) {
-        const bytes = new TextEncoder().encode("%PDF-1.7 Project " + row.id);
-        files.objects.set("gift-files/" + row.storage_key, bytes);
+        const bytes = new TextEncoder().encode(`%PDF-1.7 Project ${row.id}`);
+        files.objects.set(`gift-files/${row.storage_key}`, bytes);
         files.projections.set(
           row.storage_key,
           sha(new TextEncoder().encode('[[1,"Project"]]')),
@@ -689,8 +689,8 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
 
     for (const row of successors.rows) {
       factsByGift.set(row.staged_gift_id, row.facts_id);
-      const bytes = new TextEncoder().encode("%PDF-1.7 Project " + row.id);
-      files.objects.set("gift-files/" + row.storage_key, bytes);
+      const bytes = new TextEncoder().encode(`%PDF-1.7 Project ${row.id}`);
+      files.objects.set(`gift-files/${row.storage_key}`, bytes);
       files.projections.set(
         row.storage_key,
         sha(new TextEncoder().encode('[[1,"Project"]]')),
@@ -769,7 +769,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
                  jsonb_build_object('restriction_reissue', $5::text))`,
         [
           side.tenant,
-          "receipt-reissue/" + normalFactsId,
+          `receipt-reissue/${normalFactsId}`,
           normalGift.stagedGiftId,
           normalGift.donorId,
           normalFactsId,
@@ -840,8 +840,8 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
 
     for (const row of successors.rows) {
       factsByGift.set(row.staged_gift_id, row.facts_id);
-      const bytes = new TextEncoder().encode("%PDF-1.7 Project " + row.id);
-      files.objects.set("gift-files/" + row.storage_key, bytes);
+      const bytes = new TextEncoder().encode(`%PDF-1.7 Project ${row.id}`);
+      files.objects.set(`gift-files/${row.storage_key}`, bytes);
       const isCorrupt = row.staged_gift_id === corruptGift.stagedGiftId;
       files.projections.set(
         row.storage_key,
@@ -990,7 +990,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
       mail,
     });
 
-    const message = "receipt-" + randomUUID();
+    const message = `receipt-${randomUUID()}`;
     await db.query(
       "UPDATE public.email_send_logs SET status='unknown',resend_message_id=$2 WHERE id=$1",
       [old.sendLogId, message],
@@ -1367,8 +1367,8 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
         const keys = sink.calls.map(({ options }) => options.idempotencyKey);
         expect(keys).toEqual([
           keys[0],
-          keys[0] + "/after/" + first.sendLogId,
-          keys[0] + "/after/" + parent.sendLogId,
+          `${keys[0]}/after/${first.sendLogId}`,
+          `${keys[0]}/after/${parent.sendLogId}`,
         ]);
       } finally {
         if (competing) {
@@ -1543,7 +1543,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
 
     const first = await send();
     expect(first.status).toBe("sent");
-    const address = "changed-" + randomUUID() + "@example.test";
+    const address = `changed-${randomUUID()}@example.test`;
     expect(
       (
         await db.query(
@@ -1575,7 +1575,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
     );
     expect(sink.calls[1]!.options.to).toMatchObject({ email: address });
     expect(sink.calls[1]!.options.idempotencyKey).toBe(
-      sink.calls[0]!.options.idempotencyKey + "/resend/" + first.sendLogId,
+      `${sink.calls[0]!.options.idempotencyKey}/resend/${first.sendLogId}`,
     );
     expect(
       (

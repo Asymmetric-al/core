@@ -88,7 +88,7 @@ describe.each(["missionary", "donor"] as const)(
               ? await (
                   route as typeof import("../../../packages/api/src/auth/signout")
                 ).POST(
-                  new Request(origin + "/api/auth/" + way, {
+                  new Request(`${origin}/api/auth/${way}`, {
                     method: "POST",
                     headers: { origin, "content-type": "application/json" },
                     body: JSON.stringify({ role: app }),
@@ -96,7 +96,7 @@ describe.each(["missionary", "donor"] as const)(
                 )
               : await (
                   route as typeof import("../../../packages/api/src/auth/callback")
-                ).GET(new Request(origin + "/auth/callback?code=fixture"));
+                ).GET(new Request(`${origin}/auth/callback?code=fixture`));
 
           expect(response.status).toBe(
             "GET" in route && way !== "demo" ? 307 : 200,

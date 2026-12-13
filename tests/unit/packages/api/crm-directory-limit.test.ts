@@ -23,7 +23,7 @@ it.each([
 
   const definition = sql
     .split(/\bcreate\s+(?:or\s+replace\s+)?function\s+public\./)
-    .find((part) => part.startsWith(rpc + "("));
+    .find((part) => part.startsWith(`${rpc}(`));
 
   const guard = definition?.match(
     /\bif\s+coalesce\s*\(\s*pg_catalog\.cardinality\s*\(\s*(\w+)\s*\)\s*,\s*0\s*\)\s*>\s*(\d+)\s+then\s+raise\s+exception\b/,

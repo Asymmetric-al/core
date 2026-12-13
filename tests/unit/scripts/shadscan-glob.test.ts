@@ -81,7 +81,7 @@ describe("Shadscan Windows glob discovery", () => {
     const scannerURL = "file:///scanner/cli.js";
 
     const nextResolve = (specifier: string) => ({
-      url: "original:" + specifier,
+      url: `original:${specifier}`,
     });
 
     for (const [platform, parentURL, specifier] of [
@@ -128,7 +128,7 @@ describe("Shadscan Windows glob discovery", () => {
         );
         writeFileSync(
           path.join(dependency, "index.mjs"),
-          "export * from " + JSON.stringify(globURL) + ";\n",
+          `export * from ${JSON.stringify(globURL)};\n`,
         );
         writeFileSync(
           path.join(fixture, "other.mjs"),

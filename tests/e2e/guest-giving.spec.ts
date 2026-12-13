@@ -997,7 +997,7 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
       `${core()}/auth/hand-off?site=${world.sites.siteA}&to=claim`,
     );
     await page.getByRole("link", { name: WORDS.claim }).click();
-    await expect(page).toHaveURL(core() + "/auth/claim");
+    await expect(page).toHaveURL(`${core()}/auth/claim`);
     await expect(
       page.getByRole("link", { name: "Sign in", exact: true }),
     ).toBeVisible();
@@ -1775,11 +1775,11 @@ test.describe("AL-2678 WP5 claim B: a signed-in giver adds an organization's giv
         (url) => url.origin === core() && url.pathname === "/login",
       );
       await signInOnCore(page, email, password, "/auth/claim");
-      await page.goto(core() + "/donor-dashboard");
-      await expect(page).toHaveURL(core() + "/auth/claim");
+      await page.goto(`${core()}/donor-dashboard`);
+      await expect(page).toHaveURL(`${core()}/auth/claim`);
       await joinAsDonor(db, loginId, world.tenants.A);
-      await page.goto(core() + "/donor-dashboard");
-      await expect(page).toHaveURL(core() + "/auth/claim");
+      await page.goto(`${core()}/donor-dashboard`);
+      await expect(page).toHaveURL(`${core()}/auth/claim`);
 
       const removed = await db.query(
         "DELETE FROM authz.memberships WHERE user_id = $1 AND tenant_id = $2 AND role = 'donor'",
@@ -1868,13 +1868,13 @@ test.describe("AL-2678 WP5 claim B: a signed-in giver adds an organization's giv
       await expect(
         linkedPage.getByRole("navigation", { name: "Donor workspace" }),
       ).toBeVisible();
-      expect(portalDocuments).toEqual([core() + "/donor-dashboard"]);
+      expect(portalDocuments).toEqual([`${core()}/donor-dashboard`]);
       await joinAsDonor(db, loginId, world.tenants.B);
       const dualOrgPage = await page.context().newPage();
-      await dualOrgPage.goto(core() + "/donor-dashboard", {
+      await dualOrgPage.goto(`${core()}/donor-dashboard`, {
         waitUntil: "commit",
       });
-      await expect(dualOrgPage).toHaveURL(core() + "/no-access");
+      await expect(dualOrgPage).toHaveURL(`${core()}/no-access`);
 
       const revoked = await db.query(
         "UPDATE authz.memberships SET is_active=false WHERE user_id=$1 AND role='donor' AND is_active",
@@ -1882,8 +1882,8 @@ test.describe("AL-2678 WP5 claim B: a signed-in giver adds an organization's giv
       );
 
       expect(revoked.rowCount).toBe(2);
-      await dualOrgPage.goto(core() + "/auth/claim", { waitUntil: "commit" });
-      await expect(dualOrgPage).toHaveURL(core() + "/no-access");
+      await dualOrgPage.goto(`${core()}/auth/claim`, { waitUntil: "commit" });
+      await expect(dualOrgPage).toHaveURL(`${core()}/no-access`);
       await dualOrgPage.close();
       await linkedPage.close();
 

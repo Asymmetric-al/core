@@ -49,7 +49,7 @@ mkdirSync(evidence, { recursive: true });
 
 const log = (entry) => {
   const line = JSON.stringify({ at: new Date().toISOString(), ...entry });
-  appendFileSync(posix.join(evidence, "steps.jsonl"), line + "\n");
+  appendFileSync(posix.join(evidence, "steps.jsonl"), `${line}\n`);
   console.log(line.slice(0, 600));
 };
 

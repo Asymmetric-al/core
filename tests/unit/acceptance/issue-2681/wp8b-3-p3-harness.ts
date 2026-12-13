@@ -96,7 +96,7 @@ const restTypes: pg.CustomTypesConfig = {
           const iso = new Date(value).toISOString();
           const microseconds = value.match(/\.[0-9]{3}([0-9]{1,3})/)?.[1];
 
-          return microseconds ? iso.slice(0, -1) + microseconds + "Z" : iso;
+          return microseconds ? `${iso.slice(0, -1) + microseconds}Z` : iso;
         }
       : oid === types.builtins.INT8 || oid === types.builtins.NUMERIC
         ? (value: string) => Number(value)
@@ -174,7 +174,7 @@ export function serviceClient(url: string, session?: SessionContext) {
     };
 
     const execWrite = async (w: Write, mode?: ReadMode) => {
-      const projection = mode ? " RETURNING " + cols : "";
+      const projection = mode ? ` RETURNING ${cols}` : "";
 
       try {
         const result = await run(async (c) => {
@@ -255,13 +255,12 @@ export function serviceClient(url: string, session?: SessionContext) {
             `SELECT ${projection} FROM ${source}`,
             where,
             orders.length
-              ? "ORDER BY " +
-                orders
+              ? `ORDER BY ${orders
                   .map(
                     (o) =>
                       column(o.col, base) + (o.ascending ? " ASC" : " DESC"),
                   )
-                  .join(", ")
+                  .join(", ")}`
               : "",
             limit !== null ? `LIMIT ${limit}` : "",
             offset > 0 ? `OFFSET ${offset}` : "",

@@ -651,7 +651,7 @@ export class World {
     }
 
     const c = this.cfg;
-    const ext = "." + (f.name.split(".").pop() ?? "").toLowerCase();
+    const ext = `.${(f.name.split(".").pop() ?? "").toLowerCase()}`;
 
     const typeOk =
       ACCEPT_SET.includes(f.mimeType) ||
@@ -768,13 +768,11 @@ function urlMatcher(u: unknown): (url: string) => boolean {
   if (typeof u === "string") {
     if (u.includes("*")) {
       const re = new RegExp(
-        "^" +
-          u
-            .replaceAll(/[.+?^${}()|[\]\\]/g, "\\$&")
-            .replaceAll("**", "\u0000")
-            .replaceAll("*", "[^/]*")
-            .replaceAll("\0", ".*") +
-          "$",
+        `^${u
+          .replaceAll(/[.+?^${}()|[\]\\]/g, "\\$&")
+          .replaceAll("**", "\u0000")
+          .replaceAll("*", "[^/]*")
+          .replaceAll("\0", ".*")}$`,
       );
 
       return (url) => re.test(url);
@@ -1457,7 +1455,7 @@ function pwMatchers(
     }
 
     const err = new Error(
-      `${msg ? msg + "\n" : ""}expect(${label}).${negated ? "not." : ""}${name} failed: ${detail}`,
+      `${msg ? `${msg}\n` : ""}expect(${label}).${negated ? "not." : ""}${name} failed: ${detail}`,
     );
 
     if (!soft) {

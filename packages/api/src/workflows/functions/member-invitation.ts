@@ -19,7 +19,7 @@ function dispatchRef(data: unknown, eventId: string | undefined) {
 
   if (
     !envelope.success ||
-    eventId !== MEMBER_INVITATION_EVENT + ":" + envelope.data.dispatchRequestId
+    eventId !== `${MEMBER_INVITATION_EVENT}:${envelope.data.dispatchRequestId}`
   ) {
     throw new NonRetriableError("Invalid member invitation event");
   }

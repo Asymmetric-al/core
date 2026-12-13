@@ -105,9 +105,7 @@ function mergeBlock(existing, block, markers, label) {
     return existing.slice(0, owned.start) + block + existing.slice(owned.end);
   }
 
-  return (
-    existing + (existing && !existing.endsWith("\n") ? "\n" : "") + block + "\n"
-  );
+  return `${existing + (existing && !existing.endsWith("\n") ? "\n" : "") + block}\n`;
 }
 
 function treeFiles(directory, prefix = "") {

@@ -195,9 +195,9 @@ it("survives HTML folder removal and a hard kill during report finalization with
   const barrier = path.join(directory, "finalization-barrier.ts");
   writeFileSync(
     path.join(directory, "finalization.spec.ts"),
-    "import {test} from " +
-      JSON.stringify(path.resolve("node_modules/@playwright/test/index.mjs")) +
-      "; test('finishes before reports',()=>{});",
+    `import {test} from ${JSON.stringify(
+      path.resolve("node_modules/@playwright/test/index.mjs"),
+    )}; test('finishes before reports',()=>{});`,
   );
   // A public reporter extension pauses finalization after real HTML/JSON
   // generation, then removes the HTML-owned folder before the process is killed.
@@ -209,19 +209,17 @@ it("survives HTML folder removal and a hard kill during report finalization with
       "  async onEnd() {",
       '    if(process.env.REPORTER_FINALIZATION_HANG !== "1") return;',
       "    const generated = {",
-      "      html: existsSync(" +
-        JSON.stringify(path.join(report, "index.html")) +
-        "),",
-      "      json: existsSync(" +
-        JSON.stringify(path.join(report, "results.json")) +
-        ")",
+      `      html: existsSync(${JSON.stringify(
+        path.join(report, "index.html"),
+      )}),`,
+      `      json: existsSync(${JSON.stringify(
+        path.join(report, "results.json"),
+      )})`,
       "    };",
-      "    rmSync(" +
-        JSON.stringify(report) +
-        ", {recursive:true, force:true});",
-      "    writeFileSync(" +
-        JSON.stringify(marker) +
-        ", JSON.stringify(generated));",
+      `    rmSync(${JSON.stringify(report)}, {recursive:true, force:true});`,
+      `    writeFileSync(${JSON.stringify(
+        marker,
+      )}, JSON.stringify(generated));`,
       "    await new Promise(()=>setInterval(()=>{},1000));",
       "  }",
       "}",
@@ -229,23 +227,21 @@ it("survives HTML folder removal and a hard kill during report finalization with
   );
   writeFileSync(
     configFile,
-    "export default " +
-      JSON.stringify({
-        testDir: directory,
-        outputDir: path.join(directory, "artifacts"),
-        workers: 1,
-        retries: 0,
-        reporter: [
-          [
-            path.resolve("tests/e2e/run-progress-reporter.ts"),
-            { outputFile: statusFile },
-          ],
-          ["html", { outputFolder: report, open: "never" }],
-          ["json", { outputFile: path.join(report, "results.json") }],
-          [barrier],
+    `export default ${JSON.stringify({
+      testDir: directory,
+      outputDir: path.join(directory, "artifacts"),
+      workers: 1,
+      retries: 0,
+      reporter: [
+        [
+          path.resolve("tests/e2e/run-progress-reporter.ts"),
+          { outputFile: statusFile },
         ],
-      }) +
-      ";",
+        ["html", { outputFolder: report, open: "never" }],
+        ["json", { outputFile: path.join(report, "results.json") }],
+        [barrier],
+      ],
+    })};`,
   );
 
   const args = [

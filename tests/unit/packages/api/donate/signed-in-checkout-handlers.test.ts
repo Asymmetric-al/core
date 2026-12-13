@@ -624,7 +624,7 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
         [`${ALIAS}:8443`, undefined],
         [`https://${ALIAS}`, undefined],
         ["", undefined],
-        [`${"a".repeat(60)}.`.repeat(5) + "test", undefined],
+        [`${`${"a".repeat(60)}.`.repeat(5)}test`, undefined],
         [42, undefined],
       ] as const) {
         const t = config(

@@ -60,7 +60,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
       "update public.legal_entities set tax_id='99-0011223' where id=$1",
       [A.entity],
     );
-    const email = randomUUID() + "@example.test";
+    const email = `${randomUUID()}@example.test`;
     const donor = await existingDonor(db, A, { name: "Refund Donor", email });
 
     const beneficiary =
@@ -209,7 +209,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
     const login = randomUUID();
     await db.query("insert into auth.users(id,email) values ($1,$2)", [
       login,
-      login + "@example.test",
+      `${login}@example.test`,
     ]);
     expect(
       (
@@ -312,7 +312,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
     inTx(db, async () => {
       const f = await gift();
       const beeLogin = await linkLogin(f.A.tenant, f.donor);
-      const aliceEmail = randomUUID() + "@example.test";
+      const aliceEmail = `${randomUUID()}@example.test`;
 
       const alice = await existingDonor(db, f.A, {
         name: "Pat Linked",
@@ -494,7 +494,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
         (
           await deliver(f, "refund.updated", {
             object: "refund",
-            id: "re_" + randomUUID().replaceAll("-", ""),
+            id: `re_${randomUUID().replaceAll("-", "")}`,
             status: "succeeded",
             amount: 3000,
           })
@@ -563,7 +563,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
           )
         ).rowCount,
       ).toBe(1);
-      const before = await portal(f.A.tenant, f.donor, login, "i:" + first, 1);
+      const before = await portal(f.A.tenant, f.donor, login, `i:${first}`, 1);
       expect(
         before[0].posted_lines
           .map(
@@ -572,12 +572,12 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
           .sort(),
       ).toEqual([4000, 6000]);
       const page = await portal(f.A.tenant, f.donor, login, "", 1);
-      expect(page).toMatchObject([{ gift_key: "i:" + first }]);
+      expect(page).toMatchObject([{ gift_key: `i:${first}` }]);
       expect(
         (
           await dispute(
             f,
-            "dp_" + randomUUID().replaceAll("-", ""),
+            `dp_${randomUUID().replaceAll("-", "")}`,
             "lost",
             10_000,
           )
@@ -594,7 +594,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
 
       expect(next).toMatchObject([
         {
-          gift_key: "i:" + f.id,
+          gift_key: `i:${f.id}`,
           posted_lines: [
             { effective_amount_cents: 0, reversed_amount_cents: 10_000 },
             { effective_amount_cents: 0, reversed_amount_cents: 10_000 },
@@ -745,7 +745,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
         expect(approval.ok, approval.message).toBe(true);
 
         const corrected = (await portal(f.A.tenant, f.donor, login)).find(
-          (row: { gift_key: string }) => row.gift_key === "i:" + f.id,
+          (row: { gift_key: string }) => row.gift_key === `i:${f.id}`,
         );
 
         expect(corrected).toMatchObject({
@@ -792,7 +792,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
 
       for (const [i, row] of [...first, ...last].entries()) {
         expect(row).toMatchObject({
-          gift_key: "p:" + ids[i],
+          gift_key: `p:${ids[i]}`,
           donation: null,
           posted_lines: [
             {
@@ -822,15 +822,14 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
       const query = body.replaceAll(
         /\b(p_tenant_id|p_donor_id|p_login_id|p_after|p_limit)\b/g,
         (name) =>
-          "$" +
-          (args.indexOf(name) + 1) +
-          "::" +
-          ["uuid", "uuid", "uuid", "text", "integer"][args.indexOf(name)],
+          `$${args.indexOf(name) + 1}::${
+            ["uuid", "uuid", "uuid", "text", "integer"][args.indexOf(name)]
+          }`,
       );
 
       const plan = (
         await db.query(
-          "explain (analyze,verbose,format json,costs off) " + query,
+          `explain (analyze,verbose,format json,costs off) ${query}`,
           [A.tenant, donor, login, after, 100],
         )
       ).rows[0]["QUERY PLAN"][0].Plan;
@@ -853,7 +852,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
 
       for (const cte of ["balances", "effective_lines"]) {
         expect(
-          steps.find((n) => n["Subplan Name"] === "CTE " + cte)?.[
+          steps.find((n) => n["Subplan Name"] === `CTE ${cte}`)?.[
             "Actual Rows"
           ],
         ).toBe(3);
@@ -870,7 +869,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
         other = await gift();
 
       const key = randomUUID(),
-        id = "dp_" + randomUUID().replaceAll("-", "");
+        id = `dp_${randomUUID().replaceAll("-", "")}`;
 
       await machine(
         "select to_jsonb(a) r from public.claim_contribution_refund_attempt_locked($1,$2,3500,$3) a",
@@ -901,7 +900,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
       const f = await gift();
 
       const key = randomUUID(),
-        id = "dp_" + randomUUID().replaceAll("-", "");
+        id = `dp_${randomUUID().replaceAll("-", "")}`;
 
       const event = (status: string, created: number) =>
         deliver(
@@ -956,7 +955,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
   it("reserves only the excess of conflicting loss evidence over an already booked loss", () =>
     inTx(db, async () => {
       const f = await gift(),
-        id = "dp_" + randomUUID().replaceAll("-", "");
+        id = `dp_${randomUUID().replaceAll("-", "")}`;
 
       expect((await dispute(f, id, "lost", 5000)).outcome).toBe("applied");
       expect((await dispute(f, id, "lost", 7000)).outcome).toBe("needs_review");
@@ -966,7 +965,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
   it("restores only the refund worker grants when resuming after a pause", () =>
     inTx(db, async () => {
       const f = await gift();
-      const id = "dp_" + randomUUID().replaceAll("-", "");
+      const id = `dp_${randomUUID().replaceAll("-", "")}`;
       expect((await dispute(f, id, "needs_response", 2500)).outcome).toBe(
         "applied",
       );
@@ -975,7 +974,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
         object: "refund",
         status: "succeeded",
         amount: 1000,
-        id: "re_" + randomUUID().replaceAll("-", ""),
+        id: `re_${randomUUID().replaceAll("-", "")}`,
       });
 
       const did = await queueEvent(f, "charge.dispute.updated", {
@@ -1059,8 +1058,8 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
     (mode) =>
       inTx(db, async () => {
         const f = await gift(true),
-          dp = "dp_" + randomUUID().replaceAll("-", ""),
-          ref = "re_" + randomUUID().replaceAll("-", ""),
+          dp = `dp_${randomUUID().replaceAll("-", "")}`,
+          ref = `re_${randomUUID().replaceAll("-", "")}`,
           key = randomUUID();
 
         expect((await dispute(f, dp, "needs_response", 2500)).outcome).toBe(
@@ -1090,7 +1089,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
             object: "refund",
             id:
               mode === "different ID"
-                ? "re_" + randomUUID().replaceAll("-", "")
+                ? `re_${randomUUID().replaceAll("-", "")}`
                 : ref,
             status: "succeeded",
             amount: mode === "different amount" ? 7499 : 7500,
@@ -1150,7 +1149,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
         const total = mode === "fully refunded" ? 10_000 : 3000;
 
         const refunds = [1000, total - 1000].map((amount) => ({
-          id: "re_" + randomUUID().replaceAll("-", ""),
+          id: `re_${randomUUID().replaceAll("-", "")}`,
           object: "refund",
           status: "succeeded",
           payment_intent: f.pi,
@@ -1159,7 +1158,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
         }));
 
         const last = await queueEvent(f, "charge.refunded", {
-          id: "ch_" + randomUUID().replaceAll("-", ""),
+          id: `ch_${randomUUID().replaceAll("-", "")}`,
           object: "charge",
           amount_refunded: total,
           refunds: { data: refunds, has_more: false },
@@ -1211,8 +1210,8 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
     (held) =>
       inTx(db, async () => {
         const f = await gift(true),
-          id = "dp_" + randomUUID().replaceAll("-", ""),
-          re = "re_" + randomUUID().replaceAll("-", "");
+          id = `dp_${randomUUID().replaceAll("-", "")}`,
+          re = `re_${randomUUID().replaceAll("-", "")}`;
 
         expect((await dispute(f, id, "needs_response", 2500)).outcome).toBe(
           "applied",
@@ -1279,7 +1278,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
     (mode) =>
       inTx(db, async () => {
         const f = await gift(),
-          id = "re_" + randomUUID().replaceAll("-", "");
+          id = `re_${randomUUID().replaceAll("-", "")}`;
 
         const base = {
           object: "refund",
@@ -1300,7 +1299,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
 
         const prior = {
           ...base,
-          id: "re_" + randomUUID().replaceAll("-", ""),
+          id: `re_${randomUUID().replaceAll("-", "")}`,
           amount: 400,
           status:
             mode === "earlier canceled"
@@ -1318,7 +1317,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
             "refund.updated",
             {
               ...base,
-              id: "re_" + randomUUID().replaceAll("-", ""),
+              id: `re_${randomUUID().replaceAll("-", "")}`,
               amount: 2500,
             },
             1_700_000_200,
@@ -1380,7 +1379,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
           "charge.refunded",
           {
             object: "charge",
-            id: "ch_" + randomUUID().replaceAll("-", ""),
+            id: `ch_${randomUUID().replaceAll("-", "")}`,
             amount_refunded:
               mode === "duplicate ID"
                 ? 2000

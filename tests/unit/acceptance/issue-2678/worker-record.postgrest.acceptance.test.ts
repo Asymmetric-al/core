@@ -1060,7 +1060,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
     it("the invitation route sends the password challenge before issuing anything and accepts a fresh proof", async () => {
       const w = await newWorker("Proof fixture");
-      const email = "invite-" + randomUUID() + "@example.test";
+      const email = `invite-${randomUUID()}@example.test`;
 
       const issued = async () =>
         (

@@ -13,7 +13,7 @@ for (const base of ["", "/missionary"]) {
       localStorage.setItem("_payloadClipboard", "first person's copied block"),
     );
     await page.context().clearCookies();
-    await page.goto(base + "/login");
+    await page.goto(`${base}/login`);
     await page.getByLabel("Email", { exact: true }).fill(Q_EMAIL);
     await page.locator("#password").fill(process.env.N2_ON_PASSWORD ?? "");
     await page.getByRole("button", { name: /^Sign in$/ }).click();

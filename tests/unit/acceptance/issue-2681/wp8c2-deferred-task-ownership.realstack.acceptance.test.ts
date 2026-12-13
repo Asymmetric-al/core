@@ -62,7 +62,7 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
           data: {
             object: {
               object: "refund",
-              id: "re_" + randomUUID().replaceAll("-", ""),
+              id: `re_${randomUUID().replaceAll("-", "")}`,
               status: "succeeded",
               amount: 4000,
               currency: "usd",
@@ -718,7 +718,7 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
             data: {
               object: {
                 object: "refund",
-                id: "re_" + randomUUID().replaceAll("-", ""),
+                id: `re_${randomUUID().replaceAll("-", "")}`,
                 status: "succeeded",
                 amount: 4000,
                 currency: "usd",

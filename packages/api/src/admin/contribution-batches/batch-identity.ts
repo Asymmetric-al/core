@@ -258,8 +258,8 @@ export async function executePostedBatchItem(
   const key = [
     hash.slice(0, 8),
     hash.slice(8, 12),
-    "8" + hash.slice(13, 16),
-    "b" + hash.slice(17, 20),
+    `8${hash.slice(13, 16)}`,
+    `b${hash.slice(17, 20)}`,
     hash.slice(20, 32),
   ].join("-");
 

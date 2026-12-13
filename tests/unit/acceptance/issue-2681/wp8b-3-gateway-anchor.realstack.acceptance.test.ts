@@ -91,13 +91,13 @@ describe.skipIf(!ADMIN_URL)(
         const sql = Object.keys(args)
           .map((key, i) =>
             Array.isArray(args)
-              ? "$" + (i + 1)
-              : pg.escapeIdentifier(key) + " => $" + (i + 1),
+              ? `$${i + 1}`
+              : `${pg.escapeIdentifier(key)} => $${i + 1}`,
           )
           .join(",");
 
         const { rows } = await db.query(
-          "SELECT public." + fn + "(" + sql + ") AS result",
+          `SELECT public.${fn}(${sql}) AS result`,
           Object.values(args),
         );
 
@@ -122,7 +122,7 @@ describe.skipIf(!ADMIN_URL)(
         staged_gift_id: s.gift,
         recipient_kind: "donor",
         recipient_id: s.donor,
-        submission_key: "receipt/" + s.gift,
+        submission_key: `receipt/${s.gift}`,
         consent: { allowed: true },
         sender_ready: true,
         request_digest: "a".repeat(64),
@@ -234,7 +234,7 @@ describe.skipIf(!ADMIN_URL)(
                 "mail_delivery_open_anchored",
                 [
                   missing ? absent : b.gift,
-                  { ...request(b), submission_key: "new/" + b.gift },
+                  { ...request(b), submission_key: `new/${b.gift}` },
                 ],
                 expected,
               );
@@ -479,7 +479,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("requires a durable purpose-specific source for notices, tests and sign-in mail", async () => {
       async function id(sql: string, args: unknown[]) {
-        return String((await db.query(sql + " RETURNING id", args)).rows[0].id);
+        return String((await db.query(`${sql} RETURNING id`, args)).rows[0].id);
       }
 
       const user = sharedLogin,
@@ -688,7 +688,7 @@ describe.skipIf(!ADMIN_URL)(
             purpose === "updated_receipt" || purpose === "receipt"
               ? a.gift
               : null,
-          submission_key: stableKeys[purpose] ?? purpose + "/" + randomUUID(),
+          submission_key: stableKeys[purpose] ?? `${purpose}/${randomUUID()}`,
           follow_up: [
             "receipt",
             "updated_receipt",
@@ -871,7 +871,7 @@ describe.skipIf(!ADMIN_URL)(
           recipient_id: user,
           recipient_kind: recipientKind,
           staged_gift_id: null,
-          submission_key: purpose + "/" + membership,
+          submission_key: `${purpose}/${membership}`,
         };
 
         await expect(
@@ -986,7 +986,7 @@ describe.skipIf(!ADMIN_URL)(
             source_kind: "operation_audit_event",
             source_id: audit.id,
             staged_gift_id: null,
-            submission_key: "notice/" + audit.id,
+            submission_key: `notice/${audit.id}`,
           },
         ]);
 
@@ -1296,7 +1296,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("an original and its replacement can both record a refusal while a gift update is waiting", async () => {
       const blocker = new pg.Client({ connectionString: ADMIN_URL });
-      const label = "w8t-receipt-" + randomUUID();
+      const label = `w8t-receipt-${randomUUID()}`;
 
       const workers = [0, 1].map(
         () =>
@@ -1332,7 +1332,7 @@ describe.skipIf(!ADMIN_URL)(
           purpose: "updated_receipt",
           source_kind: "receipt_snapshot",
           source_id: snapshot.id,
-          submission_key: "updated/" + snapshot.id,
+          submission_key: `updated/${snapshot.id}`,
         };
 
         await blocker.query("BEGIN");
@@ -1421,9 +1421,7 @@ describe.skipIf(!ADMIN_URL)(
         ["staged_gifts", a.gift],
       ]) {
         const result = await db.query(
-          "UPDATE public." +
-            table +
-            " SET donor_id=$2 WHERE id=$1 RETURNING id",
+          `UPDATE public.${table} SET donor_id=$2 WHERE id=$1 RETURNING id`,
           [id, donor.id],
         );
 
@@ -1489,7 +1487,7 @@ describe.skipIf(!ADMIN_URL)(
               email: recipient.email,
               name: null,
             },
-            submissionKey: "receipt/" + source.gift,
+            submissionKey: `receipt/${source.gift}`,
             followUp: false,
             metadata: {},
             content: () => ({

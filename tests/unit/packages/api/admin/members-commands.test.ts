@@ -484,8 +484,8 @@ describe("AL-2676 WP3c item 7: member directory access and member management com
   });
 
   it("R13: marks invite responses private/no-store for browser and CDN and never writes raw verifier or link to logs, Sentry, or error bodies", async () => {
-    const sentinelSelector = "r13sel" + "a".repeat(26);
-    const sentinelVerifier = "r13ver" + "b".repeat(37);
+    const sentinelSelector = `r13sel${"a".repeat(26)}`;
+    const sentinelVerifier = `r13ver${"b".repeat(37)}`;
     const sentinelLink = `/invite/${sentinelSelector}#${sentinelVerifier}`;
 
     const consoleSpies = [

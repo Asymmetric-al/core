@@ -29,7 +29,7 @@ import { judge, judgeLayout, judgeApp, APP_SKIP } from "./lib/rules.mjs";
 const args = process.argv.slice(2);
 
 const flag = (name, def) => {
-  const i = args.indexOf("--" + name);
+  const i = args.indexOf(`--${name}`);
 
   if (i === -1) {
     return def;
@@ -42,7 +42,7 @@ const flag = (name, def) => {
 };
 
 const has = (name) => {
-  const i = args.indexOf("--" + name);
+  const i = args.indexOf(`--${name}`);
 
   if (i === -1) {
     return false;
@@ -272,7 +272,7 @@ try {
 
     if (appM) {
       appM.colourShare = await helper
-        .eval(colourShare, "data:image/jpeg;base64," + frames[0])
+        .eval(colourShare, `data:image/jpeg;base64,${frames[0]}`)
         .catch(() => null);
     }
 
@@ -482,15 +482,13 @@ try {
         level: "FAIL",
         id: "covered-text",
         width: w,
-        message:
-          `Large text lies under another element at some scroll position: ` +
-          coveredText
-            .slice(0, 4)
-            .map(
-              (c) =>
-                `"${c.text}" (screen ${c.screen}, ${Math.round(c.share * 100)}% hidden)`,
-            )
-            .join("; "),
+        message: `Large text lies under another element at some scroll position: ${coveredText
+          .slice(0, 4)
+          .map(
+            (c) =>
+              `"${c.text}" (screen ${c.screen}, ${Math.round(c.share * 100)}% hidden)`,
+          )
+          .join("; ")}`,
         fix: "Nothing may sit on top of a headline or statement. Move the picture, shorten the pinned run, or raise the text above it (z-index) and give it a ground.",
       });
     }
@@ -510,12 +508,10 @@ try {
         level: "FAIL",
         id: "clipped-text",
         width: w,
-        message:
-          "Large text is cut off along its top by the box that holds it: " +
-          clippedText
-            .slice(0, 3)
-            .map((c) => `"${c.text}" (screen ${c.screen})`)
-            .join("; "),
+        message: `Large text is cut off along its top by the box that holds it: ${clippedText
+          .slice(0, 3)
+          .map((c) => `"${c.text}" (screen ${c.screen})`)
+          .join("; ")}`,
         fix: "Jurors read a wordmark sliced at the top as broken. Give the box room for the ascenders (line-height and padding), or crop at the bottom or a side edge on purpose.",
       });
     }
@@ -535,15 +531,13 @@ try {
         level: "WARN",
         id: "pinned-over-picture",
         width: w,
-        message:
-          "Pinned large text slides across pictures while the page scrolls: " +
-          overPictures
-            .slice(0, 3)
-            .map(
-              (c) =>
-                `"${c.text}" (screen ${c.screen}, ${Math.round(c.share * 100)}% over a picture)`,
-            )
-            .join("; "),
+        message: `Pinned large text slides across pictures while the page scrolls: ${overPictures
+          .slice(0, 3)
+          .map(
+            (c) =>
+              `"${c.text}" (screen ${c.screen}, ${Math.round(c.share * 100)}% over a picture)`,
+          )
+          .join("; ")}`,
         fix: "Jurors read a pinned title crossing drawings or photographs as a collision. Keep the pictures in the column the title does not occupy, or unpin it.",
       });
     }
@@ -576,12 +570,10 @@ try {
         level: "WARN",
         id: "long-pin",
         width: w,
-        message:
-          `The same large text stays on screen for ${Math.max(...longPins.map(([, r]) => r.best))} screens in a row: ` +
-          longPins
-            .slice(0, 2)
-            .map(([t]) => `"${t}"`)
-            .join("; "),
+        message: `The same large text stays on screen for ${Math.max(...longPins.map(([, r]) => r.best))} screens in a row: ${longPins
+          .slice(0, 2)
+          .map(([t]) => `"${t}"`)
+          .join("; ")}`,
         fix: "A pinned element earns two screens, and something must change at each. Shorten the run or give every screen its own content.",
       });
     }
@@ -681,12 +673,10 @@ try {
           level: "FAIL",
           id: "reduced-hidden",
           width: 1440,
-          message:
-            `With reduced motion requested, ${hidden.length} text block(s) on the first screen stay invisible: ` +
-            hidden
-              .slice(0, 4)
-              .map((t) => `"${t}"`)
-              .join(", "),
+          message: `With reduced motion requested, ${hidden.length} text block(s) on the first screen stay invisible: ${hidden
+            .slice(0, 4)
+            .map((t) => `"${t}"`)
+            .join(", ")}`,
           fix: "Put every hidden starting state inside @media (prefers-reduced-motion: no-preference); the reduced page is the finished page (references/motion.md §8).",
         });
       }
@@ -758,17 +748,16 @@ line(
 line(
   `  colour          page ${d.color.bodyBg}${
     d.color.sectionBgs.length
-      ? " · sections " +
-        d.color.sectionBgs
+      ? ` · sections ${d.color.sectionBgs
           .map((s) => s.color)
           .slice(0, 6)
-          .join(" ")
+          .join(" ")}`
       : ""
-  }${d.color.button ? " · button " + d.color.button.bg : ""}`,
+  }${d.color.button ? ` · button ${d.color.button.bg}` : ""}`,
 );
 
 line(
-  `  page            ${d.page.screens} screens · ${d.page.words} words · ${d.page.img} images · hero media ${d.heroMedia[0] ? Math.round(d.heroMedia[0].ratio * 100) + "% " + d.heroMedia[0].type : "none"}`,
+  `  page            ${d.page.screens} screens · ${d.page.words} words · ${d.page.img} images · hero media ${d.heroMedia[0] ? `${Math.round(d.heroMedia[0].ratio * 100)}% ${d.heroMedia[0].type}` : "none"}`,
 );
 
 line(
@@ -796,7 +785,7 @@ for (const [title, list] of [
 
   for (const f of list) {
     line(
-      `  [${f.id}] @${f.width}px${f.alsoAt ? " (+" + f.alsoAt.join(", ") + ")" : ""}  ${f.message}`,
+      `  [${f.id}] @${f.width}px${f.alsoAt ? ` (+${f.alsoAt.join(", ")})` : ""}  ${f.message}`,
     );
     line(`      → ${f.fix}`);
   }
@@ -811,7 +800,7 @@ line(
 const rel = (p) => relative(process.cwd(), p).split("\\").join("/");
 
 for (const im of report.images) {
-  line(`  ${(im.viewport + " " + im.width + "px").padEnd(15)} ${rel(im.fold)}`);
+  line(`  ${`${im.viewport} ${im.width}px`.padEnd(15)} ${rel(im.fold)}`);
 
   for (const p of im.pages) {
     line(`  ${"".padEnd(15)} ${rel(p)}`);

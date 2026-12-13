@@ -230,7 +230,7 @@ export function deriveEffectiveContribution(input: {
       const previous = originals.get(line.line_number);
 
       return {
-        id: previous?.id ?? line.donation_id + ":" + line.line_number,
+        id: previous?.id ?? `${line.donation_id}:${line.line_number}`,
         amountCents: line.amount,
         fundId: line.fund_id,
         missionaryId: line.missionary_id,

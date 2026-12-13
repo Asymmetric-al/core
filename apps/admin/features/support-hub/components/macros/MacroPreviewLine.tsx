@@ -133,39 +133,34 @@ function labelFor(
 ): string {
   switch (action.kind) {
     case "set_status":
-      return "Set status: " + CONVERSATION_STATUS_LABELS[action.status];
+      return `Set status: ${CONVERSATION_STATUS_LABELS[action.status]}`;
     case "set_priority":
-      return "Set priority: " + CONVERSATION_PRIORITY_LABELS[action.priority];
+      return `Set priority: ${CONVERSATION_PRIORITY_LABELS[action.priority]}`;
     case "assign_agent":
-      return (
-        "Assign agent: " +
-        (targets.agents.find((row) => row.id === action.agentId)?.name ??
-          "Agent unavailable")
-      );
+      return `Assign agent: ${
+        targets.agents.find((row) => row.id === action.agentId)?.name ??
+        "Agent unavailable"
+      }`;
     case "assign_team":
-      return (
-        "Assign team: " +
-        (targets.teams.find((row) => row.id === action.teamId)?.name ??
-          "Team unavailable")
-      );
+      return `Assign team: ${
+        targets.teams.find((row) => row.id === action.teamId)?.name ??
+        "Team unavailable"
+      }`;
     case "add_label":
-      return (
-        "Add label: " +
-        (targets.labels.find((row) => row.id === action.labelId)?.name ??
-          "Label unavailable")
-      );
+      return `Add label: ${
+        targets.labels.find((row) => row.id === action.labelId)?.name ??
+        "Label unavailable"
+      }`;
     case "remove_label":
-      return (
-        "Remove label: " +
-        (targets.labels.find((row) => row.id === action.labelId)?.name ??
-          "Label unavailable")
-      );
+      return `Remove label: ${
+        targets.labels.find((row) => row.id === action.labelId)?.name ??
+        "Label unavailable"
+      }`;
     case "send_canned_response":
-      return (
-        "Insert canned response: " +
-        (targets.responses.find((row) => row.id === action.cannedResponseId)
-          ?.name ?? "Response unavailable")
-      );
+      return `Insert canned response: ${
+        targets.responses.find((row) => row.id === action.cannedResponseId)
+          ?.name ?? "Response unavailable"
+      }`;
     case "snooze":
       return `Snooze ${action.hours} ${action.hours === 1 ? "hour" : "hours"}`;
     case "add_private_note":

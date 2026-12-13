@@ -37,7 +37,7 @@ export async function openMailReplay(adminUrl: string, stopBefore?: string) {
     .slice(0, 16);
 
   const name = `${prefix}-mail-${randomUUID()}`;
-  url.pathname = "/" + name;
+  url.pathname = `/${name}`;
   const { connection, env } = psqlConnection(url.href);
 
   const run = (...args: string[]) => {

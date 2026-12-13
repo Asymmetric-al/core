@@ -95,7 +95,7 @@ function restoreCompiledChapter(number: number, raw: string) {
   const from = headings[index]!.index;
   const through = headings[index + 1]?.index ?? content.length;
   componentsRawFiles["AGENTS.md"] =
-    content.slice(0, from) + raw.trimEnd() + "\n\n" + content.slice(through);
+    `${content.slice(0, from) + raw.trimEnd()}\n\n${content.slice(through)}`;
 }
 
 restoreCompiledChapter(4, componentsLegacy.compiledChapter4);
@@ -104,15 +104,13 @@ restoreCompiledChapter(6, componentsLegacy.compiledState);
 
 restoreCompiledChapter(9, componentsLegacy.compiledRender);
 
-componentsRawFiles["AGENTS.md"] =
-  componentsRawFiles["AGENTS.md"]!.replace(
-    /^9\. \[Render Composition\].+\n[ \t]+- 9\.1.+$/mu,
-    componentsLegacy.compiledToc.trim(),
-  ).replace(
-    'import { cn } from "@asym/ui/lib/utils";',
-    'import { cn } from "@/lib/utils";',
-  ) +
-  "\n## 17. Unrelated retained chapter\n\nSentinel guidance remains unchanged.\n";
+componentsRawFiles["AGENTS.md"] = `${componentsRawFiles["AGENTS.md"]!.replace(
+  /^9\. \[Render Composition\].+\n[ \t]+- 9\.1.+$/mu,
+  componentsLegacy.compiledToc.trim(),
+).replace(
+  'import { cn } from "@asym/ui/lib/utils";',
+  'import { cn } from "@/lib/utils";',
+)}\n## 17. Unrelated retained chapter\n\nSentinel guidance remains unchanged.\n`;
 
 componentsRawFiles["rules/overview.md"] = componentsRawFiles[
   "rules/overview.md"
@@ -128,13 +126,12 @@ componentsRawFiles["rules/styling.md"] = componentsRawFiles[
   'import { type ClassValue, clsx } from "clsx";\nimport { twMerge } from "tailwind-merge";\n\nexport function cn(...inputs: ClassValue[]) {\n  return twMerge(clsx(inputs));\n}',
 );
 
-componentsRawFiles["SKILL.md"] =
-  componentsRawFiles["SKILL.md"]!.replace(
-    /^\|\s*9\s*\|.+$/mu,
-    componentsLegacy.skillIndex
-      .split("\n")
-      .find((line: string) => /^\|\s*9\s*\|/u.test(line))!,
-  ) + "\nExisting Base UI overlay stays intact.\n";
+componentsRawFiles["SKILL.md"] = `${componentsRawFiles["SKILL.md"]!.replace(
+  /^\|\s*9\s*\|.+$/mu,
+  componentsLegacy.skillIndex
+    .split("\n")
+    .find((line: string) => /^\|\s*9\s*\|/u.test(line))!,
+)}\nExisting Base UI overlay stays intact.\n`;
 
 componentsRawFiles["README.md"] = componentsRawFiles["README.md"]!.replace(
   /^\|\s*9\s*\|.+$/mu,
@@ -273,7 +270,7 @@ async function fixture(names: string[]) {
 function refresh(root: string, source: string) {
   return spawnSync(
     process.execPath,
-    ["scripts/refresh-upstream-skills.mjs", "--only=" + source],
+    ["scripts/refresh-upstream-skills.mjs", `--only=${source}`],
     { cwd: root, encoding: "utf-8", timeout: 30_000 },
   );
 }
@@ -309,17 +306,10 @@ describe("reviewed raw managed-skill restoration", () => {
 
       const file = path.join(root, "rules/definitions.md");
       const fence = String.fromCharCode(96).repeat(3);
-      const example = expression + '\nexport { Button } from "@base-ui/react"';
+      const example = `${expression}\nexport { Button } from "@base-ui/react"`;
       await writeFile(
         file,
-        (await readFile(file, "utf-8")) +
-          "\n" +
-          fence +
-          "tsx\n" +
-          example +
-          "\n" +
-          fence +
-          "\n",
+        `${await readFile(file, "utf-8")}\n${fence}tsx\n${example}\n${fence}\n`,
       );
       await expect(
         applyManagedSkillCompatibility("components-build", root),
@@ -355,14 +345,9 @@ describe("reviewed raw managed-skill restoration", () => {
       const fence = String.fromCharCode(96).repeat(3);
       await writeFile(
         file,
-        (await readFile(file, "utf-8")) +
-          "\n" +
-          fence +
-          "tsx\n" +
-          statement +
-          "\n" +
-          fence +
-          "\n",
+        `${await readFile(file, "utf-8")}\n${fence}tsx\n${statement}\n${
+          fence
+        }\n`,
       );
       const before = new Map<string, string>();
 
@@ -441,12 +426,11 @@ describe("reviewed raw managed-skill restoration", () => {
       const fence = String.fromCharCode(96).repeat(3);
       await writeFile(
         file,
-        (await readFile(file, "utf-8")) +
-          "\n" +
-          fence +
-          "tsx\nfunction useControllableState() { return [false, () => {}]; }\n" +
-          fence +
-          "\n",
+        `${await readFile(file, "utf-8")}\n${
+          fence
+        }tsx\nfunction useControllableState() { return [false, () => {}]; }\n${
+          fence
+        }\n`,
       );
       const before = new Map<string, string>();
 
@@ -888,10 +872,7 @@ describe("reviewed raw managed-skill restoration", () => {
       }
 
       const fence = String.fromCharCode(96).repeat(3);
-      await writeFile(
-        file,
-        content + "\n" + fence + "tsx\n" + shared + "\n" + fence + "\n",
-      );
+      await writeFile(file, `${content}\n${fence}tsx\n${shared}\n${fence}\n`);
       const before = new Map<string, string>();
 
       for (const name of Object.keys(componentsRawFiles)) {
@@ -922,13 +903,9 @@ describe("reviewed raw managed-skill restoration", () => {
       const file = path.join(root, "rules/composition.md");
       await writeFile(
         file,
-        componentsRawFiles["rules/composition.md"] +
-          "\n" +
-          fence +
-          info +
-          "\n<Slot asChild />;\n" +
-          fence +
-          "\n",
+        `${componentsRawFiles["rules/composition.md"]}\n${fence}${
+          info
+        }\n<Slot asChild />;\n${fence}\n`,
       );
       const before = new Map<string, string>();
 
@@ -954,12 +931,9 @@ describe("reviewed raw managed-skill restoration", () => {
     const fence = String.fromCharCode(96).repeat(3);
     await writeFile(
       file,
-      componentsRawFiles["rules/composition.md"] +
-        "\n" +
-        fence +
-        "tsx\n<Slot asChild />;\n" +
-        fence +
-        "\n",
+      `${componentsRawFiles["rules/composition.md"]}\n${
+        fence
+      }tsx\n<Slot asChild />;\n${fence}\n`,
     );
     const before = new Map<string, string>();
 
@@ -1168,9 +1142,9 @@ describe("reviewed raw managed-skill restoration", () => {
           actual.replaceAll(/\s+/gu, " ").trim() !==
           expected.replaceAll(/\s+/gu, " ").trim()
         ) {
-          diffs.push(name + "/" + file);
+          diffs.push(`${name}/${file}`);
           await writeFile(
-            path.join(repo, ".tmp", "managed-roundtrip-" + name + "-" + file),
+            path.join(repo, ".tmp", `managed-roundtrip-${name}-${file}`),
             actual,
           );
         }
@@ -1203,7 +1177,7 @@ describe("reviewed raw managed-skill restoration", () => {
 
     for (const installed of [
       "implement-spec",
-      "/pr" + String.fromCharCode(96),
+      `/pr${String.fromCharCode(96)}`,
       "/retro",
     ]) {
       expect(text).toContain(installed);
@@ -1381,15 +1355,15 @@ describe("reviewed raw managed-skill restoration", () => {
     const marker = path.join(root, "VENDOR_CONFIG_EXECUTED");
     await writeFile(
       path.join(root, ".prettierrc.cjs"),
-      'require("node:fs").writeFileSync(' +
-        JSON.stringify(marker) +
-        ', "bad"); module.exports = {};',
+      `require("node:fs").writeFileSync(${JSON.stringify(
+        marker,
+      )}, "bad"); module.exports = {};`,
     );
     await writeFile(
       path.join(root, "vendor-plugin.cjs"),
-      'require("node:fs").writeFileSync(' +
-        JSON.stringify(marker) +
-        ', "bad"); module.exports = {};',
+      `require("node:fs").writeFileSync(${JSON.stringify(
+        marker,
+      )}, "bad"); module.exports = {};`,
     );
     await writeFile(
       path.join(root, "package.json"),
@@ -1418,12 +1392,11 @@ describe("reviewed raw managed-skill restoration", () => {
     const skillPath = path.join(root, "SKILL.md");
     await writeFile(
       skillPath,
-      (await readFile(skillPath, "utf-8")) +
-        "\\nApply Core " +
-        String.fromCharCode(96) +
-        "tdd" +
-        String.fromCharCode(96) +
-        " at an established public seam. Ask only when material behavior or the seam is ambiguous.\\n",
+      `${await readFile(skillPath, "utf-8")}\\nApply Core ${String.fromCharCode(
+        96,
+      )}tdd${String.fromCharCode(
+        96,
+      )} at an established public seam. Ask only when material behavior or the seam is ambiguous.\\n`,
     );
     await expect(
       applyManagedSkillCompatibility("implement", root),

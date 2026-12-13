@@ -359,7 +359,7 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
       await enterAs(db, "tenant_guard", A.tenant);
       expect((await observe(pending.id)).ok).toBe(true);
       await role(db, null);
-      const dispute = "du_" + randomUUID().replaceAll("-", "");
+      const dispute = `du_${randomUUID().replaceAll("-", "")}`;
 
       const e = await storeEvent(db, A, {
         type: "charge.dispute.created",
@@ -771,7 +771,7 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
 
         const proof = await storeEvent(db, A, {
           pi,
-          type: "payment_intent." + status,
+          type: `payment_intent.${status}`,
           metadata: {},
           amount: 10_300,
           received: status === "succeeded" ? 10_300 : 0,
@@ -900,7 +900,7 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
         .replaceAll(/\bp_limit\b/g, "$4::integer");
 
       const explained = await db.query(
-        "explain (analyze,format json) " + statement,
+        `explain (analyze,format json) ${statement}`,
         [A.tenant, null, null, 1],
       );
 

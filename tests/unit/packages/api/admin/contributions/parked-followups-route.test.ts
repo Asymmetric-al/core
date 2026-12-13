@@ -24,16 +24,14 @@ it("passes the decision and bounded directory candidates through the staff sessi
 
   const res = await parkedGET(
     new NextRequest(
-      endpoint +
-        "?" +
-        new URLSearchParams({
-          kind: "operation",
-          id,
-          event,
-          generation: "1",
-          target: "fund",
-          candidates: id,
-        }),
+      `${endpoint}?${new URLSearchParams({
+        kind: "operation",
+        id,
+        event,
+        generation: "1",
+        target: "fund",
+        candidates: id,
+      })}`,
     ),
   );
 

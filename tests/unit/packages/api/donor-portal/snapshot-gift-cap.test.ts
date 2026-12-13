@@ -639,9 +639,9 @@ it("keeps both allocations and the gift-wide reversal together across a page bou
       const data =
         args.p_after === ""
           ? Array.from({ length: 100 }, (_, i) => ({
-              gift_key: "p:" + String(i).padStart(3, "0"),
+              gift_key: `p:${String(i).padStart(3, "0")}`,
               donation: null,
-              posted_lines: [line("prior-" + i, 1, 0)],
+              posted_lines: [line(`prior-${i}`, 1, 0)],
               intakes_complete: true,
             }))
           : [

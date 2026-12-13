@@ -165,7 +165,7 @@ describe.skipIf(!ADMIN_URL)(
             from.push(payload.from);
 
             return payload.from === acceptedFrom
-              ? Response.json({ id: "format-" + s.tenant })
+              ? Response.json({ id: `format-${s.tenant}` })
               : Response.json(
                   {
                     name: "invalid_idempotent_request",

@@ -452,7 +452,7 @@ describe("statements that lock or rewrite a listed table outright", () => {
     expect(kinds(sql.replace("public.donors", "public.funds"))).toEqual([]);
     expect(
       kinds(
-        "CREATE TABLE public.donors (id uuid, total_given bigint);\n" + sql,
+        `CREATE TABLE public.donors (id uuid, total_given bigint);\n${sql}`,
       ),
     ).toEqual([]);
   });

@@ -173,7 +173,7 @@ for (const width of [375, 1024, 1920]) {
       ).toBeVisible();
     } else {
       await expect(header).toHaveCount(0);
-      await expect(owner).toHaveText("Owner: " + unavailable);
+      await expect(owner).toHaveText(`Owner: ${unavailable}`);
     }
 
     await expectLabelFits(owner);

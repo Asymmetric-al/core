@@ -2637,15 +2637,15 @@ describe("WP8a worker wrapper rules (TP2 section 11)", () => {
       "e.tenant_id = p_expected_tenant_id AND true",
       "e.tenant_id = p_expected_tenant_id AND e.id = e.id",
       "e.tenant_id = p_expected_tenant_id AND e.tenant_id = p_event_id",
-      expected + " OR e.id = p_event_id",
+      `${expected} OR e.id = p_event_id`,
     ]) {
       expect(codes(evaluate(predicate))).toContain(
-        "WORKER_WRAPPER_TENANT_ARGUMENT " + fn,
+        `WORKER_WRAPPER_TENANT_ARGUMENT ${fn}`,
       );
     }
 
     expect(codes(evaluate(expected, "p_expected_tenant_id"))).toContain(
-      "WORKER_WRAPPER_TENANT_ARGUMENT " + fn,
+      `WORKER_WRAPPER_TENANT_ARGUMENT ${fn}`,
     );
   });
 
@@ -2707,7 +2707,7 @@ describe("WP8a worker wrapper rules (TP2 section 11)", () => {
 
     expect(evaluate(body).failures).toEqual([]);
     expect(codes(evaluate(change(body)))).toContain(
-      "WORKER_WRAPPER_TENANT_ARGUMENT " + fn,
+      `WORKER_WRAPPER_TENANT_ARGUMENT ${fn}`,
     );
   });
 

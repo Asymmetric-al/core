@@ -449,7 +449,7 @@ function resolveDispatch(history: History) {
 }
 
 function keyOf(tenant: string, key: string) {
-  return tenant + "/" + key;
+  return `${tenant}/${key}`;
 }
 
 function requestInput(command: Request): FixtureInput {
@@ -467,20 +467,20 @@ function requestInput(command: Request): FixtureInput {
         origin: "manual",
         page: null,
         retryKind: "route",
-        requestedBy: "staff-" + command.variant,
-        resumedByRouteId: "route-" + command.variant,
+        requestedBy: `staff-${command.variant}`,
+        resumedByRouteId: `route-${command.variant}`,
       };
       break;
     case "signedAttachment":
       context = {
-        attachmentUrl: "https://example.invalid/file?X-Amz-Signature=" + marker,
+        attachmentUrl: `https://example.invalid/file?X-Amz-Signature=${marker}`,
       };
       break;
     case "signedUrl":
     case "presignedLink":
     case "signedDownloadUrl":
       context = {
-        [payload]: "https://example.invalid/file?X-Amz-Signature=" + marker,
+        [payload]: `https://example.invalid/file?X-Amz-Signature=${marker}`,
       };
       break;
     case "paymentInternals":
@@ -500,7 +500,7 @@ function requestInput(command: Request): FixtureInput {
       break;
     case "manyKeys":
       context = Object.fromEntries(
-        Array.from({ length: 17 }, (_, i) => ["field" + i, marker]),
+        Array.from({ length: 17 }, (_, i) => [`field${i}`, marker]),
       );
       break;
     case "longKey":
@@ -515,10 +515,10 @@ function requestInput(command: Request): FixtureInput {
 
   return {
     tenantId: tenants[command.tenant]!,
-    idempotencyKey: "key-" + command.key,
+    idempotencyKey: `key-${command.key}`,
     productArea: command.area ?? "email",
-    workflowName: (command.area ?? "email") + "/process-" + command.key,
-    subject: { type: "outbox", id: "subject-" + command.key },
+    workflowName: `${command.area ?? "email"}/process-${command.key}`,
+    subject: { type: "outbox", id: `subject-${command.key}` },
     context,
   };
 }
@@ -526,7 +526,7 @@ function requestInput(command: Request): FixtureInput {
 const rowKey = (row: Row) => keyOf(row.tenant_id, row.idempotency_key);
 
 const commandKey = (cmd: Request) =>
-  keyOf(tenants[cmd.tenant]!, "key-" + cmd.key);
+  keyOf(tenants[cmd.tenant]!, `key-${cmd.key}`);
 
 const fixtureId = (prefix: string, n: number) =>
   prefix + String(n).padStart(12, "0");
@@ -544,7 +544,7 @@ function inboxAt(plan: History) {
         return {
           id: fixtureId("eeeeeeee-eeee-4eee-8eee-", n),
           tenant_id: tenants[(n - 1) % 2]!,
-          resend_email_id: "email-" + n,
+          resend_email_id: `email-${n}`,
           initial_dispatch_request_id: null,
         };
       },
@@ -569,9 +569,9 @@ const READ_INBOX = "read the inbox";
 const READ_DEFERRED = "read the deferred inbox list";
 const READ_DUE = "read the due request queue";
 const PARK_BATCH = "park the exhausted requests";
-const sendOf = (id: unknown) => "send " + String(id);
-const releaseOf = (id: unknown) => "release the claim of " + String(id);
-const outcomeOf = (id: unknown) => "record the outcome of " + String(id);
+const sendOf = (id: unknown) => `send ${String(id)}`;
+const releaseOf = (id: unknown) => `release the claim of ${String(id)}`;
+const outcomeOf = (id: unknown) => `record the outcome of ${String(id)}`;
 
 function reportedSteps(failures: DispatchRecoveryRunError["failures"]) {
   return failures.map((failure) => {
@@ -595,7 +595,7 @@ function reportedSteps(failures: DispatchRecoveryRunError["failures"]) {
       case "dead-letter":
         return PARK_BATCH;
       default:
-        return "an unrecognized entry " + JSON.stringify(entry);
+        return `an unrecognized entry ${JSON.stringify(entry)}`;
     }
   });
 }
@@ -695,7 +695,7 @@ async function runDispatch(
       vi.setSystemTime(clock);
       table.held =
         command.kind === "scan" && command.held >= 0
-          ? tenants[command.held] + "/outbox/subject-0"
+          ? `${tenants[command.held]}/outbox/subject-0`
           : null;
       table.failedReleaseTenants.clear();
 
@@ -767,7 +767,7 @@ async function runDispatch(
 
         const ids =
           command.send === "accept"
-            ? ["event-" + ++receipt, "ack-" + receipt]
+            ? [`event-${++receipt}`, `ack-${receipt}`]
             : [];
 
         calls.push({
@@ -917,7 +917,7 @@ async function runDispatch(
             !explainsHandoffs(calls, reported, table.failureOperation)
           ) {
             throw new Error(
-              "unexplained recovery failure: " + JSON.stringify(error.failures),
+              `unexplained recovery failure: ${JSON.stringify(error.failures)}`,
             );
           }
         }
@@ -1232,7 +1232,7 @@ function checkIntent(
         ids.get(commandKey(cmd)) !== step.answer.id) ||
       (step.answer?.tenant !== undefined &&
         step.answer.tenant !== tenants[cmd.tenant]) ||
-      (step.answer?.key !== undefined && step.answer.key !== "key-" + cmd.key)
+      (step.answer?.key !== undefined && step.answer.key !== `key-${cmd.key}`)
     ) {
       return violation("history", "caller received another key's request", law);
     }
@@ -1332,7 +1332,7 @@ const payloadHistories = {
   fixedSeeds: [20_261_204],
   fixed: [
     ...payloads.filter(forbidden).map((payload) => ({
-      name: "reject " + payload + " before and after storage",
+      name: `reject ${payload} before and after storage`,
       history: { commands: [request(0, 0, "accept", payload)], payload },
     })),
     {
@@ -2668,8 +2668,8 @@ function sentAs(steps: Step[], i: number) {
     const id = call.input.envelope.dispatchRequestId ?? "";
 
     return prior.has(id)
-      ? "request:" + id
-      : "message:" + call.input.envelope.subject.id;
+      ? `request:${id}`
+      : `message:${call.input.envelope.subject.id}`;
   });
 }
 
@@ -2844,7 +2844,7 @@ function reportObligations(plan: History, trace: Trace) {
       }
     } else {
       for (const message of waiting.splice(0)) {
-        sends.push("message:" + message.id);
+        sends.push(`message:${message.id}`);
         handOff(
           message.tenant_id,
           claimOf(message.tenant_id, "email_inbound_message", message.id),
@@ -2885,7 +2885,7 @@ function reportObligations(plan: History, trace: Trace) {
         continue;
       }
 
-      sends.push("request:" + row.id);
+      sends.push(`request:${row.id}`);
       handOff(row.tenant_id, claim, row.id, sendOf(row.id));
     }
 
@@ -2937,7 +2937,7 @@ function checkReport(
     if (!owed.failed.length && step.thrown) {
       return violation(
         "history",
-        "a scan with no failed step ended in error: " + step.thrown,
+        `a scan with no failed step ended in error: ${step.thrown}`,
         law,
       );
     }
@@ -2983,28 +2983,27 @@ const TENANT =
 const ENVELOPE =
   "openspec/specs/workflow-orchestration/spec.md § Workflow Events Are Identifier-Only Envelopes :: ";
 
-const RECORD =
-  LEDGER +
-  '"Every request to hand work to workflow orchestration MUST be recorded in the shared product-owned workflow dispatch ledger."';
+const RECORD = `${
+  LEDGER
+}"Every request to hand work to workflow orchestration MUST be recorded in the shared product-owned workflow dispatch ledger."`;
 
-const DEDUPE =
-  LEDGER +
-  '"duplicate handoffs are prevented by the ledger status and event deduplication"';
+const DEDUPE = `${
+  LEDGER
+}"duplicate handoffs are prevented by the ledger status and event deduplication"`;
 
-const ISOLATION =
-  TENANT + '"no run can read or affect another tenant\'s records"';
+const ISOLATION = `${TENANT}"no run can read or affect another tenant's records"`;
 
-const IDENTIFIERS =
-  ENVELOPE +
-  '"Workflow events MUST use a standard schema-versioned envelope carrying tenant ID, workflow name, durable product record reference, dispatch request ID, and safe routing/audit context only."';
+const IDENTIFIERS = `${
+  ENVELOPE
+}"Workflow events MUST use a standard schema-versioned envelope carrying tenant ID, workflow name, durable product record reference, dispatch request ID, and safe routing/audit context only."`;
 
-const REPAIR =
-  LEDGER +
-  '"the dispatch recovery scan later finds the request and completes the handoff"';
+const REPAIR = `${
+  LEDGER
+}"the dispatch recovery scan later finds the request and completes the handoff"`;
 
-const CLAIM =
-  LEDGER +
-  '"Each retryable business effect MUST be guarded by a product work claim so manual replay, recovery scans, and workflow retries cannot run the same effect concurrently."';
+const CLAIM = `${
+  LEDGER
+}"Each retryable business effect MUST be guarded by a product work claim so manual replay, recovery scans, and workflow retries cannot run the same effect concurrently."`;
 
 const OUTCOME =
   'openspec/specs/workflow-orchestration/spec.md § Workflow Orchestration Is Not The Source Of Truth :: "the workflow result is recorded back into product-owned records"';
@@ -3033,9 +3032,9 @@ oracleProperty({
     statement:
       "For every valid tenant/key request, one durable identity precedes transport and survives subsequent commands. An unsuccessful storage operation cannot fabricate a handoff or cross a tenant boundary.",
     authority: [RECORD, DEDUPE, ISOLATION].join("\n"),
-    limits:
-      "Invalid input may be rejected before insert or leave a sanitized intent (#2999). Failed writes and unreadable conflict lookups may surface any error. Malformed single-row responses, concurrent deletion and races are outside the simulation." +
-      SIMULATION,
+    limits: `Invalid input may be rejected before insert or leave a sanitized intent (#2999). Failed writes and unreadable conflict lookups may surface any error. Malformed single-row responses, concurrent deletion and races are outside the simulation.${
+      SIMULATION
+    }`,
   },
   owns: [
     "src/workflows/ledger.ts#requestWorkflowDispatch",
@@ -3091,9 +3090,9 @@ oracleProperty({
     statement:
       "For every recorded request, retries use one event deduplication identity distinct from other requests, and neither a repeat request nor a recovery scan sends it after the row records delivery.",
     authority: [DEDUPE, ISOLATION].join("\n"),
-    limits:
-      "The token format and executor retention period are unspecified. Immediate reuse after dead-lettering has no resend rule (#2980)." +
-      SIMULATION,
+    limits: `The token format and executor retention period are unspecified. Immediate reuse after dead-lettering has no resend rule (#2980).${
+      SIMULATION
+    }`,
   },
   owns: [
     "src/workflows/ledger.ts#requestWorkflowDispatch",
@@ -3141,9 +3140,9 @@ oracleProperty({
     statement:
       "For every accepted handoff, the row records delivery and the event IDs returned by the executor, including when another writer recorded refusals on the row or parked it while the send was in flight or just before its outcome was recorded. A refusal cannot record delivery. A failed receipt write surfaces an error. Any reported result must agree with its durable record.",
     authority: [OUTCOME, RECORD, DEDUPE].join("\n"),
-    limits:
-      "Whether a dead-lettered key may be sent again is open (#2980); when it is sent and accepted, the row records it. A refused or thrown send on such a row has no prescribed record. Exact return fields and diagnostic wording are unspecified. An answer from the outcome command that is malformed, names another tenant or reports the request gone is outside the driver and held by example tests. Two interleavings are simulated: another writer records refusals on the row, and may park it, while a send is in flight, and again before each write that records the outcome. A competing delivery before a refusal is recorded preserves the rival's receipt. A lease held before the outcome is recorded is covered by example tests. The attempt count is held by workflow.ledger.counts-attempts." +
-      SIMULATION,
+    limits: `Whether a dead-lettered key may be sent again is open (#2980); when it is sent and accepted, the row records it. A refused or thrown send on such a row has no prescribed record. Exact return fields and diagnostic wording are unspecified. An answer from the outcome command that is malformed, names another tenant or reports the request gone is outside the driver and held by example tests. Two interleavings are simulated: another writer records refusals on the row, and may park it, while a send is in flight, and again before each write that records the outcome. A competing delivery before a refusal is recorded preserves the rival's receipt. A lease held before the outcome is recorded is covered by example tests. The attempt count is held by workflow.ledger.counts-attempts.${
+      SIMULATION
+    }`,
   },
   owns: [
     "src/workflows/ledger.ts#dispatchLedgerRequest",
@@ -3300,7 +3299,7 @@ oracleProperty({
 
 function countedRow(steps: Step[], step: number, tenant: number, key: number) {
   const row = steps[step]?.rows.find(
-    (item) => rowKey(item) === keyOf(tenants[tenant]!, "key-" + key),
+    (item) => rowKey(item) === keyOf(tenants[tenant]!, `key-${key}`),
   );
 
   if (!row) {
@@ -3316,9 +3315,9 @@ oracleProperty({
     statement:
       "For every refused send whose outcome is recorded on a request still awaiting delivery, pending or failed, the request's stored attempt count rises by exactly one beyond the refusals other writers recorded. No send lowers the count or raises it by more than one, and the count of a request that was not sent stays where other writers left it.",
     authority: [BOUNDED, COUNTER, EXHAUSTION].join("\n"),
-    limits:
-      "The retry budget reads the count of a request still awaiting delivery, so only a refusal recorded there must be counted. Whether a delivery, a send that threw, a refusal that finds its request parked or delivered, or an outcome whose record failed is counted is not prescribed: each may leave the count or raise it by one. The lease design of ADR-0233 counts at the claim, before the send (#2776). A rejected envelope recorded without a send may be counted once or not at all (#2999). Stored requests carry valid context. Two interleavings are simulated: another writer records refusals on the request, and may park it, while a send is in flight, and again before each write that records the outcome. The table applies the outcome command as one step; that the SQL command is atomic under concurrent writers, what it writes for each outcome on each status, and that it answers as this table does, are held on a real database by tests/unit/acceptance/issue-3013/dispatch-outcome-command.realstack.acceptance.test.ts, and through the Data API by the postgrest suite beside it." +
-      SIMULATION,
+    limits: `The retry budget reads the count of a request still awaiting delivery, so only a refusal recorded there must be counted. Whether a delivery, a send that threw, a refusal that finds its request parked or delivered, or an outcome whose record failed is counted is not prescribed: each may leave the count or raise it by one. The lease design of ADR-0233 counts at the claim, before the send (#2776). A rejected envelope recorded without a send may be counted once or not at all (#2999). Stored requests carry valid context. Two interleavings are simulated: another writer records refusals on the request, and may park it, while a send is in flight, and again before each write that records the outcome. The table applies the outcome command as one step; that the SQL command is atomic under concurrent writers, what it writes for each outcome on each status, and that it answers as this table does, are held on a real database by tests/unit/acceptance/issue-3013/dispatch-outcome-command.realstack.acceptance.test.ts, and through the Data API by the postgrest suite beside it.${
+      SIMULATION
+    }`,
   },
   owns: [
     "src/workflows/ledger.ts#recordDispatchOutcome",
@@ -3383,9 +3382,9 @@ oracleProperty({
     statement:
       "For every send, the event identifies the originating tenant, workflow, subject and request, and carries the schema version and safe routing context recorded for that handoff.",
     authority: [IDENTIFIERS, RECORD, ISOLATION].join("\n"),
-    limits:
-      "The grammar uses schema version one, synthetic identifiers and scalar routing context. Empty and omitted context denote the same envelope. Valid supplied routing fields come from the originating request, including when the row is recovered." +
-      SIMULATION,
+    limits: `The grammar uses schema version one, synthetic identifiers and scalar routing context. Empty and omitted context denote the same envelope. Valid supplied routing fields come from the originating request, including when the row is recovered.${
+      SIMULATION
+    }`,
   },
   owns: [
     "src/workflows/ledger.ts#requestWorkflowDispatch",
@@ -3426,12 +3425,12 @@ oracleProperty({
       "For every request containing generated prohibited content, new or read from storage, the handoff rejects it before sending and reports rejection for an undelivered request, without copying that content into writes, diagnostics or later sends.",
     authority: [
       IDENTIFIERS,
-      ENVELOPE + '"the envelope validator rejects the event before dispatch"',
-      ENVELOPE + '"the rejection is observable in tests and error reporting"',
+      `${ENVELOPE}"the envelope validator rejects the event before dispatch"`,
+      `${ENVELOPE}"the rejection is observable in tests and error reporting"`,
     ].join("\n"),
-    limits:
-      "The validator observes key families, size and structure: the meaning of an opaque scalar under a neutral key (including a signed URL, a secret, payment detail, email body, rendered text or encoded bytes) is indistinguishable from routing text; #2998 asks whether values are inspected. A key that names a signed URL is generated in three spellings (signedUrl, presignedLink and signedDownloadUrl) and must be rejected. Which further spellings name one is the validator's own rule, held by its example tests. A small flat full record or CRM projection with neutral scalar keys has no record-type discriminator here. Already-delivered duplicates can suppress the rejection diagnostic (#3001). Storage and future dispatch of sanitized intent are undecided (#2999)." +
-      SIMULATION,
+    limits: `The validator observes key families, size and structure: the meaning of an opaque scalar under a neutral key (including a signed URL, a secret, payment detail, email body, rendered text or encoded bytes) is indistinguishable from routing text; #2998 asks whether values are inspected. A key that names a signed URL is generated in three spellings (signedUrl, presignedLink and signedDownloadUrl) and must be rejected. Which further spellings name one is the validator's own rule, held by its example tests. A small flat full record or CRM projection with neutral scalar keys has no record-type discriminator here. Already-delivered duplicates can suppress the rejection diagnostic (#3001). Storage and future dispatch of sanitized intent are undecided (#2999).${
+      SIMULATION
+    }`,
   },
   owns: [
     "src/workflows/ledger.ts#requestWorkflowDispatch",
@@ -3544,9 +3543,9 @@ oracleProperty({
       EXHAUSTION,
       BOUNDED,
     ].join("\n"),
-    limits:
-      "The caller supplies a budget and sufficient batch capacity. An exhausted, externally held row may dead-letter now or after release. The law leaves backoff, scan order and counters, continuation after a thrown send, business effects and notifications open. Storage errors may surface in any form. Malformed claim RPC responses outside the SQL success/ID pairing are excluded. One interleaving is simulated: another writer records refusals on a request while its send is in flight. A competing delivery after selection for dead letter survives the batch update. Other races are outside." +
-      SIMULATION,
+    limits: `The caller supplies a budget and sufficient batch capacity. An exhausted, externally held row may dead-letter now or after release. The law leaves backoff, scan order and counters, continuation after a thrown send, business effects and notifications open. Storage errors may surface in any form. Malformed claim RPC responses outside the SQL success/ID pairing are excluded. One interleaving is simulated: another writer records refusals on a request while its send is in flight. A competing delivery after selection for dead letter survives the batch update. Other races are outside.${
+      SIMULATION
+    }`,
   },
   owns: [
     "src/workflows/recovery.ts#runDispatchRecoveryScan",
@@ -3629,9 +3628,9 @@ oracleProperty({
     authority: [NOT_SILENT, ROUTINE, CLAIM, REPAIR, ISOLATION, BOUNDED].join(
       "\n",
     ),
-    limits:
-      "No accepted text says how the report is carried. The driver reads the list the scan's error carries and turns each entry into the step and the record it names, so the operation and field names, how often an entry repeats, the order of the entries and anything an entry adds beyond its step and record are open here. The examples in tests/unit/packages/api/workflows/dispatch-recovery-ledger.test.ts pin that form: one entry per failed step, in the order the scan meets them, under the names the recovery cron's failed step shows. The scan counters and log lines are open. Every claim in these histories leads to a send, because payloads are valid and no other writer moves a row, so a refused release is owed once per send. The deferred inbox's own recovery is outside: its stored key cannot be read, so recovery records an incomplete outcome without calling the mail provider; listing, storing and dispatching recovered mail are checked in tests/unit/packages/api/workflows/work-claims-recovery.test.ts. A claim whose release failed stays held for the rest of the history because the table does not expire claims. Messages arrive between commands, and a scan that meets them writes one millisecond after its own instant, as the database clock runs after a scan starts. A batch fault uses a one-attempt budget. The report identifies the failed batch as one operation, without attributing a write to any individual exhausted request." +
-      SIMULATION,
+    limits: `No accepted text says how the report is carried. The driver reads the list the scan's error carries and turns each entry into the step and the record it names, so the operation and field names, how often an entry repeats, the order of the entries and anything an entry adds beyond its step and record are open here. The examples in tests/unit/packages/api/workflows/dispatch-recovery-ledger.test.ts pin that form: one entry per failed step, in the order the scan meets them, under the names the recovery cron's failed step shows. The scan counters and log lines are open. Every claim in these histories leads to a send, because payloads are valid and no other writer moves a row, so a refused release is owed once per send. The deferred inbox's own recovery is outside: its stored key cannot be read, so recovery records an incomplete outcome without calling the mail provider; listing, storing and dispatching recovered mail are checked in tests/unit/packages/api/workflows/work-claims-recovery.test.ts. A claim whose release failed stays held for the rest of the history because the table does not expire claims. Messages arrive between commands, and a scan that meets them writes one millisecond after its own instant, as the database clock runs after a scan starts. A batch fault uses a one-attempt budget. The report identifies the failed batch as one operation, without attributing a write to any individual exhausted request.${
+      SIMULATION
+    }`,
   },
   owns: [
     "src/workflows/recovery.ts#runDispatchRecoveryScan",

@@ -330,7 +330,7 @@ describe.skipIf(!ADMIN_URL)(
     type World = ReturnType<typeof makeIds>;
 
     const address = (i: World) =>
-      "invitee-staff-" + i.tenantA.slice(0, 8) + "@example.org";
+      `invitee-staff-${i.tenantA.slice(0, 8)}@example.org`;
 
     async function sender(i: World, name: string | null = "Finance") {
       await db.query(
@@ -993,9 +993,9 @@ describe.skipIf(!ADMIN_URL)(
           expect(
             (
               await db.query(
-                "update public.tenant_email_settings set " +
-                  change +
-                  " where tenant_id=$1",
+                `update public.tenant_email_settings set ${
+                  change
+                } where tenant_id=$1`,
                 [i.tenantA],
               )
             ).rowCount,

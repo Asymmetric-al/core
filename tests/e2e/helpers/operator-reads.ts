@@ -33,7 +33,7 @@ export function operatorDocumentProblems(reads: Read[]) {
           !read.readAgain,
       )
     ) {
-      problems.push(navigation + ": no delivered operator document");
+      problems.push(`${navigation}: no delivered operator document`);
     }
   }
 

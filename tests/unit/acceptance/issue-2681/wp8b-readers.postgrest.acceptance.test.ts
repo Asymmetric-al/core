@@ -584,13 +584,13 @@ describe.skipIf(!ready)(
         });
 
         const charge = {
-          id: "ch_" + randomUUID(),
+          id: `ch_${randomUUID()}`,
           payment_intent: pi,
           amount: 10_000,
           amount_refunded: 0,
         };
 
-        const firstReference = "re_" + randomUUID();
+        const firstReference = `re_${randomUUID()}`;
 
         const create = vi.fn(async ({ amount }: { amount: number }) => {
           if (amount === 4000 && initialStatus !== "succeeded") {
@@ -600,7 +600,7 @@ describe.skipIf(!ready)(
           charge.amount_refunded += amount;
 
           return {
-            id: "re_" + randomUUID(),
+            id: `re_${randomUUID()}`,
             status: "succeeded",
             charge: { ...charge },
           };
@@ -1056,10 +1056,10 @@ describe.skipIf(!ready)(
           supabaseAdmin = admin() as never;
 
         const key = randomUUID(),
-          ref = "re_" + randomUUID();
+          ref = `re_${randomUUID()}`;
 
         const charge = {
-          id: "ch_" + randomUUID(),
+          id: `ch_${randomUUID()}`,
           amount: 7210,
           amount_refunded: 0,
         };
@@ -1090,7 +1090,7 @@ describe.skipIf(!ready)(
               data: [
                 {
                   type: "refund.created",
-                  request: { idempotency_key: key + ":refund" },
+                  request: { idempotency_key: `${key}:refund` },
                   data: { object: { id: ref } },
                 },
               ],
@@ -1835,7 +1835,7 @@ describe.skipIf(!ready)(
         expect.soft(row.amount).toBe(amount);
         expect.soft(history.amountCents).toBe(amount);
         expect
-          .soft(crm.timeline.find((event) => event.id === "gift:" + id))
+          .soft(crm.timeline.find((event) => event.id === `gift:${id}`))
           .toMatchObject({
             amountCents: amount,
             description: detail.shared.designationSummary.fundName,
@@ -1959,7 +1959,7 @@ describe.skipIf(!ready)(
       await read(10_000, "applied");
       await change("amount_correction", { amountCents: 8000 }, 4);
       await read(8000, "applied");
-      const reference = "re_" + randomUUID().replaceAll("-", "");
+      const reference = `re_${randomUUID().replaceAll("-", "")}`;
 
       const refund = (status: "succeeded" | "failed") =>
         commit(async () => {

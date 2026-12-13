@@ -30,7 +30,7 @@ function fixtureGit(
     "git",
     [
       "-c",
-      "core.hooksPath=" + path.join(cwd, ".git", "disabled-fixture-hooks"),
+      `core.hooksPath=${path.join(cwd, ".git", "disabled-fixture-hooks")}`,
       "-c",
       "user.name=Fixture",
       "-c",
@@ -102,10 +102,10 @@ async function createFixture(emil = false) {
       const current = await readFile(path.join(source, "SKILL.md"), "utf-8");
       await writeFile(
         path.join(source, "SKILL.md"),
-        current.replaceAll(
+        `${current.replaceAll(
           /<!-- CORE-OVERLAY-START -->[\s\S]*?<!-- CORE-OVERLAY-END -->/g,
           "",
-        ) + "\nFixture upstream revision.\n",
+        )}\nFixture upstream revision.\n`,
       );
     } else {
       await writeFile(path.join(canonical, "SKILL.md"), `# old ${name}\n`);
@@ -252,15 +252,17 @@ async function writeFile(target, content, ...options) {
     expect(source).toContain(needle);
     source = source.replace(
       needle,
-      needle +
-        '  console.error("REACHED_POST_SWAP_FAILURE");\n  globalThis.fixtureSwapFailed = true;\n  throw new Error("post-swap failure");\n',
+      `${
+        needle
+      }  console.error("REACHED_POST_SWAP_FAILURE");\n  globalThis.fixtureSwapFailed = true;\n  throw new Error("post-swap failure");\n`,
     );
     const restore = "async function rollbackSwappedRefresh(swappedRefresh) {\n";
     expect(source).toContain(restore);
     source = source.replace(
       restore,
-      restore +
-        '  if (swappedRefresh.skillName === "supabase-postgres-best-practices") { console.error("REACHED_ONE_RESTORE_FAILURE"); throw new Error("restore failure"); }\n',
+      `${
+        restore
+      }  if (swappedRefresh.skillName === "supabase-postgres-best-practices") { console.error("REACHED_ONE_RESTORE_FAILURE"); throw new Error("restore failure"); }\n`,
     );
   }
 
@@ -269,8 +271,9 @@ async function writeFile(target, content, ...options) {
     expect(source).toContain(groupEntry);
     source = source.replace(
       groupEntry,
-      groupEntry +
-        '  if (group.source !== "cursor/plugins") { if (globalThis.fixtureCursorGroupReached) console.error("REACHED_LATER_GITHUB_GROUP"); return 0; }\n  globalThis.fixtureCursorGroupReached = true;\n',
+      `${
+        groupEntry
+      }  if (group.source !== "cursor/plugins") { if (globalThis.fixtureCursorGroupReached) console.error("REACHED_LATER_GITHUB_GROUP"); return 0; }\n  globalThis.fixtureCursorGroupReached = true;\n`,
     );
   }
 
@@ -519,10 +522,7 @@ ${copy}`,
     const beforeIndex = await readFile(path.join(parent, ".git/index"));
     const hookMarker = path.join(root, "FIXTURE_HOOK_EXECUTED");
     const hook = path.join(target, ".git/hooks/pre-commit");
-    await writeFile(
-      hook,
-      '#!/bin/sh\nprintf executed > "' + hookMarker + '"\n',
-    );
+    await writeFile(hook, `#!/bin/sh\nprintf executed > "${hookMarker}"\n`);
     await chmod(hook, 0o755);
     await writeFile(
       path.join(target, "fixture.txt"),
@@ -612,10 +612,9 @@ ${copy}`,
     const vendor = path.join(upstream, "cursor-team-kit/skills/weekly-review");
     const marker = path.join(root, "VENDOR_CODE_EXECUTED");
 
-    const payload =
-      'require("node:fs").writeFileSync(' +
-      JSON.stringify(marker) +
-      ', "bad"); module.exports = {};\n';
+    const payload = `require("node:fs").writeFileSync(${JSON.stringify(
+      marker,
+    )}, "bad"); module.exports = {};\n`;
 
     await mkdir(path.join(vendor, "nested"));
     await writeFile(path.join(vendor, ".prettierrc.cjs"), payload);

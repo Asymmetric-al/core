@@ -524,7 +524,7 @@ describe("ci-integration workflow contract", () => {
         continue;
       }
 
-      const label = `test-e2e / ${step.name ?? "step " + (index + 1)} has a ${stepLimit}m step timeout and a ${jobLimit}m job timeout`;
+      const label = `test-e2e / ${step.name ?? `step ${index + 1}`} has a ${stepLimit}m step timeout and a ${jobLimit}m job timeout`;
       expect(stepLimit, label).toBeGreaterThan(0);
       expect(jobLimit, label).toBeGreaterThanOrEqual(2 * Number(stepLimit));
     }

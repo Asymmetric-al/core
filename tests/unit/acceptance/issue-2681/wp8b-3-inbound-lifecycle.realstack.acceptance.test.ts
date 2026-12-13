@@ -165,14 +165,14 @@ describe.skipIf(!ADMIN_URL)(
       wire.client = client;
 
       for (const tenant of [active, held]) {
-        const domain = tenant + ".example";
+        const domain = `${tenant}.example`;
         await db.query(
           "INSERT INTO public.tenants(id,name,slug) VALUES($1,'Mail',$1::uuid::text)",
           [tenant],
         );
         await db.query(
           "INSERT INTO public.tenant_email_settings(tenant_id,is_connected,default_from_email,inbound_domain_proven) VALUES($1,true,$2,$3)",
-          [tenant, "team@" + domain, domain],
+          [tenant, `team@${domain}`, domain],
         );
       }
     }, 240_000);
@@ -249,7 +249,7 @@ describe.skipIf(!ADMIN_URL)(
     const store = tracked(async (owner: string) => {
       const email = randomUUID(),
         event = randomUUID(),
-        recipient = "reply@" + owner + ".example";
+        recipient = `reply@${owner}.example`;
 
       const result = await client.rpc("mail_inbound_store", {
         p_message: {
@@ -456,12 +456,12 @@ describe.skipIf(!ADMIN_URL)(
       ]);
       const resumed = await ledger(before.id);
       expect(resumed.map((r) => r.idempotency_key)).toEqual([
-        "inbound-email/" + before.email,
+        `inbound-email/${before.email}`,
         `inbound-email-resume/${before.id}/1`,
       ]);
       await expect(link(before.id)).resolves.toBe(resumed[1]!.id);
       expect((await ledger(quiet.id)).map((r) => r.idempotency_key)).toEqual([
-        "inbound-email/" + quiet.email,
+        `inbound-email/${quiet.email}`,
       ]);
 
       const { result } = await work(sent()[1]!);
@@ -624,15 +624,10 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("a closure during the Support Hub inbox and thread lookups writes no conversation and no message", async () => {
-      const inbox = "inbox-" + held;
+      const inbox = `inbox-${held}`;
       await db.query(
         "INSERT INTO public.support_inboxes(tenant_id,id,name,inbound_address,from_address,from_name) VALUES($1,$2,'Support',$3,$4,'Team') ON CONFLICT DO NOTHING",
-        [
-          held,
-          inbox,
-          "reply@" + held + ".example",
-          "team@" + held + ".example",
-        ],
+        [held, inbox, `reply@${held}.example`, `team@${held}.example`],
       );
       const mail = await store(held);
       await webhook(mail);
@@ -666,15 +661,10 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     const routable = async (owner: string) => {
-      const inbox = "inbox-" + owner;
+      const inbox = `inbox-${owner}`;
       await db.query(
         "INSERT INTO public.support_inboxes(tenant_id,id,name,inbound_address,from_address,from_name) VALUES($1,$2,'Support',$3,$4,'Team') ON CONFLICT DO NOTHING",
-        [
-          owner,
-          inbox,
-          "reply@" + owner + ".example",
-          "team@" + owner + ".example",
-        ],
+        [owner, inbox, `reply@${owner}.example`, `team@${owner}.example`],
       );
       const mail = await store(owner);
       await db.query(
@@ -715,7 +705,7 @@ describe.skipIf(!ADMIN_URL)(
       await webhook(mail);
       const [envelope] = sent();
       wire.route.mockImplementationOnce(router.routeInboundToSupportHub);
-      const close = "close_on_conversation_" + randomUUID().replaceAll("-", "");
+      const close = `close_on_conversation_${randomUUID().replaceAll("-", "")}`;
       await db.query(
         `CREATE FUNCTION public.${close}() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
          BEGIN UPDATE public.tenants SET status = 'closed' WHERE id = NEW.tenant_id; RETURN NEW; END $$`,
@@ -972,7 +962,7 @@ describe.skipIf(!ADMIN_URL)(
             inboundEmailRowId: mail.id,
             dispatchRequestId: run!.dispatchRequestId,
           },
-          code + ": fixture",
+          `${code}: fixture`,
         );
 
         const state = await db.query(
@@ -1243,7 +1233,7 @@ describe.skipIf(!ADMIN_URL)(
       const saved = await upsertTenantEmailSettings({
         client: sessionClient(replay.url, await humanContext(db, who)) as never,
         tenantId: held,
-        defaultFromEmail: "team@" + held + ".example",
+        defaultFromEmail: `team@${held}.example`,
         defaultFromName: "Team",
         encryptedApiKey: "local-fixture",
         apiKeyHint: "fixture",
@@ -1261,7 +1251,7 @@ describe.skipIf(!ADMIN_URL)(
           spfVerified: true,
           deliverabilityScore: 100,
           validationSnapshot: {} as never,
-          inboundDomainProven: held + ".example",
+          inboundDomainProven: `${held}.example`,
         },
       });
 
@@ -1278,7 +1268,7 @@ describe.skipIf(!ADMIN_URL)(
           id: missed,
           from: "donor@example.org",
           subject: "Reply",
-          to: ["reply@" + held + ".example"],
+          to: [`reply@${held}.example`],
           cc: [],
           bcc: [],
           created_at: new Date().toISOString(),
@@ -1312,7 +1302,7 @@ describe.skipIf(!ADMIN_URL)(
       const saved = await upsertTenantEmailSettings({
         client: sessionClient(replay.url, await humanContext(db, who)) as never,
         tenantId: active,
-        defaultFromEmail: "team@" + active + ".example",
+        defaultFromEmail: `team@${active}.example`,
         defaultFromName: "Team",
         encryptedApiKey: "local-fixture",
         apiKeyHint: "fixture",
@@ -1328,7 +1318,7 @@ describe.skipIf(!ADMIN_URL)(
           spfVerified: true,
           deliverabilityScore: 100,
           validationSnapshot: {} as never,
-          inboundDomainProven: active + ".example",
+          inboundDomainProven: `${active}.example`,
         },
       });
 
@@ -1339,7 +1329,7 @@ describe.skipIf(!ADMIN_URL)(
           id: missed,
           from: "donor@example.org",
           subject: "Reply",
-          to: ["reply@" + active + ".example"],
+          to: [`reply@${active}.example`],
           cc: [],
           bcc: [],
           created_at: new Date().toISOString(),

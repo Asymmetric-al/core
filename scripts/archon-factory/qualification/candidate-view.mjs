@@ -187,7 +187,7 @@ export async function qualifyCandidateViews({ root, image }) {
 
   await writeFile(
     path.join(root, "qualification-receipt.json"),
-    JSON.stringify(receipt, null, 2) + "\n",
+    `${JSON.stringify(receipt, null, 2)}\n`,
     { flag: "wx", mode: 0o600 },
   );
 

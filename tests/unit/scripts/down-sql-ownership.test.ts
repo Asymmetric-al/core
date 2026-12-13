@@ -315,7 +315,7 @@ describe("AL-2671 lane A3: migration gate hardening (Down ownership)", () => {
       "tenant_guard.c()",
     ];
 
-    const sql = "DROP FUNCTION " + names.join(", ") + ";";
+    const sql = `DROP FUNCTION ${names.join(", ")};`;
     expect(
       findDownOwnershipViolations(sql, { isRollbackFile: true }).map(
         (v) => v.fn,

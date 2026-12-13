@@ -167,10 +167,10 @@ it("requires each HTTP entry to the contribution action or batch engine to use t
           continue;
         }
 
-        expect(body, file + " " + decl.name.getText(tree)).toContain(
+        expect(body, `${file} ${decl.name.getText(tree)}`).toContain(
           "requireRefundProof(",
         );
-        checked.push(file + " " + decl.name.getText(tree));
+        checked.push(`${file} ${decl.name.getText(tree)}`);
       }
     }
   }

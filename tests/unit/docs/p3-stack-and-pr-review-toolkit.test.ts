@@ -193,8 +193,8 @@ describe("p3-stack pack import", () => {
       )?.[1];
 
       const mapped =
-        adapter.includes("`" + tool + "`") ||
-        (family !== undefined && adapter.includes("`" + family + "_*`"));
+        adapter.includes(`\`${tool}\``) ||
+        (family !== undefined && adapter.includes(`\`${family}_*\``));
 
       expect(mapped, tool).toBe(true);
     }

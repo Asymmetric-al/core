@@ -142,9 +142,9 @@ oracleProperty({
       "For every supported currency and every safe-integer count of minor units, parsing the exact decimal of that count returns the count.",
     authority:
       'docs/adr/0208-currency-aware-minor-units.md :: "Parsing must preserve exact units and reject invalid precision or values rather than silently round or store floating major units."',
-    limits:
-      "Canonical full-width decimal strings only. The metadata supplies the exponent. Separate properties cover written widths and numeric inputs. The accepted parser grammar does not specify surrounding spaces or a leading plus." +
-      REFUSAL_LIMIT,
+    limits: `Canonical full-width decimal strings only. The metadata supplies the exponent. Separate properties cover written widths and numeric inputs. The accepted parser grammar does not specify surrounding spaces or a leading plus.${
+      REFUSAL_LIMIT
+    }`,
   },
   owns: ["src/money/index.ts#parseMoneyToMinorUnits"],
   histories: {
@@ -260,9 +260,9 @@ oracleProperty({
       "For every supported currency and every whole number of major units within one billion of zero given as a number, parsing returns that many major units counted in minor units.",
     authority:
       'docs/adr/0208-currency-aware-minor-units.md :: "Parsing must preserve exact units and reject invalid precision or values rather than silently round or store floating major units."',
-    limits:
-      "This law covers whole numeric major units within one billion of zero. Numbers with a fraction the currency counts exactly belong to money.parse.reads-exact-fractional-numbers. The precision law exercises exactly representable binary fractions finer than the currency." +
-      REFUSAL_LIMIT,
+    limits: `This law covers whole numeric major units within one billion of zero. Numbers with a fraction the currency counts exactly belong to money.parse.reads-exact-fractional-numbers. The precision law exercises exactly representable binary fractions finer than the currency.${
+      REFUSAL_LIMIT
+    }`,
   },
   owns: ["src/money/index.ts#parseMoneyToMinorUnits"],
   histories: {
@@ -369,9 +369,9 @@ oracleProperty({
       "For every supported currency with a minor unit and every number of major units within one billion of zero whose fraction is a binary fraction the minor unit counts exactly, parsing returns that amount counted in minor units.",
     authority:
       'docs/adr/0208-currency-aware-minor-units.md :: "Parsing must preserve exact units and reject invalid precision or values rather than silently round or store floating major units."',
-    limits:
-      "Each number is a whole part plus halves, quarters, eighths or sixteenths, as far as the currency's exponent allows, so it has an exact binary value and an exact count of minor units: 1.25 USD is 125. A number such as 19.99 has no exact binary value. The accepted text does not say what the parser owes for it (#2994), and it is outside this law." +
-      REFUSAL_LIMIT,
+    limits: `Each number is a whole part plus halves, quarters, eighths or sixteenths, as far as the currency's exponent allows, so it has an exact binary value and an exact count of minor units: 1.25 USD is 125. A number such as 19.99 has no exact binary value. The accepted text does not say what the parser owes for it (#2994), and it is outside this law.${
+      REFUSAL_LIMIT
+    }`,
   },
   owns: ["src/money/index.ts#parseMoneyToMinorUnits"],
   histories: {
@@ -509,9 +509,9 @@ oracleProperty({
       "For every supported currency and every decimal that carries a non-zero digit beyond the currency's smallest unit, parsing refuses the amount and returns no units.",
     authority:
       'docs/adr/0208-currency-aware-minor-units.md :: "Parsing must preserve exact units and reject invalid precision or values rather than silently round or store floating major units."',
-    limits:
-      "Text has one nonzero excess digit with up to three zeros on either side. Numeric inputs are exact dyadic fractions with one excess decimal place. Other binary approximations are outside this law." +
-      REFUSAL_LIMIT,
+    limits: `Text has one nonzero excess digit with up to three zeros on either side. Numeric inputs are exact dyadic fractions with one excess decimal place. Other binary approximations are outside this law.${
+      REFUSAL_LIMIT
+    }`,
   },
   owns: ["src/money/index.ts#parseMoneyToMinorUnits"],
   histories: {
@@ -651,9 +651,9 @@ oracleProperty({
       "For every supported currency and every decimal whose exact count of minor units is not a safe integer, parsing refuses the amount.",
     authority:
       'docs/adr/0208-currency-aware-minor-units.md :: "Represent money as checked integer minor units plus a validated ISO-4217 currency code"',
-    limits:
-      "Counts up to one million units past the safe-integer limit on either side." +
-      REFUSAL_LIMIT,
+    limits: `Counts up to one million units past the safe-integer limit on either side.${
+      REFUSAL_LIMIT
+    }`,
   },
   owns: ["src/money/index.ts#parseMoneyToMinorUnits"],
   histories: {
@@ -783,9 +783,9 @@ oracleProperty({
       "For every unknown currency, parsing an amount and converting charge or payout units in either direction refuse the input.",
     authority:
       'docs/adr/0208-currency-aware-minor-units.md :: "Represent money as checked integer minor units plus a validated ISO-4217 currency code"',
-    limits:
-      "Ten unlisted codes, with text and numeric amounts and both provider operations. The grammar for normalizing currency codes, including Unicode aliases that fold into listed codes, is undecided." +
-      REFUSAL_LIMIT,
+    limits: `Ten unlisted codes, with text and numeric amounts and both provider operations. The grammar for normalizing currency codes, including Unicode aliases that fold into listed codes, is undecided.${
+      REFUSAL_LIMIT
+    }`,
   },
   owns: [
     "src/money/index.ts#parseMoneyToMinorUnits",
@@ -896,9 +896,9 @@ oracleProperty({
       "For every nonfinite number or text with no numeric amount, parsing refuses the input. For every alternative spelling with a numeric reading, parsing either refuses it or returns its exact units.",
     authority:
       'docs/adr/0208-currency-aware-minor-units.md :: "Parsing must preserve exact units and reject invalid precision or values rather than silently round or store floating major units."',
-    limits:
-      "This USD corpus distinguishes meaningless inputs from alternative numeric spellings. The ADR specifies no complete input grammar." +
-      REFUSAL_LIMIT,
+    limits: `This USD corpus distinguishes meaningless inputs from alternative numeric spellings. The ADR specifies no complete input grammar.${
+      REFUSAL_LIMIT
+    }`,
   },
   owns: ["src/money/index.ts#parseMoneyToMinorUnits"],
   histories: { enumerated: invalidValues },
@@ -996,9 +996,9 @@ oracleProperty({
       "For every supported currency, ordinary decimals written within its supported precision keep their exact units. A spelling with surplus zero digits may be refused or return those same units.",
     authority:
       'docs/adr/0208-currency-aware-minor-units.md :: "Parsing must preserve exact units and reject invalid precision or values rather than silently round or store floating major units."',
-    limits:
-      "Signed coefficients up to one million in magnitude and up to three surplus zeros. The ADR does not settle whether lexically excessive zero precision is valid." +
-      REFUSAL_LIMIT,
+    limits: `Signed coefficients up to one million in magnitude and up to three surplus zeros. The ADR does not settle whether lexically excessive zero precision is valid.${
+      REFUSAL_LIMIT
+    }`,
   },
   owns: ["src/money/index.ts#parseMoneyToMinorUnits"],
   histories: {
@@ -1200,9 +1200,9 @@ oracleProperty({
       'docs/adr/0208-currency-aware-minor-units.md :: "Provider-specific amount constraints, including the three-decimal last-digit rule, remain distinct from the canonical currency value."',
       'docs/adr/0208-currency-aware-minor-units.md :: "Represent money as checked integer minor units plus a validated ISO-4217 currency code"',
     ].join("\n"),
-    limits:
-      "The provider's exponent and multiple for each currency are read from the metadata table, which the ADR makes the authority; they are not checked against the provider's published list. An operation other than charge or payout is not generated: the type excludes it." +
-      REFUSAL_LIMIT,
+    limits: `The provider's exponent and multiple for each currency are read from the metadata table, which the ADR makes the authority; they are not checked against the provider's published list. An operation other than charge or payout is not generated: the type excludes it.${
+      REFUSAL_LIMIT
+    }`,
   },
   owns: ["src/money/index.ts#toStripeMinorUnits"],
   histories: {
@@ -1366,9 +1366,9 @@ oracleProperty({
       'docs/adr/0208-currency-aware-minor-units.md :: "Provider-specific amount constraints, including the three-decimal last-digit rule, remain distinct from the canonical currency value."',
       'docs/adr/0208-currency-aware-minor-units.md :: "Represent money as checked integer minor units plus a validated ISO-4217 currency code"',
     ].join("\n"),
-    limits:
-      "The provider's exponent and multiple for each currency are read from the metadata table. An operation other than charge or payout is not generated: the type excludes it." +
-      REFUSAL_LIMIT,
+    limits: `The provider's exponent and multiple for each currency are read from the metadata table. An operation other than charge or payout is not generated: the type excludes it.${
+      REFUSAL_LIMIT
+    }`,
   },
   owns: ["src/money/index.ts#fromStripeMinorUnits"],
   histories: {
@@ -1538,9 +1538,9 @@ oracleProperty({
       'docs/adr/0208-currency-aware-minor-units.md :: "Currency metadata supplies the exponent and provider-specific rules"',
       'docs/adr/0208-currency-aware-minor-units.md :: "Currency correctness and lossless provider round-trips remain qualification work for the owning implementation and any later currency launch."',
     ].join("\n"),
-    limits:
-      "Enumerates the authoritative metadata for charges and payouts in-process. One small representable amount and one single-unit probe per direction are checked for each pair. Provider qualification and settlement authorization are separate." +
-      REFUSAL_LIMIT,
+    limits: `Enumerates the authoritative metadata for charges and payouts in-process. One small representable amount and one single-unit probe per direction are checked for each pair. Provider qualification and settlement authorization are separate.${
+      REFUSAL_LIMIT
+    }`,
   },
   owns: [
     "src/money/index.ts#parseMoneyToMinorUnits",

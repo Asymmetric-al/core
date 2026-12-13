@@ -4368,7 +4368,7 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       if (!declaration || declaration.index === undefined) {
-        throw new Error("Missing " + name + " in " + file);
+        throw new Error(`Missing ${name} in ${file}`);
       }
 
       const body = source
@@ -4376,7 +4376,7 @@ describe.skipIf(!ADMIN_URL)(
         .match(/AS \$fn\$([\s\S]*?)\$fn\$;/);
 
       if (!body) {
-        throw new Error("Missing body for " + name + " in " + file);
+        throw new Error(`Missing body for ${name} in ${file}`);
       }
 
       return body[1]!;
@@ -4664,10 +4664,9 @@ describe.skipIf(!ADMIN_URL)(
         const laterBody = (file: string, qualifiedName: string) => {
           const sql = readFileSync(resolve(process.cwd(), file), "utf-8");
 
-          const declaration =
-            "CREATE OR REPLACE FUNCTION " + qualifiedName + "(";
+          const declaration = `CREATE OR REPLACE FUNCTION ${qualifiedName}(`;
 
-          const start = sql.indexOf("\n" + declaration);
+          const start = sql.indexOf(`\n${declaration}`);
           expect(start, qualifiedName).toBeGreaterThanOrEqual(0);
 
           return sql
@@ -4750,10 +4749,10 @@ describe.skipIf(!ADMIN_URL)(
             .split("\n$fn$;")[0];
 
           await db.query(
-            declaration.replace(
+            `${declaration.replace(
               /^CREATE FUNCTION /,
               "CREATE OR REPLACE FUNCTION ",
-            ) + "\n$fn$;",
+            )}\n$fn$;`,
           );
         }
 
@@ -4800,12 +4799,14 @@ describe.skipIf(!ADMIN_URL)(
 
           expect(original).toBeGreaterThanOrEqual(0);
           await db.query(
-            lines
+            `${lines
               .slice(original)
               .join("\n")
               .split("\n$fn$;")[0]!
-              .replace(/^CREATE FUNCTION /, "CREATE OR REPLACE FUNCTION ") +
-              "\n$fn$;",
+              .replace(
+                /^CREATE FUNCTION /,
+                "CREATE OR REPLACE FUNCTION ",
+              )}\n$fn$;`,
           );
         }
 
@@ -4829,7 +4830,7 @@ describe.skipIf(!ADMIN_URL)(
           "apply_contribution_adjustment_locked",
         ]) {
           const position = addedFns.findIndex((signature) =>
-            signature.startsWith("public." + name + "("),
+            signature.startsWith(`public.${name}(`),
           );
 
           expect(position).toBeGreaterThanOrEqual(0);

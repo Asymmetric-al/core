@@ -370,8 +370,8 @@ describe.skipIf(!ADMIN_URL)(
           for (const set of [
             "amount = amount + 1",
             "currency = 'eur'",
-            "legal_entity_id = '" + fx.A.otherEntity + "'",
-            "donation_id = '" + randomUUID() + "'",
+            `legal_entity_id = '${fx.A.otherEntity}'`,
+            `donation_id = '${randomUUID()}'`,
             "intake_format = 'legacy_header'",
           ]) {
             sealed.push(
@@ -401,9 +401,9 @@ describe.skipIf(!ADMIN_URL)(
         for (const set of [
           "line_number = 7",
           "is_fee_cover = NOT is_fee_cover",
-          "legal_entity_id = '" + fx.A.otherEntity + "'",
+          `legal_entity_id = '${fx.A.otherEntity}'`,
           "intake_format = 'legacy_header'",
-          "tenant_id = '" + fx.B.tenant + "'",
+          `tenant_id = '${fx.B.tenant}'`,
         ]) {
           sealed.push(
             short(

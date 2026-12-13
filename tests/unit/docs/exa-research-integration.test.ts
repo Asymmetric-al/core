@@ -128,7 +128,7 @@ function extractClientBlock(
       ? rest.slice(0, sectionLabel.length + nextHeadingOffset)
       : rest;
 
-  const regex = new RegExp("```" + language + "\\r?\\n([\\s\\S]*?)```");
+  const regex = new RegExp(`\`\`\`${language}\\r?\\n([\\s\\S]*?)\`\`\``);
   const match = regex.exec(sectionSlice);
   expect(
     match?.[1],

@@ -92,7 +92,7 @@ export function makeReport(
             ? "more than one admission read per request"
             : "fewer admission reads than requests";
 
-      breaches.push(label + ": " + reason);
+      breaches.push(`${label}: ${reason}`);
     }
 
     return {

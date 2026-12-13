@@ -127,7 +127,7 @@ function fixturePage(
   const respond = () => {
     for (const listener of responses) {
       listener({
-        url: () => "https://preview.example" + pathname,
+        url: () => `https://preview.example${pathname}`,
         headers: () => hosted.responseHeaders ?? {},
       });
     }
@@ -157,7 +157,7 @@ function fixturePage(
   });
 
   const page = {
-    url: () => "https://preview.example" + pathname,
+    url: () => `https://preview.example${pathname}`,
     title: () => title,
     getByRole: (role: Parameters<typeof queryAllByRole>[1], options: object) =>
       locator(queryAllByRole(document.body, role, options)),
@@ -200,7 +200,7 @@ function fixturePage(
     },
     waitForURL: async (expected: RegExp | ((url: URL) => boolean)) => {
       if (typeof expected === "function") {
-        expect(expected(new URL("https://preview.example" + pathname))).toBe(
+        expect(expected(new URL(`https://preview.example${pathname}`))).toBe(
           true,
         );
       } else {
@@ -221,7 +221,7 @@ function flowFor(surface: "donor" | "missionary" | "admin") {
   const match = [...smoke.flows].find(([title]) => title.startsWith(prefix));
 
   if (!match) {
-    throw new Error("Missing " + surface + " smoke flow");
+    throw new Error(`Missing ${surface} smoke flow`);
   }
 
   return match[1];

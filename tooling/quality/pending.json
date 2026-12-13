@@ -1232,48 +1232,6 @@
     "count": 1
   },
   {
-    "rule": "eslint/prefer-template",
-    "workspace": "(root)",
-    "task": "RS-root",
-    "count": 1
-  },
-  {
-    "rule": "eslint/prefer-template",
-    "workspace": "apps/admin",
-    "task": "RS-apps-admin",
-    "count": 32
-  },
-  {
-    "rule": "eslint/prefer-template",
-    "workspace": "apps/factory-console",
-    "task": "RS-apps-factory-console",
-    "count": 2
-  },
-  {
-    "rule": "eslint/prefer-template",
-    "workspace": "packages/api",
-    "task": "RS-packages-api",
-    "count": 1
-  },
-  {
-    "rule": "eslint/prefer-template",
-    "workspace": "packages/lib",
-    "task": "RS-packages-lib",
-    "count": 1
-  },
-  {
-    "rule": "eslint/prefer-template",
-    "workspace": "scripts",
-    "task": "RS-scripts",
-    "count": 106
-  },
-  {
-    "rule": "eslint/prefer-template",
-    "workspace": "tests",
-    "task": "RS-tests",
-    "count": 244
-  },
-  {
     "rule": "eslint/preserve-caught-error",
     "task": "RS-javascript",
     "count": 20

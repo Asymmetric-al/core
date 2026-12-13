@@ -86,7 +86,7 @@ function replaceReviewed(content, rule, relative) {
   }
 
   if (count !== 1 || (!rule.allowRepeatedCore && coreCount > 0)) {
-    throw new Error("Reviewed components-build guidance drifted: " + relative);
+    throw new Error(`Reviewed components-build guidance drifted: ${relative}`);
   }
 
   return content.replace(
@@ -114,7 +114,7 @@ function replaceReviewedTableRow(content, rule, relative) {
     cells.every((cell, index) => cell === expected[index]);
 
   if (rows.length !== 1) {
-    throw new Error("Reviewed components-build index drifted: " + relative);
+    throw new Error(`Reviewed components-build index drifted: ${relative}`);
   }
 
   const row = rows[0];
@@ -124,10 +124,10 @@ function replaceReviewedTableRow(content, rule, relative) {
   }
 
   if (!matches(row.cells, rule.upstreamCells)) {
-    throw new Error("Reviewed components-build index drifted: " + relative);
+    throw new Error(`Reviewed components-build index drifted: ${relative}`);
   }
 
-  lines[row.index] = "| " + rule.coreCells.join(" | ") + " |";
+  lines[row.index] = `| ${rule.coreCells.join(" | ")} |`;
 
   return lines.join("\n");
 }
@@ -222,7 +222,7 @@ function assertCoreComposition(content, relative) {
           !ts.isStringLiteral(statement.moduleSpecifier) ||
           statement.moduleSpecifier.text !== "@asym/ui/lib/utils")
       ) {
-        throw new Error("Unreviewed components-build cn import: " + relative);
+        throw new Error(`Unreviewed components-build cn import: ${relative}`);
       }
     }
 
@@ -230,8 +230,9 @@ function assertCoreComposition(content, relative) {
       /@radix-ui\/|<Slot\b|\basChild\b|\buseControllableState\b/u.test(code)
     ) {
       throw new Error(
-        "Unreviewed components-build composition or state implementation: " +
-          relative,
+        `Unreviewed components-build composition or state implementation: ${
+          relative
+        }`,
       );
     }
   }
@@ -249,7 +250,7 @@ function addNotice(content, notice, relative) {
       through <= from ||
       normalized(content.slice(from, through)) !== normalized(notice)
     ) {
-      throw new Error("Reviewed components-build notice drifted: " + relative);
+      throw new Error(`Reviewed components-build notice drifted: ${relative}`);
     }
 
     return content;
@@ -262,13 +263,9 @@ function addNotice(content, notice, relative) {
     ? heading.index + heading[0].length
     : (frontmatter?.[0].length ?? 0);
 
-  return (
-    content.slice(0, at) +
-    "\n" +
-    notice +
-    "\n\n" +
-    content.slice(at).trimStart()
-  );
+  return `${content.slice(0, at)}\n${notice}\n\n${content
+    .slice(at)
+    .trimStart()}`;
 }
 
 /** Adapt reviewed Core recipes as text; provenance and raw sources stay opaque. */
@@ -303,7 +300,7 @@ export async function applyComponentsBuildCompatibility(targetRoot) {
 
     if (!entry.isFile() || entry.isSymbolicLink()) {
       throw new Error(
-        "Components-build source must use regular files: " + relative,
+        `Components-build source must use regular files: ${relative}`,
       );
     }
 
@@ -330,7 +327,7 @@ export async function applyComponentsBuildCompatibility(targetRoot) {
       )
     ) {
       throw new Error(
-        "Unreviewed components-build cn implementation: " + relative,
+        `Unreviewed components-build cn implementation: ${relative}`,
       );
     }
 

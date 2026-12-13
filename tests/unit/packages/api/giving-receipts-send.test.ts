@@ -1002,7 +1002,7 @@ describe("AL-2681 WP8b PR 2b Addendum 1 A6: sendStagedGiftReceipt refuses unpost
 
       const storedPdf = await admin.storage
         .from("gift-files")
-        .download(gift.tenantId + "/file.pdf");
+        .download(`${gift.tenantId}/file.pdf`);
 
       const pdfBytes = new Uint8Array(await storedPdf.data!.arrayBuffer());
 
@@ -1133,7 +1133,7 @@ describe("AL-2681 WP8b PR 2b Addendum 1 A6: sendStagedGiftReceipt refuses unpost
 
       const storedPdf = await admin.storage
         .from("gift-files")
-        .download(gift.tenantId + "/file.pdf");
+        .download(`${gift.tenantId}/file.pdf`);
 
       const pdfBytes = new Uint8Array(await storedPdf.data!.arrayBuffer());
 

@@ -33,7 +33,7 @@ export interface ImageValidationResult {
 }
 
 export function validateImageFile(file: File): ImageValidationResult {
-  const extension = "." + file.name.split(".").pop()?.toLowerCase();
+  const extension = `.${file.name.split(".").pop()?.toLowerCase()}`;
 
   const isValidExtension = (ALLOWED_EXTENSIONS as readonly string[]).includes(
     extension,

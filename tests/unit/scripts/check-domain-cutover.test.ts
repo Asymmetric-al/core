@@ -41,7 +41,7 @@ it("checks a fully qualified --host against its canonical TXT record", async () 
     },
   );
 
-  expect(resolveTxt).toHaveBeenCalledExactlyOnceWith("_asym-verify." + host);
+  expect(resolveTxt).toHaveBeenCalledExactlyOnceWith(`_asym-verify.${host}`);
   expect(JSON.parse(log.mock.calls[0]![0])).toMatchObject({
     host,
     dns: true,

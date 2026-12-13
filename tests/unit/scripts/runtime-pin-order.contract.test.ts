@@ -252,11 +252,11 @@ describe("the runtime order check", () => {
     expect(
       runtimeOrderProblems(
         job(
-          checkout +
-            cli +
-            bun +
-            `      - continue-on-error: true\n        run: ${RUNTIME_GUARD}\n` +
-            install,
+          `${
+            checkout + cli + bun
+          }      - continue-on-error: true\n        run: ${RUNTIME_GUARD}\n${
+            install
+          }`,
         ),
       ),
     ).toEqual([

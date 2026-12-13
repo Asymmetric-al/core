@@ -40,7 +40,7 @@ export async function runCheckDomainCutover(args, deps) {
     const report = await resolvedDeps.inspectCutover({
       host,
       address,
-      control: digest ? { name: "_asym-verify." + host, digest } : undefined,
+      control: digest ? { name: `_asym-verify.${host}`, digest } : undefined,
     });
 
     resolvedDeps.log(JSON.stringify(report, null, 2));

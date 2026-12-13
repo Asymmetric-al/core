@@ -95,9 +95,9 @@ function executedPlan(plan: unknown): ExecutedPlanNode {
     .join("");
 
   throw new Error(
-    `auto_explain logged the statement's plan without its execution counts: Plan${at}: ${first!.message}` +
-      (rest.length > 0 ? ` (and ${rest.length} more)` : "") +
-      `. Every plan node must carry "Actual Rows" and "Actual Loops" (auto_explain.log_analyze on); a plan without them measures no work, and both scaling bounds would pass whatever the statement does.`,
+    `auto_explain logged the statement's plan without its execution counts: Plan${at}: ${first!.message}${
+      rest.length > 0 ? ` (and ${rest.length} more)` : ""
+    }. Every plan node must carry "Actual Rows" and "Actual Loops" (auto_explain.log_analyze on); a plan without them measures no work, and both scaling bounds would pass whatever the statement does.`,
   );
 }
 
@@ -125,11 +125,11 @@ describe.skipIf(!ADMIN_URL)(
       const user = randomUUID();
       await db.query("INSERT INTO auth.users(id,email) VALUES($1,$2)", [
         user,
-        user + "@example.test",
+        `${user}@example.test`,
       ]);
       await db.query(
         "INSERT INTO public.profiles(id,email) VALUES($1,$2) ON CONFLICT(id) DO NOTHING",
-        [user, user + "@example.test"],
+        [user, `${user}@example.test`],
       );
 
       const assignment = (
@@ -148,7 +148,7 @@ describe.skipIf(!ADMIN_URL)(
           ).rows[0].id as string)
         : await existingDonor(db, side, {
             name: "Annual donor",
-            email: user + "@example.test",
+            email: `${user}@example.test`,
           });
 
       await db.query(

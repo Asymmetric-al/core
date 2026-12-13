@@ -69,9 +69,9 @@ function run(
       ? [
           "--input-type=module",
           "--eval",
-          'process.umask(0o077); await import("./scripts/' + script + '");',
+          `process.umask(0o077); await import("./scripts/${script}");`,
         ]
-      : ["scripts/" + script],
+      : [`scripts/${script}`],
     {
       cwd: root,
       encoding: "utf-8",
@@ -148,7 +148,7 @@ describe.skipIf(process.platform === "win32")(
           "git",
           [
             "-c",
-            "core.hooksPath=" + path.join(root, "disabled-hooks"),
+            `core.hooksPath=${path.join(root, "disabled-hooks")}`,
             "init",
             "-b",
             "main",

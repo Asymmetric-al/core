@@ -470,7 +470,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
               await signed(
                 f,
                 "refund",
-                "re_" + randomUUID().replaceAll("-", ""),
+                `re_${randomUUID().replaceAll("-", "")}`,
                 "succeeded",
                 2000,
                 op,
@@ -682,7 +682,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
         );
 
         expect(repair.rowCount).toBe(1);
-        const reference = "re_" + randomUUID().replaceAll("-", "");
+        const reference = `re_${randomUUID().replaceAll("-", "")}`;
         const e = await signed(f, "refund", reference, status, 7000, operation);
 
         const outbox = await db.query(
@@ -789,7 +789,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
         const intake = await giftIntake(db, A, { lines: [{ amount: 10_000 }] });
         const { pi } = await pay(db, intake);
 
-        const ref = "re_" + randomUUID().replaceAll("-", ""),
+        const ref = `re_${randomUUID().replaceAll("-", "")}`,
           key = randomUUID();
 
         await machine(
@@ -825,7 +825,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
         ]);
 
         if (order === "different first") {
-          const separate = "re_" + randomUUID().replaceAll("-", "");
+          const separate = `re_${randomUUID().replaceAll("-", "")}`;
           expect(
             (
               await signed(
@@ -897,8 +897,8 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       const { pi } = await pay(db, intake);
       const gift = { id: intake.donationId };
 
-      const first = "re_" + randomUUID().replaceAll("-", ""),
-        second = "re_" + randomUUID().replaceAll("-", "");
+      const first = `re_${randomUUID().replaceAll("-", "")}`,
+        second = `re_${randomUUID().replaceAll("-", "")}`;
 
       const key = randomUUID(),
         next = randomUUID(),
@@ -1164,7 +1164,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
 
       const [first, second] = Array.from(
         { length: 2 },
-        () => "re_" + randomUUID().replaceAll("-", ""),
+        () => `re_${randomUUID().replaceAll("-", "")}`,
       );
 
       const {
@@ -1258,7 +1258,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
         { pi } = await pay(db, intake);
 
       const key = randomUUID(),
-        ref = "re_" + randomUUID().replaceAll("-", "");
+        ref = `re_${randomUUID().replaceAll("-", "")}`;
 
       await machine(
         "select to_jsonb(a) r from public.claim_contribution_refund_attempt_locked($1,$2,6000,$3) a",
@@ -1326,7 +1326,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
         "update public.legal_entities set tax_id='99-0011223' where id=$1",
         [A.entity],
       );
-      const email = randomUUID() + "@example.test";
+      const email = `${randomUUID()}@example.test`;
       await existingDonor(db, A, { name: "Refund donor", email });
 
       const intake = await giftIntake(db, A, {
@@ -1338,7 +1338,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       const stage = (await giftOf(db, intake.donationId))!.id;
 
       const key = randomUUID(),
-        ref = "re_" + randomUUID().replaceAll("-", "");
+        ref = `re_${randomUUID().replaceAll("-", "")}`;
 
       await machine(
         "select to_jsonb(a) r from public.claim_contribution_refund_attempt_locked($1,$2,2500,$3) a",
@@ -1416,7 +1416,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       const op = r.rows[0].r.id;
       const sent = await claim(db, op, 900);
       expect(sent.outcome).toBe("claimed");
-      const id = "re_" + randomUUID().replaceAll("-", "");
+      const id = `re_${randomUUID().replaceAll("-", "")}`;
       await signed(f, "refund", id, "requires_action", 7000, op);
       await expect(
         report(db, op, Number(sent.attempt), {
@@ -1458,7 +1458,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       ).rows[0].r.id;
 
       const lease = await claim(db, op, 900),
-        id = "re_" + randomUUID().replaceAll("-", "");
+        id = `re_${randomUUID().replaceAll("-", "")}`;
 
       const result = await signed(f, "refund", id, "succeeded", 4000);
       expect(result.outcome).toBe("waiting_for_evidence");
@@ -1517,7 +1517,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       await signed(
         f,
         "refund",
-        "re_" + randomUUID().replaceAll("-", ""),
+        `re_${randomUUID().replaceAll("-", "")}`,
         "succeeded",
         1001,
       );
@@ -1656,7 +1656,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       return next.rows[0].r.id as string;
     }
 
-    const refundId = () => "re_" + randomUUID().replaceAll("-", "");
+    const refundId = () => `re_${randomUUID().replaceAll("-", "")}`;
 
     it("keeps the posted increase after refunding the entire captured payment", () =>
       inTx(db, async () => {
@@ -1743,7 +1743,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
             await signed(
               f,
               "dispute",
-              "du_" + randomUUID().replaceAll("-", ""),
+              `du_${randomUUID().replaceAll("-", "")}`,
               "lost",
               200,
             )
@@ -1780,7 +1780,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
           await signed(
             f,
             "refund",
-            "re_" + randomUUID().replaceAll("-", ""),
+            `re_${randomUUID().replaceAll("-", "")}`,
             "succeeded",
             2200,
           )
@@ -1838,7 +1838,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       await signed(
         f,
         "dispute",
-        "du_" + randomUUID().replaceAll("-", ""),
+        `du_${randomUUID().replaceAll("-", "")}`,
         "lost",
         10_000,
       );
@@ -2198,7 +2198,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
     amount = 7000,
   ) => ({
     object: "refund",
-    id: "re_" + randomUUID().replaceAll("-", ""),
+    id: `re_${randomUUID().replaceAll("-", "")}`,
     amount,
     currency: "usd",
     status: "succeeded",
@@ -2308,7 +2308,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
           ).toBe(f.pi);
         }
 
-        expect(page2!.path).toContain("starting_after=" + first.id);
+        expect(page2!.path).toContain(`starting_after=${first.id}`);
 
         if (order === "read first") {
           expect(worker).toMatchObject({ report: { error: null } });
@@ -2739,7 +2739,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
         absent = mode === "missing list";
 
       const charge = {
-        id: "ch_" + randomUUID().replaceAll("-", ""),
+        id: `ch_${randomUUID().replaceAll("-", "")}`,
         object: "charge",
         currency: "usd",
         payment_intent: f.pi,
@@ -2825,7 +2825,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
   );
 
   function chargeTimeline(f: PostedFixture) {
-    const charge = "ch_" + randomUUID().replaceAll("-", "");
+    const charge = `ch_${randomUUID().replaceAll("-", "")}`;
     const start = Math.floor(Date.now() / 1000) - 1000;
 
     const member = (
@@ -3247,7 +3247,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
     );
 
     expect(reducerMargin.rows[0]).toEqual({ dispute: 10_000, refund: 10_000 });
-    const disputeId = "du_" + randomUUID().replaceAll("-", "");
+    const disputeId = `du_${randomUUID().replaceAll("-", "")}`;
     expect(
       (
         await committed(() =>
@@ -4151,7 +4151,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
     await deferRefund(event);
     await expect(refundRoom(f)).resolves.toBe(6000);
 
-    const id = "du_" + randomUUID().replaceAll("-", "");
+    const id = `du_${randomUUID().replaceAll("-", "")}`;
 
     const dispute = (status: string) =>
       committed(() => signed(f, "dispute", id, status, 6500));
@@ -4201,7 +4201,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
             : signed(
                 f,
                 "dispute",
-                "dp_" + randomUUID().replaceAll("-", ""),
+                `dp_${randomUUID().replaceAll("-", "")}`,
                 "under_review",
                 3500,
               ),
@@ -4224,7 +4224,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
           signed(
             f,
             "dispute",
-            "du_" + randomUUID().replaceAll("-", ""),
+            `du_${randomUUID().replaceAll("-", "")}`,
             "lost",
             amount,
           ),
@@ -4242,7 +4242,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       inTx(db, async () => {
         const f = await fixture();
         expect((await setPolicy(f.admin, "one_approver")).ok).toBe(true);
-        const ref = "re_" + randomUUID().replaceAll("-", "");
+        const ref = `re_${randomUUID().replaceAll("-", "")}`;
 
         if (kind === "pending evidence") {
           const increased = await asCaller(
@@ -4265,7 +4265,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
           ).toBe(1);
         }
 
-        const dispute = "du_" + randomUUID().replaceAll("-", "");
+        const dispute = `du_${randomUUID().replaceAll("-", "")}`;
         await signed(f, "dispute", dispute, "needs_response", 6000);
 
         const available = async () =>
@@ -4327,7 +4327,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
           await signed(
             f,
             "dispute",
-            "dp_" + randomUUID().replaceAll("-", ""),
+            `dp_${randomUUID().replaceAll("-", "")}`,
             "needs_response",
             7000,
           )
@@ -4349,7 +4349,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
   it("releases the posted local-update-failed attempt after its signed failure", () =>
     inTx(db, async () => {
       const f = await fixture();
-      const id = "re_" + randomUUID().replaceAll("-", "");
+      const id = `re_${randomUUID().replaceAll("-", "")}`;
       expect(
         (
           await db.query(
@@ -4399,7 +4399,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       await signed(
         f,
         "dispute",
-        "du_" + randomUUID().replaceAll("-", ""),
+        `du_${randomUUID().replaceAll("-", "")}`,
         "needs_response",
         6000,
       );
@@ -4443,7 +4443,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       const f = await fixture();
       await enable(f.A.tenant);
       await setPolicy(f.admin, "one_approver");
-      const dispute = "du_" + randomUUID().replaceAll("-", "");
+      const dispute = `du_${randomUUID().replaceAll("-", "")}`;
       await signed(f, "dispute", dispute, "needs_response", 1000);
       expect((await refund(f.admin, f.gift, 1)).code).toBe("55000");
       await signed(f, "dispute", dispute, "won", 1000);

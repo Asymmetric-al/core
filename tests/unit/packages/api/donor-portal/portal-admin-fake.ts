@@ -40,12 +40,12 @@ export function fixtureGiftPage(
   }
 
   for (const donation of donations.slice(0, 250)) {
-    row("i:" + donation.id).donation = donation;
+    row(`i:${donation.id}`).donation = donation;
   }
 
   for (const line of postedLines) {
     row(
-      line.donation_id ? "i:" + line.donation_id : "p:" + line.posted_gift_id,
+      line.donation_id ? `i:${line.donation_id}` : `p:${line.posted_gift_id}`,
     ).posted_lines.push(line);
   }
 

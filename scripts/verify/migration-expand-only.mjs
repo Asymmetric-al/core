@@ -230,10 +230,10 @@ function analyzeAlterTableActions(trimmed) {
 function mayNameSameType(left, right) {
   return (
     left === right ||
-    left === "public." + right ||
-    right === "public." + left ||
-    left === "pg_catalog." + right ||
-    right === "pg_catalog." + left
+    left === `public.${right}` ||
+    right === `public.${left}` ||
+    left === `pg_catalog.${right}` ||
+    right === `pg_catalog.${left}`
   );
 }
 
@@ -269,10 +269,10 @@ function readObjectName(tokens, state, schema = false) {
   if (tokens[0] === ".") {
     tokens.shift();
 
-    return first + "." + normalizeQualifiedName(tokens.shift() ?? "");
+    return `${first}.${normalizeQualifiedName(tokens.shift() ?? "")}`;
   }
 
-  return state.changedPath ? null : "public." + first;
+  return state.changedPath ? null : `public.${first}`;
 }
 
 function take(tokens, ...words) {
@@ -515,7 +515,7 @@ function readAccess(tokens, state, revoke) {
     );
 
     const target = bulk
-      ? "ALL " + kind.toUpperCase() + "S IN SCHEMA " + name
+      ? `ALL ${kind.toUpperCase()}S IN SCHEMA ${name}`
       : (name ?? raw);
 
     objects.push({ target, certain: Boolean(name) });
@@ -566,8 +566,8 @@ function isFresh(state, kind, target) {
   return (
     state.fresh.has(`${kind} ${target}`) ||
     (kind === "table" &&
-      (state.fresh.has("view " + target) ||
-        state.fresh.has("materialized_view " + target)))
+      (state.fresh.has(`view ${target}`) ||
+        state.fresh.has(`materialized_view ${target}`)))
   );
 }
 
@@ -629,7 +629,7 @@ function trackPrivileges(tokens, state, line, revoke, possible) {
             optionOnly,
             certain: certain && !cascade,
             finding: {
-              kind: "REVOKE_" + kind.toUpperCase(),
+              kind: `REVOKE_${kind.toUpperCase()}`,
               line,
               detail: `REVOKE ${optionOnly ? "GRANT OPTION FOR " : ""}${privilege} ON ${target} FROM ${role}${cascade ? " CASCADE" : ""}`,
             },
@@ -728,7 +728,7 @@ function priorViewAccess(target, earlierSql) {
 
       for (const object of access.objects) {
         if (access.bulk) {
-          if (object.target !== "ALL TABLES IN SCHEMA " + schema) {
+          if (object.target !== `ALL TABLES IN SCHEMA ${schema}`) {
             continue;
           }
         } else if (
@@ -788,15 +788,14 @@ function findObjectChanges(statements, bodies, earlierSql) {
 
       const access = uncertain
         ? "review prior owner and grants"
-        : "restore " +
-          needed
+        : `restore ${needed
             .map(
               (p) =>
-                `${p.name.toUpperCase()}${p.column ? " (" + p.column + ")" : ""} TO ${p.role}${p.optionOnly ? " WITH GRANT OPTION" : ""}`,
+                `${p.name.toUpperCase()}${p.column ? ` (${p.column})` : ""} TO ${p.role}${p.optionOnly ? " WITH GRANT OPTION" : ""}`,
             )
-            .join(", ");
+            .join(", ")}`;
 
-      findings.push({ ...finding, detail: finding.detail + " — " + access });
+      findings.push({ ...finding, detail: `${finding.detail} — ${access}` });
     }
 
     for (const group of state.revokes.values()) {
@@ -919,7 +918,7 @@ function findObjectChanges(statements, bodies, earlierSql) {
 
         tokens.splice(0, on + 1);
         const table = readObjectName(tokens, state);
-        target = table && name + " ON " + table;
+        target = table && `${name} ON ${table}`;
       } else if (create && kind === "index") {
         const build = indexBuild(text, state);
 
@@ -927,7 +926,7 @@ function findObjectChanges(statements, bodies, earlierSql) {
           return;
         }
 
-        const drop = state.drops.get("index " + build.target);
+        const drop = state.drops.get(`index ${build.target}`);
 
         if (drop && !matchesPriorIndex(build, earlierSql)) {
           drop.detail +=
@@ -941,7 +940,7 @@ function findObjectChanges(statements, bodies, earlierSql) {
         target = readObjectName(tokens, state, kind === "schema");
       }
 
-      const key = kind + " " + target;
+      const key = `${kind} ${target}`;
 
       if (create) {
         if (!target || concurrent) {
@@ -978,14 +977,12 @@ function findObjectChanges(statements, bodies, earlierSql) {
       }
 
       const finding = {
-        kind: "DROP_" + kind.toUpperCase(),
+        kind: `DROP_${kind.toUpperCase()}`,
         line,
         detail: target
-          ? "DROP " +
-            kind.replace("_", " ").toUpperCase() +
-            " " +
-            target +
-            (cascade ? " CASCADE" : "")
+          ? `DROP ${kind.replace("_", " ").toUpperCase()} ${
+              target
+            }${cascade ? " CASCADE" : ""}`
           : text,
       };
 

@@ -22,12 +22,12 @@ const search = "public.search_crm_donors(uuid,text)";
 const lookup = "SELECT * FROM public.search_crm_donors($1,$2)";
 
 function previousDefinition(file: string, name: string, delimiter: string) {
-  const sql = readFileSync("supabase/migrations/" + file, "utf-8");
-  const start = sql.indexOf("CREATE OR REPLACE FUNCTION " + name + "(");
-  const end = sql.indexOf(delimiter + ";", start);
+  const sql = readFileSync(`supabase/migrations/${file}`, "utf-8");
+  const start = sql.indexOf(`CREATE OR REPLACE FUNCTION ${name}(`);
+  const end = sql.indexOf(`${delimiter};`, start);
 
   if (start < 0 || end < start) {
-    throw Error("Missing prior definition of " + name);
+    throw Error(`Missing prior definition of ${name}`);
   }
 
   return sql.slice(start, end + delimiter.length + 1);

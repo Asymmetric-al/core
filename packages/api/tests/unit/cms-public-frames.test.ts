@@ -217,7 +217,7 @@ describe("readPublicWorkerFrame", () => {
     });
 
     it("cuts a 600-code-point alternative at 500 complete code points", async () => {
-      const prefix = "a".repeat(499) + "🌱";
+      const prefix = `${"a".repeat(499)}🌱`;
       const updates = await readUpdates([prefix + "b".repeat(100)]);
       expect(updates?.[0]?.images).toEqual([{ assetId: WORKER, alt: prefix }]);
     });

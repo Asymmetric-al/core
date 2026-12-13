@@ -11,7 +11,7 @@ const host = "www.missions.org";
 const now = Date.parse("2026-01-01T00:00:00Z");
 
 const control = {
-  name: "_asym-verify." + host,
+  name: `_asym-verify.${host}`,
   digest: createHash("sha256").update("control-proof").digest("hex"),
 };
 

@@ -44,7 +44,7 @@ async function filesUnder(root, prefix = "") {
     const relative = path.posix.join(prefix, entry.name);
 
     if (entry.isSymbolicLink()) {
-      throw new Error("Managed skill source contains a symlink: " + relative);
+      throw new Error(`Managed skill source contains a symlink: ${relative}`);
     }
 
     if (entry.isDirectory()) {
@@ -53,7 +53,7 @@ async function filesUnder(root, prefix = "") {
       result.push(relative);
     } else {
       throw new Error(
-        "Managed skill source must use regular files: " + relative,
+        `Managed skill source must use regular files: ${relative}`,
       );
     }
   }
@@ -64,7 +64,7 @@ async function filesUnder(root, prefix = "") {
 function replaceReviewed(content, rule, label) {
   if (rule.core && content.includes(rule.core)) {
     if (content.replaceAll(rule.core, "").includes(rule.upstream)) {
-      throw new Error("Mixed upstream/Core managed guidance: " + label);
+      throw new Error(`Mixed upstream/Core managed guidance: ${label}`);
     }
 
     // A shorter Core correction can be a prefix of the old unsafe sentence.
@@ -81,7 +81,7 @@ function replaceReviewed(content, rule, label) {
   }
 
   if (count !== 1) {
-    throw new Error("Reviewed managed skill text drifted: " + label);
+    throw new Error(`Reviewed managed skill text drifted: ${label}`);
   }
 
   return content.replace(rule.upstream, rule.core);
@@ -109,7 +109,7 @@ export async function applyManagedSkillCompatibility(skillName, targetRoot) {
 
   if (!sourceEntry.isDirectory() || sourceEntry.isSymbolicLink()) {
     throw new Error(
-      "Managed skill source must be a real directory: " + skillName,
+      `Managed skill source must be a real directory: ${skillName}`,
     );
   }
 
@@ -187,7 +187,7 @@ export async function applyManagedSkillCompatibility(skillName, targetRoot) {
       );
 
       if (index < 0) {
-        throw new Error("Reviewed table row missing: " + skillName);
+        throw new Error(`Reviewed table row missing: ${skillName}`);
       }
 
       const found = JSON.stringify(cells(lines[index]));
@@ -196,7 +196,7 @@ export async function applyManagedSkillCompatibility(skillName, targetRoot) {
         found !== JSON.stringify(row.upstreamCells) &&
         found !== JSON.stringify(currentCells)
       ) {
-        throw new Error("Reviewed table row drifted: " + skillName);
+        throw new Error(`Reviewed table row drifted: ${skillName}`);
       }
 
       lines[index] = row.core;
@@ -206,7 +206,7 @@ export async function applyManagedSkillCompatibility(skillName, targetRoot) {
     for (const rule of guidance.replacements.filter(
       (item) => item.skillName === skillName && item.relativePath === relative,
     )) {
-      content = replaceReviewed(content, rule, skillName + "/" + relative);
+      content = replaceReviewed(content, rule, `${skillName}/${relative}`);
     }
 
     if (relative === "SKILL.md") {
@@ -214,7 +214,7 @@ export async function applyManagedSkillCompatibility(skillName, targetRoot) {
       const name = header && /^name:\s*(\S+)\s*$/mu.exec(header[0])?.[1];
 
       if (!header || !skill.upstreamNames.includes(name)) {
-        throw new Error("Unexpected managed skill identity: " + skillName);
+        throw new Error(`Unexpected managed skill identity: ${skillName}`);
       }
 
       content = skill.frontmatter + content.slice(header[0].length);
@@ -223,13 +223,12 @@ export async function applyManagedSkillCompatibility(skillName, targetRoot) {
         const body = content.slice(skill.frontmatter.length).trimStart();
 
         if (!body.startsWith(skill.corePrefix.trim())) {
-          content =
-            skill.frontmatter + "\n" + skill.corePrefix.trim() + "\n\n" + body;
+          content = `${skill.frontmatter}\n${skill.corePrefix.trim()}\n\n${body}`;
         }
       }
 
       if (content.includes("## Initial Response")) {
-        throw new Error("Unreviewed blocking readiness response: " + skillName);
+        throw new Error(`Unreviewed blocking readiness response: ${skillName}`);
       }
     }
 
@@ -391,8 +390,9 @@ function readNativePolicy(metadata) {
     (next !== undefined && /^[ \t]*/u.exec(next)[0].length > indent.length)
   ) {
     throw new Error(
-      "Unsupported allow_implicit_invocation value in agents/openai.yaml; review it by hand: " +
-        children[child].trim(),
+      `Unsupported allow_implicit_invocation value in agents/openai.yaml; review it by hand: ${children[
+        child
+      ].trim()}`,
     );
   }
 
@@ -416,14 +416,13 @@ function withNativeExplicitPolicy(metadata) {
   const policy = readNativePolicy(metadata);
 
   if (policy.start < 0) {
-    return (
-      (metadata.trim() ? metadata.trimEnd() + "\n\n" : "") +
-      "policy:\n  allow_implicit_invocation: false\n"
-    );
+    return `${
+      metadata.trim() ? `${metadata.trimEnd()}\n\n` : ""
+    }policy:\n  allow_implicit_invocation: false\n`;
   }
 
   const { lines, start, end, children, indent, child } = policy;
-  const policyLine = indent + "allow_implicit_invocation: false";
+  const policyLine = `${indent}allow_implicit_invocation: false`;
 
   if (child >= 0) {
     children[child] = policyLine;
@@ -482,10 +481,9 @@ async function readNativeMetadata(targetRoot) {
 
     if (isDirectory ? !stat.isDirectory() : !stat.isFile()) {
       throw new Error(
-        "Native policy path must be a regular " +
-          (isDirectory ? "directory" : "file") +
-          ": " +
-          entry,
+        `Native policy path must be a regular ${
+          isDirectory ? "directory" : "file"
+        }: ${entry}`,
       );
     }
 
@@ -518,7 +516,7 @@ export async function assertRegularSkillEntrypoint(targetRoot) {
 
   if (!stat?.isFile()) {
     throw new Error(
-      "Skill entrypoint must be a regular file: " + entrypointPath,
+      `Skill entrypoint must be a regular file: ${entrypointPath}`,
     );
   }
 }
@@ -538,7 +536,7 @@ export async function assertRegularSkillEntrypoint(targetRoot) {
  */
 export async function ensureExplicitOnlyNativePolicy(targetRoot) {
   if (!(await lstat(targetRoot)).isDirectory()) {
-    throw new Error("Skill root must be a real directory: " + targetRoot);
+    throw new Error(`Skill root must be a real directory: ${targetRoot}`);
   }
 
   const entrypointPath = path.join(targetRoot, "SKILL.md");
@@ -547,7 +545,7 @@ export async function ensureExplicitOnlyNativePolicy(targetRoot) {
   try {
     if (!(await lstat(entrypointPath)).isFile()) {
       throw new Error(
-        "Skill entrypoint must be a regular file: " + entrypointPath,
+        `Skill entrypoint must be a regular file: ${entrypointPath}`,
       );
     }
 
@@ -572,8 +570,9 @@ export async function ensureExplicitOnlyNativePolicy(targetRoot) {
       readNativePolicy(metadata).value === false
     ) {
       throw new Error(
-        "agents/openai.yaml keeps Codex explicit-only, but SKILL.md is model-invocable; review it by hand: " +
-          targetRoot,
+        `agents/openai.yaml keeps Codex explicit-only, but SKILL.md is model-invocable; review it by hand: ${
+          targetRoot
+        }`,
       );
     }
 
@@ -627,8 +626,9 @@ function isExplicitOnlyFrontmatter(frontmatter) {
   }
 
   throw new Error(
-    "Unrecognized disable-model-invocation value in SKILL.md; review it by hand: " +
-      flags[0],
+    `Unrecognized disable-model-invocation value in SKILL.md; review it by hand: ${
+      flags[0]
+    }`,
   );
 }
 

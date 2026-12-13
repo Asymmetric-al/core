@@ -303,7 +303,7 @@ const reportDirectory =
 
 const runStatusFile = path.join(
   path.dirname(reportDirectory),
-  path.basename(reportDirectory) + "-run-status.json",
+  `${path.basename(reportDirectory)}-run-status.json`,
 );
 
 export default defineConfig({

@@ -60,7 +60,7 @@ export function TileCard({ tile }: TileCardProps) {
         <ItemTitle>
           <Link
             href={resolveMissionControlHref(tile.route)}
-            aria-label={"Open " + tile.title}
+            aria-label={`Open ${tile.title}`}
             className="inline-flex items-center gap-1 rounded-sm underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/50"
           >
             {tile.title}

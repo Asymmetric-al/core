@@ -422,7 +422,7 @@ describe.each([false, true])(
 
       expect(marked.status).toBe(normal.status);
       expect(marked.stdout).toBe(
-        "[vercel-ignore] QA Preview marker not matched\n" + normal.stdout,
+        `[vercel-ignore] QA Preview marker not matched\n${normal.stdout}`,
       );
     });
 
@@ -439,7 +439,7 @@ describe.each([false, true])(
       expect(marked.status).toBe(normal.status);
       expect(marked.status).toBe(1);
       expect(marked.stdout).toBe(
-        "[vercel-ignore] QA Preview marker not matched\n" + normal.stdout,
+        `[vercel-ignore] QA Preview marker not matched\n${normal.stdout}`,
       );
     });
 

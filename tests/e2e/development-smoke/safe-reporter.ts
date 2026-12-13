@@ -82,7 +82,7 @@ function redact(value: unknown, limit = 200): string | null {
       .replaceAll(/%[0-9a-f]{2}/giu, (escape) =>
         escape.replaceAll(
           /[a-f]/giu,
-          (letter) => "[" + letter.toLowerCase() + letter.toUpperCase() + "]",
+          (letter) => `[${letter.toLowerCase()}${letter.toUpperCase()}]`,
         ),
       ),
   );
@@ -132,7 +132,7 @@ function inside(root: string, path: string) {
   return (
     child !== "" &&
     child !== ".." &&
-    !child.startsWith(".." + sep) &&
+    !child.startsWith(`..${sep}`) &&
     !isAbsolute(child)
   );
 }
@@ -375,7 +375,7 @@ export default class DevelopmentSmokeReporter implements Reporter {
       mkdirSync(directory, { recursive: true });
       writeFileSync(
         join(directory, "evidence.json"),
-        JSON.stringify(record, null, 2) + "\n",
+        `${JSON.stringify(record, null, 2)}\n`,
       );
     }
 
@@ -387,7 +387,7 @@ export default class DevelopmentSmokeReporter implements Reporter {
 
     const sanitizedDirectory = join(this.reportDirectory, "sanitized");
     mkdirSync(sanitizedDirectory, { recursive: true });
-    writeFileSync(join(sanitizedDirectory, "results.json"), json + "\n");
+    writeFileSync(join(sanitizedDirectory, "results.json"), `${json}\n`);
     writeFileSync(
       join(sanitizedDirectory, "index.html"),
       `<!doctype html><html lang="en"><meta charset="utf-8"><title>Smoke diagnostics</title><h1>Smoke diagnostics</h1><pre>${escapeHtml(json)}</pre></html>\n`,

@@ -117,7 +117,7 @@ async function fixture(options: { linkedSkillDirectory?: boolean } = {}) {
   expect(script).toContain(upstreamUrl);
   await writeFile(
     path.join(root, "scripts/refresh-upstream-skills.mjs"),
-    script.replace(upstreamUrl, "repo: " + JSON.stringify(source)),
+    script.replace(upstreamUrl, `repo: ${JSON.stringify(source)}`),
   );
 
   const canonical = path.join(root, "docs/ai/skills", SKILL);
@@ -125,10 +125,10 @@ async function fixture(options: { linkedSkillDirectory?: boolean } = {}) {
   await writeFile(path.join(canonical, "SKILL.md"), OLD_CANONICAL);
   await writeFile(
     path.join(root, "skills-lock.json"),
-    JSON.stringify({
+    `${JSON.stringify({
       version: 1,
       skills: { [SKILL]: { source: "cursor/plugins", computedHash: "old" } },
-    }) + "\n",
+    })}\n`,
   );
 
   return { root, canonical, realSkill };

@@ -71,7 +71,7 @@ async function fixture() {
   };
 
   const auditPath = path.join(root, "docs/ai/skill-source-audit.json");
-  await writeFile(auditPath, JSON.stringify(audit, null, 2) + "\n");
+  await writeFile(auditPath, `${JSON.stringify(audit, null, 2)}\n`);
 
   return { root, auditPath, audit };
 }

@@ -186,8 +186,9 @@ describe("native policy derived from the final frontmatter", () => {
     await ensureExplicitOnlyNativePolicy(root);
 
     await expect(metadata(root)).resolves.toBe(
-      'interface:\n  display_name: "Fixture"\n# allow_implicit_invocation: false\n\n' +
-        NATIVE_EXPLICIT_POLICY,
+      `interface:\n  display_name: "Fixture"\n# allow_implicit_invocation: false\n\n${
+        NATIVE_EXPLICIT_POLICY
+      }`,
     );
   });
 
@@ -200,7 +201,7 @@ describe("native policy derived from the final frontmatter", () => {
     await ensureExplicitOnlyNativePolicy(root);
 
     await expect(metadata(root)).resolves.toBe(
-      upstream + "\n" + NATIVE_EXPLICIT_POLICY,
+      `${upstream}\n${NATIVE_EXPLICIT_POLICY}`,
     );
   });
 
@@ -273,7 +274,7 @@ describe("native policy derived from the final frontmatter", () => {
 
   it("refuses a skill root that is itself a link", async () => {
     const real = await skillTree(explicitOnly);
-    const linkedRoot = real + "-link";
+    const linkedRoot = `${real}-link`;
     roots.push(linkedRoot);
 
     try {
@@ -370,7 +371,7 @@ describe("native policy derived from the final frontmatter", () => {
     await ensureExplicitOnlyNativePolicy(root);
 
     await expect(metadata(root)).resolves.toBe(
-      "---\ninterface:\n  display_name: Fixture\n\n" + NATIVE_EXPLICIT_POLICY,
+      `---\ninterface:\n  display_name: Fixture\n\n${NATIVE_EXPLICIT_POLICY}`,
     );
   });
 
@@ -441,7 +442,7 @@ describe("native policy derived from the final frontmatter", () => {
     "'disable-model-invocation': true",
   ])("treats the quoted frontmatter flag %s as explicit-only", async (flag) => {
     const root = await skillTree(
-      "name: fixture\ndescription: Fixture.\n" + flag,
+      `name: fixture\ndescription: Fixture.\n${flag}`,
     );
 
     await expect(ensureExplicitOnlyNativePolicy(root)).resolves.toBe(true);
@@ -458,7 +459,7 @@ describe("native policy derived from the final frontmatter", () => {
     ],
   ])("refuses a frontmatter flag with %s", async (_label, flag) => {
     const root = await skillTree(
-      "name: fixture\ndescription: Fixture.\n" + flag,
+      `name: fixture\ndescription: Fixture.\n${flag}`,
     );
 
     await expect(ensureExplicitOnlyNativePolicy(root)).rejects.toThrow(

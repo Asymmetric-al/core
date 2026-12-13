@@ -100,7 +100,7 @@ function request(method: string, path: string, body?: unknown) {
   // caller's Supabase bearer session for Wave 2A handlers; assertions unchanged.
   const token = tokens.get(caller);
 
-  return new NextRequest("http://localhost" + path, {
+  return new NextRequest(`http://localhost${path}`, {
     method,
     headers: {
       ...(token ? { authorization: `Bearer ${token}` } : {}),
@@ -259,7 +259,7 @@ describe.skipIf(!configured)(
             "missionary_tasks",
           ]) {
             await db.query(
-              "delete from public." + table + " where donor_id=any($1::uuid[])",
+              `delete from public.${table} where donor_id=any($1::uuid[])`,
               [orgs.map((org) => org.donor)],
             );
           }
@@ -323,7 +323,7 @@ describe.skipIf(!configured)(
                 await task.PATCH(
                   request(
                     "PATCH",
-                    "/api/missionary/tasks/" + scope.task,
+                    `/api/missionary/tasks/${scope.task}`,
                     patch,
                   ),
                   { params: Promise.resolve({ taskId: scope.task }) },
@@ -377,7 +377,7 @@ describe.skipIf(!configured)(
         expect(
           (
             await json(
-              await tasks.GET(request("GET", path + "?donorId=" + org.donor)),
+              await tasks.GET(request("GET", `${path}?donorId=${org.donor}`)),
               200,
             )
           ).tasks,
@@ -386,7 +386,7 @@ describe.skipIf(!configured)(
           (
             await json(
               await task.PATCH(
-                request("PATCH", path + "/" + org.task, { title: "retained" }),
+                request("PATCH", `${path}/${org.task}`, { title: "retained" }),
                 { params: Promise.resolve({ taskId: org.task }) },
               ),
               200,
@@ -419,7 +419,7 @@ describe.skipIf(!configured)(
 
         const listed = await json(
           await tasks.GET(
-            request("GET", "/api/missionary/tasks?donorId=" + org.donor),
+            request("GET", `/api/missionary/tasks?donorId=${org.donor}`),
           ),
           200,
         );
@@ -434,7 +434,7 @@ describe.skipIf(!configured)(
               await tasks.GET(
                 request(
                   "GET",
-                  "/api/missionary/tasks?donorId=" + foreign.donor,
+                  `/api/missionary/tasks?donorId=${foreign.donor}`,
                 ),
               ),
               200,
@@ -461,7 +461,7 @@ describe.skipIf(!configured)(
           (
             await json(
               await task.PATCH(
-                request("PATCH", "/api/missionary/tasks/" + org.task, {
+                request("PATCH", `/api/missionary/tasks/${org.task}`, {
                   title: "edited",
                 }),
                 params,
@@ -505,11 +505,10 @@ describe.skipIf(!configured)(
 
         const activity = () =>
           POST_ACTIVITY(
-            request(
-              "POST",
-              "/api/missionary/donors/" + org.donor + "/activities",
-              { note: "called", activityType: "note" },
-            ),
+            request("POST", `/api/missionary/donors/${org.donor}/activities`, {
+              note: "called",
+              activityType: "note",
+            }),
             { params: Promise.resolve({ donorId: org.donor }) },
           );
 
@@ -592,13 +591,13 @@ describe.skipIf(!configured)(
 
         await expect(
           json(
-            await task.DELETE(request("DELETE", taskPath + "/" + created.id), {
+            await task.DELETE(request("DELETE", `${taskPath}/${created.id}`), {
               params: Promise.resolve({ taskId: created.id }),
             }),
             200,
           ),
         ).resolves.toEqual({ success: true });
-        const followerPath = "/api/follower-requests/" + org.follower;
+        const followerPath = `/api/follower-requests/${org.follower}`;
 
         const followerParams = {
           params: Promise.resolve({ requestId: org.follower }),
@@ -646,13 +645,13 @@ describe.skipIf(!configured)(
         expect(wrong.error?.code).toBe("PGRST116");
         await json(
           await tasks.GET(
-            request("GET", "/api/missionary/tasks?donorId=" + org.donor),
+            request("GET", `/api/missionary/tasks?donorId=${org.donor}`),
           ),
           403,
         );
         await json(
           await task.PATCH(
-            request("PATCH", "/api/missionary/tasks/" + org.task, {
+            request("PATCH", `/api/missionary/tasks/${org.task}`, {
               title: "wrong",
             }),
             params,

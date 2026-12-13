@@ -89,7 +89,7 @@ export async function registrationExpiry(
 
     const record = domainRecord.parse(
       await readJson(
-        new URL("domain/" + domain, base.replace(/\/?$/, "/")).href,
+        new URL(`domain/${domain}`, base.replace(/\/?$/, "/")).href,
         read,
         signal,
       ),

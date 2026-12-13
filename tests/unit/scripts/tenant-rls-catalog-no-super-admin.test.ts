@@ -535,7 +535,7 @@ describe("reviewed staff session claim reader", () => {
   const claim =
     "NULLIF(pg_catalog.current_setting('request.jwt.claims', true), '')::jsonb ->> 'session_id'";
 
-  const source = "SELECT " + claim;
+  const source = `SELECT ${claim}`;
 
   const caller = {
     function: "authz.request_assignment()",
@@ -583,7 +583,7 @@ describe("reviewed staff session claim reader", () => {
     };
 
     expect(evaluate([reader, root])).toContain(
-      "SESSION_CLAIM_CALLER_UNREVIEWED " + root.function,
+      `SESSION_CLAIM_CALLER_UNREVIEWED ${root.function}`,
     );
   });
 
@@ -594,7 +594,7 @@ describe("reviewed staff session claim reader", () => {
     };
 
     expect(evaluate([reader], { entries: [changed] })).toContain(
-      "SESSION_CLAIM_CALLER_CHANGED " + caller.function,
+      `SESSION_CLAIM_CALLER_CHANGED ${caller.function}`,
     );
 
     const stale = {
@@ -612,7 +612,7 @@ describe("reviewed staff session claim reader", () => {
       evaluate([reader], {
         entries: [{ ...entry, callers: [...entry.callers, ...entry.callers] }],
       }),
-    ).toContain("SESSION_CLAIM_REVIEW_MALFORMED " + signature);
+    ).toContain(`SESSION_CLAIM_REVIEW_MALFORMED ${signature}`);
   });
 
   it.each([
@@ -621,28 +621,28 @@ describe("reviewed staff session claim reader", () => {
     { execute_grants: ["authenticated", "postgres", "tenant_guard"] },
   ])("pins the reader's owner, security mode and grants", (change) => {
     expect(evaluate([{ ...reader, ...change }])).toContain(
-      "SESSION_CLAIM_READER_CHANGED " + signature,
+      `SESSION_CLAIM_READER_CHANGED ${signature}`,
     );
   });
 
   it("admits only the reviewed body", () => {
     expect(evaluate([reader])).toEqual([]);
-    expect(evaluate([{ ...reader, body: source + " " }])).toContain(
-      "SESSION_CLAIM_READER_CHANGED " + signature,
+    expect(evaluate([{ ...reader, body: `${source} ` }])).toContain(
+      `SESSION_CLAIM_READER_CHANGED ${signature}`,
     );
   });
 
   it.each(["app_metadata", "role", "tenant_id", "assignment_id", "sub"])(
     "still judges a second claims read of %s",
     (key) => {
-      const body =
-        source +
-        ", jsonb_extract_path_text(current_setting('request.jwt.claims')::jsonb, '" +
-        key +
-        "')";
+      const body = `${
+        source
+      }, jsonb_extract_path_text(current_setting('request.jwt.claims')::jsonb, '${
+        key
+      }')`;
 
       expect(evaluate([{ ...reader, body }])).toContain(
-        "TENANT_HELPER_READS_CLAIM " + signature,
+        `TENANT_HELPER_READS_CLAIM ${signature}`,
       );
     },
   );
@@ -653,13 +653,13 @@ describe("reviewed staff session claim reader", () => {
       "private.staff_request_session_id(uuid)",
     ]) {
       expect(evaluate([reader, { ...reader, function: fn }])).toEqual([
-        "TENANT_HELPER_READS_CLAIM " + fn,
+        `TENANT_HELPER_READS_CLAIM ${fn}`,
       ]);
     }
   });
 
   it("requires the listed reader to remain reachable", () => {
-    expect(evaluate([])).toContain("SESSION_CLAIM_READER_STALE " + signature);
+    expect(evaluate([])).toContain(`SESSION_CLAIM_READER_STALE ${signature}`);
   });
 
   it("rejects a malformed review or a second exception", () => {

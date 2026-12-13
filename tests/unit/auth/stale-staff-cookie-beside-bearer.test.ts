@@ -39,7 +39,7 @@ const claims = Buffer.from(JSON.stringify({ role: "authenticated" })).toString(
   "base64url",
 );
 
-const authorization = "Bearer fixture." + claims + ".signature";
+const authorization = `Bearer fixture.${claims}.signature`;
 
 const bearers = [
   [

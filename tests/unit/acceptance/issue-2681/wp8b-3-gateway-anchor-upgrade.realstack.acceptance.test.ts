@@ -31,7 +31,7 @@ it.runIf(ADMIN_URL)(
   "the documented pre-cutover rollback restores the prior worker grants, policies and objects",
   async () => {
     const header = readFileSync(
-      "supabase/migrations/" + migration,
+      `supabase/migrations/${migration}`,
       "utf-8",
     ).split(/^BEGIN;$/m)[0];
 

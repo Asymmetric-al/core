@@ -72,7 +72,7 @@ describe("owned local SDK target", () => {
     const verified = await verifyLocalFixtureTarget(target, { inspect });
     expect(inspect).toHaveBeenCalledWith(projectId);
     expect(verified.containerId).toBe(kong.id);
-    expect(verified.url.href).toBe(target.API_URL + "/");
+    expect(verified.url.href).toBe(`${target.API_URL}/`);
   });
 
   it.each([

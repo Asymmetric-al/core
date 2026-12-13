@@ -2229,7 +2229,7 @@ describe("legacy charge refund evidence", () => {
     const { apply, donation, stripe } = setup();
     let n = 0;
     stripe.refunds.list.mockImplementation(async () =>
-      page([refund("re_page_" + ++n, 1)], true),
+      page([refund(`re_page_${++n}`, 1)], true),
     );
     await apply();
     expect(stripe.refunds.list).toHaveBeenCalledTimes(10);

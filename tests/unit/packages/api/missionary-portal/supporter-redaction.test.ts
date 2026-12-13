@@ -535,7 +535,7 @@ const get = () =>
 
 const approve = () =>
   follower.PATCH(
-    new NextRequest("https://app.test/api/follower-requests/" + requestId, {
+    new NextRequest(`https://app.test/api/follower-requests/${requestId}`, {
       method: "PATCH",
       headers: {
         authorization: "Bearer test-token",

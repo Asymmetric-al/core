@@ -472,7 +472,7 @@ describe("Stripe Connect helper (W8-R2, R38: Accounts v2)", () => {
       vi.stubEnv("NEXT_PUBLIC_APP_URL", origin);
       vi.stubEnv("VERCEL", undefined);
       expect(buildConnectOnboardingUrls(origin).refreshUrl).toBe(
-        origin + "/settings/payments?onboarding=refresh",
+        `${origin}/settings/payments?onboarding=refresh`,
       );
     }
   });
@@ -521,7 +521,7 @@ describe("Stripe Connect helper (W8-R2, R38: Accounts v2)", () => {
       ORIGIN,
     );
     expect(() => resolveAdminConfiguredOrigin({})).toThrow(/not configured/);
-    expect(buildConnectOnboardingUrls(ORIGIN + "/")).toEqual(
+    expect(buildConnectOnboardingUrls(`${ORIGIN}/`)).toEqual(
       buildConnectOnboardingUrls(ORIGIN),
     );
     expect(buildConnectOnboardingUrls(ORIGIN)).toEqual({
@@ -745,7 +745,7 @@ describe("Mission Control onboarding route (R31, finding 8)", () => {
         method === "POST"
           ? await post(handlers)
           : await handlers.GET(
-              new NextRequest(ORIGIN + "/api/admin/payment-accounts"),
+              new NextRequest(`${ORIGIN}/api/admin/payment-accounts`),
             );
 
       expect(response.status).toBe(401);

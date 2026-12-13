@@ -97,8 +97,8 @@ describe("apps/donor next.config images", () => {
         "/_next/static/media/",
         "/_next/static/immutable/media/",
       ]) {
-        expect(hasLocalMatch(patterns, dir + "logo.0a1b2c.png")).toBe(true);
-        expect(hasLocalMatch(patterns, dir + "logo.0a1b2c.png?extra=1")).toBe(
+        expect(hasLocalMatch(patterns, `${dir}logo.0a1b2c.png`)).toBe(true);
+        expect(hasLocalMatch(patterns, `${dir}logo.0a1b2c.png?extra=1`)).toBe(
           false,
         );
       }

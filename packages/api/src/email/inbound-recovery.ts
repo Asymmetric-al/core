@@ -170,7 +170,7 @@ export async function resumeDeferredInboundRecovery(
     .limit(limit);
 
   if (error) {
-    throw new Error("inbound_recovery_resume_failed: " + error.message);
+    throw new Error(`inbound_recovery_resume_failed: ${error.message}`);
   }
 
   const failures: DeferredRecoveryFailure[] = [];

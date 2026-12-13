@@ -188,8 +188,8 @@ describe("ReUI skill refresh staging", () => {
     await writeFile(f.bundlePath, JSON.stringify(payload));
 
     const result = run(f.root, [
-      "--bundle=" + f.bundlePath,
-      "--output=" + f.output,
+      `--bundle=${f.bundlePath}`,
+      `--output=${f.output}`,
     ]);
 
     expect(result.status).toBe(0);
@@ -206,23 +206,19 @@ describe("ReUI skill refresh staging", () => {
     const payload = bundle();
 
     const metadata =
-      "interface:\n" +
-      "  display_name: " +
-      JSON.stringify("ReUI واجهة") +
-      "\n" +
-      "  short_description: " +
-      JSON.stringify("ภาษาไทย 中文 e\u0301 فارسی می\u200cروم") +
-      "\n" +
-      "  default_prompt: " +
-      JSON.stringify("हिन्दी क्\u200dष 👩\u200d💻 🚀") +
-      "\n";
+      `interface:\n` +
+      `  display_name: ${JSON.stringify("ReUI واجهة")}\n` +
+      `  short_description: ${JSON.stringify(
+        "ภาษาไทย 中文 e\u0301 فارسی می\u200cروم",
+      )}\n` +
+      `  default_prompt: ${JSON.stringify("हिन्दी क्\u200dष 👩\u200d💻 🚀")}\n`;
 
     payload.files.push({ path: "agents/openai.yaml", content: metadata });
     await writeFile(f.bundlePath, JSON.stringify(payload));
 
     const result = run(f.root, [
-      "--bundle=" + f.bundlePath,
-      "--output=" + f.output,
+      `--bundle=${f.bundlePath}`,
+      `--output=${f.output}`,
     ]);
 
     expect(result.status, result.output).toBe(0);
@@ -254,25 +250,24 @@ describe("ReUI skill refresh staging", () => {
         const payload = bundle();
 
         const token = escaped
-          ? JSON.stringify("Unsafe" + unsafe + "value").replaceAll(
+          ? JSON.stringify(`Unsafe${unsafe}value`).replaceAll(
               /[\u007f-\uffff]/g,
               (character) =>
-                "\\u" + character.charCodeAt(0).toString(16).padStart(4, "0"),
+                `\\u${character.charCodeAt(0).toString(16).padStart(4, "0")}`,
             )
-          : '"Unsafe' + unsafe + 'value"';
+          : `"Unsafe${unsafe}value"`;
 
         payload.files.push({
           path: "agents/openai.yaml",
-          content:
-            'interface:\n  display_name: "ReUI"\n  short_description: "Guidance"\n  default_prompt: ' +
-            token +
-            "\n",
+          content: `interface:\n  display_name: "ReUI"\n  short_description: "Guidance"\n  default_prompt: ${
+            token
+          }\n`,
         });
         await writeFile(f.bundlePath, JSON.stringify(payload));
 
         const result = run(f.root, [
-          "--bundle=" + f.bundlePath,
-          "--output=" + f.output,
+          `--bundle=${f.bundlePath}`,
+          `--output=${f.output}`,
         ]);
 
         expect(result.status, result.output).not.toBe(0);
@@ -311,8 +306,8 @@ describe("ReUI skill refresh staging", () => {
       await writeFile(f.bundlePath, JSON.stringify(payload));
 
       const result = run(f.root, [
-        "--bundle=" + f.bundlePath,
-        "--output=" + f.output,
+        `--bundle=${f.bundlePath}`,
+        `--output=${f.output}`,
       ]);
 
       expect(result.status).not.toBe(0);

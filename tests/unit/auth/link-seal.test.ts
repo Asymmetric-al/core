@@ -51,7 +51,7 @@ describe("AL-2671 N4 2a: a protected link's secrets, digest and sealed credentia
     expect(selector).not.toBe(verifier);
     expect(isLinkSecret(`${selector}=`)).toBe(false);
     expect(isLinkSecret(selector.slice(1))).toBe(false);
-    expect(isLinkSecret("a".repeat(42) + "+")).toBe(false);
+    expect(isLinkSecret(`${"a".repeat(42)}+`)).toBe(false);
   });
 
   it("stores only a versioned 32-byte digest of the verifier, bound to its selector", () => {

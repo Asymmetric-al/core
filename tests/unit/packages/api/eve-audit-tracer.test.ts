@@ -179,8 +179,7 @@ describe("Eve audit tracer", () => {
   it("AL-2681 carry 9: an invalid UUID-shaped token does not split a preceding phone number while valid UUIDs stay exempt", () => {
     const validUuid = "42b80fab-1a22-4096-9962-f76546e2dce9";
 
-    const splitInput =
-      "+49 30123456-abcd-0abc-0abc-abcdefabcdef and " + validUuid;
+    const splitInput = `+49 30123456-abcd-0abc-0abc-abcdefabcdef and ${validUuid}`;
 
     const redacted = String(redactEveAuditValue(splitInput));
 

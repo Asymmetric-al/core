@@ -413,7 +413,7 @@ describe.skipIf(!ADMIN_URL)(
     it("replays a corrected gift with the retired receipt boundary without claiming legacy snapshots or sending mail", async () => {
       for (const status of ["sent", "bounced"] as const) {
         const s = await side("TerminalReplay");
-        const key = "replay-" + s.gift;
+        const key = `replay-${s.gift}`;
 
         const { rows } = await db.query(
           "SELECT adjustment_id FROM public.apply_contribution_adjustment_locked($1,$2,'amount_correction',$3::jsonb,'Corrected amount',NULL,'contribution_hub','rev',p_idempotency_key=>$4,p_confirmed_receipt_delivery=>'{\"choice\":\"email\"}'::jsonb)",
@@ -522,7 +522,7 @@ describe.skipIf(!ADMIN_URL)(
       await db.query("SELECT public.mail_delivery_apply_event($1::jsonb)", [
         JSON.stringify({
           type: "email.bounced",
-          event_id: "bounce-" + log.id,
+          event_id: `bounce-${log.id}`,
           message_id: log.resend_message_id,
         }),
       ]);
@@ -697,9 +697,9 @@ describe.skipIf(!ADMIN_URL)(
               expect(
                 (
                   await db.query(
-                    "UPDATE public.donations SET " +
-                      set +
-                      " WHERE tenant_id=$1 AND id=$2 RETURNING id",
+                    `UPDATE public.donations SET ${
+                      set
+                    } WHERE tenant_id=$1 AND id=$2 RETURNING id`,
                     [s.tenant, s.donation],
                   )
                 ).rowCount,
@@ -874,7 +874,7 @@ describe.skipIf(!ADMIN_URL)(
     it("only reuses the old millisecond cutoff when it reconstructs the stored request digest", async () => {
       const gift = await side("OldClock");
       const second = new Date(Date.now() - 180_000).toISOString().split(".")[0];
-      const stamp = (tail: string) => second + "." + tail + "Z";
+      const stamp = (tail: string) => `${second}.${tail}Z`;
       const id = await correct(gift, 1700);
       expect(
         (
@@ -938,7 +938,7 @@ describe.skipIf(!ADMIN_URL)(
     it("replays the amount at the stored cutoff between two corrections in the same millisecond", async () => {
       const s = await side("MicrosecondCutoff");
       const second = new Date(Date.now() - 180_000).toISOString().split(".")[0];
-      const stamp = (fraction: string) => second + "." + fraction + "Z";
+      const stamp = (fraction: string) => `${second}.${fraction}Z`;
 
       const correctAt = async (cents: number, time: string) => {
         const id = await correct(s, cents);
@@ -1015,9 +1015,9 @@ describe.skipIf(!ADMIN_URL)(
         expect(
           (
             await db.query(
-              "UPDATE public.donations SET " +
-                assignment +
-                " WHERE tenant_id=$1 AND id=$2 RETURNING id",
+              `UPDATE public.donations SET ${
+                assignment
+              } WHERE tenant_id=$1 AND id=$2 RETURNING id`,
               [s.tenant, s.donation],
             )
           ).rows,
@@ -1250,7 +1250,7 @@ describe.skipIf(!ADMIN_URL)(
             expect(winner.answer.status).toBe("sent");
             currentId = winner.answer.sendLogId;
 
-            return { ...accepted(), messageId: "late-" + gift.gift };
+            return { ...accepted(), messageId: `late-${gift.gift}` };
           },
         ]);
 
@@ -1279,7 +1279,7 @@ describe.skipIf(!ADMIN_URL)(
               [gift.tenant, older.sendLogId],
             )
           ).rows,
-        ).toEqual([{ resend_message_id: "late-" + gift.gift }]);
+        ).toEqual([{ resend_message_id: `late-${gift.gift}` }]);
         expect(currentId).toEqual(expect.any(String));
         expect((await giftReceipt(db, gift.gift)).receipt_send_log_id).toBe(
           currentId,

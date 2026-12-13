@@ -83,7 +83,7 @@ function memoryBucket(url: string) {
         bytes: Uint8Array,
         options: { metadata?: Record<string, string> } = {},
       ) => {
-        const path = bucket + "/" + key;
+        const path = `${bucket}/${key}`;
 
         if (objects.has(path)) {
           return { data: null, error: { statusCode: "409" } };
@@ -107,14 +107,14 @@ function memoryBucket(url: string) {
         return { data: { path: key }, error: null };
       },
       info: async (key: string) => {
-        const path = bucket + "/" + key;
+        const path = `${bucket}/${key}`;
 
         return objects.has(path)
           ? { data: { metadata: metadata.get(path) }, error: null }
           : { data: null, error: { statusCode: "404" } };
       },
       download: (key: string) => {
-        const bytes = objects.get(bucket + "/" + key);
+        const bytes = objects.get(`${bucket}/${key}`);
         const data = bytes ? new Blob([bytes]) : null;
 
         const answer = data
@@ -136,7 +136,7 @@ function memoryBucket(url: string) {
 
 const renderer: ReceiptRenderer = {
   render: async ({ html }) =>
-    new TextEncoder().encode("%PDF-1.7\n" + html + "\n%%EOF"),
+    new TextEncoder().encode(`%PDF-1.7\n${html}\n%%EOF`),
 };
 
 describe.skipIf(!ADMIN_URL)(

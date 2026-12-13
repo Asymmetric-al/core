@@ -92,7 +92,7 @@ export async function assertSecurityAuditSource(skillRoot, cloneRoot) {
 
     if (!entry.isFile() || entry.isSymbolicLink()) {
       throw new Error(
-        "Security audit source must contain only regular files: " + name,
+        `Security audit source must contain only regular files: ${name}`,
       );
     }
   }
@@ -114,7 +114,7 @@ export async function assertSecurityAuditSource(skillRoot, cloneRoot) {
   ]) {
     if (!skill.includes(required)) {
       throw new Error(
-        "Incompatible security-audit operating or safety contract: " + required,
+        `Incompatible security-audit operating or safety contract: ${required}`,
       );
     }
   }

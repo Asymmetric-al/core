@@ -301,9 +301,9 @@ INSERT INTO authz.platform_operators (user_id, added_by, reason) VALUES ('${a.id
           "--reason",
           "Leaving",
         ],
-        "SELECT pg_catalog.count(*) FROM public.audit_logs WHERE action = 'platform_operator_removed' AND resource_id = '" +
-          a.id +
-          "' AND details ->> 'reason' = 'Leaving';",
+        `SELECT pg_catalog.count(*) FROM public.audit_logs WHERE action = 'platform_operator_removed' AND resource_id = '${
+          a.id
+        }' AND details ->> 'reason' = 'Leaving';`,
       );
 
       expect(out.status, out.stderr).toBe(0);

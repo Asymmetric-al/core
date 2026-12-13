@@ -134,7 +134,7 @@ describe("apps/donor/proxy (auth middleware)", () => {
         rpc.mock.calls.filter(([name]) => name === "caller_has_donor_history"),
       ).toHaveLength(operator === false ? 1 : 0);
       expect(response.headers.get("location")).toBe(
-        "https://give.asymmetric.al" + expected,
+        `https://give.asymmetric.al${expected}`,
       );
     }
   });

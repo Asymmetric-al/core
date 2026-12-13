@@ -366,7 +366,7 @@ it("rejects syntactically malformed source, role and destination TOML before any
     if (location === "source") {
       writeFileSync(
         file,
-        readFileSync(file, "utf-8") + 'model = "unterminated',
+        `${readFileSync(file, "utf-8")}model = "unterminated`,
       );
     } else {
       writeFileSync(file, 'model = "unterminated');

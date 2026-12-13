@@ -21,9 +21,9 @@ import {
 
 const roots: string[] = [];
 
-const body =
-  "The system MUST preserve exact tenant authority. " +
-  "It MUST NOT infer consent or bypass the owner gate. ".repeat(12);
+const body = `The system MUST preserve exact tenant authority. ${"It MUST NOT infer consent or bypass the owner gate. ".repeat(
+  12,
+)}`;
 
 const scenario =
   "#### Scenario: Tenant denial\n\n- **WHEN** another tenant attempts access\n- **THEN** access is denied";

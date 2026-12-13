@@ -45,7 +45,7 @@ vi.mock(
 );
 
 function crmRequest(record: string) {
-  return new NextRequest("https://app.test/api/admin/crm/records/" + record, {
+  return new NextRequest(`https://app.test/api/admin/crm/records/${record}`, {
     headers: { authorization: "Bearer staff-fixture" },
   });
 }

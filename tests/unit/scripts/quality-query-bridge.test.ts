@@ -61,13 +61,13 @@ describe.each(["fail", "clean"])("%s Query controls", (tree) => {
     "exercises the five JS plugin rules through the launcher",
     { timeout },
     () => {
-      const scope = "oxlint-" + tree;
+      const scope = `oxlint-${tree}`;
       mkdirSync(join(directory, scope));
 
       for (const rule of oxlintRules) {
         copyFileSync(
-          join(fixtures, tree, rule + ".ts.txt"),
-          join(directory, scope, rule + ".ts"),
+          join(fixtures, tree, `${rule}.ts.txt`),
+          join(directory, scope, `${rule}.ts`),
         );
       }
 
@@ -134,7 +134,7 @@ describe.each(["fail", "clean"])("%s Query controls", (tree) => {
 
       for (const { file } of bridgeCases) {
         copyFileSync(
-          join(fixtures, tree, file + ".txt"),
+          join(fixtures, tree, `${file}.txt`),
           join(workspace, file),
         );
       }
@@ -165,7 +165,7 @@ describe.each(["fail", "clean"])("%s Query controls", (tree) => {
             tree === "fail"
               ? [
                   expect.objectContaining({
-                    ruleId: "@tanstack/query/" + rule,
+                    ruleId: `@tanstack/query/${rule}`,
                     severity: 2,
                   }),
                 ]

@@ -571,7 +571,7 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
       const lines = [first, { line_number: 2, amount_cents: 0 }];
       expect(
         (
-          await db.query(insert + " returning lines_snapshot", [
+          await db.query(`${insert} returning lines_snapshot`, [
             original.id,
             "void",
             0,
@@ -1023,7 +1023,7 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
       inTx(db, async () => {
         const r = await write("amount_correction", { amountCents: 800 });
         expect(r.ok, r.message).toBe(true);
-        await db.query("set local session_replication_role=" + mode);
+        await db.query(`set local session_replication_role=${mode}`);
 
         for (const sql of [
           "update public.posted_gift_successors set reason='Changed' where id=$1",

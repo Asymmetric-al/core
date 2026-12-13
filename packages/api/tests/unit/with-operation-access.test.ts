@@ -162,7 +162,7 @@ describe("authenticated mutation admission", () => {
 
       const submit = (headers: Record<string, string>, body?: string) =>
         withOperation(ok)(
-          new NextRequest(origin + "/api/example", {
+          new NextRequest(`${origin}/api/example`, {
             method: "PATCH",
             headers: { authorization: "Bearer example", ...headers },
             body,

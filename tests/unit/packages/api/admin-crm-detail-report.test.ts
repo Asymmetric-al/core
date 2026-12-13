@@ -200,7 +200,7 @@ function createSupabaseFixture(tables: Record<string, Row[]>) {
           });
         }
 
-        throw new Error("Unexpected RPC " + name);
+        throw new Error(`Unexpected RPC ${name}`);
       },
     ),
     from: vi.fn(

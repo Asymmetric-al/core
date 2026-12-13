@@ -322,11 +322,11 @@ export function LinkedReceiptResendForm({
             }}
           >
             <div className="grid gap-2">
-              <Label htmlFor={prefix + "-identifier"}>
+              <Label htmlFor={`${prefix}-identifier`}>
                 Provider message ID or submission key
               </Label>
               <Input
-                id={prefix + "-identifier"}
+                id={`${prefix}-identifier`}
                 value={identifier}
                 required
                 maxLength={256}
@@ -356,9 +356,9 @@ export function LinkedReceiptResendForm({
               </RadioGroup>
             </fieldset>
             <div className="grid gap-2">
-              <Label htmlFor={prefix + "-ref"}>Evidence reference</Label>
+              <Label htmlFor={`${prefix}-ref`}>Evidence reference</Label>
               <Input
-                id={prefix + "-ref"}
+                id={`${prefix}-ref`}
                 value={reference}
                 required
                 maxLength={160}

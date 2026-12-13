@@ -27,7 +27,7 @@ it.each([...MIGRATION_JOBS, "test-unit"])(
     };
 
     delete env.TENANT_GUARD_IT_ADMIN_DATABASE_URL;
-    const reportFile = join(reports, job + ".json");
+    const reportFile = join(reports, `${job}.json`);
 
     const result = spawnSync(
       process.execPath,

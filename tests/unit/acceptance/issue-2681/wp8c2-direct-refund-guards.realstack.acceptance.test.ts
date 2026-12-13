@@ -311,7 +311,7 @@ describe.skipIf(!ADMIN_URL)(
         expect((await setPolicy(f.admin, "no_approval_required")).ok).toBe(
           true,
         );
-        const dispute = "du_" + randomUUID().replaceAll("-", "");
+        const dispute = `du_${randomUUID().replaceAll("-", "")}`;
         await disputeEvent(f, dispute, "needs_response");
         await expect(openDisputes(f)).resolves.toBe(1);
 

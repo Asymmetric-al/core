@@ -90,9 +90,9 @@ export function SupportControlLayouts({ surface }: { surface: string }) {
               key={view.id}
               view={view}
               isActive={false}
-              onSelect={() => setResult("Selected " + view.id)}
-              onRename={() => setResult("Renamed " + view.id)}
-              onDelete={() => setResult("Deleted " + view.id)}
+              onSelect={() => setResult(`Selected ${view.id}`)}
+              onRename={() => setResult(`Renamed ${view.id}`)}
+              onDelete={() => setResult(`Deleted ${view.id}`)}
             />
           ))}
         </section>

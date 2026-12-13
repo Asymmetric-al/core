@@ -63,11 +63,11 @@ export function resolveRootCompilerCommand(root, platform = process.platform) {
     return realpathSync(bin);
   }
 
-  if (!existsSync(bin + ".exe") || !existsSync(bin + ".bunx")) {
+  if (!existsSync(`${bin}.exe`) || !existsSync(`${bin}.bunx`)) {
     return null;
   }
 
-  const shim = readFileSync(bin + ".bunx");
+  const shim = readFileSync(`${bin}.bunx`);
 
   if (shim.length < 16 || shim.length % 2) {
     return null;

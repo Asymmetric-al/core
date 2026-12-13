@@ -398,7 +398,7 @@ async function ownsInboundHandoff(
       .select("id");
 
     if (claimed.error) {
-      throw new Error("inbound_dispatch_link_failed: " + claimed.error.message);
+      throw new Error(`inbound_dispatch_link_failed: ${claimed.error.message}`);
     }
 
     if ((claimed.data ?? []).length > 0) {
@@ -414,7 +414,7 @@ async function ownsInboundHandoff(
     .maybeSingle();
 
   if (current.error) {
-    throw new Error("inbound_dispatch_link_failed: " + current.error.message);
+    throw new Error(`inbound_dispatch_link_failed: ${current.error.message}`);
   }
 
   return (
@@ -445,7 +445,7 @@ async function retireSupersededInbound(
 
   if (retired.error) {
     throw new Error(
-      "workflow_dispatch_request_update_failed: " + retired.error.message,
+      `workflow_dispatch_request_update_failed: ${retired.error.message}`,
     );
   }
 
@@ -474,8 +474,9 @@ async function dispatchClaimedRequest(
 
     if (error || !data) {
       throw new Error(
-        "workflow_dispatch_request_lookup_failed: " +
-          (error?.message ?? "missing row"),
+        `workflow_dispatch_request_lookup_failed: ${
+          error?.message ?? "missing row"
+        }`,
       );
     }
 
@@ -527,7 +528,7 @@ async function dispatchClaimedRequest(
 
       if (started.error) {
         throw new Error(
-          "inbound_dispatch_attempt_failed: " + started.error.message,
+          `inbound_dispatch_attempt_failed: ${started.error.message}`,
         );
       }
 

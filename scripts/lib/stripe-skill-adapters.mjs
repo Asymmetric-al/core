@@ -68,7 +68,7 @@ export async function restoreStripeCoreGuidance(repoRoot) {
   }
 
   for (const { name, overlay } of data.overlays) {
-    const item = await target(name + "/SKILL.md");
+    const item = await target(`${name}/SKILL.md`);
 
     if (!item) {
       continue;
@@ -76,7 +76,7 @@ export async function restoreStripeCoreGuidance(repoRoot) {
 
     const header = /^---\n[\s\S]*?\n---\n/u.exec(item.content);
 
-    if (!header?.[0].includes("\nname: " + name + "\n")) {
+    if (!header?.[0].includes(`\nname: ${name}\n`)) {
       throw new Error("Unexpected Stripe skill identity");
     }
 
@@ -97,12 +97,9 @@ export async function restoreStripeCoreGuidance(repoRoot) {
         overlay +
         item.content.slice(item.content.indexOf(END) + END.length);
     } else {
-      item.content =
-        header[0] +
-        "\n" +
-        overlay +
-        "\n\n" +
-        item.content.slice(header[0].length).trimStart();
+      item.content = `${header[0]}\n${overlay}\n\n${item.content
+        .slice(header[0].length)
+        .trimStart()}`;
     }
   }
 
@@ -115,14 +112,14 @@ export async function restoreStripeCoreGuidance(repoRoot) {
 
     if (item.content.includes(rule.core)) {
       if (item.content.replaceAll(rule.core, "").includes(rule.upstream)) {
-        throw new Error("Mixed Stripe upstream/Core guidance: " + rule.path);
+        throw new Error(`Mixed Stripe upstream/Core guidance: ${rule.path}`);
       }
 
       continue;
     }
 
     if (item.content.split(rule.upstream).length - 1 !== 1) {
-      throw new Error("Core Stripe adapter no longer matches " + rule.path);
+      throw new Error(`Core Stripe adapter no longer matches ${rule.path}`);
     }
 
     item.content = item.content.replace(rule.upstream, rule.core);

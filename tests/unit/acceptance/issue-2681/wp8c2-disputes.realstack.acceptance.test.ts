@@ -60,7 +60,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
     await role(c, null);
 
     if (!r.ok) {
-      throw Error(r.code + " " + r.message);
+      throw Error(`${r.code} ${r.message}`);
     }
 
     return r.rows[0]?.r as Record<string, unknown>;
@@ -89,7 +89,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
       );
     }
 
-    const email = randomUUID() + "@example.test";
+    const email = `${randomUUID()}@example.test`;
     const donor = await existingDonor(db, A, { name: "Dispute Donor", email });
     const fee = await feeFund(db, A);
     const missionary = anonymousWorker ? await worker(db, A, "standard") : null;
@@ -127,7 +127,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
     };
   }
 
-  const disputeId = () => "dp_" + randomUUID().replaceAll("-", "");
+  const disputeId = () => `dp_${randomUUID().replaceAll("-", "")}`;
 
   async function defer(
     side: Side,
@@ -269,7 +269,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
           f.A.binding,
         ]),
       ).resolves.toMatchObject({ outcome: "expired" });
-      const refund = "re_" + randomUUID().replaceAll("-", "");
+      const refund = `re_${randomUUID().replaceAll("-", "")}`;
 
       const r = await defer(
         f.A,
@@ -452,7 +452,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
           await defer(
             f.A,
             f.pi,
-            "re_" + randomUUID().replaceAll("-", ""),
+            `re_${randomUUID().replaceAll("-", "")}`,
             "succeeded",
             4000,
             "refund.updated",
@@ -506,7 +506,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
 
   it("reserves a du_ dispute, refuses an excess refund, and withholds the receipt after loss", async () => {
     const f = await committed(() => gift());
-    const id = "du_" + randomUUID().replaceAll("-", "");
+    const id = `du_${randomUUID().replaceAll("-", "")}`;
     await committed(async () => {
       const change = async (status: string) =>
         drain(db, (await defer(f.A, f.pi, id, status, 6500)).id);
@@ -521,7 +521,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
       const refund = await defer(
         f.A,
         f.pi,
-        "re_" + randomUUID().replaceAll("-", ""),
+        `re_${randomUUID().replaceAll("-", "")}`,
         "succeeded",
         3501,
         "refund.updated",
@@ -634,7 +634,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
     ({ evidence, excess, outcome }) =>
       inTx(db, async () => {
         const f = await gift(false, false);
-        const reference = "re_" + randomUUID().replaceAll("-", "");
+        const reference = `re_${randomUUID().replaceAll("-", "")}`;
         const key = randomUUID();
         await command(
           db,
@@ -731,7 +731,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
     inTx(db, async () => {
       const f = await gift(false, false),
         key = randomUUID(),
-        reference = "re_" + randomUUID().replaceAll("-", "");
+        reference = `re_${randomUUID().replaceAll("-", "")}`;
 
       await command(
         db,
@@ -1430,7 +1430,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
           defer(
             f.A,
             f.pi,
-            "re_" + randomUUID().replaceAll("-", ""),
+            `re_${randomUUID().replaceAll("-", "")}`,
             "succeeded",
             1000,
             "refund.updated",

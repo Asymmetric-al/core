@@ -597,7 +597,7 @@ describe.skipIf(!ADMIN_URL)(
           const file = path.join(root, H.MANIFEST);
           const manifest = JSON.parse(readFileSync(file, "utf-8"));
           editManifest(manifest);
-          writeFileSync(file, JSON.stringify(manifest, null, 2) + "\n");
+          writeFileSync(file, `${JSON.stringify(manifest, null, 2)}\n`);
         }
 
         return spawnSync(process.execPath, [path.join(root, H.GATE)], {

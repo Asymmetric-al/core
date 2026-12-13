@@ -534,7 +534,7 @@ cpSync(packSource, posix.join(release, "pack"), { recursive: true });
 
 writeFileSync(
   posix.join(release, "SOURCE.json"),
-  JSON.stringify(
+  `${JSON.stringify(
     {
       sourceCommit: identity.sourceCommit,
       stageDigest: identity.stageDigest,
@@ -543,7 +543,7 @@ writeFileSync(
     },
     null,
     2,
-  ) + "\n",
+  )}\n`,
 );
 
 if (treeDigest(posix.join(release, "pack")) !== policyRevision) {
@@ -684,7 +684,7 @@ for (const [relative, content] of Object.entries(roleFiles)) {
 
 writeControl(
   "core-factory.json",
-  JSON.stringify(factoryConfig, null, 2) + "\n",
+  `${JSON.stringify(factoryConfig, null, 2)}\n`,
 );
 
 // --- ARCHON_HOME from verified pieces ------------------------------------------
@@ -789,7 +789,7 @@ own(secretFile, ADMIN, ADMIN_GID, 0o600);
 
 writeControl(
   "sources.json",
-  JSON.stringify(
+  `${JSON.stringify(
     {
       version: 1,
       sources: webhookSources({
@@ -802,7 +802,7 @@ writeControl(
     },
     null,
     2,
-  ) + "\n",
+  )}\n`,
 );
 
 // --- Initial state: intake paused until an operator authorizes scope ----------
@@ -876,55 +876,54 @@ function hostVersions() {
   };
 }
 
-const releaseRecord =
-  JSON.stringify(
-    {
-      policyRevision,
-      sourceCommit: identity.sourceCommit,
-      stageDigest: identity.stageDigest,
-      release,
-      installedAt: new Date().toISOString(),
-      archon: {
-        path: ARCHON,
-        sha256: PIN.archon,
-        version: ARCHON_VERSION,
-        commit: ARCHON_COMMIT,
-        server: enginePieces[0].verified,
-        webDist: enginePieces[1].verified,
-      },
-      plugins: Object.fromEntries(
-        PLUGINS.map((plugin) => [
-          plugin.name,
-          {
-            id: plugin.id,
-            path: pluginPaths(HOME, plugin).binary,
-            sha256: plugin.sha256,
-          },
-        ]),
-      ),
-      webhooksPlugin: PIN.webhooks,
-      claudeBinary: CLAUDE,
-      claudeBinarySha256: PIN.claude,
-      claudeLauncher: { path: claudeLauncher, sha256: fileSha(claudeLauncher) },
-      nativeIdentity,
-      settingsDigest: roleSettingsDigest,
-      settingsFiles: ROLE_SETTING_FILES,
-      settingsInputs: {
-        managedPolicy: { dir: MANAGED_POLICY_DIR, files: managedNames },
-        archonHomeConfig: posix.join(HOME, "config.yaml"),
-      },
-      node: {
-        path: NODE,
-        version: nodeVersion,
-        sha256: nodeSha,
-        verifiedBy: nodeIdentity.source,
-      },
-      checkImage: imageId,
-      host: hostVersions(),
+const releaseRecord = `${JSON.stringify(
+  {
+    policyRevision,
+    sourceCommit: identity.sourceCommit,
+    stageDigest: identity.stageDigest,
+    release,
+    installedAt: new Date().toISOString(),
+    archon: {
+      path: ARCHON,
+      sha256: PIN.archon,
+      version: ARCHON_VERSION,
+      commit: ARCHON_COMMIT,
+      server: enginePieces[0].verified,
+      webDist: enginePieces[1].verified,
     },
-    null,
-    2,
-  ) + "\n";
+    plugins: Object.fromEntries(
+      PLUGINS.map((plugin) => [
+        plugin.name,
+        {
+          id: plugin.id,
+          path: pluginPaths(HOME, plugin).binary,
+          sha256: plugin.sha256,
+        },
+      ]),
+    ),
+    webhooksPlugin: PIN.webhooks,
+    claudeBinary: CLAUDE,
+    claudeBinarySha256: PIN.claude,
+    claudeLauncher: { path: claudeLauncher, sha256: fileSha(claudeLauncher) },
+    nativeIdentity,
+    settingsDigest: roleSettingsDigest,
+    settingsFiles: ROLE_SETTING_FILES,
+    settingsInputs: {
+      managedPolicy: { dir: MANAGED_POLICY_DIR, files: managedNames },
+      archonHomeConfig: posix.join(HOME, "config.yaml"),
+    },
+    node: {
+      path: NODE,
+      version: nodeVersion,
+      sha256: nodeSha,
+      verifiedBy: nodeIdentity.source,
+    },
+    checkImage: imageId,
+    host: hostVersions(),
+  },
+  null,
+  2,
+)}\n`;
 
 writeControl(".archon/core-factory-release.json", releaseRecord);
 
@@ -1044,11 +1043,11 @@ const diagnostics = diagnosticsSummary([
 
 writeControl(
   ".archon/core-factory-diagnostics.json",
-  JSON.stringify(
+  `${JSON.stringify(
     { at: new Date().toISOString(), release, ...diagnostics },
     null,
     2,
-  ) + "\n",
+  )}\n`,
 );
 
 for (const check of diagnostics.checks) {

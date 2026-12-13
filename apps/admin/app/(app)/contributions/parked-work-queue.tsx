@@ -94,7 +94,7 @@ async function pageOf(
     query.set("id", cursor.id);
   }
 
-  const response = await ownApiFetch(endpoint + "?" + query, {
+  const response = await ownApiFetch(`${endpoint}?${query}`, {
     signal,
     cache: "no-store",
   });
@@ -239,11 +239,11 @@ function DecisionForm({
         </Field>
         <Field orientation="horizontal">
           <Checkbox
-            id={id + "-confirm"}
+            id={`${id}-confirm`}
             checked={confirmed}
             onCheckedChange={setConfirmed}
           />
-          <FieldLabel htmlFor={id + "-confirm"}>
+          <FieldLabel htmlFor={`${id}-confirm`}>
             Confirm this decision
           </FieldLabel>
         </Field>

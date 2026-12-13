@@ -269,7 +269,7 @@ export async function receiptMailPayload(
     gift.tenantId,
     gift.id,
     submission.resendOf
-      ? submission.submissionKey + "/resend/" + submission.resendOf
+      ? `${submission.submissionKey}/resend/${submission.resendOf}`
       : submission.followUp
         ? undefined
         : submission.submissionKey,

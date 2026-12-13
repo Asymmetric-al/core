@@ -51,7 +51,7 @@ export interface ContributionCorrectionNotificationSettings {
 
 export function donorHistoryLinks() {
   const origin = coreSurfaceOrigin("donor");
-  const history = origin ? origin + "/donor-dashboard/history" : null;
+  const history = origin ? `${origin}/donor-dashboard/history` : null;
 
   return {
     donor_portal_link: history,

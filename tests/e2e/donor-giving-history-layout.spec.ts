@@ -108,7 +108,7 @@ for (const viewport of [
           }),
         ).toBeVisible();
         await expect(
-          page.getByText("Paid in " + year).locator(".."),
+          page.getByText(`Paid in ${year}`).locator(".."),
         ).toContainText("$1,234.56");
         await expect(
           page.getByText(

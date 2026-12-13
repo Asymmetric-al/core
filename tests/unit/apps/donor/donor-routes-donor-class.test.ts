@@ -334,7 +334,7 @@ describe("AL-2676 (record row WP2c, WP3): the donor app mounts only what a donor
 
         return /^api\/posts\/\[[^/]+\]$/.test(pathname);
       })
-      .map((route) => app + "/" + route);
+      .map((route) => `${app}/${route}`);
 
     expect(
       routes,

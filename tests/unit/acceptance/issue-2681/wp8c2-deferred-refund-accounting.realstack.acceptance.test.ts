@@ -62,7 +62,7 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
       const event = await deferCharge(
         A,
         pi,
-        [{ id: "re_" + randomUUID().replaceAll("-", ""), status: "succeeded" }],
+        [{ id: `re_${randomUUID().replaceAll("-", "")}`, status: "succeeded" }],
         { more: true, total: 5000 },
       );
 
@@ -120,7 +120,7 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
           data: {
             object: {
               object: "charge",
-              id: "ch_" + randomUUID().replaceAll("-", ""),
+              id: `ch_${randomUUID().replaceAll("-", "")}`,
               payment_intent: pi,
               currency: "usd",
               amount_refunded: 5000,
@@ -129,7 +129,7 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
                 data: [
                   {
                     object: "refund",
-                    id: "re_" + randomUUID().replaceAll("-", ""),
+                    id: `re_${randomUUID().replaceAll("-", "")}`,
                     payment_intent: pi,
                     currency: "usd",
                     amount: 4000,
@@ -210,7 +210,7 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
           data: {
             object: {
               object: "charge",
-              id: "ch_" + randomUUID().replaceAll("-", ""),
+              id: `ch_${randomUUID().replaceAll("-", "")}`,
               currency: "usd",
               payment_intent: pi,
               amount_refunded: 4000,
@@ -219,7 +219,7 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
                   { ...refund, id: first.objectId, status: "failed" },
                   {
                     ...refund,
-                    id: "re_" + randomUUID().replaceAll("-", ""),
+                    id: `re_${randomUUID().replaceAll("-", "")}`,
                     status: "succeeded",
                   },
                 ],

@@ -556,11 +556,9 @@ describe("Members screen", () => {
     };
 
     it("shows only the issuer's returned handoff, clears it on dismissal and keeps it out of cached reads", async () => {
-      const handoffUrl =
-        "https://staff.asymmetric.al/invite/" +
-        "a".repeat(32) +
-        "#" +
-        "b".repeat(43);
+      const handoffUrl = `https://staff.asymmetric.al/invite/${"a".repeat(
+        32,
+      )}#${"b".repeat(43)}`;
 
       answering({
         ok: true,

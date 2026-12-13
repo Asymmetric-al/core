@@ -280,12 +280,11 @@ describe("admin/contribution-operations/viewer-projection", () => {
         "contributions.use_provider_actions",
       ]);
 
-      const base =
-        "https://dashboard.stripe.com/acct_Finance" + (livemode ? "" : "/test");
+      const base = `https://dashboard.stripe.com/acct_Finance${livemode ? "" : "/test"}`;
 
       expect(projected.providerProof?.dashboardUrls).toEqual({
-        paymentIntent: base + "/payments/pi_proof",
-        charge: base + "/charges/ch_proof",
+        paymentIntent: `${base}/payments/pi_proof`,
+        charge: `${base}/charges/ch_proof`,
       });
     },
   );

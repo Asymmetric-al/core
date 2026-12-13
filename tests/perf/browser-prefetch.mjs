@@ -9,8 +9,8 @@ function forLink(request, link) {
     Boolean(request.prefetch) &&
     url.origin === link.origin &&
     (url.pathname === link.pathname ||
-      url.pathname === link.pathname + ".rsc" ||
-      url.pathname.startsWith(link.pathname + ".segments/"))
+      url.pathname === `${link.pathname}.rsc` ||
+      url.pathname.startsWith(`${link.pathname}.segments/`))
   );
 }
 

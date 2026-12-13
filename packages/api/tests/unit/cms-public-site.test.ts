@@ -208,9 +208,9 @@ describe("readPublicSite", () => {
   it("shows a plain name up to the staff write limit (160 code points) and hides 161", async () => {
     expect(NAME_MAX_CODE_POINTS).toBe(160);
     const exactAscii = "a".repeat(NAME_MAX_CODE_POINTS);
-    const exactEmoji = "a".repeat(NAME_MAX_CODE_POINTS - 1) + "🌍";
+    const exactEmoji = `${"a".repeat(NAME_MAX_CODE_POINTS - 1)}🌍`;
     const tooLong = "a".repeat(NAME_MAX_CODE_POINTS + 1);
-    const unshowableWithinLimit = "a".repeat(80) + "\u2028" + "a".repeat(79);
+    const unshowableWithinLimit = `${"a".repeat(80)}\u2028${"a".repeat(79)}`;
 
     for (const shown of [
       "x".repeat(121),

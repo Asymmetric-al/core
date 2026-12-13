@@ -102,16 +102,14 @@ describe("skill scanner context preservation", () => {
         samples["jsx.tsx"].replaceAll("</label>", `</label> // ${pragma}`),
       );
 
-      const markdown =
-        "# Fenced examples\n" +
-        [
-          ["tsx", samples["jsx.tsx"]],
-          ["python", samples["continue.py"]],
-          ["bash", samples["heredoc.sh"]],
-          ["js", samples["template.mjs"]],
-        ]
-          .map(([language, text]) => `\n\`\`\`${language}\n${text}\`\`\`\n`)
-          .join("");
+      const markdown = `# Fenced examples\n${[
+        ["tsx", samples["jsx.tsx"]],
+        ["python", samples["continue.py"]],
+        ["bash", samples["heredoc.sh"]],
+        ["js", samples["template.mjs"]],
+      ]
+        .map(([language, text]) => `\n\`\`\`${language}\n${text}\`\`\`\n`)
+        .join("")}`;
 
       await writeFile(path.join(source, "examples.md"), markdown);
 

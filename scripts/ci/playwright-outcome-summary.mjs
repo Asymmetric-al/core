@@ -8,7 +8,7 @@ const TIMING_LENGTH = 200;
 
 function seconds(milliseconds) {
   return Number.isFinite(milliseconds)
-    ? (milliseconds / 1000).toFixed(1) + " s"
+    ? `${(milliseconds / 1000).toFixed(1)} s`
     : "an unknown time";
 }
 
@@ -46,13 +46,9 @@ export function classifyTest(test) {
 
 function attemptsOf(test) {
   return (test.results ?? []).map((result, index) => ({
-    label:
-      "attempt " +
-      ((result.retry ?? index) + 1) +
-      " " +
-      result.status +
-      " in " +
-      seconds(result.duration),
+    label: `attempt ${(result.retry ?? index) + 1} ${
+      result.status
+    } in ${seconds(result.duration)}`,
     timings: (result.annotations ?? [])
       .filter((annotation) => annotation.type === TIMING_ANNOTATION)
       .slice(0, TIMINGS_PER_ATTEMPT)
@@ -70,14 +66,9 @@ export function testName(test, cwd = process.cwd()) {
 
   const project = test.parent?.project?.()?.name;
 
-  return (
-    file +
-    ":" +
-    test.location.line +
-    (project ? " [" + project + "]" : "") +
-    " " +
-    (titles.length ? titles.join(" › ") : test.title)
-  );
+  return `${file}:${test.location.line}${project ? ` [${project}]` : ""} ${
+    titles.length ? titles.join(" › ") : test.title
+  }`;
 }
 
 function section(heading, tests, describe) {
@@ -88,14 +79,14 @@ function section(heading, tests, describe) {
   const lines = [heading];
 
   for (const test of tests.slice(0, LISTED_PER_SECTION)) {
-    lines.push("  " + testName(test), ...describe(test).map((l) => "    " + l));
+    lines.push(`  ${testName(test)}`, ...describe(test).map((l) => `    ${l}`));
   }
 
   if (tests.length > LISTED_PER_SECTION) {
     lines.push(
-      "  … and " +
-        (tests.length - LISTED_PER_SECTION) +
-        " more; the job log lists every test.",
+      `  … and ${
+        tests.length - LISTED_PER_SECTION
+      } more; the job log lists every test.`,
     );
   }
 
@@ -105,7 +96,7 @@ function section(heading, tests, describe) {
 function counted(parts) {
   return parts
     .filter(([count]) => count > 0)
-    .map(([count, word]) => count + " " + word)
+    .map(([count, word]) => `${count} ${word}`)
     .join(", ");
 }
 
@@ -131,10 +122,9 @@ export function summarizeRun(tests, status) {
   let headline;
 
   if (!tests.length) {
-    headline =
-      "No tests ran (" +
-      status +
-      "): none was collected, or setup failed before the first one. The flaky count is unknown.";
+    headline = `No tests ran (${
+      status
+    }): none was collected, or setup failed before the first one. The flaky count is unknown.`;
   } else if (incomplete) {
     const finished = counted([
       [by.failed.length, "failed"],
@@ -144,30 +134,19 @@ export function summarizeRun(tests, status) {
       [by.skipped.length, "skipped"],
     ]);
 
-    headline =
-      "Run incomplete (" +
-      status +
-      "): " +
-      by.notFinished.length +
-      " of " +
-      tests.length +
-      " tests did not finish, so the flaky count is unknown." +
-      (finished ? " Finished: " + finished + "." : "");
+    headline = `Run incomplete (${status}): ${by.notFinished.length} of ${
+      tests.length
+    } tests did not finish, so the flaky count is unknown.${
+      finished ? ` Finished: ${finished}.` : ""
+    }`;
   } else {
-    headline =
-      "Run complete (" +
-      status +
-      "): " +
-      (by.failed.length ? by.failed.length + " failed, " : "") +
-      by.flaky.length +
-      " flaky, " +
-      by.passed.length +
-      " passed" +
-      (by.failedAsExpected.length
-        ? ", " + by.failedAsExpected.length + " failed as expected"
-        : "") +
-      (by.skipped.length ? ", " + by.skipped.length + " skipped" : "") +
-      ".";
+    headline = `Run complete (${status}): ${
+      by.failed.length ? `${by.failed.length} failed, ` : ""
+    }${by.flaky.length} flaky, ${by.passed.length} passed${
+      by.failedAsExpected.length
+        ? `, ${by.failedAsExpected.length} failed as expected`
+        : ""
+    }${by.skipped.length ? `, ${by.skipped.length} skipped` : ""}.`;
 
     if (status === "failed" && !by.failed.length) {
       headline +=
@@ -198,15 +177,12 @@ export function summarizeRun(tests, status) {
     ),
     ...section("Unexpected outcomes:", by.failed, attempts),
     ...section("Did not finish:", by.notFinished, attempts),
-    ...section(
-      "Timings (annotation “" + TIMING_ANNOTATION + "”):",
-      timed,
-      (test) =>
-        attemptsOf(test).map(
-          (attempt) =>
-            attempt.label +
-            (attempt.timings.length ? ": " + attempt.timings.join("; ") : ""),
-        ),
+    ...section(`Timings (annotation “${TIMING_ANNOTATION}”):`, timed, (test) =>
+      attemptsOf(test).map(
+        (attempt) =>
+          attempt.label +
+          (attempt.timings.length ? `: ${attempt.timings.join("; ")}` : ""),
+      ),
     ),
   ];
 

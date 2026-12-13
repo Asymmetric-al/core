@@ -14,8 +14,7 @@ export default class VitestFailureSummary {
     const file = context.vite.config.configFile;
 
     if (file && file !== defaultConfig) {
-      this.configArgument =
-        " --config " + shellArgument(path.relative(context.config.root, file));
+      this.configArgument = ` --config ${shellArgument(path.relative(context.config.root, file))}`;
     }
   }
 
@@ -49,21 +48,19 @@ export default class VitestFailureSummary {
           .sort();
 
         names.push(
-          "Rerun against the migrated and seeded local database from the owning CI step. Set its database environment" +
-            (keys.length
-              ? ": " + keys.join(", ")
-              : " before running this command") +
-            ".",
+          `Rerun against the migrated and seeded local database from the owning CI step. Set its database environment${
+            keys.length
+              ? `: ${keys.join(", ")}`
+              : " before running this command"
+          }.`,
         );
       }
 
       entries.push({
         names,
-        command:
-          "bunx vitest run" +
-          this.configArgument +
-          " " +
-          shellArgument("./" + module.relativeModuleId),
+        command: `bunx vitest run${this.configArgument} ${shellArgument(
+          `./${module.relativeModuleId}`,
+        )}`,
       });
     }
 

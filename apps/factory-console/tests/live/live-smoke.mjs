@@ -60,7 +60,7 @@ for (const viewport of [
   });
   const started = Date.now();
   // The Console keeps a live poll open, so "networkidle" is not a stable signal.
-  await page.goto(origin + "/", { waitUntil: "load", timeout: 180_000 });
+  await page.goto(`${origin}/`, { waitUntil: "load", timeout: 180_000 });
   await page
     .getByRole("tab")
     .first()
@@ -125,7 +125,7 @@ const bounded = (promise, ms) =>
 
 const anonymous = await browser.newContext();
 
-const denied = await anonymous.request.get(origin + "/api/console/snapshot", {
+const denied = await anonymous.request.get(`${origin}/api/console/snapshot`, {
   timeout: 10_000,
   failOnStatusCode: false,
 });

@@ -516,7 +516,7 @@ describe("AL-2681 WP8a part 2 rest, PR 1: what a person reads of a line-based gi
       now: new Date("2026-11-27T12:00:00Z"),
       donations: [4000, 10_000].map((refund, i) =>
         row({
-          id: "intake-" + i,
+          id: `intake-${i}`,
           amount: 10_000,
           refund_amount: refund,
           intake_format: "line_based",

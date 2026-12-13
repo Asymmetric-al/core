@@ -34,7 +34,7 @@ const event = {
   schemaVersion: 1,
 };
 
-const eventId = event.workflowName + ":" + event.dispatchRequestId;
+const eventId = `${event.workflowName}:${event.dispatchRequestId}`;
 
 const issuer = randomUUID(),
   profile = randomUUID();

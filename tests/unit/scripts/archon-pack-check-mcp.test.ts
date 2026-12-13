@@ -1350,8 +1350,9 @@ describe("serve", () => {
       root,
       send(message: unknown) {
         input.write(
-          (typeof message === "string" ? message : JSON.stringify(message)) +
-            "\n",
+          `${
+            typeof message === "string" ? message : JSON.stringify(message)
+          }\n`,
         );
       },
       received(count: number) {
@@ -1578,12 +1579,12 @@ describe("serve", () => {
       configPath: path.join(root, "missing.json"),
     });
     input.write(
-      JSON.stringify({
+      `${JSON.stringify({
         jsonrpc: "2.0",
         id: 10,
         method: "tools/call",
         params: { name: "run_check", arguments: { command: [] } },
-      }) + "\n",
+      })}\n`,
     );
     await answered;
 
@@ -1612,12 +1613,12 @@ describe("serve", () => {
 
     serve({ input, output, env: session(), configPath, signals, exit, check });
     input.write(
-      JSON.stringify({
+      `${JSON.stringify({
         jsonrpc: "2.0",
         id: 1,
         method: "tools/call",
         params: { name: "run_check", arguments: ARGS },
-      }) + "\n",
+      })}\n`,
     );
 
     const stop = () =>

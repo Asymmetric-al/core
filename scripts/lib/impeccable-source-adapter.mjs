@@ -28,7 +28,7 @@ export async function normalizeImpeccableLauncher(skillRoot) {
       entry.isSymbolicLink() ||
       (index === parts.length - 1 ? !entry.isFile() : !entry.isDirectory())
     ) {
-      throw new Error("Impeccable launcher must be a regular file: " + file);
+      throw new Error(`Impeccable launcher must be a regular file: ${file}`);
     }
   }
 
@@ -38,7 +38,7 @@ export async function normalizeImpeccableLauncher(skillRoot) {
   }).decode(await readFile(file));
 
   if (before.includes("\u0000")) {
-    throw new Error("Impeccable launcher must contain UTF-8 text: " + file);
+    throw new Error(`Impeccable launcher must contain UTF-8 text: ${file}`);
   }
 
   const after = before.replaceAll("\r\n", "\n").replaceAll("\r", "\n");

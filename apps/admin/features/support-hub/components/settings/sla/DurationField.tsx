@@ -42,9 +42,9 @@ export function DurationField({
             min={0}
             step="any"
             value={value.amount}
-            aria-label={label + " amount"}
+            aria-label={`${label} amount`}
             aria-invalid={invalid}
-            aria-describedby={invalid ? id + "-error" : undefined}
+            aria-describedby={invalid ? `${id}-error` : undefined}
             onChange={(event) =>
               onChange({ ...value, amount: event.target.value })
             }
@@ -59,7 +59,7 @@ export function DurationField({
             }
           }}
         >
-          <SelectTrigger aria-label={label + " unit"}>
+          <SelectTrigger aria-label={`${label} unit`}>
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -72,7 +72,7 @@ export function DurationField({
         </Select>
       </div>
       {invalid ? (
-        <FieldError id={id + "-error"}>{DURATION_ERROR}</FieldError>
+        <FieldError id={`${id}-error`}>{DURATION_ERROR}</FieldError>
       ) : null}
     </div>
   );

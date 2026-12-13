@@ -23,7 +23,7 @@ describe.skipIf(!ADMIN_URL)(
     const id = fixtureIds();
     const email = "operator-handoff-target@fixture.org";
     const invite = randomUUID();
-    const host = "website-" + randomUUID() + ".org";
+    const host = `website-${randomUUID()}.org`;
     const call = asRole(db, id);
     beforeAll(() => db.connect());
     afterAll(() => db.end());

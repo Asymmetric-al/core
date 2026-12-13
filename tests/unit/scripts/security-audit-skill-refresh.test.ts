@@ -66,10 +66,9 @@ async function fixture(
   // Refresh must not run lifecycle hooks or imported executable/test files.
   const marker = path.join(root, "TARGET_EXECUTED");
 
-  const payload =
-    'require("node:fs").writeFileSync(' +
-    JSON.stringify(marker) +
-    ', "executed");';
+  const payload = `require("node:fs").writeFileSync(${JSON.stringify(
+    marker,
+  )}, "executed");`;
 
   await writeFile(
     path.join(source, "package.json"),
@@ -109,7 +108,7 @@ async function fixture(
   let text = await readFile(script, "utf-8");
   text = text.replace(
     'repo: "https://github.com/cloudflare/security-audit-skill.git"',
-    "repo: " + JSON.stringify(source),
+    `repo: ${JSON.stringify(source)}`,
   );
   const helper = path.join(root, "scripts/lib/security-audit-source.mjs");
   const helperText = await readFile(helper, "utf-8");

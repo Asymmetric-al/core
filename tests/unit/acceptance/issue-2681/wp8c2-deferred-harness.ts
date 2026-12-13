@@ -110,7 +110,7 @@ export function deferredFixtures(db: pg.Client) {
         data: {
           object: {
             object: "charge",
-            id: options.chargeId ?? "ch_" + randomUUID().replaceAll("-", ""),
+            id: options.chargeId ?? `ch_${randomUUID().replaceAll("-", "")}`,
             payment_intent: pi,
             currency: "usd",
             amount_refunded: options.total ?? 4000,
@@ -231,7 +231,7 @@ from public.stripe_connect_events s left join public.mission_control_tasks t on 
         [side.tenant, auto, "Review test gifts"],
       ),
     );
-    const email = randomUUID() + "@example.test";
+    const email = `${randomUUID()}@example.test`;
     await existingDonor(db, side, { name: "Ada Giver", email });
 
     return giftIntake(db, side, {

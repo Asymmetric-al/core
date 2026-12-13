@@ -3,7 +3,7 @@ import { createRequire } from "node:module";
 import { serveUnderPathsBuildEnv } from "../../../scripts/release/serve-under-paths.mjs";
 
 const root = process.cwd();
-const databaseRequire = createRequire(root + "/packages/database/package.json");
+const databaseRequire = createRequire(`${root}/packages/database/package.json`);
 const outdir = process.argv[2];
 
 if (!outdir) {
@@ -13,7 +13,7 @@ if (!outdir) {
 const result = await Bun.build({
   entrypoints: [
     process.argv[3] ??
-      root + "/tests/e2e/fixtures/react-cleanup-contributions.tsx",
+      `${root}/tests/e2e/fixtures/react-cleanup-contributions.tsx`,
   ],
   outdir,
   target: "browser",
@@ -41,7 +41,7 @@ const result = await Bun.build({
           namespace: "fixture",
         }));
         build.onResolve({ filter: /^@asym\/api\/eve\/admin-memory$/ }, () => ({
-          path: root + "/packages/api/src/eve/admin-memory/types.ts",
+          path: `${root}/packages/api/src/eve/admin-memory/types.ts`,
         }));
         build.onResolve({ filter: /^@asym\/env$/ }, () => ({
           path: "env",
@@ -82,7 +82,7 @@ if (!result.success) {
 }
 
 console.log(
-  "Isolated real-component browser fixture built; " +
-    result.outputs.length +
-    " file(s).",
+  `Isolated real-component browser fixture built; ${
+    result.outputs.length
+  } file(s).`,
 );

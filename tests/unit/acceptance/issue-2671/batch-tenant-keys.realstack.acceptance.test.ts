@@ -207,7 +207,7 @@ it.skipIf(!ADMIN_URL)(
       await replay.build(
         (file) => file.slice(0, 14) > "20270152020000",
         async (file) => {
-          if (!file.startsWith(start + "_")) {
+          if (!file.startsWith(`${start}_`)) {
             return;
           }
 

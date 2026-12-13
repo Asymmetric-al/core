@@ -374,14 +374,14 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
 
     const winner = {
       ...event("email.failed", message, 1, { failure_reason: "quota" }),
-      event_id: "a-" + message,
+      event_id: `a-${message}`,
     };
 
     const other = {
       ...event("email.failed", message, 1, {
         failure_reason: "domain_not_verified",
       }),
-      event_id: "z-" + message,
+      event_id: `z-${message}`,
     };
 
     await apply(winner);
@@ -749,11 +749,11 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
     const owner = await side(),
       message = randomUUID(),
       id = randomUUID(),
-      domain = owner.tenant + ".example.test";
+      domain = `${owner.tenant}.example.test`;
 
     await db.query(
       "INSERT INTO public.tenant_email_settings(tenant_id,is_connected,default_from_email,inbound_domain_proven) VALUES($1,true,$2,$3)",
-      [owner.tenant, "help@" + domain, domain],
+      [owner.tenant, `help@${domain}`, domain],
     );
 
     const a = new pg.Client({ connectionString: ADMIN_URL }),
@@ -781,7 +781,7 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
           tenant_id: owner.tenant,
           resend_email_id: message,
           event_id: id,
-          to_recipients: ["help@" + domain],
+          to_recipients: [`help@${domain}`],
         }),
       ]);
 

@@ -283,10 +283,10 @@ function expectReport(
   options?: Parameters<typeof runReportStep>[1],
 ) {
   const notice = runReportStep(event, options);
-  expect(notice).toBe("::notice title=PR review class::" + message);
+  expect(notice).toBe(`::notice title=PR review class::${message}`);
   const summary = readFileSync(path.join(event.cwd, "summary"), "utf-8");
   const [level, reason] = message.split(" — ");
-  expect(summary).toContain("### Review class: " + level);
+  expect(summary).toContain(`### Review class: ${level}`);
 
   if (reason) {
     expect(summary).toContain(reason);
@@ -339,7 +339,7 @@ function expectWorkflowRevert(event: MergeEvent, eventBase: string) {
 
   expect(git("rev-parse", "--is-shallow-repository")).toBe("true");
   expect(git("rev-parse", "FETCH_HEAD")).toBe(event.merge);
-  expect(git("rev-parse", event.merge + "^1")).toBe(event.develop);
+  expect(git("rev-parse", `${event.merge}^1`)).toBe(event.develop);
   expect(git("merge-base", event.develop, event.merge)).toBe(event.develop);
   expect(
     git("diff", "--name-only", event.develop, event.merge).split("\n"),
@@ -431,14 +431,14 @@ it.each(["absent", "one parent", "wrong second parent", "three parents"])(
     if (kind === "three parents") {
       const extra = remote.git(
         "commit-tree",
-        event.head + "^{tree}",
+        `${event.head}^{tree}`,
         "-m",
         "Extra parent",
       );
 
       event.merge = remote.git(
         "commit-tree",
-        event.merge + "^{tree}",
+        `${event.merge}^{tree}`,
         "-p",
         event.develop,
         "-p",
@@ -453,10 +453,11 @@ it.each(["absent", "one parent", "wrong second parent", "three parents"])(
 
     expectReport(
       event,
-      "HIGH — " +
-        (kind === "absent"
+      `HIGH — ${
+        kind === "absent"
           ? "the test merge was not fetched"
-          : "the test merge is not of this head"),
+          : "the test merge is not of this head"
+      }`,
     );
   },
 );
@@ -490,7 +491,7 @@ it.each([
 
     for (const destination of ["", event.cwd]) {
       expect(runReportStep(event, { destination })).toContain(
-        "::notice title=PR review class::" + expected,
+        `::notice title=PR review class::${expected}`,
       );
     }
   },

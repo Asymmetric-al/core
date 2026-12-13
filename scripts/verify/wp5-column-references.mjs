@@ -1657,8 +1657,8 @@ function literalText(code) {
 
     const literal = blankComments(content.slice(0, j - i - 1), true);
     const end = j < code.length ? ";" : "";
-    quoted += ";" + literal + end;
-    parsed += ";" + blankStrings(dequoteIdentifiers(literal, true)) + end;
+    quoted += `;${literal}${end}`;
+    parsed += `;${blankStrings(dequoteIdentifiers(literal, true))}${end}`;
     i = j + 1;
   }
 
@@ -1717,7 +1717,7 @@ function namedItems(statement, quoted = statement) {
     }
 
     if (call && keyword !== "into") {
-      items.push({ index: match.index, name: named.name + "()" });
+      items.push({ index: match.index, name: `${named.name}()` });
       continue;
     }
 
@@ -1821,7 +1821,7 @@ function scopeChain(scopes, index) {
 
 function owns(columns, name, column, schema) {
   const known =
-    (schema && columns?.get(schema + "." + name)) || columns?.get(name);
+    (schema && columns?.get(`${schema}.${name}`)) || columns?.get(name);
 
   if (known) {
     return known.has(column);

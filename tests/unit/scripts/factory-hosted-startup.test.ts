@@ -658,7 +658,7 @@ it.each(roles)(
         } else
         // Still valid TOML with the same identity/settings: content drift blocks.
         {
-          f.put(file, fs.readFileSync(file, "utf-8") + "# unreviewed drift\n");
+          f.put(file, `${fs.readFileSync(file, "utf-8")}# unreviewed drift\n`);
         }
 
         await expect(invoke(f)).rejects.toThrow(
@@ -694,10 +694,10 @@ it.each(roles)(
         };
 
         invalid.push(
-          Object.entries(fields)
+          `${Object.entries(fields)
             .filter(([, entry]) => entry !== undefined)
             .map(([name, entry]) => `${name} = ${entry}`)
-            .join("\n") + "\n",
+            .join("\n")}\n`,
         );
       }
     }

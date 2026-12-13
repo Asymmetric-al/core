@@ -36,7 +36,7 @@ const download = () =>
   );
 
 const gift = (i: number) => ({
-  id: "gift-" + i,
+  id: `gift-${i}`,
   date: "2024-01-04",
   designation: "Water",
   currency: i === 1000 ? "JPY" : "USD",
@@ -94,7 +94,7 @@ describe("annual giving activity download", () => {
     expect(body).toContain("JPY\t¥1,200\t¥50");
     expect(
       body.split("\n").flatMap((line) => line.match(/\bgift-\d+\b/g) ?? []),
-    ).toEqual(Array.from({ length: 1001 }, (_, i) => "gift-" + i));
+    ).toEqual(Array.from({ length: 1001 }, (_, i) => `gift-${i}`));
     expect(
       body.split("\n").find((line) => line.includes("\tgift-1000\t")),
     ).toMatch(/previous system/i);

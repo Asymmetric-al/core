@@ -66,7 +66,7 @@ type Kind = {
 };
 
 const sameOrigin = (host: string) => ({
-  origin: "http://" + host,
+  origin: `http://${host}`,
   "sec-fetch-site": "same-origin",
   "sec-fetch-mode": "cors",
   "sec-fetch-dest": "empty",
@@ -248,7 +248,7 @@ function kinds(host: string): [string, Kind, boolean][] {
       {
         path: "/api/auth/activity",
         method: "POST",
-        headers: { origin: "http://" + host, "x-asym-activity": "1" },
+        headers: { origin: `http://${host}`, "x-asym-activity": "1" },
       },
       true,
     ],
@@ -276,7 +276,7 @@ describe.each([false, true])(
       vi.stubEnv("CORE_SERVE_UNDER_PATHS", on ? "1" : undefined);
 
       const response = await gate(
-        new NextRequest("http://" + host + kind.path, {
+        new NextRequest(`http://${host}${kind.path}`, {
           method: kind.method ?? "GET",
           headers: { host, cookie, ...kind.headers },
           body: kind.body,
@@ -310,7 +310,7 @@ describe("a bearer caller renews only with the activity signal", () => {
     JSON.stringify({ role: "authenticated" }),
   ).toString("base64url");
 
-  const authorization = "Bearer fixture." + claims + ".signature";
+  const authorization = `Bearer fixture.${claims}.signature`;
   const host = "admin.localhost";
 
   it.each([
@@ -319,14 +319,14 @@ describe("a bearer caller renews only with the activity signal", () => {
       "an Eve request",
       "/eve/v1/session",
       "POST",
-      { origin: "http://" + host, "content-type": "application/json" },
+      { origin: `http://${host}`, "content-type": "application/json" },
       false,
     ],
     [
       "the activity signal without its header",
       "/api/auth/activity",
       "POST",
-      { origin: "http://" + host },
+      { origin: `http://${host}` },
       false,
     ],
     [
@@ -340,12 +340,12 @@ describe("a bearer caller renews only with the activity signal", () => {
       "the activity signal naming this origin",
       "/api/auth/activity",
       "POST",
-      { origin: "http://" + host, "x-asym-activity": "1" },
+      { origin: `http://${host}`, "x-asym-activity": "1" },
       true,
     ],
   ] as const)("%s", async (_label, path, method, headers, renews) => {
     await gate(
-      new NextRequest("http://" + host + path, {
+      new NextRequest(`http://${host}${path}`, {
         method,
         headers: { host, authorization, ...headers },
         body: method === "POST" && path.startsWith("/eve/") ? "{}" : undefined,
@@ -359,7 +359,7 @@ const userClaims = Buffer.from(
   JSON.stringify({ role: "authenticated" }),
 ).toString("base64url");
 
-const userBearer = "Bearer fixture." + userClaims + ".signature";
+const userBearer = `Bearer fixture.${userClaims}.signature`;
 
 describe("a request the activity handler does not answer renews nothing", () => {
   const host = "admin.localhost";
@@ -372,13 +372,10 @@ describe("a request the activity handler does not answer renews nothing", () => 
     "the signal at an organization's address with %s is answered 404 by Proxy",
     async (_label, credentials) => {
       const response = await gate(
-        new NextRequest(
-          "http://" + host + "/" + tenant + "/api/auth/activity",
-          {
-            method: "POST",
-            headers: { host, ...signal(host), ...credentials },
-          },
-        ),
+        new NextRequest(`http://${host}/${tenant}/api/auth/activity`, {
+          method: "POST",
+          headers: { host, ...signal(host), ...credentials },
+        }),
       );
 
       expect(response.status).toBe(404);
@@ -399,7 +396,7 @@ describe("a request the activity handler does not answer renews nothing", () => 
       vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
       const named = "give-hope-demo.localhost";
       await gate(
-        new NextRequest("http://" + named + "/api/auth/activity", {
+        new NextRequest(`http://${named}/api/auth/activity`, {
           method: "POST",
           headers: { host: named, ...signal(named), ...credentials },
         }),
@@ -423,12 +420,12 @@ describe("Proxy renews only the credential the activity handler reads", () => {
 
   it.each([
     ["a malformed bearer", "Bearer junk"],
-    ["a bearer of another role", "Bearer fixture." + anon + ".signature"],
+    ["a bearer of another role", `Bearer fixture.${anon}.signature`],
   ])(
     "%s beside a valid cookie: the handler answers on the bearer, so the cookie is not renewed",
     async (_label, authorization) => {
       await gate(
-        new NextRequest("http://" + host + "/api/auth/activity", {
+        new NextRequest(`http://${host}/api/auth/activity`, {
           method: "POST",
           headers: { host, ...signal(host), authorization, cookie },
         }),
@@ -439,7 +436,7 @@ describe("Proxy renews only the credential the activity handler reads", () => {
 
   it("a user's bearer beside a valid cookie: the bearer is renewed and the cookie only checked", async () => {
     await gate(
-      new NextRequest("http://" + host + "/api/auth/activity", {
+      new NextRequest(`http://${host}/api/auth/activity`, {
         method: "POST",
         headers: { host, ...signal(host), authorization: userBearer, cookie },
       }),
@@ -459,11 +456,11 @@ describe("an Eve call with a valid bearer", () => {
     "%s reaches the Eve handler, not a redirect",
     async (_label, credentials) => {
       const response = await gate(
-        new NextRequest("http://" + host + "/eve/v1/session", {
+        new NextRequest(`http://${host}/eve/v1/session`, {
           method: "POST",
           headers: {
             host,
-            origin: "http://" + host,
+            origin: `http://${host}`,
             "content-type": "application/json",
             authorization: userBearer,
             ...credentials,

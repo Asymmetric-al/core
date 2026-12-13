@@ -170,15 +170,13 @@ describe("the LOCK-REVIEWED header", () => {
   });
 
   it("counts only a header among the comments before the first statement", () => {
-    const sql =
-      "-- Adds a city index.\n" +
-      VALID +
-      "CREATE INDEX donors_city_idx ON public.donors (city);\n";
+    const sql = `-- Adds a city index.\n${
+      VALID
+    }CREATE INDEX donors_city_idx ON public.donors (city);\n`;
 
     expect(hasLockReviewedAnnotation(sql)).toBe(true);
 
-    const late =
-      "CREATE INDEX donors_city_idx ON public.donors (city);\n" + VALID;
+    const late = `CREATE INDEX donors_city_idx ON public.donors (city);\n${VALID}`;
 
     expect(hasLockReviewedAnnotation(late)).toBe(false);
     expect(verifyNew(late).output).toContain(
@@ -191,7 +189,7 @@ describe("the LOCK-REVIEWED header", () => {
       "-- EXPAND-EXCEPTION: rebuild the index issue=AL-2671\nCREATE INDEX donors_city_idx ON public.donors (city);\n";
 
     expect(verifyNew(expand).result.ok).toBe(false);
-    const reviewed = VALID + "ALTER TABLE public.donors DROP COLUMN legacy;\n";
+    const reviewed = `${VALID}ALTER TABLE public.donors DROP COLUMN legacy;\n`;
     const { result } = verifyNew(reviewed);
     expect(result.ok).toBe(false);
     expect(result.violations.map((v) => v.kind)).toEqual(["DROP_COLUMN"]);
@@ -219,9 +217,9 @@ describe("the LOCK-REVIEWED header", () => {
 
   it("prints every finding a valid header excuses, marked as reviewed, and counts them", () => {
     const { dir, paths } = migrationsRepo({
-      "20270301010000_city_index.sql":
-        VALID +
-        "CREATE INDEX donors_city_idx ON public.donors (city);\nUPDATE public.posted_gifts SET fund_id = NULL;\n",
+      "20270301010000_city_index.sql": `${
+        VALID
+      }CREATE INDEX donors_city_idx ON public.donors (city);\nUPDATE public.posted_gifts SET fund_id = NULL;\n`,
     });
 
     const file = paths["20270301010000_city_index.sql"]!;

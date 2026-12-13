@@ -151,7 +151,7 @@ export function stripCommentsAndLiteralsFromSql(sql, dollarBodies) {
             dollarBodies.push({ text: sql.slice(i + tag.length, end), line });
           }
 
-          out += "\n".repeat(newlines) + " ";
+          out += `${"\n".repeat(newlines)} `;
           i = end + tag.length;
           continue;
         }

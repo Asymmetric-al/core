@@ -1558,7 +1558,7 @@ function decimalValue(match) {
   const whole = match[2].replace(/^0+(?=\d)/, "");
   const fraction = (match[3] ?? "").replace(/0+$/, "");
 
-  return (whole === "0" && !fraction ? "" : match[1]) + whole + "." + fraction;
+  return `${(whole === "0" && !fraction ? "" : match[1]) + whole}.${fraction}`;
 }
 
 function literalEquality(left, right) {

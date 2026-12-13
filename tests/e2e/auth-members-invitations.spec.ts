@@ -229,7 +229,7 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
         regularStaff!.membershipId = insertedStaff.rows[0]!.id;
         await db.query(
           "insert into public.tenants(id,name,slug,status) values($1,'Original organization',$2,'active')",
-          [originalTenant, "origin-" + originalTenant],
+          [originalTenant, `origin-${originalTenant}`],
         );
         await db.query(
           "insert into authz.memberships(user_id,tenant_id,role,staff_role,is_tenant_admin) values($1,$2,'staff','hr',true)",
@@ -709,7 +709,7 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
           );
 
           const session = await fetch(
-            stack.supabaseUrl + "/auth/v1/token?grant_type=password",
+            `${stack.supabaseUrl}/auth/v1/token?grant_type=password`,
             {
               method: "POST",
               headers: {
@@ -1277,7 +1277,7 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
     await proveStaffPassword(page, enrollmentAdmin.password);
 
     for (const role of ["staff", "missionary"] as const) {
-      const email = uniqueTestEmail("enroll-" + role);
+      const email = uniqueTestEmail(`enroll-${role}`);
 
       const invitationId = await createInviteFromMembersScreen(page, {
         role,
@@ -1298,7 +1298,7 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
             sent.path.replace("/invite/", "/auth/link/"),
           ),
         ).toBe(200);
-        await join.getByLabel("Password").fill(randomUUID() + "aA1!");
+        await join.getByLabel("Password").fill(`${randomUUID()}aA1!`);
         await join.getByRole("button", { name: "Accept invitation" }).click();
         await expect
           .poll(() =>

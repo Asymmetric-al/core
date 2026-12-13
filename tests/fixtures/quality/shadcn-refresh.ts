@@ -72,14 +72,12 @@ export function refreshFixture(root: string) {
   };
 
   function serialize() {
-    return (
-      JSON.stringify(baseline, null, 2)
-        .replace(
-          '[\n        "button",\n        "dialog"\n      ]',
-          '["button", "dialog"]',
-        )
-        .replaceAll("\n", "\r\n") + "\r\n"
-    );
+    return `${JSON.stringify(baseline, null, 2)
+      .replace(
+        '[\n        "button",\n        "dialog"\n      ]',
+        '["button", "dialog"]',
+      )
+      .replaceAll("\n", "\r\n")}\r\n`;
   }
 
   const read = () =>
@@ -133,7 +131,7 @@ export function refreshFixture(root: string) {
 const request = process.argv.slice(2).join(' ');
 fs.appendFileSync(__dirname + '/calls', request + '\\n');
 const output = JSON.parse(fs.readFileSync(__dirname + '/responses.json'))[request];
-if (output === undefined || fs.readFileSync('${registry}', 'utf8') !== ${JSON.stringify(implementation + "\r\n")}) process.exit(1);
+if (output === undefined || fs.readFileSync('${registry}', 'utf8') !== ${JSON.stringify(`${implementation}\r\n`)}) process.exit(1);
 console.log(output);`,
   );
 

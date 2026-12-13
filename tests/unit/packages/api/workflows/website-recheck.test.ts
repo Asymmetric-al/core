@@ -5,7 +5,7 @@ import { registrationExpiry } from "../../../../../packages/api/src/domains/regi
 it("persists both website generations when one registration is unavailable", async () => {
   const rows = ["1", "2"].map((generation) => ({
     generation,
-    host: "ministry" + generation + ".org",
+    host: `ministry${generation}.org`,
     record_name: null,
     digest: null,
     observed_at: "2026-01-01T00:00:00Z",

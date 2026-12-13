@@ -35,10 +35,9 @@ const gate = createAuthMiddleware({
   webStudio: { readCookie: async () => ({ kind: "absent" }) },
 });
 
-const token =
-  "fixture." +
-  Buffer.from(JSON.stringify({ role: "authenticated" })).toString("base64url") +
-  ".signature";
+const token = `fixture.${Buffer.from(
+  JSON.stringify({ role: "authenticated" }),
+).toString("base64url")}.signature`;
 
 beforeEach(() => bearer.mockReset());
 
@@ -52,7 +51,7 @@ describe.each([false, true])(
       const host = on ? "give-hope-demo.localhost" : "admin.localhost";
 
       return gate(
-        new NextRequest("http://" + host + path, {
+        new NextRequest(`http://${host}${path}`, {
           headers: { host, ...headers },
         }),
         on ? { nameTenantId: tenant, nameGeneration: 1 } : {},
@@ -65,7 +64,7 @@ describe.each([false, true])(
         bearer.mockResolvedValue({ state: "expired" });
 
         const res = await request(path, {
-          authorization: "Bearer  " + token,
+          authorization: `Bearer  ${token}`,
         });
 
         expect(res.status).toBe(401);
@@ -84,14 +83,14 @@ describe.each([false, true])(
         bearer.mockResolvedValue({ state: "expired" });
 
         const polled = await request("/api/admin/domains", {
-          authorization: "Bearer " + token,
+          authorization: `Bearer ${token}`,
           ...headers,
         });
 
         expect(polled.status).toBe(401);
         expect(bearer).toHaveBeenLastCalledWith(token, null, false);
         await request("/api/admin/domains", {
-          authorization: "Bearer " + token,
+          authorization: `Bearer ${token}`,
         });
         expect(bearer).toHaveBeenLastCalledWith(token, null, false);
       },

@@ -6,7 +6,7 @@ export function readyMailFile(
   logs: Record<string, unknown>[] = [],
 ) {
   const pdf = new TextEncoder().encode("%PDF-1.7 stored fixture");
-  const key = gift.tenantId + "/file.pdf";
+  const key = `${gift.tenantId}/file.pdf`;
 
   const tables = strictTableClient({
     email_send_logs: logs,

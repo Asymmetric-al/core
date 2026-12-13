@@ -69,7 +69,7 @@ export async function invitationRecorder() {
 
         if (
           item.name !== data.workflowName ||
-          item.id !== data.workflowName + ":" + data.dispatchRequestId
+          item.id !== `${data.workflowName}:${data.dispatchRequestId}`
         ) {
           throw new Error();
         }

@@ -80,14 +80,14 @@ export function ReportFilters({
       <div className="flex flex-wrap items-end gap-4">
         <div className="flex flex-col gap-1.5">
           <Label
-            htmlFor={id + "-from"}
+            htmlFor={`${id}-from`}
             className="text-sm font-medium text-muted-foreground"
           >
             From
           </Label>
           <Input
             type="date"
-            id={id + "-from"}
+            id={`${id}-from`}
             value={hydrated ? fromInput : ""}
             max={toInput || undefined}
             onChange={(event) => handleDateChange("from", event.target.value)}
@@ -96,14 +96,14 @@ export function ReportFilters({
         </div>
         <div className="flex flex-col gap-1.5">
           <Label
-            htmlFor={id + "-to"}
+            htmlFor={`${id}-to`}
             className="text-sm font-medium text-muted-foreground"
           >
             To
           </Label>
           <Input
             type="date"
-            id={id + "-to"}
+            id={`${id}-to`}
             value={hydrated ? toInput : ""}
             min={fromInput || undefined}
             onChange={(event) => handleDateChange("to", event.target.value)}
@@ -142,14 +142,14 @@ export function ReportFilters({
         {hideBusinessHours ? null : (
           <div className="flex flex-col gap-1.5">
             <Label
-              htmlFor={id + "-business-hours"}
+              htmlFor={`${id}-business-hours`}
               className="text-sm font-medium text-muted-foreground"
             >
               Business hours only
             </Label>
             <div className="flex h-9 items-center gap-2 px-2">
               <Switch
-                id={id + "-business-hours"}
+                id={`${id}-business-hours`}
                 checked={state.businessHoursOnly}
                 onCheckedChange={(value) =>
                   setState({ businessHoursOnly: value })

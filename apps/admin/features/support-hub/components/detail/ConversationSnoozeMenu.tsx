@@ -45,8 +45,10 @@ export function ConversationSnoozeMenu({
 
   const snoozedLabel =
     isSnoozed && conversation.snoozedUntil
-      ? "Snoozed until " +
-        formatSnoozeTime(conversation.snoozedUntil, new Date(nowIso))
+      ? `Snoozed until ${formatSnoozeTime(
+          conversation.snoozedUntil,
+          new Date(nowIso),
+        )}`
       : null;
 
   const failure = (error: unknown) =>

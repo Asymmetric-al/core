@@ -886,11 +886,11 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         expect((await created.json()).code).toBe("FORBIDDEN");
         await expect(snapshotOther()).resolves.toEqual(before);
 
-        const direct = await fetch(url + "/rest/v1/rpc/create_site", {
+        const direct = await fetch(`${url}/rest/v1/rpc/create_site`, {
           method: "POST",
           headers: {
             apikey: anon!,
-            authorization: "Bearer " + token,
+            authorization: `Bearer ${token}`,
             "Content-Type": "application/json",
             "x-asym-tenant": other,
             "x-asym-assignment": forgedAssignment,

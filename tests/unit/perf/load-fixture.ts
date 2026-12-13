@@ -102,13 +102,11 @@ export async function loadFixture() {
         );
         res.flushHeaders();
 
-        const html =
-          '<a href="/privacy">Privacy</a>' +
-          Array.from(
-            { length: fixture.thumbnails },
-            (_, i) =>
-              `<img src="/api/media/${i}" loading="${fixture.eager && i === 0 ? "eager" : "lazy"}">`,
-          ).join("");
+        const html = `<a href="/privacy">Privacy</a>${Array.from(
+          { length: fixture.thumbnails },
+          (_, i) =>
+            `<img src="/api/media/${i}" loading="${fixture.eager && i === 0 ? "eager" : "lazy"}">`,
+        ).join("")}`;
 
         if (!warm && fixture.bodyDelay) {
           setTimeout(() => res.end(html), fixture.bodyDelay);

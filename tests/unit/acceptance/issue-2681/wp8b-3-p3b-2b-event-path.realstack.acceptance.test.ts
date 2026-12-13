@@ -157,7 +157,7 @@ describe.skipIf(!ADMIN_URL)("inbound mail settings on PostgreSQL", () => {
     );
     await db.query(
       "INSERT INTO public.tenant_email_settings(tenant_id,is_connected,default_from_email,inbound_domain_proven) VALUES($1,true,$2,NULL),($3,true,$4,$5)",
-      [owner, "help@" + domain, other, "help@" + otherDomain, otherDomain],
+      [owner, `help@${domain}`, other, `help@${otherDomain}`, otherDomain],
     );
     wiring.client = serviceClient(ADMIN_URL);
   });
@@ -256,7 +256,7 @@ describe.skipIf(!ADMIN_URL)("inbound mail settings on PostgreSQL", () => {
 
       const response = await readConnection(
         new Request(
-          "https://example.test/api/email/connect?tenantId=" + other,
+          `https://example.test/api/email/connect?tenantId=${other}`,
         ) as never,
       );
 
@@ -368,7 +368,7 @@ describe.skipIf(!ADMIN_URL)("inbound mail settings on PostgreSQL", () => {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             apiKey,
-            defaultFromEmail: "help@" + senderDomain,
+            defaultFromEmail: `help@${senderDomain}`,
             defaultFromName: "Team",
           }),
         }) as never,
@@ -403,7 +403,7 @@ describe.skipIf(!ADMIN_URL)("inbound mail settings on PostgreSQL", () => {
     try {
       await db.query(
         "UPDATE public.tenant_email_settings SET default_from_email=$2, inbound_domain_proven=NULL WHERE tenant_id=$1",
-        [owner, "help@" + domain],
+        [owner, `help@${domain}`],
       );
 
       const held = await db.query(
@@ -616,7 +616,7 @@ it.runIf(ADMIN_URL)(
       );
       await db.query(
         "INSERT INTO public.tenant_email_settings(tenant_id,is_connected,default_from_email,inbound_domain_proven) VALUES($1,true,'team@example.org','example.org'),($2,true,$3,$4)",
-        [owner, other, "team@" + otherDomain, otherDomain],
+        [owner, other, `team@${otherDomain}`, otherDomain],
       );
       const client = serviceClient(replay.url);
       const fields = ["to_recipients", "cc_recipients", "bcc_recipients"];
@@ -640,7 +640,7 @@ it.runIf(ADMIN_URL)(
       for (const [i, { raw, domain, matched }] of cases.entries()) {
         await db.query(
           "UPDATE public.tenant_email_settings SET default_from_email=$2,inbound_domain_proven=$3 WHERE tenant_id=$1",
-          [owner, "team@" + domain, domain],
+          [owner, `team@${domain}`, domain],
         );
         const id = randomUUID();
 
@@ -649,7 +649,7 @@ it.runIf(ADMIN_URL)(
             event_id: randomUUID(),
             resend_email_id: id,
             [fields[i % 3]!]: [raw],
-            payload: { received_for: "reply@" + otherDomain },
+            payload: { received_for: `reply@${otherDomain}` },
           },
         });
 
@@ -769,11 +769,11 @@ it.runIf(ADMIN_URL)(
       ] of cases) {
         const original = stored.includes("@")
           ? stored
-          : stored + "@Example.invalid";
+          : `${stored}@Example.invalid`;
 
         const address = recipient.includes("@")
           ? recipient
-          : recipient + "@example.invalid";
+          : `${recipient}@example.invalid`;
 
         expect(isBareMailbox(address), label).toBe(sendable);
         const before = await compare(original, address, label);
@@ -2139,7 +2139,7 @@ describe.skipIf(!ADMIN_URL)(
 
       for (const [i, field] of fields.entries()) {
         const id = message(),
-          address = "reply@" + domain;
+          address = `reply@${domain}`;
 
         const result = await serviceClient(ADMIN_URL).rpc(
           "mail_inbound_store",
@@ -2256,7 +2256,7 @@ describe.skipIf(!ADMIN_URL)(
         p_message: {
           event_id: signed,
           resend_email_id: id,
-          to_recipients: ["help@" + domain],
+          to_recipients: [`help@${domain}`],
           tenant_id: other.tenant,
         },
       });
@@ -2622,7 +2622,7 @@ describe.skipIf(!ADMIN_URL)(
         ).error,
       ).toMatchObject({ code: "42501" });
       await expect(
-        asRole("postgres", move + " RETURNING tenant_id", [
+        asRole("postgres", `${move} RETURNING tenant_id`, [
           row!.id,
           other.tenant,
         ]),
@@ -2635,9 +2635,9 @@ describe.skipIf(!ADMIN_URL)(
 
     it("a short scrub reaches dirty reasons after already-clean unreadable addresses", async () => {
       const s = await side("UnreadableReasons");
-      const low = "00000000-0000-0000-0000-" + randomUUID().slice(-12);
-      const second = "00000001-0000-0000-0000-" + randomUUID().slice(-12);
-      const dirty = "ffffffff-ffff-ffff-ffff-" + randomUUID().slice(-12);
+      const low = `00000000-0000-0000-0000-${randomUUID().slice(-12)}`;
+      const second = `00000001-0000-0000-0000-${randomUUID().slice(-12)}`;
+      const dirty = `ffffffff-ffff-ffff-ffff-${randomUUID().slice(-12)}`;
       await db.query("BEGIN");
 
       try {
@@ -2651,9 +2651,9 @@ describe.skipIf(!ADMIN_URL)(
           "CREATE FUNCTION pg_temp.slow_clean_reason() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_sleep(1.1); RETURN NEW; END $$",
         );
         await db.query(
-          "CREATE TRIGGER slow_clean_reason BEFORE UPDATE ON public.email_suppressions FOR EACH ROW WHEN (OLD.id = '" +
-            low +
-            "') EXECUTE FUNCTION pg_temp.slow_clean_reason()",
+          `CREATE TRIGGER slow_clean_reason BEFORE UPDATE ON public.email_suppressions FOR EACH ROW WHEN (OLD.id = '${
+            low
+          }') EXECUTE FUNCTION pg_temp.slow_clean_reason()`,
         );
 
         const result = await db.query(

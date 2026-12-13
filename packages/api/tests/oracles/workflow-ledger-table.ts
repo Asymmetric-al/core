@@ -148,7 +148,7 @@ export class UnsupportedLedgerQuery extends Error {}
 
 function supported(field: string) {
   if (!columns.includes(field)) {
-    throw new UnsupportedLedgerQuery("unmodelled ledger column " + field);
+    throw new UnsupportedLedgerQuery(`unmodelled ledger column ${field}`);
   }
 
   return field as keyof FixtureRow;
@@ -157,7 +157,7 @@ function supported(field: string) {
 function only(fields: Fields, names: string[]) {
   for (const field of Object.keys(fields)) {
     if (!names.includes(field)) {
-      throw new UnsupportedLedgerQuery("unmodelled argument " + field);
+      throw new UnsupportedLedgerQuery(`unmodelled argument ${field}`);
     }
   }
 }
@@ -198,7 +198,7 @@ function validate(row: Fields): asserts row is Fields & FixtureRow {
     const value = row[supported(name)];
 
     if (typeof value !== "string" || !value.length || [...value].length > max) {
-      throw new Error("invalid ledger field " + name);
+      throw new Error(`invalid ledger field ${name}`);
     }
   }
 
@@ -248,7 +248,7 @@ function comparable(column: string, value: unknown) {
     return value;
   }
 
-  throw new UnsupportedLedgerQuery("unmodelled ledger comparison " + column);
+  throw new UnsupportedLedgerQuery(`unmodelled ledger comparison ${column}`);
 }
 
 class LedgerQuery {
@@ -585,7 +585,7 @@ export class WorkflowLedgerTable {
       row.product_area !== "email" ||
       !(
         row.idempotency_key.startsWith("inbound-email/") ||
-        row.idempotency_key === "inbound-email-row/" + row.subject_id
+        row.idempotency_key === `inbound-email-row/${row.subject_id}`
       )
     ) {
       return;
@@ -595,8 +595,8 @@ export class WorkflowLedgerTable {
       if (
         message.tenant_id === row.tenant_id &&
         message.id === row.subject_id &&
-        (row.idempotency_key === "inbound-email/" + message.resend_email_id ||
-          row.idempotency_key === "inbound-email-row/" + message.id)
+        (row.idempotency_key === `inbound-email/${message.resend_email_id}` ||
+          row.idempotency_key === `inbound-email-row/${message.id}`)
       ) {
         message.initial_dispatch_request_id = row.id;
       }
@@ -722,10 +722,11 @@ export class WorkflowLedgerTable {
         data: null,
         error: {
           code: "PGRST202",
-          message:
-            "Could not find the function public.record_workflow_dispatch_outcome(" +
-            [...sent].sort().join(", ") +
-            ") in the schema cache",
+          message: `Could not find the function public.record_workflow_dispatch_outcome(${[
+            ...sent,
+          ]
+            .sort()
+            .join(", ")}) in the schema cache`,
         },
       };
     }
@@ -908,7 +909,7 @@ export class WorkflowLedgerTable {
           !value.length ||
           [...value].length > max
         ) {
-          throw new Error("invalid claim field " + key);
+          throw new Error(`invalid claim field ${key}`);
         }
       }
 
@@ -946,7 +947,7 @@ export class WorkflowLedgerTable {
     }
 
     if (name !== "release_workflow_work_claim") {
-      throw new UnsupportedLedgerQuery("unmodelled ledger RPC " + name);
+      throw new UnsupportedLedgerQuery(`unmodelled ledger RPC ${name}`);
     }
 
     only(args, ["p_tenant_id", "p_claim_id", "p_status"]);
@@ -966,7 +967,7 @@ export class WorkflowLedgerTable {
     }
 
     const entry = [...this.claims].find(
-      ([key, id]) => key.startsWith(tenant + "/") && id === args.p_claim_id,
+      ([key, id]) => key.startsWith(`${tenant}/`) && id === args.p_claim_id,
     );
 
     if (entry && this.claimsTakenOver.has(tenant)) {
@@ -1107,7 +1108,7 @@ export class WorkflowLedgerTable {
         }
 
         if (table !== tableName) {
-          throw new UnsupportedLedgerQuery("unmodelled ledger table " + table);
+          throw new UnsupportedLedgerQuery(`unmodelled ledger table ${table}`);
         }
 
         this.outstanding++;

@@ -234,7 +234,7 @@ it.each(["inline", "reference"])(
       cleanupConfirmed: false,
     };
 
-    const content = Buffer.from(JSON.stringify(receipt, null, 2) + "\n");
+    const content = Buffer.from(`${JSON.stringify(receipt, null, 2)}\n`);
     const file = path.join(current.artifacts, "round", "cleanup-state.json");
     writeFileSync(file, content);
 
@@ -302,7 +302,7 @@ it("keeps cleanup priority over native reconciliation when a removal command fai
     },
   };
   docker([
-    { operation: "ps", stdout: "a".repeat(64) + "\n" },
+    { operation: "ps", stdout: `${"a".repeat(64)}\n` },
     { operation: "rm", code: 1 },
     { operation: "ps" },
   ]);
@@ -480,7 +480,7 @@ it.each([false, true])(
       await runCheck({
         config: {
           root: current.root,
-          executor: { docker: "docker", image: "sha256:" + "a".repeat(64) },
+          executor: { docker: "docker", image: `sha256:${"a".repeat(64)}` },
           limits: { heavyCheckSlots: 2 },
         },
         args: { command: ["test"], reason: "fixture" },

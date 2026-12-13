@@ -34,7 +34,7 @@ describe("rich-text-editor/rich-text-viewer", () => {
           expect(
             screen.getByRole("img", { name: "care" }).getAttribute("src"),
             saved,
-          ).toBe("/admin" + src);
+          ).toBe(`/admin${src}`);
           unmount();
         }
       } finally {

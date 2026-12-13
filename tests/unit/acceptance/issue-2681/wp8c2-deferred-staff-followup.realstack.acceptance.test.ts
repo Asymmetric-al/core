@@ -49,7 +49,7 @@ async function read(who: Staff) {
         expect(Object.fromEntries(url.searchParams)).toEqual({
           select:
             "id,task_id,issue_type,urgency,status,summary,dedupe_key,first_seen_at,last_seen_at,details",
-          tenant_id: "eq." + who.tenant,
+          tenant_id: `eq.${who.tenant}`,
           status: "eq.open",
           issue_type: "not.in.(crm_post_failed)",
           order: "last_seen_at.desc",
@@ -167,7 +167,7 @@ async function intake(side: Side) {
     "update public.legal_entities set tax_id='99-0011223' where id=$1",
     [side.entity],
   );
-  const email = randomUUID() + "@example.test";
+  const email = `${randomUUID()}@example.test`;
   await existingDonor(db, side, { name: "Ada Giver", email });
 
   return giftIntake(db, side, {
@@ -593,10 +593,7 @@ describe.skipIf(!ADMIN_URL)(
               contributionId: gift.donationId,
               issueLabel: "Payment dispute",
               summary: expect.stringMatching(
-                new RegExp(
-                  "dispute " + label + ".*deadline.*confirmed refund",
-                  "i",
-                ),
+                new RegExp(`dispute ${label}.*deadline.*confirmed refund`, "i"),
               ),
             },
           ]);
@@ -651,8 +648,8 @@ describe.skipIf(!ADMIN_URL)(
           const { pi } = await pay(db, await intake(A));
           const a = await defer(A, pi, "refund", "pending", undefined, 4000);
           await reduce(a);
-          const b = "re_" + randomUUID().replaceAll("-", "");
-          const chargeId = "ch_" + randomUUID().replaceAll("-", "");
+          const b = `re_${randomUUID().replaceAll("-", "")}`;
+          const chargeId = `ch_${randomUUID().replaceAll("-", "")}`;
 
           const observe = async (truncated: boolean) => {
             const charge = await deferCharge(
@@ -752,7 +749,7 @@ describe.skipIf(!ADMIN_URL)(
                   {
                     id:
                       pending?.objectId ??
-                      "re_" + randomUUID().replaceAll("-", ""),
+                      `re_${randomUUID().replaceAll("-", "")}`,
                     status: "succeeded",
                   },
                 ]);
@@ -763,7 +760,7 @@ describe.skipIf(!ADMIN_URL)(
           const replacement = await deferCharge(A, pi, [
             { id: first.objectId, status: "failed" },
             {
-              id: "re_" + randomUUID().replaceAll("-", ""),
+              id: `re_${randomUUID().replaceAll("-", "")}`,
               status: "succeeded",
             },
           ]);
@@ -1158,7 +1155,7 @@ describe.skipIf(!ADMIN_URL)(
 
         for (const row of reconciled) {
           expect(row).toMatchObject({
-            dedupe_key: "deferred-payment:" + String(row.task_id),
+            dedupe_key: `deferred-payment:${String(row.task_id)}`,
             issue_type: "payment_event_deferred",
             urgency: "high",
             status: "open",

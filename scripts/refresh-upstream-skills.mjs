@@ -264,11 +264,9 @@ const githubUpstreamGroups = [
       return "skills/security-audit/";
     },
     sourceUrlForSkill() {
-      return (
-        "https://github.com/cloudflare/security-audit-skill/tree/" +
-        SECURITY_AUDIT_REVIEWED_COMMIT +
-        "/skills/security-audit"
-      );
+      return `https://github.com/cloudflare/security-audit-skill/tree/${
+        SECURITY_AUDIT_REVIEWED_COMMIT
+      }/skills/security-audit`;
     },
     skillExtraCopies: {
       "security-audit": [{ from: "LICENSE", to: "references/LICENSE.md" }],
@@ -2986,13 +2984,13 @@ function buildUpstreamMetadata({ group, skillName, hash, commitSha }) {
   const lockSkillPath = group.lockSkillPath(skillName);
 
   const reviewedFiles = group.reviewedSourceFiles
-    ? "\n## Reviewed source inventory\n\n" +
-      group.reviewedSourceFiles.map((file) => "- " + file).join("\n") +
-      "\n\nLicense: " +
-      group.license +
-      ". The notice is preserved in references/LICENSE.md.\n" +
-      "The marked Core overlay is the only semantic adaptation. Validators and schema retain their upstream contracts.\n" +
-      "Refresh never executes imported code; reviewed validator tests run explicitly under WSL Node.\n"
+    ? `\n## Reviewed source inventory\n\n${group.reviewedSourceFiles
+        .map((file) => `- ${file}`)
+        .join("\n")}\n\nLicense: ${
+        group.license
+      }. The notice is preserved in references/LICENSE.md.\n` +
+      `The marked Core overlay is the only semantic adaptation. Validators and schema retain their upstream contracts.\n` +
+      `Refresh never executes imported code; reviewed validator tests run explicitly under WSL Node.\n`
     : "";
 
   return `---
@@ -3132,7 +3130,7 @@ async function prepareGithubSkillRefresh({
   if (!(await fileExists(upstreamSkillFile))) {
     if (group.reviewedCommit) {
       throw new Error(
-        "Missing required reviewed upstream skill: " + upstreamSkillFile,
+        `Missing required reviewed upstream skill: ${upstreamSkillFile}`,
       );
     }
 
@@ -3143,7 +3141,7 @@ async function prepareGithubSkillRefresh({
   // staging path a link, and every later write would follow it out of the tree.
   if (!(await lstat(upstreamSkillDir)).isDirectory()) {
     throw new Error(
-      "Upstream skill source must be a real directory: " + upstreamSkillDir,
+      `Upstream skill source must be a real directory: ${upstreamSkillDir}`,
     );
   }
 
@@ -3177,7 +3175,7 @@ async function prepareGithubSkillRefresh({
       (await fileExists(path.join(to, "SKILL.md"))) &&
       !existingOverlay
     ) {
-      throw new Error("Missing required Core overlay for " + skillName);
+      throw new Error(`Missing required Core overlay for ${skillName}`);
     }
 
     const preservedCoreOverlay = existingOverlay ?? group.defaultCoreOverlay;
@@ -3229,7 +3227,7 @@ async function assertRegularGitSources(cloneDir, commit, group) {
 
     if ((await pathEntry(path.join(cloneDir, skillPath)))?.isSymbolicLink()) {
       throw new UnsafeSkillSourceError(
-        "Upstream skill source must be a real directory: " + skillPath,
+        `Upstream skill source must be a real directory: ${skillPath}`,
       );
     }
   }
@@ -3318,26 +3316,26 @@ async function refreshGithubGroup(group, lockfile) {
           "-C",
           cloneDir,
           "-c",
-          "core.hooksPath=" + hooks,
+          `core.hooksPath=${hooks}`,
           "fetch",
           "--depth",
           "1",
           group.repo,
           group.reviewedCommit,
         ],
-        "fetch reviewed " + group.name,
+        `fetch reviewed ${group.name}`,
       );
       runGit(
         [
           "-C",
           cloneDir,
           "-c",
-          "core.hooksPath=" + hooks,
+          `core.hooksPath=${hooks}`,
           "checkout",
           "--detach",
           "FETCH_HEAD",
         ],
-        "checkout reviewed " + group.name,
+        `checkout reviewed ${group.name}`,
       );
     } else {
       runGit(
@@ -3353,7 +3351,7 @@ async function refreshGithubGroup(group, lockfile) {
     );
 
     if (group.reviewedCommit && commitSha !== group.reviewedCommit) {
-      throw new Error("Reviewed source commit mismatch for " + group.name);
+      throw new Error(`Reviewed source commit mismatch for ${group.name}`);
     }
 
     await assertRegularGitSources(cloneDir, commitSha, group);

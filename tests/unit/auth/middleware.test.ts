@@ -747,7 +747,7 @@ describe("preview role-gate diagnostics", () => {
       });
 
       const response = await middleware(
-        createRequest(pathname + "?private=secret-query"),
+        createRequest(`${pathname}?private=secret-query`),
       );
 
       expect(response.status).toBe(307);

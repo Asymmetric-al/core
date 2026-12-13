@@ -134,7 +134,7 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     const compactToken = () =>
-      ["eyJ" + "a".repeat(12), "b".repeat(12), "c".repeat(12)].join(".");
+      [`eyJ${"a".repeat(12)}`, "b".repeat(12), "c".repeat(12)].join(".");
 
     const unordered = (rows: unknown[][]) =>
       rows.map((row) => JSON.stringify(row)).sort();

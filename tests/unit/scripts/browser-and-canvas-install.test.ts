@@ -39,7 +39,7 @@ function fixture() {
   mkdirSync(bin);
 
   const command = (name: string, body: string) =>
-    writeFileSync(join(bin, name), "#!/bin/bash\nset -eu\n" + body, {
+    writeFileSync(join(bin, name), `#!/bin/bash\nset -eu\n${body}`, {
       mode: 0o755,
     });
 
@@ -93,7 +93,7 @@ function directInstallerJobs(directory: string) {
 
     for (const [name, job] of Object.entries(jobs ?? {})) {
       if (job.steps?.some((step) => legacyInstaller.test(step.run ?? ""))) {
-        found.push(file + ": " + name);
+        found.push(`${file}: ${name}`);
       }
     }
   }
@@ -117,7 +117,7 @@ it.each([
     join(directory, file),
     `jobs:\n  seventh:\n    runs-on: ubuntu-latest\n    steps:\n      - run: |\n          echo setup\n          ${command}\n`,
   );
-  expect(directInstallerJobs(directory)).toEqual([file + ": seventh"]);
+  expect(directInstallerJobs(directory)).toEqual([`${file}: seventh`]);
 });
 
 const verifyCommand = "bash scripts/github/canvas-prebuild.sh verify";

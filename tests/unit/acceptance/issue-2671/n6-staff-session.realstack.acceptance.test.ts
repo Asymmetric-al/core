@@ -110,7 +110,7 @@ describe.skipIf(!ADMIN_URL)(
           await other.query("begin");
           await other.query(
             "insert into public.tenants(id,name,slug) values ($1,'Session fixture',$2)",
-            [tenant, "n6-" + tenant],
+            [tenant, `n6-${tenant}`],
           );
           await other.query("insert into auth.users(id) values ($1),($2)", [
             user,

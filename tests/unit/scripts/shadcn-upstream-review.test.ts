@@ -281,9 +281,9 @@ describe("shadcn upstream review gate", () => {
     const readOnlyArgs = ["add", "button", "--dry-run"];
 
     const publicFailure = (status: number) =>
-      "Failed to fetch from registry (" +
-      status +
-      "): https://ui.shadcn.com/r/styles/base-maia/button.json\n";
+      `Failed to fetch from registry (${
+        status
+      }): https://ui.shadcn.com/r/styles/base-maia/button.json\n`;
 
     function failingCli({
       failures = 1,
@@ -299,27 +299,21 @@ describe("shadcn upstream review gate", () => {
         path.join(input.packageDirectory, "dist/index.js"),
         [
           "const fs = require('node:fs');",
-          "const marker = " + JSON.stringify(marker) + ";",
+          `const marker = ${JSON.stringify(marker)};`,
           "const attempts = fs.existsSync(marker) ? JSON.parse(fs.readFileSync(marker, 'utf8')) : [];",
           "attempts.push(process.argv.slice(2));",
           "fs.writeFileSync(marker, JSON.stringify(attempts));",
-          "const failed = attempts.length <= " + failures + ";",
+          `const failed = attempts.length <= ${failures};`,
           "setTimeout(() => {",
-          "process.stdout.write('x'.repeat(" +
-            paddingBytes +
-            ") + String.fromCharCode(10));",
-          "process.stdout.write(failed ? " +
-            JSON.stringify(message) +
-            " : " +
-            JSON.stringify(preview("button")) +
-            ", () => process.exit(failed ? " +
-            exitCode +
-            " : 0));",
-          "}, attempts.length === 1 ? " +
-            firstDelayMs +
-            " : " +
-            laterDelayMs +
-            ");",
+          `process.stdout.write('x'.repeat(${
+            paddingBytes
+          }) + String.fromCharCode(10));`,
+          `process.stdout.write(failed ? ${JSON.stringify(
+            message,
+          )} : ${JSON.stringify(
+            preview("button"),
+          )}, () => process.exit(failed ? ${exitCode} : 0));`,
+          `}, attempts.length === 1 ? ${firstDelayMs} : ${laterDelayMs});`,
         ].join("\n"),
       );
 
@@ -334,7 +328,7 @@ describe("shadcn upstream review gate", () => {
       "retries a public HTTP%s once using identical read-only arguments",
       async (status) => {
         const input = failingCli({
-          message: publicFailure(status) + "opaque-test-provider-token\n",
+          message: `${publicFailure(status)}opaque-test-provider-token\n`,
         });
 
         const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -344,7 +338,7 @@ describe("shadcn upstream review gate", () => {
         );
         expect(input.attempts()).toEqual([readOnlyArgs, readOnlyArgs]);
         expect(warning).toHaveBeenCalledOnce();
-        expect(String(warning.mock.calls)).toContain("HTTP " + status);
+        expect(String(warning.mock.calls)).toContain(`HTTP ${status}`);
         expect(String(warning.mock.calls)).not.toContain(
           "opaque-test-provider-token",
         );
@@ -406,7 +400,7 @@ describe("shadcn upstream review gate", () => {
         args: readOnlyArgs,
       },
       {
-        message: publicFailure(503) + "certificate has expired\n",
+        message: `${publicFailure(503)}certificate has expired\n`,
         exitCode: 1,
         args: readOnlyArgs,
       },
@@ -424,7 +418,7 @@ describe("shadcn upstream review gate", () => {
         const input = failingCli({ message, exitCode, failures: 10 });
         const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
         await expect(createCliRunner(input)(args)).rejects.toThrow(
-          "shadcn CLI coverage failed (exit " + exitCode + ")",
+          `shadcn CLI coverage failed (exit ${exitCode})`,
         );
         expect(input.attempts()).toEqual([args]);
         expect(warning).not.toHaveBeenCalled();
@@ -590,8 +584,9 @@ describe("shadcn upstream review gate", () => {
       ],
       [
         "a TLS failure",
-        requestFailure("read ECONNRESET") +
-          "unable to verify the first certificate\n",
+        `${requestFailure(
+          "read ECONNRESET",
+        )}unable to verify the first certificate\n`,
       ],
       [
         "two request failures",

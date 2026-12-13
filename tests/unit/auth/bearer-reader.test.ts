@@ -93,7 +93,7 @@ it.each([
   expect(
     readsBearer(
       "packages/api/src/auth/auth-links.ts",
-      "function other() { return " + expression + " }",
+      `function other() { return ${expression} }`,
     ),
   ).toBe(true);
 });

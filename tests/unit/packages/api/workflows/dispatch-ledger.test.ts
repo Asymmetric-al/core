@@ -154,14 +154,14 @@ function storageCallsAfter(table: WorkflowLedgerTable, sent: () => boolean) {
   const client = {
     from: (name: string) => {
       if (sent()) {
-        calls.push("from:" + name);
+        calls.push(`from:${name}`);
       }
 
       return inner.from(name);
     },
     rpc: (name: string, args: unknown) => {
       if (sent()) {
-        calls.push("rpc:" + name);
+        calls.push(`rpc:${name}`);
       }
 
       return inner.rpc(name, args);
@@ -791,7 +791,7 @@ describe("workflow dispatch ledger (#288)", () => {
       await requestWorkflowDispatch({ client, dispatcher }, DISPATCH_INPUT);
 
       expect(dispatcher).toHaveBeenCalledOnce();
-      expect(calls).toEqual(["rpc:" + OUTCOME_COMMAND]);
+      expect(calls).toEqual([`rpc:${OUTCOME_COMMAND}`]);
     },
   );
 
@@ -1422,7 +1422,7 @@ describe("dispatchWithWorkClaim reread and inbound ownership guard", () => {
           "members",
         ),
       ).rejects.toThrow(
-        new Error("workflow_dispatch_request_lookup_failed: " + cause),
+        new Error(`workflow_dispatch_request_lookup_failed: ${cause}`),
       );
       expect(dispatcher).not.toHaveBeenCalled();
       expect(fake.rpc).toHaveBeenCalledWith(

@@ -70,7 +70,7 @@ const adminFixtureImport = "../../../../../apps/admin/lib/admin-access";
 
 assert.ok(
   existsSync(
-    path.resolve(apiDir, "src/cms/public", adminFixtureImport + ".ts"),
+    path.resolve(apiDir, "src/cms/public", `${adminFixtureImport}.ts`),
   ),
   "admin-app fixture import must target an existing source module",
 );

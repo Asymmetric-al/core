@@ -310,8 +310,7 @@ describe("#2252 C5/C6/12: pure evaluator cases", () => {
   });
 
   const colOf = (n: string) =>
-    (/existing|incoming|merged|surviving/.exec(n)?.[0] ?? "donor") +
-    "_donor_id";
+    `${/existing|incoming|merged|surviving/.exec(n)?.[0] ?? "donor"}_donor_id`;
 
   const good = (): FkRow[] => [
     ...SPINE.map(([t, n]) =>

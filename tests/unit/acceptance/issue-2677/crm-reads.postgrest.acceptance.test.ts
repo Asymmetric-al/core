@@ -156,7 +156,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
           otherProfile,
           "33333333-3333-3333-3333-333333333333",
           marker,
-          marker + "-B",
+          `${marker}-B`,
           otherProfile,
         ],
       );
@@ -534,8 +534,8 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
     describe("creating a note through the command on the caller's token", () => {
       const keys = noteKeys;
       const titles = noteTitles;
-      const title = "Private call " + randomUUID();
-      const body = "Private follow-up " + randomUUID();
+      const title = `Private call ${randomUUID()}`;
+      const body = `Private follow-up ${randomUUID()}`;
 
       function post(
         key: string | null,
@@ -708,8 +708,8 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
       });
 
       it("mints a key for a request that sends none and refuses one that is not a UUID", async () => {
-        const minted = "Unkeyed " + randomUUID();
-        const malformed = "Malformed " + randomUUID();
+        const minted = `Unkeyed ${randomUUID()}`;
+        const malformed = `Malformed ${randomUUID()}`;
         titles.push(minted, malformed);
         const saved = await post(null, { title: minted });
         expect(saved.status).toBe(201);
@@ -767,14 +767,14 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
         for (const [name, handler, path] of [
           ["records", records, "/api/admin/crm/records"],
           ["tags", tags, "/api/admin/crm/tags"],
-          ["detail", detail, "/api/admin/crm/records/" + donorIds[0]],
+          ["detail", detail, `/api/admin/crm/records/${donorIds[0]}`],
           ["relationships", relationships, "/api/admin/crm/relationships"],
           ["notes", notes, "/api/admin/crm/notes"],
           ["report", report, "/api/admin/crm/reports?slice=funds"],
           ["export", download, "/api/admin/crm/reports/export?slice=funds"],
           ["preferences", preferences, settings],
-          ["named views", views, settings + "/named-views"],
-          ["tenant default", setDefault, settings + "/tenant-default"],
+          ["named views", views, `${settings}/named-views`],
+          ["tenant default", setDefault, `${settings}/tenant-default`],
         ] as const) {
           const req = request(path);
 
@@ -923,7 +923,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
     ] as const)(
       "D-18 (AL-2678 r3, Q-r3-2: the owner is named only through the record's assignment key; the first owner's sole worker row in tenantA, which the seed gives the profile's own id, is still named, and the second owner's only worker row is in tenantB, so that row, \"Former member\" before, is not named): reads %s with the caller token",
       async (kind, handler) => {
-        const path = "/api/admin/crm?q=" + marker;
+        const path = `/api/admin/crm?q=${marker}`;
         const refused = await handler(request(path, sole, tenantB));
         expect(refused.status).toBe(401);
         expect(refused.headers.has("x-asym-scope-refused")).toBe(true);
@@ -951,7 +951,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
           });
         } else {
           expect(body.tags).toContain(marker);
-          expect(body.tags).not.toContain(marker + "-B");
+          expect(body.tags).not.toContain(`${marker}-B`);
         }
 
         const scoped = await createRequestSessionClient(req, {
@@ -1013,7 +1013,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
     });
 
     it("reads donor detail, gifts and either side of an open native duplicate candidate", async () => {
-      const path = (id: string) => "/api/admin/crm/records/" + id;
+      const path = (id: string) => `/api/admin/crm/records/${id}`;
       const denied = await detail(request(path(donorIds[2]), sole, tenantB));
       expect(denied.status).toBe(401);
       expect(denied.headers.has("x-asym-scope-refused")).toBe(true);
@@ -1163,7 +1163,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
           });
           const details = exportAudit.details;
           expect(details.groupIds.sort()).toEqual(
-            [ids[0], ids[2]].map((id) => "donors:" + id).sort(),
+            [ids[0], ids[2]].map((id) => `donors:${id}`).sort(),
           );
           const serializedDetails = JSON.stringify(details);
           expect(serializedDetails).not.toContain(ids[1]);
@@ -1178,7 +1178,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
           const searched = await run(
             person,
             tenantA,
-            "&q=" + encodeURIComponent(names[1]),
+            `&q=${encodeURIComponent(names[1])}`,
           );
 
           expect(searched.status).toBe(200);
@@ -1568,8 +1568,8 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
           ids.forEach((id, index) =>
             expect(labels.get(id)).toBe(
               slice === "missionaries" && index === 0
-                ? id + "@crm-fixture.invalid"
-                : prefix + " " + (index + 1),
+                ? `${id}@crm-fixture.invalid`
+                : `${prefix} ${index + 1}`,
             ),
           );
         }

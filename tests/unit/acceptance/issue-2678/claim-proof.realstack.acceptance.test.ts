@@ -984,7 +984,7 @@ describe.skipIf(!ADMIN_URL)(
         await writer.query("begin");
         await writer.query(
           "select pg_advisory_xact_lock(hashtext('donor_email_writer'),hashtext($1))",
-          [tenant + ":" + s.g.email],
+          [`${tenant}:${s.g.email}`],
         );
         await caller.query("begin");
         const result = redemption(caller, { ...s, claimant: s.g.user });
@@ -1017,8 +1017,7 @@ describe.skipIf(!ADMIN_URL)(
         const anchor = { fund: s.w.A.fund };
         const request = { giver: s.g, key: randomUUID(), lines: lines(s.w) };
 
-        const scopedKey =
-          "login:" + s.g.user + ":" + digest(request.key).toString("hex");
+        const scopedKey = `login:${s.g.user}:${digest(request.key).toString("hex")}`;
 
         const holder = await pidOf(writer);
         const waiter = await pidOf(caller);
@@ -1165,12 +1164,9 @@ describe.skipIf(!ADMIN_URL)(
         const probe = await db.query(
           "select pg_try_advisory_xact_lock(hashtextextended($1,0)) as available",
           [
-            "begin_line_gift:" +
-              s.w.A.tenant +
-              ":" +
-              digest(
-                "login:" + s.g.user + ":" + digest(key).toString("hex"),
-              ).toString("hex"),
+            `begin_line_gift:${s.w.A.tenant}:${digest(
+              `login:${s.g.user}:${digest(key).toString("hex")}`,
+            ).toString("hex")}`,
           ],
         );
 
@@ -1214,12 +1210,9 @@ describe.skipIf(!ADMIN_URL)(
         const probe = await db.query(
           "select pg_try_advisory_xact_lock(hashtextextended($1,0)) as available",
           [
-            "begin_line_gift:" +
-              s.w.A.tenant +
-              ":" +
-              digest(
-                "login:" + s.g.user + ":" + digest(request.key).toString("hex"),
-              ).toString("hex"),
+            `begin_line_gift:${s.w.A.tenant}:${digest(
+              `login:${s.g.user}:${digest(request.key).toString("hex")}`,
+            ).toString("hex")}`,
           ],
         );
 

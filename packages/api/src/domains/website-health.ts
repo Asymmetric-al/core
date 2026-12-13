@@ -119,7 +119,7 @@ export async function checkWebsite(
       .catch(() => ({ kind: "failed" as const, reason: "HTTPS unavailable" }));
 
   const [matches, root, refusals] = await Promise.all([
-    control && control.name === "_asym-verify." + host
+    control && control.name === `_asym-verify.${host}`
       ? io
           .resolveTxt(control.name)
           .then((records) =>

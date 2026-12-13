@@ -160,7 +160,7 @@ function python(): string {
 
 function writeJsonl(file: string, rows: object[]): void {
   mkdirSync(path.dirname(file), { recursive: true });
-  writeFileSync(file, rows.map((row) => JSON.stringify(row)).join("\n") + "\n");
+  writeFileSync(file, `${rows.map((row) => JSON.stringify(row)).join("\n")}\n`);
 }
 
 function runLoopScript(script: string, args: string[]) {

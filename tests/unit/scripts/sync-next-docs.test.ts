@@ -47,7 +47,7 @@ async function snapshot(root: string, relative = ""): Promise<string[]> {
       entries.push(...(await snapshot(root, child)));
     } else {
       entries.push(
-        child + "\n" + (await readFile(path.join(root, child), "utf-8")),
+        `${child}\n${await readFile(path.join(root, child), "utf-8")}`,
       );
     }
   }
@@ -220,15 +220,15 @@ describe("Next.js fallback docs sync", () => {
         mkdir: async (directory: string, options: { recursive: true }) =>
           mkdir(await physical(directory), options),
         rm: async (file: string) => {
-          operations.push("rm " + label(file));
+          operations.push(`rm ${label(file)}`);
           await rm(await physical(file));
         },
         rmdir: async (directory: string) => {
-          operations.push("rmdir " + label(directory));
+          operations.push(`rmdir ${label(directory)}`);
           await rmdir(await physical(directory));
         },
         writeFile: async (file: string, data: string, encoding: "utf-8") => {
-          operations.push("write " + label(file));
+          operations.push(`write ${label(file)}`);
           await writeFile(await physical(file), data, encoding);
         },
       },

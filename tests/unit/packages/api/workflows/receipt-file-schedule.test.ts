@@ -69,7 +69,7 @@ describe("AL-2681 WP8b P4a: the receipt-file schedule", () => {
 
   it("registers the receipt scheduler in the served function list", async () => {
     vi.resetModules();
-    vi.stubEnv("INNGEST_SIGNING_KEY", "signkey-test-" + "0f".repeat(32));
+    vi.stubEnv("INNGEST_SIGNING_KEY", `signkey-test-${"0f".repeat(32)}`);
     vi.stubEnv("INNGEST_EVENT_KEY", "made-up-event-key");
     vi.stubEnv("INNGEST_SERVE_ORIGIN", "http://localhost:3000");
     vi.stubEnv("VERCEL_AUTOMATION_BYPASS_SECRET", "local-test-proof");

@@ -87,13 +87,13 @@ export async function GET(
     });
 
     const text = [
-      year + " Giving activity",
+      `${year} Giving activity`,
       "Personal activity export of the settled gifts listed below.",
       "Not an official statement.",
       "",
-      "Donor: " + field(activity.name),
-      ...(activity.email ? ["Email: " + field(activity.email)] : []),
-      "Gift count: " + gifts.length,
+      `Donor: ${field(activity.name)}`,
+      ...(activity.email ? [`Email: ${field(activity.email)}`] : []),
+      `Gift count: ${gifts.length}`,
       "",
       "Currency\tOriginal gifts\tConfirmed refunds",
       ...[...totals]

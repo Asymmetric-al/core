@@ -502,15 +502,14 @@ describe.skipIf(!ADMIN_URL)(
         ];
 
         const r16 = await guardIntake(db, fx.A);
-        rows[16] =
-          verdict(
-            await guardUpdate(
-              db,
-              t,
-              "UPDATE public.donation_saga_outbox SET status = 'abandoned' WHERE id = $1",
-              [r16.operationId],
-            ),
-          ) + ` ${(await rowOf(db, r16.operationId)).status}`;
+        rows[16] = `${verdict(
+          await guardUpdate(
+            db,
+            t,
+            "UPDATE public.donation_saga_outbox SET status = 'abandoned' WHERE id = $1",
+            [r16.operationId],
+          ),
+        )} ${(await rowOf(db, r16.operationId)).status}`;
 
         const parkedRow = async () => {
           const p = await guardIntake(db, fx.A, { maxAttempts: 1 });

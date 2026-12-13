@@ -244,7 +244,7 @@ export function visitorForwardingFetch(
     const url = request ? request.url : String(input);
     const target = new URL(url);
     const authUrl = new URL(base);
-    const prefix = authUrl.pathname + "/";
+    const prefix = `${authUrl.pathname}/`;
 
     if (
       target.origin !== authUrl.origin ||

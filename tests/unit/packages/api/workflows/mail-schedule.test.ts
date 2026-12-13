@@ -97,7 +97,7 @@ const WORKER = "21000000-0000-0000-0000-000000000001";
 const PARTY = "21000000-0000-0000-0000-000000000002";
 const DONOR_PARTY = "21000000-0000-0000-0000-000000000003";
 const FILE_ID = "81000000-0000-0000-0000-000000000001";
-const FILE_KEY = TENANT + "/" + FILE_ID + ".pdf";
+const FILE_KEY = `${TENANT}/${FILE_ID}.pdf`;
 const PDF = new TextEncoder().encode("%PDF-1.7 stored schedule fixture");
 
 const digest = (input: string | Uint8Array) =>
@@ -193,7 +193,7 @@ function recordingClient(
       byte_size: overrides.file === "bigint" ? String(PDF.length) : PDF.length,
       storage_key:
         overrides.file === "foreign key"
-          ? OTHER_DONOR + "/" + FILE_ID + ".pdf"
+          ? `${OTHER_DONOR}/${FILE_ID}.pdf`
           : FILE_KEY,
     },
     funds: [{ id: FUND, missionary_id: WORKER }],

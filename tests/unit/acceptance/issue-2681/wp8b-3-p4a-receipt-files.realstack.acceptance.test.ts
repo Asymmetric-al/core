@@ -1350,9 +1350,9 @@ describe.skipIf(!ADMIN_URL)(
             ).rows[0].oid
           ) {
             await catalog.query(
-              "ALTER FUNCTION " +
-                signature +
-                " RENAME TO test_previous_financial_claim",
+              `ALTER FUNCTION ${
+                signature
+              } RENAME TO test_previous_financial_claim`,
             );
           }
 
@@ -1512,7 +1512,7 @@ describe.skipIf(!ADMIN_URL)(
           for (const table of ["gift_receipt_files", "gift_receipt_facts"]) {
             const write = await attempt(
               writer,
-              "LOCK TABLE public." + table + " IN ROW EXCLUSIVE MODE NOWAIT",
+              `LOCK TABLE public.${table} IN ROW EXCLUSIVE MODE NOWAIT`,
             );
 
             expect(write).toMatchObject({ ok: false, code: "55P03" });
@@ -1683,7 +1683,7 @@ describe.skipIf(!ADMIN_URL)(
                 staged_gift_id, recipient_kind, recipient_id, status, consent, request_digest, requested_at)
              VALUES ($1, $2, $2, 'receipt', 'staged_gift', $3, $3, 'donor', $4, 'pending',
                      '{"allowed":true}'::jsonb, repeat('a', 64), clock_timestamp() - interval '5 minutes')`,
-            [fx.A.tenant, "ordinary-" + randomUUID(), giftId, donorId],
+            [fx.A.tenant, `ordinary-${randomUUID()}`, giftId, donorId],
           );
         }
 
@@ -1772,7 +1772,7 @@ describe.skipIf(!ADMIN_URL)(
                VALUES ($1, $2, $2, 'receipt', 'staged_gift', $3, $3, 'donor', $4, 'submitting',
                        '{"allowed":true}'::jsonb, repeat('b', 64), clock_timestamp())
                RETURNING id`,
-              [fx.A.tenant, "in-flight-" + randomUUID(), giftId, donorId],
+              [fx.A.tenant, `in-flight-${randomUUID()}`, giftId, donorId],
             )
           ).rows[0].id as string;
         };
@@ -1944,7 +1944,7 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows,
         ).toEqual([{ n: 0 }]);
-        const key = "bucket-check/" + randomUUID() + ".pdf";
+        const key = `bucket-check/${randomUUID()}.pdf`;
         await store(key, 64);
         await db.query(
           "GRANT USAGE ON SCHEMA storage TO anon,authenticated,service_role",

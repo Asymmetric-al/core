@@ -9,7 +9,7 @@ import {
 } from "./test-failure-summary.mjs";
 
 function plural(count, word) {
-  return count + " " + word + (count === 1 ? "" : "s");
+  return `${count} ${word}${count === 1 ? "" : "s"}`;
 }
 
 export default class PlaywrightFailureSummary {
@@ -24,14 +24,15 @@ export default class PlaywrightFailureSummary {
 
     appendFileSync(
       file,
-      [
-        "### " + escapeSummaryText(this.heading()),
+      `${[
+        `### ${escapeSummaryText(this.heading())}`,
         "",
-        "Started " +
-          plural(suite.allTests().length, "test") +
-          ". Incomplete unless an outcome line follows.",
+        `Started ${plural(
+          suite.allTests().length,
+          "test",
+        )}. Incomplete unless an outcome line follows.`,
         "",
-      ].join("\n") + "\n",
+      ].join("\n")}\n`,
     );
   }
 
@@ -49,11 +50,9 @@ export default class PlaywrightFailureSummary {
       ),
     ];
 
-    return (
-      "Browser tests: " +
-      config +
-      (projects.length ? " (" + projects.join(", ") + ")" : "")
-    );
+    return `Browser tests: ${
+      config
+    }${projects.length ? ` (${projects.join(", ")})` : ""}`;
   }
 
   onEnd(result) {
@@ -72,7 +71,7 @@ export default class PlaywrightFailureSummary {
     const rerun =
       config === "playwright.auth-mail.config.ts"
         ? "bun run test:e2e:auth-mail"
-        : "bunx playwright test --config " + shellArgument(config);
+        : `bunx playwright test --config ${shellArgument(config)}`;
 
     const entries = [];
 
@@ -85,16 +84,14 @@ export default class PlaywrightFailureSummary {
       const project = test.parent.project()?.name;
 
       const selectProject = project
-        ? " --project " + shellArgument(project)
+        ? ` --project ${shellArgument(project)}`
         : "";
 
       entries.push({
         names: [test.title],
-        command:
-          rerun +
-          selectProject +
-          " --retries=0 " +
-          shellArgument(file + ":" + test.location.line),
+        command: `${rerun + selectProject} --retries=0 ${shellArgument(
+          `${file}:${test.location.line}`,
+        )}`,
       });
     }
 
@@ -107,21 +104,18 @@ export default class PlaywrightFailureSummary {
 
     if (!file) {
       process.stdout.write(
-        [this.heading(), headline, ...details].join("\n") + "\n",
+        `${[this.heading(), headline, ...details].join("\n")}\n`,
       );
 
       return;
     }
 
-    const lines = ["**" + escapeSummaryText(headline) + "**", ""];
+    const lines = [`**${escapeSummaryText(headline)}**`, ""];
 
     if (details.length) {
-      lines.push(
-        "<pre>" + escapeSummaryText(details.join("\n")) + "</pre>",
-        "",
-      );
+      lines.push(`<pre>${escapeSummaryText(details.join("\n"))}</pre>`, "");
     }
 
-    appendFileSync(file, lines.join("\n") + "\n");
+    appendFileSync(file, `${lines.join("\n")}\n`);
   }
 }

@@ -930,7 +930,7 @@ function derivedVariants() {
       add(
         readers,
         "the retired table itself takes a column alias list",
-        `PERFORM 1 FROM public.parties AS d WHERE EXISTS (SELECT t.renamed FROM public.${table} AS t(${Array.from({ length: c === "role" ? 9 : table === "profiles" ? 10 : 2 }, (_, i) => "a" + i).join(", ")}, renamed)${where});`,
+        `PERFORM 1 FROM public.parties AS d WHERE EXISTS (SELECT t.renamed FROM public.${table} AS t(${Array.from({ length: c === "role" ? 9 : table === "profiles" ? 10 : 2 }, (_, i) => `a${i}`).join(", ")}, renamed)${where});`,
       );
       add(
         keepers,
@@ -1372,7 +1372,7 @@ describe("WP5 scanner, fifth review: each shape the review named is read as Post
           for (const [file, source] of [
             ["upsert.sql", sql],
             ["routine.sql", fn(sql)],
-            ["upsert.ts", "const q = `" + sql + "`;"],
+            ["upsert.ts", `const q = \`${sql}\`;`],
           ]) {
             expect(scanText(file, source, { columns }), source).toContainEqual(
               expect.objectContaining({
@@ -1415,9 +1415,12 @@ describe("WP5 scanner, fifth review: each shape the review named is read as Post
     expect(donorEnd).toBeGreaterThan(donor);
 
     const withDonorProfileRead = judge(
-      seed.slice(0, donorEnd) +
-        " ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.profile_id::text" +
-        seed.slice(donorEnd),
+      `${seed.slice(
+        0,
+        donorEnd,
+      )} ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.profile_id::text${seed.slice(
+        donorEnd,
+      )}`,
     );
 
     expect(withDonorProfileRead.unallowed).toMatchObject([
