@@ -2989,7 +2989,7 @@ Integrated on `chore/AL-2728-up1-rules` from post-#3225 `develop` (`c3c0126123`,
   matching its refreshed `proofSources` SHA-256 in `tooling/shadcn/upstream-review-baseline.json`), auth,
   database, motion, API contracts, app contracts/donor fallback routes, scripts, and test helpers while
   keeping local imports and original module evaluation order.
-- **Native class instances in tests (`85be9d6e42`–`bdcc245b08`, `2a2926175e`):** Replaced plain-object
+- **Native class instances in tests (`07236e8bf6`, `85be9d6e42`–`bdcc245b08`, `2a2926175e`):** Replaced plain-object
   stand-ins with real `NextRequest`, HTTP/stream, child-process, extension, and Supabase client/transport
   instances across the affected route, transport, permission, and query tests (including transport-level
   assertions for all three post-reaction query paths in `tests/unit/packages/api/posts/queries.test.ts`).
