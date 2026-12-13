@@ -14,6 +14,8 @@ import { GET as download } from "../../../../packages/api/src/admin/crm/reports/
 import { GET as report } from "../../../../packages/api/src/admin/crm/reports";
 import { GET as detail } from "../../../../packages/api/src/admin/crm/detail";
 import { GET as relationships } from "../../../../packages/api/src/admin/crm/relationships";
+import { parseAdminCrmParams } from "../../../../packages/api/src/admin/crm/query";
+import { listAdminCrmRecords } from "../../../../packages/api/src/admin/crm/service";
 import {
   GET as records,
   GET_TAG_OPTIONS as tags,
@@ -358,6 +360,123 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
         },
       });
     }
+
+    describe("CRM list continuation in PostgreSQL order", () => {
+      const tag = randomUUID();
+      const term = randomUUID();
+      const names = [
+        "Lee, Pat",
+        "Lee  Pat",
+        null,
+        "Lee, Pat",
+        'O’Neil, Zoë ("Jo") \\ Family',
+        "",
+        null,
+        "Other organization",
+      ];
+      const ids = names.map(() => randomUUID()).sort();
+      let partyIds: string[] = [];
+
+      beforeAll(async () => {
+        const inserted = await db.query<{ party_id: string }>(
+          `insert into public.donors
+             (id, tenant_id, party_id, name, organization, tags, type, status,
+              last_gift_date, total_given, created_at, updated_at)
+           select id, $1, public.donor_party_for_insert($1,null,name,null), name,
+                  case when i < 8 then $2::text end, array[$3::text],
+                  case when i = 8 then 'Church, partner' when i not in (3,7) then 'individual' end,
+                  case when i = 8 then 'Active (new)' when i not in (3,7) then 'active' end,
+                  case when i in (1,6) then '2026-05-01 00:00:00.123402Z'::timestamptz
+                       when i in (2,4) then '2026-05-01 00:00:00.123401Z'::timestamptz end,
+                  (i % 3) * 500, '2026-01-01', '2026-01-02'
+             from unnest($4::uuid[], $5::text[]) with ordinality as fixture(id,name,i)
+           returning party_id`,
+          [tenantA, term, tag, ids, names],
+        );
+        partyIds = inserted.rows.map((row) => row.party_id);
+      });
+
+      afterAll(async () => {
+        await db.query("delete from public.donors where id=any($1::uuid[])", [
+          ids,
+        ]);
+        await db.query("delete from public.parties where id=any($1::uuid[])", [
+          partyIds,
+        ]);
+      });
+
+      const matching = ids.slice(0, 7);
+      const active = matching.filter((_, i) => i !== 2 && i !== 6);
+      const cases = [
+        ["lastGiftAt", "last_gift_date", 1, { tag }, ids],
+        ["lastGiftAt", "last_gift_date", 2, { q: term }, matching],
+        ["lastGiftAt", "last_gift_date", 4, { tag, hasPortal: "false" }, ids],
+        ["lastGiftAt", "last_gift_date", 5, { tag }, ids],
+        ["name", "name", 1, {}, null],
+        ["recordType", "type", 2, {}, null],
+        ["lifecycleStatus", "status", 3, {}, null],
+        ["name", "name", 1, { q: term, tag }, matching],
+        [
+          "name",
+          "name",
+          2,
+          { tag, status: "active", recordType: "individual" },
+          active,
+        ],
+        ["name", "name", 1, { tag, hasPortal: "false" }, ids],
+        ["createdAt", "created_at", 2, { tag }, ids],
+        ["updatedAt", "updated_at", 3, { tag }, ids],
+        ["lifetimeGiving", "total_given", 1, { tag }, ids],
+      ] as const;
+
+      for (const dir of ["asc", "desc"]) {
+        it.each(cases)(
+          `pages %s (%s) ${dir} at limit %i, case %#`,
+          async (sort, column, limit, filters, eligible) => {
+            const nulls =
+              sort === "lastGiftAt" && dir === "asc" ? "first" : "last";
+            const ordered = await db.query<{ id: string }>(
+              `select id from public.donors
+                where tenant_id = $1 and ($2::uuid[] is null or id = any($2))
+                order by ${column} ${dir} nulls ${nulls}, id ${dir}`,
+              [tenantA, eligible],
+            );
+            const expected = ordered.rows.map((row) => row.id);
+            expect(expected.length).toBeGreaterThan(limit);
+            const client = await createRequestSessionClient(request("/"), {
+              tenantId: tenantA,
+              assignmentId: dual.assignment,
+            });
+            const query = new URLSearchParams({
+              sort,
+              dir,
+              limit: String(limit),
+              ...filters,
+            });
+            const seen: string[] = [];
+            for (let offset = 0; offset < expected.length; offset += limit) {
+              const page = await listAdminCrmRecords(
+                client,
+                tenantA,
+                parseAdminCrmParams(query),
+              );
+              const pageIds = page.rows.map((row) => row.id);
+              expect(pageIds).toEqual(expected.slice(offset, offset + limit));
+              seen.push(...pageIds);
+              const more = seen.length < expected.length;
+              expect(page.hasMore).toBe(more);
+              if (more) {
+                expect(page.nextCursor).toBeTruthy();
+                query.set("after", page.nextCursor!);
+              } else {
+                expect(page.nextCursor).toBeNull();
+              }
+            }
+            expect(seen).toEqual(expected);
+          },
+        );
+      }
+    });
 
     describe("creating a note through the command on the caller's token", () => {
       const keys = noteKeys;
