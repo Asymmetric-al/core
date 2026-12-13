@@ -64,7 +64,12 @@ describe("report readiness", () => {
       async () => [{ isError: false }, { isError: true }],
     ],
     ["a failed query result", async () => ({ isError: true })],
-    ["a rejection", async () => Promise.reject(new Error("offline"))],
+    [
+      "a rejection",
+      async () => {
+        throw new Error("offline");
+      },
+    ],
   ])(
     "counts a retry whose refetch resolves %s as failed",
     async (_, refetch) => {

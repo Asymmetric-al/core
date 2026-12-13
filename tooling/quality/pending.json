@@ -2938,12 +2938,6 @@
     "count": 27
   },
   {
-    "rule": "unicorn/no-useless-promise-resolve-reject",
-    "workspace": "tests",
-    "task": "RS-tests",
-    "count": 2
-  },
-  {
     "rule": "unicorn/no-useless-spread",
     "task": "RS-unicorn",
     "count": 52

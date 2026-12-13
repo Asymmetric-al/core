@@ -67,8 +67,8 @@ describe("Eve runtime GitHub operator", () => {
 
     let permission = "read";
 
-    const fetchMock = vi.fn(async (url: string) =>
-      Promise.resolve(
+    const fetchMock = vi.fn(
+      async (url: string) =>
         new Response(
           JSON.stringify(
             url.includes("/memberships/")
@@ -77,7 +77,6 @@ describe("Eve runtime GitHub operator", () => {
           ),
           { status: 200 },
         ),
-      ),
     );
 
     vi.stubGlobal("fetch", fetchMock);
