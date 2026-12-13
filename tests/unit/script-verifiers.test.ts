@@ -211,6 +211,11 @@ async function createEslintVerifyRepo() {
   await copyScript(tempRoot, "scripts/verify-eslint-config.mjs");
   await copyScript(tempRoot, "scripts/lib/oxlint-directives.mjs");
   await copyScript(tempRoot, "tooling/eslint-config/no-comments.mjs");
+  await copyScript(tempRoot, "tooling/eslint-config/ui-workspaces.mjs");
+  await copyScript(
+    tempRoot,
+    "tooling/eslint-config/reui-data-grid-exceptions.mjs",
+  );
 
   await mkdir(path.join(tempRoot, "apps", "admin"), { recursive: true });
   await mkdir(path.join(tempRoot, "packages"), { recursive: true });
@@ -2508,7 +2513,104 @@ describe("verify-eslint-config", () => {
     expect(() =>
       runNodeScript(tempRoot, "scripts/verify-eslint-config.mjs"),
     ).toThrow(
-      /Retired workspace ESLint config must not exist: apps\/admin\/eslint\.config\.mjs/,
+      /Retired lint or format config must not exist: apps\/admin\/eslint\.config\.mjs/,
+    );
+  });
+
+  it.each([
+    [
+      "a root test",
+      "tests/unit/holds.test.tsx",
+      "// eslint-disable-next-line no-restricted-imports -- AL-2681: public UI boundary\nexport {};\n",
+    ],
+    [
+      "a library package",
+      "packages/api/src/log.ts",
+      "// eslint-disable-next-line no-console -- TODO(AL-1): replace with the logger\nconsole.log(1);\n",
+    ],
+    [
+      "a script, even for a shadcn rule",
+      "scripts/tool.mjs",
+      "// eslint-disable-next-line shadcn/no-inline-styles -- TODO(AL-1): never read here\nexport const value = 1;\n",
+    ],
+    [
+      "a UI app, for a rule the UI bridge does not run",
+      "apps/admin/components/panel.tsx",
+      "export const value = 1; // eslint-disable-line react-hooks/exhaustive-deps -- TODO(AL-1): Oxlint owns this rule\n",
+    ],
+    [
+      "the shared UI package, for a shadcn rule mixed with another",
+      "packages/ui/components/panel.tsx",
+      "export const Panel = () => (\n  <>\n    {/* eslint-disable-next-line shadcn/no-inline-styles, no-console -- TODO(AL-1): mixed */}\n    <div />\n  </>\n);\n",
+    ],
+    [
+      "a re-enable outside the UI workspaces",
+      "packages/lib/value.ts",
+      "export const value = 1;\n/* eslint-enable no-console */\n",
+    ],
+  ])(
+    "rejects an ESLint directive in %s, where no linter reads it",
+    async (_name, file, source) => {
+      const tempRoot = await createEslintVerifyRepo();
+      await mkdir(path.dirname(path.join(tempRoot, file)), { recursive: true });
+      await writeFile(path.join(tempRoot, file), source);
+
+      expect(() =>
+        runNodeScript(tempRoot, "scripts/verify-eslint-config.mjs"),
+      ).toThrow(new RegExp(`Unread ESLint directive at ${file}:\\d+`, "u"));
+    },
+  );
+
+  it("keeps a shadcn suppression in a UI workspace and the vendored grid's upstream directive", async () => {
+    const tempRoot = await createEslintVerifyRepo();
+
+    for (const [file, source] of [
+      [
+        "apps/admin/app/(payload)/layout.tsx",
+        "export const Layout = () => (\n  <>\n    {/* eslint-disable-next-line shadcn/no-inline-styles -- TODO(integrate-design-system-lint): layer order */}\n    <style />\n  </>\n);\n",
+      ],
+      [
+        "packages/ui/components/shadcn/chart.tsx",
+        "export const chart = 1;\n// eslint-disable-next-line shadcn/no-inline-styles -- TODO(integrate-design-system-lint): theme variables\nexport const style = 2;\n",
+      ],
+      [
+        "packages/ui/components/reui/data-grid/data-grid.tsx",
+        "// eslint-disable-next-line @typescript-eslint/no-explicit-any -- TODO(tanstack-v9-invariant-generics) invariant row type\nexport type Row = any;\n",
+      ],
+    ]) {
+      await mkdir(path.dirname(path.join(tempRoot, file)), { recursive: true });
+      await writeFile(path.join(tempRoot, file), source);
+    }
+
+    expect(() =>
+      runNodeScript(tempRoot, "scripts/verify-eslint-config.mjs"),
+    ).not.toThrow();
+  });
+
+  it.each([
+    ".prettierrc",
+    ".prettierrc.json",
+    "prettier.config.mjs",
+    "biome.json",
+    "biome.jsonc",
+    "eslint.config.js",
+    "eslint.config.mjs",
+    "tooling/eslint.config.mjs",
+    "tooling/eslint-config/eslint.config.mjs",
+    "packages/lib/prettier.config.cjs",
+    "apps/admin/biome.json",
+  ])("rejects the retired lint or format config %s", async (file) => {
+    const tempRoot = await createEslintVerifyRepo();
+    await mkdir(path.dirname(path.join(tempRoot, file)), { recursive: true });
+    await writeFile(path.join(tempRoot, file), "{}\n");
+
+    expect(() =>
+      runNodeScript(tempRoot, "scripts/verify-eslint-config.mjs"),
+    ).toThrow(
+      new RegExp(
+        `Retired lint or format config must not exist: ${file.replaceAll(".", "\\.")}`,
+        "u",
+      ),
     );
   });
 });

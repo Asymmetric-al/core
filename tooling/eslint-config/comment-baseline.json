@@ -2292,7 +2292,7 @@
   "tests/unit/workflows/release.test.ts": 38,
   "tests/unit/workflows/required-ci-checks.test.ts": 18,
   "tooling/eslint-config/design-system-exceptions.mjs": 22,
-  "tooling/eslint-config/design-system.mjs": 36,
+  "tooling/eslint-config/design-system.mjs": 35,
   "tooling/eslint-config/health.mjs": 3,
   "tooling/eslint-config/lint.mjs": 4,
   "tooling/eslint-config/own-api.mjs": 97,

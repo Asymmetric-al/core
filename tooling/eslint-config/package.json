@@ -12,6 +12,7 @@
     "suppressions.json",
     "comment-baseline.json",
     "no-comments.mjs",
+    "ui-workspaces.mjs",
     "oracles.mjs",
     "design-system.mjs",
     "turbo.json",

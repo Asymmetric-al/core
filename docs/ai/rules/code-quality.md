@@ -76,7 +76,11 @@ uncached (`cache: false`). Workspace `lint` scripts do not run `lint:residual`,
 - **ESLint directives:** Only the UI bridge (`lint:ui`) reads `eslint-disable`
   comments (for narrow `shadcn/*` exceptions with a `TODO(...)` or `AL-###`
   reference); `lint:query` and `lint:residual` run with `--no-inline-config` and
-  Oxlint ignores `eslint-disable` comments.
+  Oxlint ignores `eslint-disable` comments. An `eslint-disable` or
+  `eslint-enable` comment outside the six UI workspaces, or one that names a
+  rule other than `shadcn/*`, is read by nothing: `core/no-comments` counts it
+  as a banned comment and `bun run verify:eslint` rejects it. The vendored ReUI
+  grid files keep their upstream directives.
 - **Comment ban:** Write no new comments in TypeScript or JavaScript source
   (`core/no-comments` and `bun run verify:comments`). Put decisions in
   `docs/adr/`, workarounds in issues, and lint policy rationale as config data.

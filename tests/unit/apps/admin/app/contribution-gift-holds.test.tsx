@@ -12,11 +12,8 @@ import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { fullContributionDetail } from "./contribution-detail-fixture";
-// eslint-disable-next-line no-restricted-imports -- AL-2681: Exercise hold resolution at the detail overlay's public UI boundary.
 import { ContributionDetailOverlay } from "../../../../../apps/admin/app/(app)/contributions/contribution-detail-overlay";
-// eslint-disable-next-line no-restricted-imports -- AL-2681: The test turns off retries for the overlay's own detail query.
 import { ADMIN_CONTRIBUTION_DETAIL_QUERY_KEY } from "../../../../../apps/admin/app/(app)/contributions/contribution-detail-query";
-// eslint-disable-next-line no-restricted-imports -- AL-2681: Each test starts with no unconfirmed write held.
 import { forgetUnconfirmedWrites } from "../../../../../apps/admin/features/mission-control/use-reread-after-unknown";
 
 vi.mock("@asym/database/hooks", () => ({
