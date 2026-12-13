@@ -58,7 +58,7 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
     await role(db, null);
 
     if (!result.ok) {
-      throw Error(`${result.code} ${result.message}`);
+      throw new Error(`${result.code} ${result.message}`);
     }
 
     return result.rows[0]!.r as Record<string, unknown>;
@@ -648,7 +648,7 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
           await Promise.race([
             opened.promise,
             sending.then(() => {
-              throw Error("Initial receipt did not reach claim");
+              throw new Error("Initial receipt did not reach claim");
             }),
           ]);
           expect((await recordsOf(db, f.A.tenant))[0]?.status).toBe("pending");

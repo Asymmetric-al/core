@@ -48,7 +48,7 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
     await role(db, null);
 
     if (!r.ok) {
-      throw Error(`${r.code} ${r.message}`);
+      throw new Error(`${r.code} ${r.message}`);
     }
 
     return r.rows[0].r as Record<string, unknown>;

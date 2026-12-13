@@ -198,7 +198,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           ["localhost", "127.0.0.1", "[::1]"].includes(new URL(value).hostname),
         )
       ) {
-        throw Error("A disposable local Supabase stack is required");
+        throw new Error("A disposable local Supabase stack is required");
       }
 
       process.env.NEXT_PUBLIC_SUPABASE_URL = url;

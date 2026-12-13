@@ -172,7 +172,7 @@ function recordingClient(selects: Map<string, string[]>) {
         return this.from("donations");
       }
 
-      throw Error(`Unexpected RPC ${name}`);
+      throw new Error(`Unexpected RPC ${name}`);
     },
     from(table: string) {
       const query = {

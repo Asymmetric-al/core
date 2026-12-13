@@ -558,7 +558,7 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
         await Promise.race([
           entered.promise,
           first.then(() => {
-            throw Error("scan returned without starting a handoff");
+            throw new Error("scan returned without starting a handoff");
           }),
         ]);
 

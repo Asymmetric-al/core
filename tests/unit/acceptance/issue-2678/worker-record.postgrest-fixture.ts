@@ -288,7 +288,7 @@ export async function provisionWorkerRecordStack(): Promise<pg.Client> {
       ["localhost", "127.0.0.1", "[::1]"].includes(new URL(value).hostname),
     )
   ) {
-    throw Error("A disposable local Supabase stack is required");
+    throw new Error("A disposable local Supabase stack is required");
   }
 
   process.env.NEXT_PUBLIC_SUPABASE_URL = url;
@@ -329,7 +329,7 @@ export async function provisionWorkerRecordStack(): Promise<pg.Client> {
       db.query(
         text.replaceAll(/:(\w+)/g, (_m, key: string) => {
           if (!(key in v)) {
-            throw Error(`no fixture value ${key}`);
+            throw new Error(`no fixture value ${key}`);
           }
 
           return `'${v[key]}'`;

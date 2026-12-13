@@ -61,7 +61,7 @@ it.each(["create", "process"])(
     );
 
     const write = vi.fn(() => {
-      throw Error("unexpected mutation");
+      throw new Error("unexpected mutation");
     });
 
     const batch = {

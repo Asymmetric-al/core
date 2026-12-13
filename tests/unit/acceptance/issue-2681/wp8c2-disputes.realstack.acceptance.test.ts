@@ -61,7 +61,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
     await role(c, null);
 
     if (!r.ok) {
-      throw Error(`${r.code} ${r.message}`);
+      throw new Error(`${r.code} ${r.message}`);
     }
 
     return r.rows[0]?.r as Record<string, unknown>;
@@ -986,7 +986,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
         await Promise.race([
           called.promise,
           sending.then(() => {
-            throw Error("Receipt never reached the recorder");
+            throw new Error("Receipt never reached the recorder");
           }),
         ]);
 
@@ -1323,7 +1323,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
           await Promise.race([
             opened.promise,
             sending.then(() => {
-              throw Error("Receipt did not reach claim");
+              throw new Error("Receipt did not reach claim");
             }),
           ]);
           expect((await recordsOf(db, f.A.tenant))[0]?.status).toBe("pending");

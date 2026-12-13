@@ -47,7 +47,7 @@ describe.skipIf(!required && !(url && anon && database))(
           ["localhost", "127.0.0.1", "[::1]"].includes(new URL(value).hostname),
         )
       ) {
-        throw Error("A disposable local Supabase stack is required");
+        throw new Error("A disposable local Supabase stack is required");
       }
 
       db = new pg.Client({ connectionString: database });

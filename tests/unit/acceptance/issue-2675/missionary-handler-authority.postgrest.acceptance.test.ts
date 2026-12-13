@@ -170,7 +170,7 @@ describe.skipIf(!configured)(
 
     beforeAll(async () => {
       if (!url || !anon || !key || !database) {
-        throw Error(
+        throw new Error(
           "Set all four MISSIONARY_IT settings for the disposable local stack",
         );
       }
@@ -179,7 +179,7 @@ describe.skipIf(!configured)(
         if (
           !["localhost", "127.0.0.1", "[::1]"].includes(new URL(addr).hostname)
         ) {
-          throw Error("Only a local disposable stack is supported");
+          throw new Error("Only a local disposable stack is supported");
         }
       }
 

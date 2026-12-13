@@ -140,7 +140,7 @@ export function identityKeysFixture() {
         ["localhost", "127.0.0.1", "[::1]"].includes(new URL(value).hostname),
       )
     ) {
-      throw Error("A disposable local Supabase stack is required");
+      throw new Error("A disposable local Supabase stack is required");
     }
 
     for (const who of PEOPLE) {

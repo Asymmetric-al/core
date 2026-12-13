@@ -287,7 +287,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           ["localhost", "127.0.0.1", "[::1]"].includes(new URL(value).hostname),
         )
       ) {
-        throw Error("A disposable local Supabase stack is required");
+        throw new Error("A disposable local Supabase stack is required");
       }
 
       for (const who of PEOPLE) {
@@ -324,7 +324,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           db.query(
             text.replaceAll(/:(\w+)/g, (_m, key: string) => {
               if (!(key in v)) {
-                throw Error(`no fixture value ${key}`);
+                throw new Error(`no fixture value ${key}`);
               }
 
               return `'${v[key]}'`;

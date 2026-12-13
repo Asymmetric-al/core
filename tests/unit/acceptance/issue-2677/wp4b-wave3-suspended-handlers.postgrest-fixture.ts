@@ -224,7 +224,7 @@ export function suspendedHandlersFixture() {
         ["localhost", "127.0.0.1", "[::1]"].includes(new URL(value).hostname),
       )
     ) {
-      throw Error("A disposable local Supabase stack is required");
+      throw new Error("A disposable local Supabase stack is required");
     }
 
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", url);

@@ -178,7 +178,7 @@ describe.skipIf(!ADMIN_URL)(
                     : null;
 
               if (!query) {
-                throw Error("Unexpected role command");
+                throw new Error("Unexpected role command");
               }
 
               return { data: query.rows[0].data, error: null };

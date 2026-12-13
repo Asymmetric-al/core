@@ -54,7 +54,7 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
     await role(db, null);
 
     if (!result.ok) {
-      throw Error(`${result.code} ${result.message}`);
+      throw new Error(`${result.code} ${result.message}`);
     }
 
     return result.rows[0]?.r;

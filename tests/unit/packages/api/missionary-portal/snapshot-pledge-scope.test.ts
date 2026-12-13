@@ -44,7 +44,7 @@ function fakeDatabase(
         return this.from("donations").eq("tenant_id", TENANT);
       }
 
-      throw Error(`Unexpected RPC ${name}`);
+      throw new Error(`Unexpected RPC ${name}`);
     },
     from(table: string) {
       const filters: ((row: Row) => boolean)[] = [];

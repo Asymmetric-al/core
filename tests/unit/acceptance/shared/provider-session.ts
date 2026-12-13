@@ -44,7 +44,7 @@ export async function createProviderSession(
   );
 
   if (proofTenant && !recorded) {
-    throw Error("Could not prepare the proved staff session");
+    throw new Error("Could not prepare the proved staff session");
   }
 
   return session;
@@ -78,6 +78,6 @@ export async function proveOnlyProviderSession(
   );
 
   if (!result.rows[0]?.recorded) {
-    throw Error("Could not prove the fixture login");
+    throw new Error("Could not prove the fixture login");
   }
 }

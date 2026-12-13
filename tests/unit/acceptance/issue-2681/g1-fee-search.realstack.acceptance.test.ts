@@ -27,7 +27,7 @@ function previousDefinition(file: string, name: string, delimiter: string) {
   const end = sql.indexOf(`${delimiter};`, start);
 
   if (start === -1 || end < start) {
-    throw Error(`Missing prior definition of ${name}`);
+    throw new Error(`Missing prior definition of ${name}`);
   }
 
   return sql.slice(start, end + delimiter.length + 1);

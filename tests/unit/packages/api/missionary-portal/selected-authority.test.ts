@@ -368,7 +368,7 @@ beforeEach(() => {
     }
 
     if (table !== "profiles") {
-      throw Error("unscoped access");
+      throw new Error("unscoped access");
     }
 
     return query({ id, ...expectedProfile });

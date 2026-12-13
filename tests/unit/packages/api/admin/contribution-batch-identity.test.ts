@@ -294,7 +294,7 @@ it("calls the selected staff session once per posted batch item with the same ke
       BATCH_ID,
       async () => SEEDED_GIFT,
       async () => {
-        throw Error("Select a staff assignment");
+        throw new Error("Select a staff assignment");
       },
     ),
   ).rejects.toThrow("Select a staff assignment");
