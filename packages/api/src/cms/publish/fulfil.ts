@@ -1,7 +1,7 @@
 import { getAdminClient } from "@asym/database/supabase/admin";
 
 import { provesRollback } from "../../shared/command-outcome";
-import { ApiHttpError } from "../../shared/http-errors";
+import { ApiHttpError, logApiError } from "../../shared/http-errors";
 
 export type FulfilSitePublishInput = {
   intentId: string;
@@ -145,12 +145,7 @@ export async function fulfilSitePublish(
 
   if (rpcError) {
     if (rpcError.code === "42501") {
-      throw new ApiHttpError(
-        403,
-        rpcError.message || "Forbidden",
-        undefined,
-        rpcError.details,
-      );
+      throw new ApiHttpError(403, "Forbidden");
     }
 
     if (
@@ -158,17 +153,11 @@ export async function fulfilSitePublish(
       rpcError.code === "22004" ||
       rpcError.code === "23514"
     ) {
-      throw new ApiHttpError(
-        400,
-        rpcError.message || "Invalid publish payload",
-      );
+      throw new ApiHttpError(400, "Invalid publish payload");
     }
 
     if (rpcError.code === "P0002") {
-      throw new ApiHttpError(
-        404,
-        rpcError.message || "Publish intent not found",
-      );
+      throw new ApiHttpError(404, "Publish intent not found");
     }
 
     if (
@@ -176,8 +165,10 @@ export async function fulfilSitePublish(
       rpcError.code === "23505" ||
       rpcError.code === "55006"
     ) {
-      throw new ApiHttpError(409, rpcError.message || "Publish conflict");
+      throw new ApiHttpError(409, "Publish conflict");
     }
+
+    logApiError("cms.publish.fulfil", rpcError);
 
     if (!provesRollback(rpcError.code)) {
       throw new ApiHttpError(

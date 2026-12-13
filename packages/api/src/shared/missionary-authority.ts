@@ -35,7 +35,8 @@ export async function resolveWorkspaceWorker(
     error: { code?: string; message: string; hint?: string } | null;
   };
 
-  if (error) throw toApiHttpError(error, error.message);
+  if (error)
+    throw toApiHttpError(error, "Failed to verify missionary workspace.");
 
   if (!data?.id)
     throw toApiHttpError({

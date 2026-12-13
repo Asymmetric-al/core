@@ -75,7 +75,7 @@ describe("the demo clean-up and a demo login with an account link (AL-2678 WP5 r
     h.rpc.mockReset().mockResolvedValue({ data: [], error: null });
   });
 
-  it("records the refused delete of the linked login and goes on to delete the next", async () => {
+  it("records the refused delete of the linked login without leaking database constraint text and goes on to delete the next (AL-2671)", async () => {
     const response = await POST(
       new Request("http://localhost/api/auth/cleanup-demo-users", {
         method: "POST",
@@ -96,11 +96,13 @@ describe("the demo clean-up and a demo login with an account link (AL-2678 WP5 r
       ["user_membership_tenants", { p_user_id: UNLINKED }],
     ]);
     expect(response.status).toBe(500);
-    expect(await response.json()).toEqual({
+    const body = await response.json();
+    expect(body).toEqual({
       success: false,
       deletedCount: 1,
       deletedIds: [UNLINKED],
-      errors: [{ id: LINKED, error: REFUSAL }],
+      errors: [{ id: LINKED, error: "Failed to delete demo user." }],
     });
+    expect(JSON.stringify(body)).not.toContain("account_links_user_id_fkey");
   });
 });

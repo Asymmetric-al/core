@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 
+import { logApiError, toErrorResponse } from "../shared/http-errors";
 import { withOperation } from "../shared/with-operation";
 
 import type { FundDirectoryAnswer } from "./fund-directory-answers";
@@ -57,7 +58,9 @@ export const GET = withOperation(
     const { data, error } = await query;
 
     if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
+      logApiError("admin.fund_directory.list", error);
+
+      return toErrorResponse(error);
     }
 
     return NextResponse.json({
