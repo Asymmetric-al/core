@@ -3042,4 +3042,7 @@ Applied on `chore/AL-2728-m1-spacing` from post-#3228 `develop` (`69202a4f23`):
   and single-report tests in `quality-fix.test.ts`, and shortened the new M1 test labels in
   `quality-lint-scopes.test.ts` so none collide under Vitest truncation, refreshed `design-taste-frontend`
   `treeHash` (`166cabd8da...`) and `adaptedFileHashes` in `docs/ai/skill-source-audit.json` plus
-  `docs/ai/skills-maintenance-log.md`, and added a missing-path pass-1 exit-2 test in `quality-fix.test.ts`.
+  `docs/ai/skills-maintenance-log.md`, added a missing-path pass-1 exit-2 test in `quality-fix.test.ts`, and filtered `pg_trigger` by
+  `tgname = 'authz_memberships_lifecycle'` in `tests/unit/acceptance/issue-2675/membership-core.realstack.acceptance.test.ts`
+  (fixing a pre-existing unordered `rows[0]` trigger read exposed when `20270174010000_al2676_revoke_admin_invitations.sql`
+  added a second non-internal trigger on `authz.memberships`).

@@ -113,7 +113,7 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
         );
 
         const trigger = await one(
-          `select tgname, tgenabled from pg_trigger where tgrelid = 'authz.memberships'::regclass and not tgisinternal`,
+          `select tgname, tgenabled from pg_trigger where tgrelid = 'authz.memberships'::regclass and not tgisinternal and tgname = 'authz_memberships_lifecycle'`,
         );
 
         expect(trigger).toEqual({
