@@ -28,7 +28,7 @@ export const GET = withOperation(
       },
     );
 
-    if (error) throw toApiHttpError(error, error.message);
+    if (error) throw toApiHttpError(error, "Failed to load missionaries.");
 
     const rows = (Array.isArray(data) ? data : []) as unknown as DirectoryRow[];
 

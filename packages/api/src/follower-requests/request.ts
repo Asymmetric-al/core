@@ -53,7 +53,8 @@ function createDecisionHandler(operation: "update" | "delete") {
         )
         .maybeSingle();
 
-      if (error) throw toApiHttpError(error, error.message);
+      if (error)
+        throw toApiHttpError(error, "Failed to update follower request.");
 
       if (!data) throw new ApiHttpError(404, "Request not found");
 

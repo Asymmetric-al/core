@@ -1,7 +1,11 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
-import { ensureJsonBody, toErrorResponse } from "../../shared/http-errors";
+import {
+  ensureJsonBody,
+  logApiError,
+  toErrorResponse,
+} from "../../shared/http-errors";
 import { withOperation } from "../../shared/with-operation";
 
 const UUID_PATTERN =
@@ -83,6 +87,19 @@ function mapDatabaseErrorStatus(code: string | undefined): number {
   return 500;
 }
 
+function safeSourceCodeErrorMessage(status: number, fallback: string): string {
+  if (status === 403)
+    return "You do not have permission to manage source codes.";
+
+  if (status === 404) return "Source code not found.";
+
+  if (status === 400) return "Invalid source code request.";
+
+  if (status === 409) return "Conflict with an existing source code.";
+
+  return fallback;
+}
+
 export const GET = withOperation(
   async ({ sessionClient, requestId }) => {
     try {
@@ -94,9 +111,21 @@ export const GET = withOperation(
         .order("code", { ascending: true });
 
       if (error) {
+        const status = mapDatabaseErrorStatus(error.code);
+
+        if (status >= 500) {
+          logApiError("admin.source_codes.list", error);
+        }
+
         return NextResponse.json(
-          { error: error.message, requestId },
-          { status: mapDatabaseErrorStatus(error.code) },
+          {
+            error: safeSourceCodeErrorMessage(
+              status,
+              "Failed to load source codes.",
+            ),
+            requestId,
+          },
+          { status },
         );
       }
 
@@ -139,12 +168,16 @@ export const POST = withOperation(
       if (error || !data) {
         const status = mapDatabaseErrorStatus(error?.code);
 
+        if (status >= 500 && error) {
+          logApiError("admin.source_codes.create", error);
+        }
+
         return NextResponse.json(
           {
-            error:
-              status >= 500
-                ? "Failed to create source code."
-                : (error?.message ?? "Failed to create source code."),
+            error: safeSourceCodeErrorMessage(
+              status,
+              "Failed to create source code.",
+            ),
             requestId,
           },
           { status },
@@ -191,12 +224,16 @@ export const PATCH = withOperation(
       if (error || !data) {
         const status = mapDatabaseErrorStatus(error?.code);
 
+        if (status >= 500 && error) {
+          logApiError("admin.source_codes.update", error);
+        }
+
         return NextResponse.json(
           {
-            error:
-              status >= 500
-                ? "Failed to update source code."
-                : (error?.message ?? "Failed to update source code."),
+            error: safeSourceCodeErrorMessage(
+              status,
+              "Failed to update source code.",
+            ),
             requestId,
           },
           { status },

@@ -189,7 +189,7 @@ it("looks up comment authors by login within the authenticated tenant (D-18: AL-
   });
 });
 
-it("reports author lookup errors explicitly (D-18: AL-2677 WP4b Wave 3: authors come from admin_comment_authors on the reviewer's session)", async () => {
+it("reports author lookup errors with a sanitized message (AL-2671) (D-18: AL-2677 WP4b Wave 3: authors come from admin_comment_authors on the reviewer's session)", async () => {
   const rows = query({
     data: [{ id: "comment", user_id: "person" }],
     error: null,
@@ -208,7 +208,7 @@ it("reports author lookup errors explicitly (D-18: AL-2677 WP4b Wave 3: authors 
   );
 
   expect(response.status).toBe(500);
-  expect((await response.json()).error).toBe("Profile lookup failed");
+  expect((await response.json()).error).toBe("Failed to load comment authors.");
 });
 
 it("keeps a missing tenant author anonymous (D-18: AL-2677 WP4b Wave 3: authors come from admin_comment_authors on the reviewer's session)", async () => {
@@ -342,7 +342,7 @@ it("reads updates and author public names/photos on the reviewer's own token via
   });
 });
 
-it("fails the read when a count fails rather than claiming zero", async () => {
+it("fails the read with a sanitized message when a count fails rather than claiming zero (AL-2671)", async () => {
   const rows = query({ data: [], error: null, count: 0 });
 
   const failed = query({
@@ -362,7 +362,7 @@ it("fails the read when a count fails rather than claiming zero", async () => {
   );
 
   expect(response.status).toBe(500);
-  expect((await response.json()).error).toBe("Count unavailable");
+  expect((await response.json()).error).toBe("Post counts unavailable");
 });
 
 it("T5 partners.24 (AL-2680): Mission Control writes no update of its own: its POST answers 403 and opens no client", async () => {

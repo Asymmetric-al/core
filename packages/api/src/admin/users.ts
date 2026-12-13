@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { type STAFF_SUBROLES } from "./members/command-answers";
 import { type DirectoryUsersAnswer } from "./users-answer";
 import { adminUsersListQuerySchema } from "../schemas/admin";
+import { logApiError } from "../shared/http-errors";
 import { withOperation } from "../shared/with-operation";
 
 /** One row of `public.tenant_member_directory`. */
@@ -91,9 +92,18 @@ export const GET = withOperation(
       .range(offset, offset + limit - 1);
 
     if (error) {
+      if (error.code === "42501") {
+        return NextResponse.json(
+          { error: "You do not have permission to view the member directory." },
+          { status: 403 },
+        );
+      }
+
+      logApiError("admin.users.list", error);
+
       return NextResponse.json(
-        { error: error.message },
-        { status: error.code === "42501" ? 403 : 500 },
+        { error: "Failed to load users." },
+        { status: 500 },
       );
     }
 

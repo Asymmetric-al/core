@@ -12,6 +12,7 @@ import {
 } from "./command-client";
 import { normalizeStoredPostContent } from "./content";
 import { FEED_POST_SELECT, forReader } from "./select";
+import { logApiError } from "../shared/http-errors";
 
 import type { FeedPostRow } from "./select";
 import type { PostWriteInput } from "../schemas/posts";
@@ -40,7 +41,7 @@ function refused(error: CommandRefusal): CreatePostResult {
       status: 400,
       error: error.message ?? "Invalid update",
     };
-  console.error("[posts] save_ministry_update failed", error);
+  logApiError("posts.create.save", error);
 
   return { ok: false, status: 500, error: UPDATE_NOT_SAVED };
 }
@@ -94,7 +95,9 @@ export async function createMissionaryPost({
     .single();
 
   if (readError || !post) {
-    console.error("[posts] reading back a submitted update failed", readError);
+    if (readError) {
+      logApiError("posts.create.readback", readError);
+    }
 
     return { ok: true, post: { id: saved.id }, revision };
   }
