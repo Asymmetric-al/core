@@ -115,9 +115,9 @@ function reasonOf(error: unknown, fallback: string) {
 }
 
 export class Factory {
-  private now: () => Date;
+  private readonly now: () => Date;
 
-  constructor(private deps: FactoryDependencies) {
+  constructor(private readonly deps: FactoryDependencies) {
     this.now = deps.now ?? (() => new Date());
   }
 

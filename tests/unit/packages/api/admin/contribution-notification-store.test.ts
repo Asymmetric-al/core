@@ -8,7 +8,7 @@ import {
 
 class NotificationEventQuery {
   private payload: Record<string, unknown> | null = null;
-  private filters = new Map<string, unknown>();
+  private readonly filters = new Map<string, unknown>();
 
   constructor(
     private readonly options: {
@@ -80,7 +80,7 @@ function createSupabaseStub(options: {
 }
 
 class NotificationSettingsQuery {
-  private filters = new Map<string, unknown>();
+  private readonly filters = new Map<string, unknown>();
 
   constructor(private readonly row: Record<string, unknown> | null) {}
 

@@ -144,12 +144,12 @@ export class FixtureControl implements ControlRunner {
   mode: "normal" | "timeout" | "crash" | "killed" | "garbage" = "normal";
   /** What cancel-run finds of the run's labelled executor containers. */
   containers: ContainerHook | undefined;
-  private deliveries = new Map<string, string>();
-  private removedContainers = new Set<string>();
+  private readonly deliveries = new Map<string, string>();
+  private readonly removedContainers = new Set<string>();
 
   constructor(
-    private state: FixtureState,
-    private hooks: {
+    private readonly state: FixtureState,
+    private readonly hooks: {
       fire?: FireHook;
       cancel?: CancelHook;
       now?: () => string;

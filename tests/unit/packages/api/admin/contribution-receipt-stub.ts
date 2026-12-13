@@ -385,9 +385,9 @@ export class QueryBuilder {
   private columns = "*";
   private wantsSingle = false;
   private inValues: unknown[] = [];
-  private eqs: [string, unknown][] = [];
-  private neqs: [string, unknown][] = [];
-  private ors: [string, string, string][][] = [];
+  private readonly eqs: [string, unknown][] = [];
+  private readonly neqs: [string, unknown][] = [];
+  private readonly ors: [string, string, string][][] = [];
 
   constructor(
     private readonly table: string,

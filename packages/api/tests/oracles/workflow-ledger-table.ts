@@ -252,8 +252,8 @@ function comparable(column: string, value: unknown) {
 }
 
 class LedgerQuery {
-  private filters: ((row: FixtureRow) => boolean)[] = [];
-  private orders: {
+  private readonly filters: ((row: FixtureRow) => boolean)[] = [];
+  private readonly orders: {
     column: keyof FixtureRow;
     ascending: boolean;
     nullsFirst: boolean;

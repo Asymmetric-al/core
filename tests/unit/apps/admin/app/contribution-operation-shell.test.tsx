@@ -1955,7 +1955,7 @@ describe("ContributionOperationShell", () => {
     vi.stubGlobal(
       "ResizeObserver",
       class {
-        private entry: {
+        private readonly entry: {
           callback: ResizeObserverCallback;
           targets: Element[];
         };
@@ -2189,7 +2189,7 @@ describe("ContributionOperationShell", () => {
     vi.stubGlobal(
       "ResizeObserver",
       class {
-        private entry: {
+        private readonly entry: {
           callback: ResizeObserverCallback;
           targets: Element[];
         };

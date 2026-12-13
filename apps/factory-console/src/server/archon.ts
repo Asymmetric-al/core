@@ -153,8 +153,8 @@ function publicRun(run: RunRow): Run {
 
 export class Archon {
   constructor(
-    private config: Configuration,
-    private transport: Transport = fetch,
+    private readonly config: Configuration,
+    private readonly transport: Transport = fetch,
   ) {}
 
   private async request(path: string, maximum = 2_000_000) {

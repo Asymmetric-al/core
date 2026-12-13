@@ -11,7 +11,7 @@ import {
 type Row = Record<string, unknown>;
 
 class QueryBuilder implements PromiseLike<{ data: Row[]; error: null }> {
-  private filters: ((row: Row) => boolean)[] = [];
+  private readonly filters: ((row: Row) => boolean)[] = [];
   private limitCount: number | null = null;
   private orderColumn: string | null = null;
   private orderAscending = true;

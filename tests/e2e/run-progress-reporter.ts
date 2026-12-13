@@ -17,7 +17,7 @@ import type {
 export default class RunProgressReporter implements Reporter {
   private readonly outputFile: string;
   private pendingResult?: FullResult;
-  private state: {
+  private readonly state: {
     schemaVersion: 1;
     status: "running" | FullResult["status"];
     phase: "setup" | "tests" | "reporting";

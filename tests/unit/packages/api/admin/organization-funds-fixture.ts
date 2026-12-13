@@ -82,8 +82,8 @@ function matchesTerm(row: Row, term: string): boolean {
 }
 
 export class QueryBuilder implements PromiseLike<{ data: Row[]; error: null }> {
-  private filters: ((row: Row) => boolean)[] = [];
-  private orders: {
+  private readonly filters: ((row: Row) => boolean)[] = [];
+  private readonly orders: {
     column: string;
     ascending: boolean;
     nullsFirst: boolean;

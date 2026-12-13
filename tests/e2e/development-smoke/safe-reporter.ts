@@ -262,8 +262,11 @@ type ResultRecord = {
 export default class DevelopmentSmokeReporter implements Reporter {
   private reportDirectory: string;
   private outputDirectories: string[] = [];
-  private results: ResultRecord[] = [];
-  private evidenceFiles: { directory: string; record: ResultRecord }[] = [];
+  private readonly results: ResultRecord[] = [];
+  private readonly evidenceFiles: {
+    directory: string;
+    record: ResultRecord;
+  }[] = [];
   private prepared = false;
 
   constructor(options: { outputFolder: string }) {

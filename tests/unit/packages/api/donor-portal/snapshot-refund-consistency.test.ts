@@ -11,8 +11,8 @@ import { strictTableClient } from "../../../../../packages/api/tests/fixtures/st
 type Row = Record<string, unknown>;
 
 class FakeQuery implements PromiseLike<{ data: Row[]; error: null }> {
-  private filters: ((row: Row) => boolean)[] = [];
-  private orders: { column: string; ascending: boolean }[] = [];
+  private readonly filters: ((row: Row) => boolean)[] = [];
+  private readonly orders: { column: string; ascending: boolean }[] = [];
   private limitCount: number | null = null;
   private window: { from: number; to: number } | null = null;
   private columns = "";

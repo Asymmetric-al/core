@@ -34,20 +34,20 @@ export type RetainedDraftSave<Value> = DraftEntry<Value> & {
 };
 
 class DraftStore {
-  private entries = new Map<string, DraftEntry<unknown>>();
-  private saves = new Set<RetainedDraftSave<unknown>>();
-  private generations = new Map<string, number>();
-  private unreadable = new Set<string>();
-  private unwritable = new Set<string>();
-  private automaticBlocked = new Set<string>();
-  private listeners = new Set<() => void>();
+  private readonly entries = new Map<string, DraftEntry<unknown>>();
+  private readonly saves = new Set<RetainedDraftSave<unknown>>();
+  private readonly generations = new Map<string, number>();
+  private readonly unreadable = new Set<string>();
+  private readonly unwritable = new Set<string>();
+  private readonly automaticBlocked = new Set<string>();
+  private readonly listeners = new Set<() => void>();
   private version = 0;
   private sequence = 0;
   private epoch = 0;
   private active: boolean;
 
   constructor(
-    private owned: boolean,
+    private readonly owned: boolean,
     private writable: boolean,
   ) {
     this.active = owned;

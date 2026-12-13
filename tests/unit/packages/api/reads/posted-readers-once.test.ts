@@ -73,8 +73,8 @@ class FakeQuery implements PromiseLike<{
   count: number;
   error: null;
 }> {
-  private filters: ((row: Row) => boolean)[] = [];
-  private orders: { column: string; ascending: boolean }[] = [];
+  private readonly filters: ((row: Row) => boolean)[] = [];
+  private readonly orders: { column: string; ascending: boolean }[] = [];
   private limitCount: number | null = null;
   private rangeWindow: { from: number; to: number } | null = null;
   private headOnly = false;
