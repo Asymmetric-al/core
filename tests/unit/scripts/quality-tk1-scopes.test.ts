@@ -42,7 +42,7 @@ const cases = [
     "apps/admin/features/destructure.ts",
     "eslint(prefer-const)",
     "export function first(pair: [number,number]) { let [left,right] = pair; right += 1; return left + right; }",
-    "export function first(pair: [number,number]) { const [left,right] = pair; return left + right + 1; }",
+    "export function first(pair: [number,number]) {\n  const [left,right] = pair;\n\n  return left + right + 1;\n}",
   ],
   [
     "apps/admin/features/expression.ts",

@@ -27,7 +27,7 @@ const uncached =
   "export async function read(tenantId:string){return tenantId;}";
 
 const cached =
-  'export async function read(tenantId:string){"use cache";return tenantId;}';
+  'export async function read(tenantId:string){\n  "use cache";\n\n  return tenantId;\n}';
 
 const targets = Object.keys(tenantNavigationScopes);
 
@@ -162,7 +162,7 @@ const exceptions = [
   ["packages/database/document-reload.ts", exemptPath],
   [
     "apps/admin/src/cms-ui/web-studio/view.tsx",
-    'import {Link} from "./routing"; export const Page=()=> <Link href="/donors" />;',
+    'import {Link} from "./routing";\n\nexport const Page=()=> <Link href="/donors" />;',
   ],
   ["apps/donor/probe.ts", exemptPath],
   [
