@@ -137,12 +137,7 @@ describe("admin/contribution-operations/viewer-projection", () => {
       });
     }
     // Provider-touching approval requests retain their direct capability
-    // requirement, so request-only staff cannot see refund or replay.
-    expect(
-      projected.actionAvailability.find(
-        (entry) => entry.actionType === "stripe_replay",
-      ),
-    ).toBeUndefined();
+    // requirement, so request-only staff cannot see refund.
     expect(
       projected.actionAvailability.find(
         (entry) => entry.actionType === "refund",
@@ -180,7 +175,6 @@ describe("admin/contribution-operations/viewer-projection", () => {
 
     const baseEntries = detail.actionAvailability.filter(
       (entry) =>
-        entry.actionType !== "stripe_replay" &&
         entry.actionType !== "amount_correction" &&
         entry.actionType !== "fund_correction",
     );
@@ -201,7 +195,6 @@ describe("admin/contribution-operations/viewer-projection", () => {
     expect(
       staffProjected.actionAvailability.some(
         (entry) =>
-          entry.actionType === "stripe_replay" ||
           entry.actionType === "amount_correction" ||
           entry.actionType === "fund_correction",
       ),
@@ -212,15 +205,6 @@ describe("admin/contribution-operations/viewer-projection", () => {
       ["contributions.use_provider_actions"],
       { approvalPolicy: NO_APPROVAL_POLICY },
     );
-    expect(
-      operatorProjected.actionAvailability.find(
-        (entry) => entry.actionType === "stripe_replay",
-      ),
-    ).toMatchObject({
-      available: false,
-      blockedReason:
-        "Stored Stripe events can no longer be replayed here, because the old payment webhook that processed them was retired. Record any change with a contribution correction.",
-    });
     expect(
       operatorProjected.actionAvailability.some(
         (entry) =>
@@ -249,7 +233,7 @@ describe("admin/contribution-operations/viewer-projection", () => {
     expect(operatorProjected.revision).toBe(detail.revision);
   });
 
-  it("exposes provider proof, historical CRM evidence, dashboard links, and safe provider actions to authorized operators (AL-2681 part C-3: the live links come from the organization's stored live key)", () => {
+  it("exposes provider proof, historical CRM evidence and dashboard links to authorized operators (AL-2681 part C-3: the live links come from the organization's stored live key)", () => {
     const projected = projectContributionDetailForViewer(makeDetail(), [
       "contributions.use_provider_actions",
       "contributions.request_corrections",
@@ -279,12 +263,6 @@ describe("admin/contribution-operations/viewer-projection", () => {
       "re_proof_1",
       "re_proof_2",
     ]);
-
-    const replayEntry = projected.actionAvailability.find(
-      (entry) => entry.actionType === "stripe_replay",
-    );
-    expect(replayEntry?.available).toBe(false);
-    expect(replayEntry?.riskLevel).toBe("high");
   });
 
   it.each([true, false])(
@@ -317,26 +295,7 @@ describe("admin/contribution-operations/viewer-projection", () => {
     },
   );
 
-  it("blocks webhook replay in the retirement words when no provider events exist (AL-2681 part C-2b)", () => {
-    const detail = makeDetail();
-    detail.payment.stripe.paymentIntentId = null;
-    detail.payment.stripe.chargeId = null;
-
-    const projected = projectContributionDetailForViewer(detail, [
-      "contributions.use_provider_actions",
-      "contributions.request_corrections",
-    ]);
-
-    const replayEntry = projected.actionAvailability.find(
-      (entry) => entry.actionType === "stripe_replay",
-    );
-    expect(replayEntry?.available).toBe(false);
-    expect(replayEntry?.blockedReason).toBe(
-      "Stored Stripe events can no longer be replayed here, because the old payment webhook that processed them was retired. Record any change with a contribution correction.",
-    );
-  });
-
-  it("links the charge-only dashboard while webhook replay stays retired (AL-2681 part C-2b; part C-3: the live link comes from the stored live key)", () => {
+  it("links the charge-only dashboard (AL-2681 part C-3: the live link comes from the stored live key)", () => {
     const detail = makeDetail();
     detail.payment.stripe.paymentIntentId = null;
     detail.payment.stripe.chargeId = "ch_only";
@@ -346,26 +305,17 @@ describe("admin/contribution-operations/viewer-projection", () => {
       "contributions.request_corrections",
     ]);
 
-    const replayEntry = projected.actionAvailability.find(
-      (entry) => entry.actionType === "stripe_replay",
-    );
-    expect(replayEntry?.available).toBe(false);
     expect(projected.providerProof?.dashboardUrls).toMatchObject({
       paymentIntent: null,
       charge: "https://dashboard.stripe.com/acct_Finance/charges/ch_only",
     });
   });
 
-  it("keeps provider proof visible but omits approval-gated replay without request capability", () => {
+  it("keeps provider proof visible without request capability", () => {
     const projected = projectContributionDetailForViewer(makeDetail(), [
       "contributions.use_provider_actions",
     ]);
 
     expect(projected.providerProof?.paymentIntentId).toBe("pi_proof");
-    expect(
-      projected.actionAvailability.find(
-        (entry) => entry.actionType === "stripe_replay",
-      ),
-    ).toBeUndefined();
   });
 });

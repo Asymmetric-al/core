@@ -347,6 +347,706 @@ describe("migration-expand-only guard", () => {
   });
 });
 
+describe("objects and privileges used by the running release", () => {
+  const drops = [
+    [
+      "DROP_TRIGGER",
+      "stamp",
+      "DROP TRIGGER IF EXISTS stamp ON public.gifts",
+      "CREATE TRIGGER stamp BEFORE INSERT ON public.gifts FOR EACH ROW EXECUTE FUNCTION public.stamp()",
+    ],
+    [
+      "DROP_INDEX",
+      "gift_key",
+      "DROP INDEX IF EXISTS public.gift_key",
+      "CREATE UNIQUE INDEX gift_key ON public.gifts (id)",
+    ],
+    [
+      "DROP_POLICY",
+      "read own",
+      'DROP POLICY IF EXISTS "read own" ON public.gifts',
+      'CREATE POLICY "read own" ON public.gifts USING (true)',
+    ],
+    [
+      "DROP_VIEW",
+      "gift_view",
+      "DROP VIEW IF EXISTS public.gift_view",
+      "CREATE VIEW public.gift_view AS SELECT 1 AS id",
+    ],
+    [
+      "DROP_MATERIALIZED_VIEW",
+      "totals",
+      "DROP MATERIALIZED VIEW IF EXISTS public.totals",
+      "CREATE MATERIALIZED VIEW public.totals AS SELECT 1 AS id",
+    ],
+    [
+      "DROP_TYPE",
+      "status",
+      "DROP TYPE IF EXISTS public.status",
+      "CREATE TYPE public.status AS (id int)",
+    ],
+    [
+      "DROP_SEQUENCE",
+      "serial_no",
+      "DROP SEQUENCE IF EXISTS public.serial_no",
+      "CREATE SEQUENCE public.serial_no",
+    ],
+    [
+      "DROP_SCHEMA",
+      "archive",
+      "DROP SCHEMA IF EXISTS archive",
+      "CREATE SCHEMA archive",
+    ],
+  ];
+  const revokes = [
+    [
+      "REVOKE_TABLE",
+      "gifts",
+      "REVOKE SELECT ON TABLE public.gifts FROM authenticated",
+      "GRANT SELECT ON public.gifts TO authenticated",
+    ],
+    [
+      "REVOKE_SEQUENCE",
+      "serial_no",
+      "REVOKE USAGE ON SEQUENCE public.serial_no FROM cms_runtime",
+      "GRANT USAGE ON SEQUENCE public.serial_no TO cms_runtime",
+    ],
+    [
+      "REVOKE_SCHEMA",
+      "private",
+      "REVOKE USAGE ON SCHEMA private FROM tenant_guard",
+      "GRANT USAGE ON SCHEMA private TO tenant_guard",
+    ],
+  ];
+
+  function checkFile(sql: string, earlier?: string) {
+    const root = mkdtempSync(path.join(os.tmpdir(), "expand-objects-"));
+    tempDirs.push(root);
+    const dir = path.join(root, "supabase", "migrations");
+    mkdirSync(dir, { recursive: true });
+    const file = path.join(dir, "20270301010000_new.sql");
+    if (earlier)
+      writeFileSync(path.join(dir, "20270201010000_old.sql"), earlier);
+    writeFileSync(file, sql);
+    const errors: string[] = [];
+    const result = verifyMigrationExpandOnly({
+      repoRoot: root,
+      files: [file],
+      log: () => {},
+      error: (message: string) => errors.push(message),
+    });
+    return { ...result, errors: errors.join("\n") };
+  }
+
+  it.each([...drops, ...revokes])(
+    "reports %s with its object and line, and accepts either expand header independently",
+    (kind, name, action) => {
+      const sql = `-- a migration\n\n${action};`;
+      const failed = checkFile(sql);
+      expect(failed.ok).toBe(false);
+      expect(failed.violations).toMatchObject([
+        { kind, line: 3, detail: expect.stringContaining(name) },
+      ]);
+      expect(failed.errors).toContain(`.sql:3 [${kind}]`);
+      expect(failed.errors).toContain("CONTRACT-MIGRATION:");
+      expect(failed.errors).toContain("EXPAND-EXCEPTION:");
+      expect(
+        checkFile(
+          `-- EXPAND-EXCEPTION: unused since release 10 issue=AL-2671\n${sql}`,
+        ).ok,
+      ).toBe(true);
+      expect(
+        checkFile(
+          `-- CONTRACT-MIGRATION: after-release=11 issue=AL-2671\n${sql}`,
+        ).ok,
+      ).toBe(true);
+      expect(
+        checkFile(`-- LOCK-REVIEWED: issue=AL-2671 empty table\n${sql}`).ok,
+      ).toBe(false);
+    },
+  );
+
+  it.each([...drops, ...revokes])(
+    "allows a later matching restoration of %s in the transaction",
+    (_kind, _name, action, restore) => {
+      expect(
+        findDestructiveStatements(`BEGIN; ${action}; ${restore}; COMMIT;`),
+      ).toEqual([]);
+    },
+  );
+
+  it.each(drops)(
+    "allows removing a fresh object for %s",
+    (_kind, _name, action, create) => {
+      expect(findDestructiveStatements(`${create}; ${action};`)).toEqual([]);
+    },
+  );
+
+  it.each([...drops, ...revokes])(
+    "ignores inert %s and never credits a restoration in a definition, string, comment or skipped branch",
+    (kind, _name, action, restore) => {
+      const inert = (statement: string) =>
+        [
+          `-- ${statement};`,
+          `/* ${statement}; */`,
+          `SELECT '${statement};', $text$${statement};$text$;`,
+          `CREATE FUNCTION public.later() RETURNS void LANGUAGE plpgsql AS $fn$ BEGIN ${statement}; END $fn$;`,
+          `CREATE PROCEDURE public.later_too() LANGUAGE sql BEGIN ATOMIC SELECT 1; ${statement}; END;`,
+        ].join("\n");
+      expect(findDestructiveStatements(inert(action))).toEqual([]);
+      const guarded = `DO $$ BEGIN IF false THEN ${restore}; END IF; END $$;`;
+      expect(
+        findDestructiveStatements(`${action};\n${inert(restore)}\n${guarded}`),
+      ).toMatchObject([{ kind, line: 1 }]);
+    },
+  );
+
+  it.each([...drops, ...revokes])(
+    "does not undo %s across commits or through a rollback to a savepoint",
+    (kind, _name, action, restore) => {
+      for (const tail of [
+        `END; BEGIN; ${restore};`,
+        `SAVEPOINT s; ${restore}; ROLLBACK TO s;`,
+      ]) {
+        expect(
+          findDestructiveStatements(`BEGIN; ${action}; ${tail} COMMIT;`),
+        ).toMatchObject([{ kind, line: 1 }]);
+      }
+    },
+  );
+
+  it.each([
+    "anon",
+    "authenticated",
+    "service_role",
+    "tenant_guard",
+    "cms_runtime",
+    "postgres",
+  ])("protects table access exercised by %s", (role) => {
+    expect(
+      findDestructiveStatements(
+        `REVOKE UPDATE ON public.gifts FROM PUBLIC, "${role}" CASCADE;`,
+      ),
+    ).toMatchObject([
+      { kind: "REVOKE_TABLE", detail: expect.stringContaining(role) },
+    ]);
+  });
+
+  it("ignores PUBLIC alone, migration-only roles and other kinds of grant", () => {
+    expect(
+      findDestructiveStatements(`
+      REVOKE ALL PRIVILEGES ON SCHEMA cms FROM PUBLIC, cms_owner;
+      REVOKE SELECT ON public.gifts FROM PUBLIC, "Authenticated";
+      REVOKE USAGE ON TYPE public.status FROM authenticated;
+      REVOKE USAGE ON SEQUENCE public.serial_no FROM PUBLIC;
+      REVOKE EXECUTE ON FUNCTION public.review() FROM PUBLIC;
+    `),
+    ).toEqual([]);
+  });
+
+  it("distinguishes initial permissions on fresh objects from permissions on existing or replaced ones", () => {
+    const sql = [
+      "CREATE TABLE public.drafts (id int);",
+      "REVOKE ALL ON public.drafts FROM anon, authenticated;",
+      "CREATE SEQUENCE public.n;",
+      "REVOKE USAGE ON SEQUENCE public.n FROM service_role;",
+      "CREATE SCHEMA archive;",
+      "REVOKE USAGE ON SCHEMA archive FROM anon;",
+      "CREATE TABLE IF NOT EXISTS public.gifts (id int);",
+      "REVOKE ALL ON public.gifts FROM authenticated;",
+      "DROP SEQUENCE public.counter; CREATE SEQUENCE public.counter;",
+      "REVOKE SELECT ON SEQUENCE public.counter FROM tenant_guard;",
+      "CREATE SCHEMA IF NOT EXISTS private;",
+      "REVOKE CREATE ON SCHEMA private FROM tenant_guard;",
+    ].join("\n");
+    expect(findDestructiveStatements(sql)).toMatchObject([
+      { kind: "REVOKE_TABLE", line: 8 },
+      { kind: "REVOKE_SEQUENCE", line: 10 },
+      { kind: "REVOKE_SCHEMA", line: 12 },
+    ]);
+  });
+
+  it("does not reuse proof after moving a new object or after rolling back its creation", () => {
+    const sql = [
+      "CREATE TABLE public.t (id int); ALTER TABLE public.t SET SCHEMA other;",
+      "ALTER TABLE old.t SET SCHEMA public;",
+      "REVOKE SELECT ON public.t FROM authenticated;",
+      "BEGIN; SAVEPOINT s; CREATE SEQUENCE public.n; ROLLBACK TO s;",
+      "REVOKE SELECT ON SEQUENCE public.n FROM service_role; COMMIT;",
+      "CREATE VIEW public.v AS SELECT 1; ALTER VIEW public.v RENAME TO v2;",
+      "ALTER VIEW public.old RENAME TO v; DROP VIEW public.v;",
+    ].join("\n");
+    expect(findDestructiveStatements(sql)).toMatchObject([
+      { kind: "REVOKE_TABLE", line: 3 },
+      { kind: "REVOKE_SEQUENCE", line: 5 },
+      { kind: "DROP_VIEW", line: 7 },
+    ]);
+  });
+
+  it("discards rolled-back changes and keeps committed findings across chained transactions", () => {
+    const sql = [
+      "BEGIN; DROP VIEW public.v; REVOKE INSERT ON public.t FROM anon; ROLLBACK;",
+      "BEGIN; DROP VIEW public.v; COMMIT AND CHAIN;",
+      "CREATE VIEW public.v AS SELECT 1; ROLLBACK;",
+      "REVOKE SELECT ON public.t FROM authenticated;",
+      "CREATE INDEX CONCURRENTLY t_key ON public.t (id);",
+      "GRANT SELECT ON public.t TO authenticated;",
+    ].join("\n");
+    expect(findDestructiveStatements(sql)).toMatchObject([
+      { kind: "DROP_VIEW", line: 2 },
+      { kind: "REVOKE_TABLE", line: 4 },
+    ]);
+  });
+
+  it("requires the grant option when that was the privilege removed", () => {
+    const revoke =
+      "REVOKE GRANT OPTION FOR SELECT ON public.t FROM authenticated;";
+    const grant = "GRANT SELECT ON public.t TO authenticated";
+    expect(findDestructiveStatements(revoke + grant + ";")).toMatchObject([
+      { kind: "REVOKE_TABLE" },
+    ]);
+    expect(
+      findDestructiveStatements(revoke + grant + " WITH GRANT OPTION;"),
+    ).toEqual([]);
+  });
+
+  it("matches a grant by exact role, target, column and privilege and only after the revoke", () => {
+    const sql = [
+      "GRANT UPDATE ON public.a TO authenticated;",
+      "REVOKE SELECT, UPDATE ON public.a, public.b FROM authenticated, service_role;",
+      "GRANT ALL ON TABLE public.b TO authenticated, service_role;",
+      "GRANT SELECT ON public.a TO authenticated WITH GRANT OPTION;",
+      "GRANT ALL PRIVILEGES ON public.a TO service_role;",
+      "GRANT UPDATE ON internal.a TO authenticated;",
+      "GRANT UPDATE (id) ON public.a TO authenticated;",
+      "REVOKE SELECT (amount, id) ON public.gifts FROM tenant_guard;",
+      "GRANT SELECT (id) ON public.gifts TO tenant_guard;",
+    ].join("\n");
+    expect(findDestructiveStatements(sql)).toMatchObject([
+      {
+        kind: "REVOKE_TABLE",
+        line: 2,
+        detail: expect.stringMatching(/UPDATE.*public\.a.*authenticated/),
+      },
+      {
+        kind: "REVOKE_TABLE",
+        line: 8,
+        detail: expect.stringMatching(/amount.*public\.gifts.*tenant_guard/),
+      },
+    ]);
+  });
+
+  it("distinguishes schema-wide grants, ALL privileges and names containing delimiters", () => {
+    const sql = [
+      "REVOKE ALL ON ALL TABLES IN SCHEMA cms FROM cms_runtime;",
+      "GRANT SELECT ON ALL TABLES IN SCHEMA cms TO cms_runtime;",
+      "REVOKE USAGE ON ALL SEQUENCES IN SCHEMA cms FROM cms_runtime;",
+      "GRANT USAGE ON SEQUENCE cms.id TO cms_runtime;",
+      'REVOKE UPDATE ON TABLE public."gift FROM a,b" FROM anon;',
+      'GRANT UPDATE ON public."gift FROM a,b" TO anon;',
+    ].join("\n");
+    expect(findDestructiveStatements(sql)).toMatchObject([
+      { kind: "REVOKE_TABLE", line: 1 },
+      { kind: "REVOKE_SEQUENCE", line: 3 },
+    ]);
+  });
+
+  it("matches triggers and policies by relation as well as name, preserving quoted identity", () => {
+    const sql = [
+      'DROP TRIGGER "Stamp" ON public.gifts;',
+      'CREATE TRIGGER "Stamp" BEFORE INSERT ON other.gifts EXECUTE FUNCTION public.f();',
+      "CREATE TRIGGER stamp BEFORE INSERT ON public.gifts EXECUTE FUNCTION public.f();",
+      'DROP POLICY "own" ON public.gifts;',
+      "CREATE POLICY own ON public.pledges USING (true);",
+      'DROP TRIGGER "a""b" ON "public".gifts;',
+      'CREATE CONSTRAINT TRIGGER "a""b" AFTER INSERT ON PUBLIC.gifts FOR EACH ROW EXECUTE FUNCTION public.f();',
+    ].join("\n");
+    expect(findDestructiveStatements(sql)).toMatchObject([
+      { kind: "DROP_TRIGGER", line: 1 },
+      { kind: "DROP_POLICY", line: 4 },
+    ]);
+  });
+
+  it("judges every name, deriving an index schema from its table and keeping view kinds distinct", () => {
+    const sql = [
+      'DROP TYPE public.a, public."a,b" RESTRICT;',
+      "CREATE TYPE public.a AS (id int);",
+      "DROP INDEX IF EXISTS app.city, app.code;",
+      "CREATE INDEX city ON public.gifts (city);",
+      "CREATE INDEX code ON app.gifts (code);",
+      "DROP MATERIALIZED VIEW public.gifts;",
+      "CREATE VIEW public.gifts AS SELECT 1;",
+    ].join("\n");
+    expect(findDestructiveStatements(sql)).toMatchObject([
+      { kind: "DROP_TYPE", line: 1, detail: expect.stringContaining('"a,b"') },
+      {
+        kind: "DROP_INDEX",
+        line: 3,
+        detail: expect.stringContaining("app.city"),
+      },
+      { kind: "DROP_MATERIALIZED_VIEW", line: 6 },
+    ]);
+  });
+
+  it("rejects uncertain creation, lost proof and a second drop of a restored object", () => {
+    const sql = [
+      "CREATE OR REPLACE VIEW public.v AS SELECT 1;",
+      "DROP VIEW public.v;",
+      "CREATE VIEW public.v AS SELECT 1;",
+      "DROP VIEW public.v;",
+      "CREATE SCHEMA IF NOT EXISTS app;",
+      "DROP SCHEMA app;",
+      "BEGIN; CREATE SEQUENCE public.n; ROLLBACK;",
+      "DROP SEQUENCE public.n;",
+      "CREATE INDEX IF NOT EXISTS city ON public.gifts (city);",
+      "DROP INDEX public.city;",
+      "CREATE INDEX IF NOT EXISTS city ON public.gifts (city);",
+      "DROP VIEW public.previous; SET search_path = other; CREATE VIEW previous AS SELECT 1;",
+    ].join("\n");
+    expect(
+      findDestructiveStatements(sql).map(({ kind, line }) => [kind, line]),
+    ).toEqual([
+      ["DROP_VIEW", 4],
+      ["DROP_SCHEMA", 6],
+      ["DROP_SEQUENCE", 8],
+      ["DROP_INDEX", 10],
+      ["DROP_VIEW", 12],
+    ]);
+  });
+
+  it("reads direct destructive commands in an executing DO block", () => {
+    expect(
+      findDestructiveStatements(
+        "DO $go$ BEGIN\n DROP TRIGGER stamp ON public.gifts;\n REVOKE SELECT ON public.gifts FROM anon;\n END $go$;",
+      ),
+    ).toMatchObject([
+      { kind: "DROP_TRIGGER", line: 2 },
+      { kind: "REVOKE_TABLE", line: 3 },
+    ]);
+  });
+
+  it("accepts straight-line replacements in a DO block and ignores recovery actions behind guards", () => {
+    expect(
+      findDestructiveStatements(`DO $$ BEGIN
+      DROP VIEW public.v; CREATE VIEW public.v AS SELECT 1;
+      REVOKE SELECT ON public.t FROM anon; GRANT SELECT ON public.t TO anon;
+    END $$;`),
+    ).toEqual([]);
+    expect(
+      findDestructiveStatements(`DROP VIEW public.v; DO $$ BEGIN
+      IF true THEN RETURN; END IF;
+      CREATE VIEW public.v AS SELECT 1;
+    END $$;`),
+    ).toMatchObject([{ kind: "DROP_VIEW" }]);
+  });
+
+  it("distinguishes SQL from quoted text and a trigger's EXECUTE clause from control flow", () => {
+    expect(
+      findDestructiveStatements(`
+      DROP VIEW public.v;
+      DO $$ BEGIN PERFORM "BEGIN CREATE VIEW public.v AS"; END $$;
+      DROP TRIGGER stamp ON public.gifts;
+      DO $$ BEGIN
+        CREATE TRIGGER stamp BEFORE INSERT ON public.gifts EXECUTE FUNCTION public.f();
+      END $$;
+      DROP SCHEMA "authorization"; CREATE SCHEMA AUTHORIZATION anon;
+    `),
+    ).toMatchObject([
+      { kind: "DROP_VIEW", line: 2 },
+      { kind: "DROP_SCHEMA", line: 8 },
+    ]);
+  });
+
+  it("does not let an explicit transaction repair an earlier unwrapped statement", () => {
+    expect(
+      findDestructiveStatements(
+        "REVOKE SELECT ON public.t FROM anon; BEGIN; GRANT SELECT ON public.t TO anon; COMMIT;",
+      ),
+    ).toMatchObject([{ kind: "REVOKE_TABLE" }]);
+  });
+
+  it("does not trade an existing unique index for another table or a non-unique index", () => {
+    const prior = "CREATE UNIQUE INDEX gift_key ON public.gifts (id);";
+    const drop = "DROP INDEX public.gift_key;";
+    for (const create of [
+      "CREATE UNIQUE INDEX gift_key ON public.pledges (id);",
+      "CREATE INDEX gift_key ON public.gifts (id);",
+    ]) {
+      expect(checkFile(drop + create, prior).violations).toMatchObject([
+        { kind: "DROP_INDEX" },
+      ]);
+    }
+    expect(checkFile(drop + prior, prior).ok).toBe(true);
+  });
+
+  it("requires review of CASCADE even if the named objects or privileges return", () => {
+    const sql = [
+      "DROP SCHEMA IF EXISTS archive CASCADE; CREATE SCHEMA archive;",
+      "DROP VIEW public.a, public.b CASCADE;",
+      "CREATE VIEW public.a AS SELECT 1; CREATE VIEW public.b AS SELECT 1;",
+      "REVOKE SELECT ON public.t FROM authenticated CASCADE;",
+      "GRANT SELECT ON public.t TO authenticated;",
+    ].join("\n");
+    expect(checkFile(sql).violations).toMatchObject([
+      {
+        kind: "DROP_SCHEMA",
+        line: 1,
+        detail: expect.stringContaining("CASCADE"),
+      },
+      {
+        kind: "DROP_VIEW",
+        line: 2,
+        detail: expect.stringContaining("public.a"),
+      },
+      {
+        kind: "DROP_VIEW",
+        line: 2,
+        detail: expect.stringContaining("public.b"),
+      },
+      { kind: "REVOKE_TABLE", line: 4 },
+    ]);
+    expect(
+      checkFile(
+        `-- EXPAND-EXCEPTION: retire dependencies issue=AL-2671\n${sql}`,
+      ).ok,
+    ).toBe(true);
+    expect(
+      findDestructiveStatements(
+        'DROP SCHEMA "cascade" RESTRICT; CREATE SCHEMA "cascade";',
+      ),
+    ).toEqual([]);
+  });
+
+  it.each(["VIEW", "MATERIALIZED VIEW"])(
+    "preserves earlier access when rebuilding a %s and only credits grants on the rebuilt relation",
+    (kind) => {
+      const create = `CREATE ${kind} tenant_guard.anchors AS SELECT 1 AS id;`;
+      const grant =
+        "GRANT SELECT ON TABLE tenant_guard.anchors TO service_role;";
+      const earlier = create + grant;
+      const rebuild = `DROP ${kind} tenant_guard.anchors;\n${create}`;
+      for (const sql of [
+        rebuild,
+        grant + rebuild,
+        rebuild + grant.replace("tenant_guard.", "public."),
+        rebuild + grant.replace("service_role", "authenticated"),
+        rebuild + grant.replace("SELECT", "SELECT (id)"),
+        rebuild + `DO $$ BEGIN IF false THEN ${grant} END IF; END $$;`,
+        `BEGIN; ${rebuild} SAVEPOINT s; ${grant} ROLLBACK TO s; COMMIT;`,
+        `BEGIN; ${rebuild} COMMIT; ${grant}`,
+        rebuild + grant + rebuild,
+      ]) {
+        expect(checkFile(sql, earlier).violations, sql).toMatchObject([
+          {
+            kind: "DROP_" + kind.replace(" ", "_"),
+            detail: expect.stringContaining("tenant_guard.anchors"),
+          },
+        ]);
+      }
+      expect(checkFile(rebuild + grant, earlier).ok).toBe(true);
+      expect(
+        checkFile(rebuild, earlier.replaceAll("tenant_guard.", "public.")).ok,
+      ).toBe(true);
+    },
+  );
+
+  it("accounts for schema-wide access, owner scope and conditional grants on prior views", () => {
+    const view = "CREATE VIEW app.v AS SELECT 1 AS id;";
+    const rebuild = "DROP VIEW app.v;" + view;
+    const grant = "GRANT SELECT ON app.v TO authenticated;";
+    const bulk = "GRANT SELECT ON ALL TABLES IN SCHEMA app TO authenticated;";
+    for (const earlier of [
+      view,
+      view + bulk,
+      view + "ALTER VIEW app.v OWNER TO tenant_guard;",
+      "SET ROLE tenant_guard;" + view + "RESET ROLE;",
+      "ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA app GRANT SELECT ON TABLES TO authenticated;" +
+        view,
+      view + `DO $$ BEGIN IF ready THEN ${grant} END IF; END $$;`,
+    ]) {
+      expect(checkFile(rebuild, earlier).violations, earlier).toMatchObject([
+        { kind: "DROP_VIEW", line: 1 },
+      ]);
+    }
+    expect(checkFile(rebuild + grant, view + bulk).ok).toBe(true);
+    expect(
+      checkFile(
+        rebuild + grant,
+        view +
+          grant +
+          bulk.replace("app", "other").replace("authenticated", "anon"),
+      ).ok,
+    ).toBe(true);
+    expect(
+      checkFile(
+        rebuild + grant,
+        view + grant + "ALTER VIEW app.v OWNER TO tenant_guard;",
+      ).ok,
+    ).toBe(false);
+  });
+
+  it("honors each earlier column and grant option independently on a replacement", () => {
+    const create = "CREATE VIEW app.v AS SELECT 1 AS id, 2 AS n;";
+    const prior =
+      create +
+      "GRANT SELECT (id, n) ON app.v TO authenticated WITH GRANT OPTION;";
+    const sql =
+      "DROP VIEW app.v;" +
+      create +
+      "GRANT SELECT (id) ON app.v TO authenticated WITH GRANT OPTION;";
+    expect(
+      checkFile(sql + "GRANT SELECT (n) ON app.v TO authenticated;", prior).ok,
+    ).toBe(false);
+    expect(
+      checkFile(
+        sql + "GRANT SELECT (n) ON app.v TO authenticated WITH GRANT OPTION;",
+        prior,
+      ).ok,
+    ).toBe(true);
+  });
+
+  it("keeps possible earlier DO index builds scoped by relation and uniqueness", () => {
+    const create = "CREATE UNIQUE INDEX gift_key ON app.gifts (id);";
+    const earlier = `DO $guard$ DECLARE ready boolean; BEGIN IF ready THEN ${create} END IF; END $guard$;`;
+    const drop = "DROP INDEX app.gift_key;";
+    for (const replacement of [
+      create.replace("gifts", "pledges"),
+      create.replace("UNIQUE ", ""),
+      create.replace("(id)", "(other_id)"),
+      create.replace("(id)", "(id) WHERE active"),
+    ]) {
+      expect(checkFile(drop + replacement, earlier).violations).toMatchObject([
+        { kind: "DROP_INDEX", line: 1 },
+      ]);
+    }
+    expect(checkFile(drop + create, earlier).ok).toBe(true);
+    expect(
+      checkFile(drop + create, earlier.replace("app.gifts", "other.pledges"))
+        .ok,
+    ).toBe(true);
+    expect(
+      checkFile(drop + create, earlier + earlier.replace("gifts", "pledges"))
+        .ok,
+    ).toBe(false);
+    expect(
+      checkFile(
+        drop + create,
+        `CREATE FUNCTION f() RETURNS void LANGUAGE plpgsql AS $$ BEGIN ${create.replace("gifts", "pledges")} END $$;`,
+      ).ok,
+    ).toBe(true);
+  });
+
+  it.each(["COMMIT", "COMMIT AND CHAIN"])(
+    "reports the interval of lost access across %s inside DO",
+    (boundary) => {
+      const sql = [
+        "DO $$ BEGIN",
+        "  REVOKE SELECT ON public.t FROM anon;",
+        "  DROP VIEW public.v;",
+        `  ${boundary};`,
+        "  CREATE VIEW public.v AS SELECT 1;",
+        "  GRANT SELECT ON public.t TO anon;",
+        "END $$;",
+      ].join("\n");
+      expect(findDestructiveStatements(sql)).toMatchObject([
+        { kind: "REVOKE_TABLE", line: 2 },
+        { kind: "DROP_VIEW", line: 3 },
+      ]);
+      expect(
+        findDestructiveStatements(sql.replace(boundary, "ROLLBACK")),
+      ).toEqual([]);
+      expect(
+        findDestructiveStatements(sql.replace(boundary, "PERFORM 'COMMIT'")),
+      ).toEqual([]);
+    },
+  );
+
+  it("rolls uncertain drops and cascades back with their transaction or savepoint", () => {
+    const changes =
+      "SET LOCAL search_path = app; DROP INDEX gift_key; DROP SCHEMA archive CASCADE;";
+    expect(findDestructiveStatements(`BEGIN; ${changes} ROLLBACK;`)).toEqual(
+      [],
+    );
+    expect(
+      findDestructiveStatements(
+        `BEGIN; SAVEPOINT s; ${changes} ROLLBACK TO s; COMMIT;`,
+      ),
+    ).toEqual([]);
+    expect(
+      findDestructiveStatements(`BEGIN; ${changes} COMMIT;`),
+    ).toMatchObject([{ kind: "DROP_INDEX" }, { kind: "DROP_SCHEMA" }]);
+  });
+
+  it("does not discard a revoke on a conditional rollback or undo a prior DO commit", () => {
+    const revoke = "REVOKE SELECT ON app.t FROM anon;";
+    expect(
+      findDestructiveStatements(
+        `DO $$ BEGIN ${revoke} IF ready THEN ROLLBACK; END IF; END $$;`,
+      ),
+    ).toMatchObject([{ kind: "REVOKE_TABLE" }]);
+    expect(
+      findDestructiveStatements(
+        `DO $$ BEGIN ${revoke} COMMIT; DROP VIEW app.v; ROLLBACK; END $$;`,
+      ),
+    ).toMatchObject([{ kind: "REVOKE_TABLE" }]);
+  });
+
+  it.each(["VIEW", "MATERIALIZED VIEW"])(
+    "recognizes initial %s permissions without excusing revokes on replacements",
+    (kind) => {
+      const create = `CREATE ${kind} app.v AS SELECT 1;`;
+      const revoke = "REVOKE ALL ON TABLE app.v FROM service_role;";
+      expect(findDestructiveStatements(create + revoke)).toEqual([]);
+      expect(
+        findDestructiveStatements(`DROP ${kind} app.v; ${create} ${revoke}`),
+      ).toMatchObject([{ kind: "REVOKE_TABLE" }]);
+      expect(
+        findDestructiveStatements(create + revoke.replace("app.v", "other.v")),
+      ).toMatchObject([{ kind: "REVOKE_TABLE" }]);
+    },
+  );
+
+  it("does not assume CREATE OR REPLACE or IF NOT EXISTS introduced a fresh view", () => {
+    expect(
+      findDestructiveStatements(
+        [
+          "CREATE OR REPLACE VIEW app.v AS SELECT 1;",
+          "CREATE MATERIALIZED VIEW IF NOT EXISTS app.m AS SELECT 1;",
+          "REVOKE SELECT ON app.v, app.m FROM authenticated;",
+        ].join("\n"),
+      ),
+    ).toMatchObject([{ kind: "REVOKE_TABLE" }, { kind: "REVOKE_TABLE" }]);
+  });
+
+  it("allows only an isolated concurrent retry for an index absent from earlier migrations", () => {
+    const drop = "DROP INDEX CONCURRENTLY IF EXISTS public.gift_key;";
+    const build =
+      "CREATE UNIQUE INDEX CONCURRENTLY gift_key ON public.gifts (id);";
+    const pair = drop + build;
+    expect(checkFile(pair).ok).toBe(true);
+    expect(checkFile(build + drop).violations).toEqual([]);
+    const guarded = build.replace("CONCURRENTLY", "CONCURRENTLY IF NOT EXISTS");
+    expect(checkFile(guarded + drop).violations).toMatchObject([
+      { kind: "DROP_INDEX" },
+    ]);
+    expect(checkFile(drop + guarded).violations).toMatchObject([
+      { kind: "DROP_INDEX" },
+    ]);
+    const prior = "CREATE UNIQUE INDEX gift_key ON public.gifts (id);";
+    expect(checkFile(pair, prior).violations).toMatchObject([
+      { kind: "DROP_INDEX", line: 1 },
+    ]);
+    for (const sql of [
+      drop + "SELECT 1;" + build,
+      drop + build.replace("public.", "app."),
+      drop + build.replace("CONCURRENTLY", ""),
+      drop.replace("IF EXISTS", "") + build,
+    ]) {
+      expect(checkFile(sql).violations).toMatchObject([{ kind: "DROP_INDEX" }]);
+    }
+  });
+});
+
 function makeGitFixture() {
   const dir = mkdtempSync(path.join(os.tmpdir(), "migration-expand-push-"));
   tempDirs.push(dir);

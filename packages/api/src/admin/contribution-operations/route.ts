@@ -2,6 +2,7 @@ import { requestScopeOf, type AuthenticatedContext } from "@asym/auth/context";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 
+import { RETIRED_CRM_POSTING_REASON } from "./action-availability";
 import { executeContributionAction } from "./actions";
 import {
   type ContributionActionAnswer,
@@ -27,11 +28,6 @@ import {
 } from "./permissions";
 import { holdsReceiptSnapshotPdfCapability } from "./receipt-delivery";
 import { requireRefundProof } from "./refund-proof";
-import {
-  assertContributionRouteActionSupported,
-  isContributionRouteActionSupported,
-  unsupportedContributionRouteActionMessage,
-} from "./route-action-support";
 import { loadContributionDetailFromSupabase } from "./store";
 import {
   CONTRIBUTION_ACTION_TYPES,
@@ -73,23 +69,20 @@ import {
 } from "../../shared/with-operation";
 
 export { projectContributionActionResultForViewer };
-export {
-  assertContributionRouteActionSupported,
-  isContributionRouteActionSupported,
-} from "./route-action-support";
 
-const actionTypeSchema = z
-  .enum(CONTRIBUTION_ACTION_TYPES)
-  .superRefine((actionType, ctx) => {
-    if (isContributionRouteActionSupported(actionType)) {
-      return;
-    }
+const actionTypeSchema = z.enum(CONTRIBUTION_ACTION_TYPES);
 
-    ctx.addIssue({
-      code: z.ZodIssueCode.custom,
-      message: unsupportedContributionRouteActionMessage(actionType),
-    });
-  });
+function assertContributionRouteActionSupported(actionType: string): void {
+  if (actionType === "retry_staged_gift" || actionType === "crm_repost") {
+    throw new ApiHttpError(501, RETIRED_CRM_POSTING_REASON);
+  }
+  if (actionType === "metadata_update") {
+    throw new ApiHttpError(
+      501,
+      "metadata_update is not supported by this route yet.",
+    );
+  }
+}
 
 const sourceSurfaceSchema = z.enum(CONTRIBUTION_SOURCE_SURFACES);
 

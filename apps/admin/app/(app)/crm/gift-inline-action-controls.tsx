@@ -6,11 +6,6 @@ import {
   type OperationCategory,
   type OperationDefinition,
 } from "@asym/api/admin/contribution-operations/catalog";
-import {
-  CRM_POSTING_UNAVAILABLE_NEXT_STEP,
-  CRM_POSTING_UNAVAILABLE_REASON,
-  isContributionCrmPostingSupported,
-} from "@asym/api/admin/contribution-operations/crm-retry-support";
 import { resolveCrmRowAction } from "@asym/api/admin/crm/table-preferences";
 import { Button } from "@asym/ui/components/shadcn/button";
 import {
@@ -36,45 +31,9 @@ import {
 import { MoreHorizontal, Pin } from "lucide-react";
 
 import type {
-  CrmGiftInlineActionEntry,
   CrmGiftInlineActions,
   CrmTablePreferencesResponse,
 } from "@asym/database/types";
-
-const CRM_POSTING_ACTION_TYPES = new Set(["retry_staged_gift", "crm_repost"]);
-
-function isCrmPostingAction(actionType: string): boolean {
-  return CRM_POSTING_ACTION_TYPES.has(actionType);
-}
-
-const RETIRED_PIN_ACTION_TYPES = new Set(["stripe_replay"]);
-
-export function pinnableGiftRowActionEntries(
-  entries: CrmGiftInlineActionEntry[],
-  crmPostingSupported: boolean,
-): CrmGiftInlineActionEntry[] {
-  return entries.filter(
-    (entry) =>
-      !RETIRED_PIN_ACTION_TYPES.has(entry.actionType) &&
-      (crmPostingSupported || !isCrmPostingAction(entry.actionType)),
-  );
-}
-
-function normalizeCrmPostingEntry(
-  entry: CrmGiftInlineActionEntry,
-  crmPostingSupported: boolean,
-): CrmGiftInlineActionEntry {
-  if (crmPostingSupported || !isCrmPostingAction(entry.actionType)) {
-    return entry;
-  }
-
-  return {
-    ...entry,
-    available: false,
-    blockedReason: CRM_POSTING_UNAVAILABLE_REASON,
-    nextStep: CRM_POSTING_UNAVAILABLE_NEXT_STEP,
-  };
-}
 
 /**
  * The row's normalized entries and its resolved visible action: valid user
@@ -84,16 +43,13 @@ export function resolveGiftRowAction(
   inlineActions: CrmGiftInlineActions | undefined,
   preferences: CrmTablePreferencesResponse | undefined,
 ) {
-  const crmPostingSupported = isContributionCrmPostingSupported();
-  const entries = (inlineActions?.entries ?? []).map((entry) =>
-    normalizeCrmPostingEntry(entry, crmPostingSupported),
-  );
+  const entries = inlineActions?.entries ?? [];
   const resolved = resolveCrmRowAction({
     userPin: preferences?.user ?? null,
     tenantDefault: preferences?.tenantDefault ?? null,
     entries,
   });
-  return { crmPostingSupported, entries, resolved };
+  return { entries, resolved };
 }
 
 /**
@@ -122,7 +78,7 @@ export function GiftInlineActionControls({
   /** Names the actions menu after its gift ("$250.00 gift on May 1, 2026 to …"). */
   giftLabel?: string;
 }) {
-  const { crmPostingSupported, entries, resolved } = resolveGiftRowAction(
+  const { entries, resolved } = resolveGiftRowAction(
     inlineActions,
     preferences,
   );
@@ -130,10 +86,6 @@ export function GiftInlineActionControls({
     return null;
   }
 
-  const pinnableEntries = pinnableGiftRowActionEntries(
-    entries,
-    crmPostingSupported,
-  );
   const rowAction = resolved.actionType
     ? OPERATION_DEFINITIONS[resolved.actionType]
     : undefined;
@@ -141,13 +93,8 @@ export function GiftInlineActionControls({
   const categories = Object.keys(
     OPERATION_CATEGORY_LABELS,
   ) as OperationCategory[];
-  // Posting to the retired external CRM can never run again, so its blocked
-  // entries leave the menu; the gift's detail sheet explains the retirement.
-  const menuEntries = entries.filter(
-    (entry) => crmPostingSupported || !isCrmPostingAction(entry.actionType),
-  );
   const groups = categories.flatMap((category) => {
-    const items = menuEntries.flatMap((entry) => {
+    const items = entries.flatMap((entry) => {
       const definition = OPERATION_DEFINITIONS[entry.actionType];
       if (!definition || definition.category !== category) {
         return [];
@@ -291,7 +238,7 @@ export function GiftInlineActionControls({
                 <DropdownMenuRadioItem value="">
                   System default
                 </DropdownMenuRadioItem>
-                {pinnableEntries.map((entry) => {
+                {entries.map((entry) => {
                   const definition = OPERATION_DEFINITIONS[entry.actionType];
                   if (!definition) {
                     return null;

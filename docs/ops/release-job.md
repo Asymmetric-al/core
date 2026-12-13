@@ -2269,31 +2269,56 @@ migration commits, the compatibility RPC refuses the old admin-role stop,
 even for an operator using that old route. The service-key branch used by
 the checked operator path remains available for M-6.
 
-- Before dispatch, record Eve's global state, connected
-  [as the job does](#connecting-as-the-job-does), and keep the output with the
-  release record:
+- **Before dispatch, while Release 10 serves on its own schema**, record
+  Eve's global state, connected [as the job does](#connecting-as-the-job-does),
+  and keep the complete output with the release record. It covers every
+  configured channel, disabled, paused, stale and outside the sweep included:
 
   ```sh
   psql "$DB" -X -c "select release_enabled, emergency_off, kill_switch_state, policy_status, state_version, now() as recorded_at from public.eve_governance_state where id = 'global'"
   psql "$DB" -X -c "select r.id as launch_id, r.activated_at, m.id as manifest_id, m.revision, m.deployment_id, m.policy_version from public.eve_launch_records r join public.eve_launch_manifests m on m.id = r.manifest_id where r.status = 'active'"
-  psql "$DB" -X -f eve-channels.sql
+  psql "$DB" -X -c "select max(version) as newest_migration from supabase_migrations.schema_migrations"
+  psql "$DB" -X -v ON_ERROR_STOP=1 -v release11=false -f eve-channels.sql
   ```
 
-  `eve-channels.sql` holds the query below. It gives one row per organization
-  and channel, with what delivery reads before it sends
-  (`packages/api/src/eve/notifications/control.ts` and `delivery.ts`): the
-  global gate, the channel's switch and pause, its saved policy version
-  against the governance state version, and for email an eligible recipient
-  (an enabled, not opted-out setting held by a live administrator with an
-  email that has no hard suppression) and a connected sender. The query
-  also checks the active delivery policy and a configured budget.
+  Save the query below as `eve-channels.sql`, its psql lines included. It
+  gives one row per organization and channel, with what delivery reads
+  before it sends (`packages/api/src/eve/notifications/control.ts` and
+  `delivery.ts`): the global gate, the channel's switch and pause, its saved
+  policy version against the governance state version, and for email its
+  recipients and a connected sender. `candidates` counts the enabled, not
+  opted-out settings held by a live administrator of the organization with
+  an email address, and `recipients` those the worker would send to. The
+  query also checks the active delivery policy and a configured budget.
   `db_eligible` reports these prerequisites for a qualifying notice.
-  `last_delivered` is historical evidence only. Apply the deployment checks
-  below before deciding which channels should deliver.
+  `last_delivered` is historical evidence only.
+
+  `release11` names the schema and the worker the query describes, and psql
+  stops when it is missing or not a boolean:
+  - `false`, **only before dispatch.** Release 10 has no
+    `public.mail_suppression_key`, and its worker reads no email suppression
+    (`992a0536e:packages/api/src/eve/notifications/delivery.ts`), so
+    `recipients` equals `candidates`.
+  - `true`, **only once the release's `apps/admin` serves on the migrated
+    database.** `20261218010000` adds the key, and that worker skips an
+    address with a bounce, spam or manual suppression in the notice's own
+    organization (`packages/api/src/email/consent.ts`). `recipients` leaves
+    those out. `unresolved` counts addresses that have no key: that worker
+    cannot read their consent, and retries them without sending.
+
+  Between the two, no run of the query describes the worker that serves.
+  Stop on any query error, and on any doubt about which schema or worker
+  serves.
 
   ```sql
+  select :'release11'::boolean as release11 \gset
+
   select c.tenant_id, c.channel, c.enabled, c.paused, c.minimum_severity,
          c.policy_version = g.state_version as version_current,
+         case when c.channel = 'email' then rcpt.candidates end as candidates,
+  \if :release11
+         case when c.channel = 'email' then rcpt.unresolved end as unresolved,
+  \endif
          case when c.channel = 'email' then rcpt.recipients end as recipients,
          case when c.channel = 'email' then sender.ready end as sender_ready,
          (g.release_enabled and not g.emergency_off and g.policy_status = 'ready'
@@ -2317,18 +2342,30 @@ the checked operator path remains available for M-6.
     from public.eve_notification_channel_configs c
     cross join public.eve_governance_state g
     cross join lateral (
-      select count(distinct rc.profile_id) as recipients
+      select count(distinct rc.profile_id) as candidates,
+  \if :release11
+             count(distinct rc.profile_id) filter (
+               where public.mail_suppression_key(p.email) is null
+             ) as unresolved,
+  \endif
+             count(distinct rc.profile_id)
+  \if :release11
+               filter (
+                 where public.mail_suppression_key(p.email) is not null
+                   and not exists (
+                     select 1 from public.email_suppressions es
+                      where es.tenant_id = rc.tenant_id
+                        and es.email = public.mail_suppression_key(p.email)
+                        and es.suppression_type in ('bounce', 'spam', 'manual')
+                   )
+               )
+  \endif
+               as recipients
         from public.eve_notification_recipient_configs rc
         join public.profiles p on p.id = rc.profile_id
         join authz.memberships m on m.user_id = p.user_id and m.tenant_id = rc.tenant_id
        where rc.tenant_id = c.tenant_id and rc.enabled and not rc.opted_out
-         and public.mail_suppression_key(p.email) is not null
-         and not exists (
-           select 1 from public.email_suppressions es
-            where es.tenant_id = rc.tenant_id
-              and es.email = public.mail_suppression_key(p.email)
-              and es.suppression_type in ('bounce', 'spam', 'manual')
-         )
+         and p.email is not null
          and m.role = 'staff' and m.is_tenant_admin and m.is_active and m.revoked_at is null
     ) rcpt
     cross join lateral (
@@ -2341,39 +2378,88 @@ the checked operator path remains available for M-6.
    order by c.tenant_id, c.channel;
   ```
 
-  **Record delivery eligibility before dispatch and again after promotion.**
-  Pair each row with the deployment that runs notification delivery at the
-  time of the check. Verify that the trimmed `EVE_GITHUB_TENANT_ID` meets
-  the UUID check in `packages/eve-runtime/src/notifications/sweep.ts`.
-  A missing or malformed setting stops the sweep before it claims **either**
-  channel. Stop the release until the configuration is verified. Record
-  the deployment ID and the result for each organization and channel.
+  Notification delivery runs in the `apps/admin` deployment (`withEve` in
+  `apps/admin/next.config.ts`). **Keep one record per worker:** Release 10
+  before dispatch, and Release 11 after promotion. With each, keep the time,
+  the newest migration, and the ID of the `apps/admin` deployment that
+  serves. For each organization and channel keep the query's row, the
+  results of the checks below, whether that worker would deliver a
+  qualifying notice and, if not, why.
 
+  Use only existing, approved, nonsecret evidence, and record each
+  setting's presence, validity or match as `t` or `f` alone. The deployment
+  operator checks the server environment without reading a value, as step
+  2 of the [Release 11 domain preflight](#release-11-domain-preflight-and-read-back)
+  checks `SUPABASE_SECRET_KEY`. Never read, copy or print a secret, a stored
+  sender key, a webhook or an address, and never put one in SQL or in the
+  release record. A check that cannot be verified stops the release until
+  it can: unknown is not ineligible, and cannot waive delivery evidence.
+
+  - **The sweep, on both builds.** The trimmed `EVE_GITHUB_TENANT_ID` must
+    pass the UUID check in `packages/eve-runtime/src/notifications/sweep.ts`.
+    A missing or malformed setting stops the sweep before it claims
+    **either** channel; stop the release until it is verified. A tenant
+    match below compares that setting, trimmed and ignoring case, with the
+    row's `tenant_id`.
+  - **Release 10 (`992a0536e`) delivers for one organization.** Its worker
+    claims due notices with `claim_due_eve_notification_records` for the
+    configured organization alone
+    (`supabase/migrations/20260718093000_eve_email_discord_notifications.sql`),
+    so email **and** Discord need a tenant match. Record every other
+    organization's channel as outside the sweep, whatever `db_eligible`
+    says.
+  - **Release 11 delivers for every organization.** Its worker lists the
+    due notices of all of them with `due_eve_notification_records`
+    (`supabase/migrations/20261223040000_eve_notification_budget_wait.sql`).
+    Discord alone needs a tenant match: another organization's Discord
+    notice ends `terminal_failed` with
+    `discord_channel_of_another_organization` and sends nothing. Email goes
+    from each notice's own organization's sender to its recipients. So
+    before dispatch, list every other organization's email channel that is
+    `enabled` `t` and `paused` `f`, whatever else blocks it now: Release 11
+    could reach it, and the release authorizes no new organization's email.
   - Confirm the delivery action's policy, governance domain (currently
     `production_writes`) and budget configuration match the release record.
     A forced approval or disallowing policy blocks automatic delivery.
     Preserve deliberate holds. Investigate an unexpected refusal before
     dispatch. The query does not consume a budget or predict the next
-    window. If an eligible notice is deferred for budget, wait for the
-    recorded retry and verify its outcome. A deferral proves no delivery.
-  - Email requires `db_eligible` `t` and at least one recipient that passes
-    the worker's address and consent checks. Confirm via existing operator
-    evidence without recording addresses. A failed consent read or an
-    unverified destination leaves the check open. Never lift a suppression
-    to obtain a delivery.
-  - Discord is eligible only when `db_eligible` is `t` and both deployment
-    checks pass. The row's `tenant_id` must match the trimmed
-    `EVE_GITHUB_TENANT_ID` ignoring case.
-    The configured `EVE_DISCORD_WEBHOOK_URL` must pass `validDiscordWebhook`
-    in `packages/api/src/eve/notifications/delivery.ts` for the approved
-    destination. Have the deployment operator verify these conditions in
-    the server environment. Record only the match and validity results.
-    Never copy the webhook, put it in SQL or print it in the release record.
-  - A known absent or invalid webhook or an organization mismatch makes
-    that Discord channel ineligible. Record the reason. If the channel
-    should be working, resolve the discrepancy before dispatch and take a
-    new baseline. If a check is unknown, stop until it can be verified.
-    An unknown result cannot justify waiving delivery evidence.
+    window. If an eligible notice is deferred for budget after promotion,
+    wait for the recorded retry and verify its outcome. A deferral proves
+    no delivery.
+  - **Email recipients.** Require `recipients` above `0`, and `unresolved`
+    `0` where the query shows it. Both builds parse every administrator
+    address in the worker's list, opted-out ones included
+    (`packages/api/src/eve/notifications/store.ts`): one malformed address
+    fails the organization's email, which the counts cannot show. Confirm
+    a deliverable recipient from existing operator evidence without
+    recording addresses; a failed consent read leaves the check open. Each
+    recipient must already be approved for platform-owner notices
+    (`openspec/specs/eve-email-discord-notifications/spec.md`): the
+    administrator flag approves no one. Never lift a suppression or add a
+    recipient to make a channel deliver.
+  - **Email sender.** `sender_ready` reads the database alone. Both workers
+    decrypt the stored sender key with `RESEND_ENCRYPTION_KEY`
+    (`packages/api/src/email/crypto.ts`); without it every email attempt
+    fails and is retried until its attempts run out. Record whether the
+    serving deployment has it. Release 11 also reads
+    `RESEND_ENCRYPTION_KEY_PREVIOUS` during a
+    [rotation](../guides/features/resend-integration.md#rotate-resend_encryption_key-critical),
+    never in place of the current setting; record whether it is set.
+    Presence proves neither that a key matches the stored one nor that a
+    send succeeds.
+  - **Discord.** Require a tenant match, and that the configured
+    `EVE_DISCORD_WEBHOOK_URL` passes `validDiscordWebhook` in
+    `packages/api/src/eve/notifications/delivery.ts`, on both builds, for
+    the approved destination. Never copy the webhook, put it in SQL or
+    print it in the release record.
+  - A known missing setting, invalid webhook or organization mismatch makes
+    that channel ineligible. Record the reason. If the channel should be
+    working, resolve the discrepancy before dispatch and take a new
+    baseline, keeping the first.
+
+  The channels that pass every check form the **Release 10 set**: what the
+  serving worker would deliver. Hard suppressions are counted after
+  promotion, on the migrated schema.
 
   If `emergency_off` is already `t`, a stop is on: leave it on, do not engage
   another, and note in the release record that it predates the release.
@@ -2412,7 +2498,45 @@ the checked operator path remains available for M-6.
   works, and delivery reads it before each notice, so a stop engaged then
   holds through the window. After promotion, only a verified platform
   operator on an aal2 session, on the operations address, clears it.
-- After the release's `apps/admin` is promoted, restore the recorded state. A
+- **While the database runs ahead of the serving admin**, keep the stop on
+  and restore nothing. Once `20261218020150` commits, the Release 10
+  worker's claim function is gone: its sweep fails with `PGRST202` and
+  changes nothing until the release's `apps/admin` serves. A quiet
+  notification lane in this window proves neither readiness nor an empty
+  queue, and no snapshot taken in it counts as either record. If the
+  promotion fails, follow the recovery at the end of this section.
+- **After promotion, before the restore**, confirm that the release's
+  `apps/admin` serves on the migrated database. With the stop still on, run
+  the newest-migration query above and the `release11=true` channel command
+  of the check "Eve release restored" below, repeat the deployment checks
+  with Release 11's rules, and keep the output as the **Release 11
+  record**, apart from the first. The stop and the advanced state version
+  make every `db_eligible` `f` here. Project the **Release 11 set** from
+  the channels the first record shows `enabled` `t`, `paused` `f` and
+  `version_current` `t`, the ones saved again below: those that pass every
+  Release 11 check with this record's `recipients`, `unresolved` and
+  `sender_ready`. Compare it with the Release 10 set and, before the stop
+  is cleared, account in the release record for each difference:
+  - **Another organization's email channel** that Release 11 reaches stays
+    held. Leave it out of the save below: delivery refuses it under its
+    earlier version (`policy_version_mismatch`) until a verified operator
+    saves it. Name it for the owner of Eve operations.
+  - **An email channel that lost its last recipient** to a bounce, spam or
+    manual suppression in its own organization leaves the set. Record the
+    channel and how many recipients suppressions removed (`candidates` less
+    `unresolved` less `recipients`), never an address, and lift or add
+    nothing.
+  - **Anything else** stops the restore: a nonzero `unresolved`,
+    `candidates` that differ from the first record, a setting that passed
+    before and fails now, a new destination, or any difference without a
+    cause in the record. Keep the stop on and investigate until the record
+    explains it.
+
+  The **expected set** is the Release 10 set less the channels held or
+  dropped above. A change of worker alone authorizes no delivery.
+
+- After the release's `apps/admin` is promoted and the Release 11 record
+  accounts for every difference, restore the recorded state. A
   verified platform operator on an aal2 session, on the operations address,
   takes each step in **Eve Operations**, and leaves every switch the record
   shows engaged as it is.
@@ -2455,9 +2579,10 @@ the checked operator path remains available for M-6.
     activation) advances its state version, and delivery refuses a channel
     saved under an earlier one (`policy_version_mismatch`,
     `packages/api/src/eve/notifications/control.ts`). After the last such
-    change, for each channel the recorded `eve-channels.sql` output shows
-    `enabled` `t`, `paused` `f` and `version_current` `t`, eligible or not, a
-    verified operator holding that organization's administrator row selects
+    change, for each channel the record taken before dispatch shows
+    `enabled` `t`, `paused` `f` and `version_current` `t`, eligible or not,
+    except a channel the Release 11 record holds, a verified operator
+    holding that organization's administrator row selects
     **Pause**, waits for that save to succeed, then selects **Resume** and
     verifies that the original settings are back with the current policy
     version. If either save is unconfirmed, reread the channel before
@@ -2474,13 +2599,14 @@ the checked operator path remains available for M-6.
 
   ```sh
   psql "$DB" -X -c "select release_enabled, emergency_off, kill_switch_state, policy_status from public.eve_governance_state where id = 'global'"
-  psql "$DB" -X -f eve-channels.sql
+  psql "$DB" -X -v ON_ERROR_STOP=1 -v release11=true -f eve-channels.sql
   psql "$DB" -X -c "select tenant_id, channel, count(*) as delivered, min(updated_at) as first_delivered from public.eve_notification_records where status = 'delivered' and updated_at > '<since>' group by tenant_id, channel order by tenant_id, channel"
   ```
 
   What closes the check depends on the recorded state:
   - **State 1.** The first query shows the four values of the record, the
-    second shows every channel as recorded, and the third returns no rows.
+    second shows every channel as the Release 11 record does, and the third
+    returns no rows.
   - **State 2, and state 4 with the switch kept.** The first query shows
     `release_enabled` `f`, `emergency_off` `f`, `policy_status` as recorded,
     and `kill_switch_state` as recorded except `all_automation` and
@@ -2495,17 +2621,21 @@ the checked operator path remains available for M-6.
     `policy_status` as recorded, a lifted switch engaged again. The second
     shows every channel's `enabled`, `paused` and `minimum_severity` as
     recorded, `version_current` `t` on each channel saved again, and
-    `db_eligible` as recorded. Repeat the deployment checks above. The set
-    of eligible organization and channel pairs must match the original set.
+    `db_eligible` as recorded, except `f` on each channel the Release 11
+    record held or dropped. Repeat the deployment checks above with Release
+    11's rules. The set of eligible organization and channel pairs must
+    match the expected set.
     If it was nonempty, the third query must show at least one new
     `delivered` notice for a pair in that set and none outside it. If it
     was empty, the third query must return no rows. For example, a Discord
     channel for a different organization cannot supply delivery evidence
     even if `db_eligible` is `t`.
 
-  Keep the release open if a previously eligible channel lost its destination,
-  a channel became eligible, a delivery went to an ineligible pair, or the
-  evidence is incomplete. Investigate the change before signing off.
+  Keep the release open if a channel of the expected set lost its
+  destination, a channel outside it became eligible, a delivery went to a
+  pair outside it, a difference from the Release 10 set has no cause in the
+  release record, or the evidence is incomplete. Investigate the change
+  before signing off.
 
 - Notices are not held during the stop and are not sent later. A notice Eve
   raises while the stop is on is refused when it would be queued and leaves
@@ -2578,10 +2708,11 @@ the checked operator path remains available for M-6.
      domain. Confirm that the admin domain serves the recovered build, that an
      aal2 operator can use the operations host, and that ordinary staff access
      is refused.
-  3. Restore the recorded state with the steps after promotion above for the
-     state the record names, and close the check "Eve release restored" with
-     that state's evidence (in state 4 with the switch kept, the evidence that
-     Eve stays held by it). Only then declare the release complete.
+  3. Take the Release 11 record, then restore the recorded state with the
+     steps after promotion above for the state the record names, and close
+     the check "Eve release restored" with that state's evidence (in state 4
+     with the switch kept, the evidence that Eve stays held by it). Only then
+     declare the release complete.
 - The migration Down restores the predecessor's privileges and is reserved
   for an intentional database reversal.
 - `ALTER POLICY` takes each of the 29 Eve tables in `ACCESS EXCLUSIVE` mode

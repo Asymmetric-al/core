@@ -14,7 +14,6 @@ describe("contribution operations policy", () => {
     "designation_correction",
     "fund_correction",
     "payment_state_correction",
-    "stripe_replay",
   ] as const)(
     "keeps %s reason and confirmation non-suppressible",
     (actionType) => {
@@ -56,9 +55,9 @@ describe("contribution operations policy", () => {
     expect(policy.canSuppressReason).toBe(true);
   });
 
-  it("requires reasons for metadata edits when the organization baseline is required", () => {
+  it("requires reasons for a low-risk action when the organization baseline is required", () => {
     const policy = getContributionActionPolicy({
-      actionType: "metadata_update",
+      actionType: "approve_staged_gift",
       organizationSettings: {
         defaultReasonMode: "required",
         allowUserReasonPromptReduction: false,

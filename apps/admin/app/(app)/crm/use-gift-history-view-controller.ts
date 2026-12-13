@@ -3,6 +3,7 @@
 import { deriveGiftHistoryRows } from "@asym/api/admin/crm/gift-history-row-model";
 import {
   CRM_GIFT_HISTORY_TABLE_ID,
+  migrateCrmRowActionId,
   previewCrmViewSettingsReset,
   resolveCrmGiftHistoryViewSettings,
 } from "@asym/api/admin/crm/table-preferences";
@@ -118,16 +119,23 @@ export function useGiftHistoryViewController({
     });
   }, [defaultNamedView, saveViewSettingsMutate]);
 
+  const userPin = migrateCrmRowActionId(
+    tablePreferences?.user?.actionId ?? null,
+  );
+  const tenantPin = migrateCrmRowActionId(
+    tablePreferences?.tenantDefault?.actionId ?? null,
+  );
+
   const resetPreview = pendingReset
     ? previewCrmViewSettingsReset({
         scope: pendingReset,
         user: {
           settings: tablePreferences?.user?.settings ?? null,
-          pinnedActionId: tablePreferences?.user?.actionId ?? null,
+          pinnedActionId: userPin,
         },
         tenantDefault: {
           settings: tablePreferences?.tenantDefault?.settings ?? null,
-          pinnedActionId: tablePreferences?.tenantDefault?.actionId ?? null,
+          pinnedActionId: tenantPin,
         },
       })
     : null;
@@ -165,7 +173,7 @@ export function useGiftHistoryViewController({
         createViewMutation.mutate(
           {
             name,
-            pinnedActionId: tablePreferences?.user?.actionId ?? null,
+            pinnedActionId: userPin,
             columns: tablePreferences?.user?.settings?.columns ?? undefined,
             filtersSort:
               tablePreferences?.user?.settings?.filtersSort ?? undefined,
@@ -250,10 +258,7 @@ export function useGiftHistoryViewController({
    * the tenant default record are left unchanged.
    */
   const confirmSetTenantDefault = () => {
-    const effectivePinnedActionId =
-      tablePreferences?.user?.actionId ??
-      tablePreferences?.tenantDefault?.actionId ??
-      null;
+    const effectivePinnedActionId = userPin ?? tenantPin;
     saveTenantDefaultMutation.mutate(
       {
         columns: viewSettings.columns,

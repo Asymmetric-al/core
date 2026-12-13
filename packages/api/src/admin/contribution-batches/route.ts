@@ -42,7 +42,6 @@ import {
   resolveContributionCapabilities,
 } from "../contribution-operations/permissions";
 import { requireRefundProof } from "../contribution-operations/refund-proof";
-import { STRIPE_REPLAY_RETIRED_REASON } from "../contribution-operations/viewer-action-availability";
 import { createMissionControlTaskInSupabase } from "../mission-control-tasks/store";
 
 // GUIDs, like the single-action endpoint: seeded ids such as
@@ -75,7 +74,6 @@ export const batchRequestSchema = z
       "fund_correction",
       "allocation_correction",
       "payment_state_correction",
-      "stripe_replay",
     ]),
     confirmationToken: z.string().min(1),
     reason: z.string().trim().min(1).optional(),
@@ -202,9 +200,6 @@ export const POST = withPlatformOperation(
   async ({ auth, request, requestId, supabaseAdmin }) => {
     try {
       const body = batchRequestSchema.parse(await ensureJsonBody(request));
-      if (body.actionType === "stripe_replay") {
-        throw new ApiHttpError(410, STRIPE_REPLAY_RETIRED_REASON);
-      }
       const refusal = await requireRefundProof(body.actionType, request, auth);
       if (refusal) return refusal;
       const executionMode = chooseContributionBatchExecutionMode({

@@ -4,7 +4,6 @@ import {
   buildCorrectionActionAvailability,
   CRM_INLINE_CONTRIBUTION_ACTION_TYPES,
   isCorrectionRequestActionType,
-  stripeReplayAvailability,
   viewerCanUseContributionOperation,
 } from "./viewer-action-availability";
 
@@ -41,12 +40,11 @@ export const INLINE_ACTION_CAPABILITY: Record<
 
 /**
  * Only low-risk workflow actions are ever promoted to the row's single
- * next-best slot. High-risk operations (corrections, refunds, provider
- * replay) always stay behind the grouped menu and the operation shell.
+ * next-best slot. High-risk operations (corrections, refunds) always stay
+ * behind the grouped menu and the operation shell.
  */
 const NEXT_BEST_PRIORITY: CrmGiftInlineActionType[] = [
   "approve_staged_gift",
-  "retry_staged_gift",
   "resend_receipt",
 ];
 
@@ -76,7 +74,6 @@ export function pickNextBestInlineContributionAction(
 export interface BuildInlineContributionActionsInput {
   /** Shared state availability — the same derivation contribution detail uses. */
   availability: ContributionActionAvailability[];
-  /** Provider payment proof drives replay availability (ADR-CD-015). */
   providerPaymentIntentId: string | null;
   providerChargeId?: string | null;
   /**
@@ -99,8 +96,7 @@ export function buildInlineContributionActions(
       (
         entry,
       ): entry is ContributionActionAvailability & CrmGiftInlineActionEntry =>
-        isInlineContributionActionType(entry.actionType) &&
-        entry.actionType !== "stripe_replay",
+        isInlineContributionActionType(entry.actionType),
     )
     .filter((entry) => !isCorrectionRequestActionType(entry.actionType));
   const correctionEntries = buildCorrectionActionAvailability({
@@ -111,7 +107,6 @@ export function buildInlineContributionActions(
   const allEntries: CrmGiftInlineActionEntry[] = [
     ...correctionEntries,
     ...workflowEntries,
-    { ...stripeReplayAvailability(), actionType: "stripe_replay" },
   ];
 
   const entries = allEntries.filter((entry) =>

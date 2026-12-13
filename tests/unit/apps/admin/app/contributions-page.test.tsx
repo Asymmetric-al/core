@@ -1371,7 +1371,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
     expect(view.getByText("Mail")).toBeTruthy();
   });
 
-  it("keeps historical designation failures visible while CRM posting stays unavailable", async () => {
+  it("keeps historical designation failures visible", async () => {
     const donationId = "00000000-0000-4000-8000-000000000131";
     mockSearch = `gift=${donationId}`;
     const baseDetail = makeDetailPayload(donationId, "Scoped Retry Donor");
@@ -1387,17 +1387,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
           reviewReason: null,
           twentyRecordId: null,
         },
-        actionAvailability: [
-          {
-            actionType: "retry_staged_gift",
-            available: false,
-            blockedReason:
-              "CRM posting actions are unavailable because external CRM posting is no longer an active product workflow.",
-            nextStep:
-              "Treat the recorded posting state as historical evidence. Current CRM data is maintained in Asym; any future provider recovery requires a new audited integration workflow.",
-            riskLevel: "low",
-          },
-        ],
+        actionAvailability: [],
         crm: {
           postStatus: "failed",
           twentyRecordId: null,
@@ -1450,14 +1440,6 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
 
     expect(await view.findByText("Historical CRM posting")).toBeTruthy();
     expect(view.getByText(/rejected the designation record/i)).toBeTruthy();
-
-    expect(view.queryByRole("button", { name: /retry this line/i })).toBeNull();
-    expect(
-      view.getAllByText(/no longer an active product workflow/i).length,
-    ).toBeGreaterThan(0);
-    expect(
-      view.getAllByText(/historical evidence.*Asym/i).length,
-    ).toBeGreaterThan(0);
     expect(
       fetchMock.mock.calls.some(([url]) => String(url).includes("/actions")),
     ).toBe(false);

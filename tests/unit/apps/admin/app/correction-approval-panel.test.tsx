@@ -581,6 +581,16 @@ describe("CorrectionApprovalPanel", () => {
     expect(card.textContent).toContain("Joel Ramirez");
   });
 
+  it("keeps the title of a historical provider replay request", () => {
+    const view = renderPanel({
+      correctionRequests: [
+        makeRequest({ id: "req-replay", actionType: "stripe_replay" }),
+      ],
+    });
+    const card = view.getByTestId("correction-request-req-replay");
+    expect(within(card).getByText("Replay provider webhook")).toBeTruthy();
+  });
+
   it("titles fund corrections from the catalog and unknown keys generically", () => {
     const view = renderPanel({
       correctionRequests: [
