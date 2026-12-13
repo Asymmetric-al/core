@@ -454,7 +454,7 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
 
     expect(partialBody.ok).toBe(false);
     expect(partialBody.missingProof).toBe("https");
-    expect(h.workerRecordCheck).toHaveBeenCalledTimes(1);
+    expect(h.workerRecordCheck).toHaveBeenCalledOnce();
     expect(h.workerRecordCheck).toHaveBeenLastCalledWith(
       expect.objectContaining({
         observations: [
@@ -533,7 +533,7 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
     );
 
     expect((await wwwRes.json()).ok).toBe(false);
-    expect(h.workerRecordCheck).toHaveBeenCalledTimes(1);
+    expect(h.workerRecordCheck).toHaveBeenCalledOnce();
     expect(h.workerRecordCheck).toHaveBeenLastCalledWith(
       expect.objectContaining({
         generation: 31,
@@ -550,7 +550,7 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
     );
 
     expect((await apexRes.json()).ok).toBe(true);
-    expect(h.workerRecordCheck).toHaveBeenCalledTimes(1);
+    expect(h.workerRecordCheck).toHaveBeenCalledOnce();
     expect(h.workerRecordCheck.mock.calls[0]![0]).toMatchObject({
       generation: 30,
       observations: [
@@ -980,7 +980,7 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
     );
 
     expect(proofRes.status).toBe(200);
-    expect(h.workerRecordCheck).toHaveBeenCalledTimes(1);
+    expect(h.workerRecordCheck).toHaveBeenCalledOnce();
 
     const checkArg = h.workerRecordCheck.mock.calls[0]![0] as {
       observedAt: string;
@@ -1250,7 +1250,7 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
 
     expect(failRoutingRes.status).toBe(200);
     expect((await failRoutingRes.json()).ok).toBe(false);
-    expect(h.workerRecordCheck).toHaveBeenCalledTimes(1);
+    expect(h.workerRecordCheck).toHaveBeenCalledOnce();
     expect(h.workerRecordCheck).toHaveBeenLastCalledWith(
       expect.objectContaining({
         generation: 55,
@@ -1282,7 +1282,7 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
 
     expect(failHttpsRes.status).toBe(200);
     expect((await failHttpsRes.json()).ok).toBe(false);
-    expect(h.workerRecordCheck).toHaveBeenCalledTimes(1);
+    expect(h.workerRecordCheck).toHaveBeenCalledOnce();
     expect(h.workerRecordCheck).toHaveBeenLastCalledWith(
       expect.objectContaining({
         generation: 55,
@@ -1330,7 +1330,7 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
 
     expect(okRes.status).toBe(200);
     expect((await okRes.json()).ok).toBe(true);
-    expect(h.workerRecordCheck).toHaveBeenCalledTimes(1);
+    expect(h.workerRecordCheck).toHaveBeenCalledOnce();
     expect(h.workerRecordCheck).toHaveBeenLastCalledWith(
       expect.objectContaining({
         generation: 55,

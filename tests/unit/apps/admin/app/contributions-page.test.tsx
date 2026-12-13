@@ -654,7 +654,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
     const alert = note.closest('[role="alert"]') as HTMLElement;
     expect(alert).toBeTruthy();
     fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
-    expect(refetch).toHaveBeenCalledTimes(1);
+    expect(refetch).toHaveBeenCalledOnce();
   });
 
   it("keeps a working Needs attention check with nothing open quiet", async () => {
@@ -802,7 +802,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
       .closest('[role="alert"]') as HTMLElement;
 
     fireEvent.click(within(alert).getByRole("button", { name: /retry/i }));
-    expect(onRetry).toHaveBeenCalledTimes(1);
+    expect(onRetry).toHaveBeenCalledOnce();
   });
 
   it("renders Needs Attention groups from Mission Control task state", () => {

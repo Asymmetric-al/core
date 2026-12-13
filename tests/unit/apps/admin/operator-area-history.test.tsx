@@ -137,7 +137,7 @@ describe("AL-2675 WP2c rest: the history with no organization in the operator ar
     expect(items[1]!.textContent).toContain("model_policy.global.update");
     expect(within(items[0]!).getByText(/2026/).tagName).toBe("TIME");
     expect(heading).toBeTruthy();
-    expect(mfa.readPlatformHistory).toHaveBeenCalledTimes(1);
+    expect(mfa.readPlatformHistory).toHaveBeenCalledOnce();
     expect(screen.queryByText(HISTORY_EMPTY)).toBeNull();
   });
 

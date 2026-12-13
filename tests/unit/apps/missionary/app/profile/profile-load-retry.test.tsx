@@ -269,7 +269,7 @@ it("shows the unavailable notice, not a skeleton, when read access ended before 
   ).toBeTruthy();
   expect(document.querySelector('[data-slot="skeleton"]')).toBeNull();
   // The query stays off once read access has ended.
-  expect(fetchMock).toHaveBeenCalledTimes(1);
+  expect(fetchMock).toHaveBeenCalledOnce();
 });
 
 it("announces the unavailable notice when focus left Try again before a 401 answer", async () => {

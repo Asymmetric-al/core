@@ -397,8 +397,8 @@ describe("the chooser's Web Studio form", () => {
     expect(document.activeElement).toBe(bravo);
     expect(bravo.getAttribute("aria-busy")).toBe("true");
     expect(bravo.querySelector("svg")).not.toBeNull();
-    expect(action).toHaveBeenCalledTimes(1);
+    expect(action).toHaveBeenCalledOnce();
     fireEvent.click(bravo);
-    expect(action).toHaveBeenCalledTimes(1);
+    expect(action).toHaveBeenCalledOnce();
   });
 });

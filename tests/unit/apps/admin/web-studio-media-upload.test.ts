@@ -136,7 +136,7 @@ describe("the media library's upload adapter (WP6 rest, pull request 2, invarian
     );
     const outcome = await uploadMediaFile(photo(), details);
     expect(outcome).toMatchObject({ ok: false, stage: "start" });
-    expect(own.fetch).toHaveBeenCalledTimes(1);
+    expect(own.fetch).toHaveBeenCalledOnce();
     expect(documentFetch).not.toHaveBeenCalled();
   });
 

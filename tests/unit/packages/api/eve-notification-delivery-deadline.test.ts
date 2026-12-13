@@ -144,14 +144,14 @@ describe("Eve operator notification delivery: the time left and the budget windo
     await run.deliver();
 
     expect(run.fetchDiscord).not.toHaveBeenCalled();
-    expect(run.rpc).toHaveBeenCalledTimes(1);
+    expect(run.rpc).toHaveBeenCalledOnce();
     expect(run.rpc.mock.calls[0]![0]).toBe("complete_eve_notification_attempt");
     expect(run.rpc.mock.calls[0]![1]).toMatchObject({
       p_status: "cancelled",
       p_provider_response_class: "policy_suppressed",
       p_retry_delay_seconds: null,
     });
-    expect(run.insertAudit).toHaveBeenCalledTimes(1);
+    expect(run.insertAudit).toHaveBeenCalledOnce();
     expect(run.insertAudit.mock.calls[0]![0]).toEqual(
       expect.objectContaining({ action: "notification.delivery_suppressed" }),
     );
@@ -180,7 +180,7 @@ describe("Eve operator notification delivery: the time left and the budget windo
       vi.useRealTimers();
     }
 
-    expect(run.fetchDiscord).toHaveBeenCalledTimes(1);
+    expect(run.fetchDiscord).toHaveBeenCalledOnce();
     expect(run.rpc.mock.calls.at(-1)![1]).toMatchObject({
       p_status: "delivered",
     });
@@ -217,9 +217,9 @@ describe("Eve operator notification delivery: the time left and the budget windo
       spy.mockRestore();
     }
 
-    expect(run.consultPolicy).toHaveBeenCalledTimes(1);
+    expect(run.consultPolicy).toHaveBeenCalledOnce();
     expect(run.fetchDiscord).not.toHaveBeenCalled();
-    expect(run.rpc).toHaveBeenCalledTimes(1);
+    expect(run.rpc).toHaveBeenCalledOnce();
     expect(run.rpc.mock.calls[0]![1]).toMatchObject({
       p_status: "cancelled",
       p_provider_response_class: "policy_suppressed",
@@ -251,7 +251,7 @@ describe("Eve operator notification delivery: the time left and the budget windo
 
     await run.deliver();
 
-    expect(run.fetchDiscord).toHaveBeenCalledTimes(1);
+    expect(run.fetchDiscord).toHaveBeenCalledOnce();
     expect(run.rpc.mock.calls.at(-1)![1]).toMatchObject({
       p_status: "delivered",
     });
@@ -275,7 +275,7 @@ describe("Eve operator notification delivery: the time left and the budget windo
     await run.deliver();
 
     expect(run.fetchDiscord).not.toHaveBeenCalled();
-    expect(run.rpc).toHaveBeenCalledTimes(1);
+    expect(run.rpc).toHaveBeenCalledOnce();
     expect(run.rpc.mock.calls[0]![0]).toBe("defer_eve_notification_attempt");
     expect(run.rpc.mock.calls[0]![1]).toEqual({
       p_notification_id: "bcdefabc-defa-4bcd-8efa-bcdefabcdefa",
@@ -302,7 +302,7 @@ describe("Eve operator notification delivery: the time left and the budget windo
     await run.deliver();
 
     expect(run.fetchDiscord).not.toHaveBeenCalled();
-    expect(run.rpc).toHaveBeenCalledTimes(1);
+    expect(run.rpc).toHaveBeenCalledOnce();
     expect(run.rpc.mock.calls[0]![0]).toBe("complete_eve_notification_attempt");
     expect(run.rpc.mock.calls[0]![1]).toMatchObject({
       p_status: "suppressed",
@@ -327,7 +327,7 @@ describe("Eve operator notification delivery: the time left and the budget windo
     }
 
     expect(run.fetchDiscord).not.toHaveBeenCalled();
-    expect(run.rpc).toHaveBeenCalledTimes(1);
+    expect(run.rpc).toHaveBeenCalledOnce();
     expect(run.rpc.mock.calls[0]![0]).toBe("defer_eve_notification_attempt");
     expect(run.rpc.mock.calls[0]![1]).toMatchObject({
       p_delay_seconds: 1,
@@ -367,7 +367,7 @@ describe("Eve operator notification delivery: the time left and the budget windo
     }
 
     expect(run.fetchDiscord).not.toHaveBeenCalled();
-    expect(run.rpc).toHaveBeenCalledTimes(1);
+    expect(run.rpc).toHaveBeenCalledOnce();
     expect(run.rpc.mock.calls[0]![0]).toBe("defer_eve_notification_attempt");
     expect(run.rpc.mock.calls[0]![1]).toMatchObject({
       p_delay_seconds: 1,
@@ -387,7 +387,7 @@ describe("Eve operator notification delivery: the time left and the budget windo
     const once = discordDelivery(answered, TENANT_ID, 1);
     once.fetchDiscord.mockResolvedValue(accepted());
     await once.deliver();
-    expect(once.fetchDiscord).toHaveBeenCalledTimes(1);
+    expect(once.fetchDiscord).toHaveBeenCalledOnce();
     expect(
       once.rpc.mock.calls.map(([name, args]) => [name, args.p_status]),
     ).toEqual([["complete_eve_notification_attempt", "delivered"]]);
@@ -396,7 +396,7 @@ describe("Eve operator notification delivery: the time left and the budget windo
     twice.fetchDiscord.mockResolvedValue(accepted());
     const failure = await twice.deliver().catch((error: unknown) => error);
     expect(failure).toBeInstanceOf(EveNotificationDeliveredUnrecorded);
-    expect(twice.fetchDiscord).toHaveBeenCalledTimes(1);
+    expect(twice.fetchDiscord).toHaveBeenCalledOnce();
     expect(twice.rpc).not.toHaveBeenCalled();
 
     const stale = discordDelivery(answered);
@@ -411,7 +411,7 @@ describe("Eve operator notification delivery: the time left and the budget windo
     await expect(stale.deliver()).rejects.toThrow(
       "stale_eve_notification_lease",
     );
-    expect(stale.rpc).toHaveBeenCalledTimes(1);
+    expect(stale.rpc).toHaveBeenCalledOnce();
   });
 
   it("AL-2681 review note 2: when the completion is refused by the database as a stale lease (SQLSTATE 55000), the delivered write is not asked again and the refusal stays typed", async () => {
@@ -432,8 +432,8 @@ describe("Eve operator notification delivery: the time left and the budget windo
 
     expect(failure).toBeInstanceOf(EveNotificationReportRefusal);
     expect((failure as Error).message).toBe("stale_eve_notification_lease");
-    expect(stale.fetchDiscord).toHaveBeenCalledTimes(1);
-    expect(stale.rpc).toHaveBeenCalledTimes(1);
+    expect(stale.fetchDiscord).toHaveBeenCalledOnce();
+    expect(stale.rpc).toHaveBeenCalledOnce();
   });
 
   it("item 5: a record whose time left was never answered is not sent and not completed", async () => {
@@ -466,7 +466,7 @@ describe("Eve operator notification delivery: the time left and the budget windo
     } as never);
     const budgetError = await budget.deliver().catch((error: unknown) => error);
     expect(budgetError).toBeInstanceOf(DeferralUnrecorded);
-    expect(budget.rpc).toHaveBeenCalledTimes(1);
+    expect(budget.rpc).toHaveBeenCalledOnce();
     expect(budget.rpc.mock.calls[0]![0]).toBe("defer_eve_notification_attempt");
 
     const clock = 12_000;
@@ -489,7 +489,7 @@ describe("Eve operator notification delivery: the time left and the budget windo
         .catch((error: unknown) => error);
 
       expect(deadlineError).toBeInstanceOf(DeferralUnrecorded);
-      expect(deadline.rpc).toHaveBeenCalledTimes(1);
+      expect(deadline.rpc).toHaveBeenCalledOnce();
       expect(deadline.rpc.mock.calls[0]![0]).toBe(
         "defer_eve_notification_attempt",
       );
@@ -542,8 +542,8 @@ describe("Eve operator notification delivery: the time left and the budget windo
       spy.mockRestore();
     }
 
-    expect(run.fetchDiscord).toHaveBeenCalledTimes(1);
-    expect(run.rpc).toHaveBeenCalledTimes(1);
+    expect(run.fetchDiscord).toHaveBeenCalledOnce();
+    expect(run.rpc).toHaveBeenCalledOnce();
     expect(run.rpc.mock.calls[0]![1]).toMatchObject({
       p_status: "delivered",
     });

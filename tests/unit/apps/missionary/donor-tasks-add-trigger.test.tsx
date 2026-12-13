@@ -216,7 +216,7 @@ it("WP7 1e, issue 2835 point 4: when Partners comes back, a tasks panel still ma
         paused={false}
       />,
     );
-    await waitFor(() => expect(boundaries.refresh).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(boundaries.refresh).toHaveBeenCalledOnce());
   } finally {
     boundaries.tasksNotSetUp = false;
     boundaries.refresh.mockClear();

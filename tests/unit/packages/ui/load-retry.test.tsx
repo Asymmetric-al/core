@@ -120,7 +120,7 @@ it("keeps the failure view and its busy Try again up while a retry runs, and ign
   expect(document.activeElement).toBe(button);
 
   fireEvent.click(button);
-  expect(onRetry).toHaveBeenCalledTimes(1);
+  expect(onRetry).toHaveBeenCalledOnce();
 });
 
 // 2. A retry that fails again.
@@ -490,7 +490,7 @@ it("takes false for no failure, so a page can pass whether its load failed", () 
   view.rerender(<FailedFlagPage failed onRetry={onRetry} />);
   screen.getByText("Could not load");
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-  expect(onRetry).toHaveBeenCalledTimes(1);
+  expect(onRetry).toHaveBeenCalledOnce();
   screen.getByRole("button", { name: "Trying again…" });
 
   view.rerender(<FailedFlagPage failed={false} onRetry={onRetry} />);

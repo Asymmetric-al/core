@@ -400,7 +400,7 @@ describe("AgentBridge acts under Core's allowlist", () => {
 
     expect(result.ok, result.error?.message).toBe(true);
     expect(score("Call quality")).toBe("5 stars");
-    expect(onValueChange).toHaveBeenCalledTimes(1);
+    expect(onValueChange).toHaveBeenCalledOnce();
     expect(onValueChange).toHaveBeenCalledWith(
       5,
       expect.objectContaining({ source: "agent" }),
@@ -678,7 +678,7 @@ describe("AgentBridge and the sortable list", () => {
 
     expect(result.ok, result.error?.message).toBe(true);
     expect(rows()).toEqual(["Plum", "Apple", "Pear"]);
-    expect(onValueChange).toHaveBeenCalledTimes(1);
+    expect(onValueChange).toHaveBeenCalledOnce();
     expect(onValueChange).toHaveBeenCalledWith(
       ["plum", "apple", "pear"],
       expect.objectContaining({ source: "agent" }),
@@ -768,7 +768,7 @@ describe("AgentBridge and the sortable list", () => {
 
     expect(result.ok, result.error?.message).toBe(true);
     expect(rows()).toEqual(["Apple", "Plum", "Pear"]);
-    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(confirm).toHaveBeenCalledOnce();
     expect(confirm).toHaveBeenCalledWith("Changes the order donors see", {
       request: {
         ref: expect.stringMatching(/^c\d+$/),
@@ -1013,7 +1013,7 @@ describe("AgentBridge and WebMCP (mocked document.modelContext)", () => {
     });
 
     expect(score("Browser tally")).toBe("3 stars");
-    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(confirm).toHaveBeenCalledOnce();
   });
 
   it("removes the tools when the last mount leaves, and registers none for a mount that already left", async () => {

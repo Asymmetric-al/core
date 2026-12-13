@@ -438,7 +438,7 @@ describe("workflow dispatch ledger (#288)", () => {
         }),
       }),
     );
-    expect(mock.rpc).toHaveBeenCalledTimes(1);
+    expect(mock.rpc).toHaveBeenCalledOnce();
     expect(mock.rpc).toHaveBeenCalledWith(OUTCOME_COMMAND, {
       p_request_id: REQUEST_ID,
       p_dispatched: true,
@@ -475,7 +475,7 @@ describe("workflow dispatch ledger (#288)", () => {
     expect(result.request.status).toBe("dispatched");
     expect(result.request.eventIds).toEqual(["evt-winner"]);
     expect(result.error).toBeNull();
-    expect(mock.rpc).toHaveBeenCalledTimes(1);
+    expect(mock.rpc).toHaveBeenCalledOnce();
     expect(mock.from).not.toHaveBeenCalled();
   });
 
@@ -574,7 +574,7 @@ describe("workflow dispatch ledger (#288)", () => {
     inFlight.answer(ACCEPTED);
     const result = await first;
 
-    expect(inFlight.dispatcher).toHaveBeenCalledTimes(1);
+    expect(inFlight.dispatcher).toHaveBeenCalledOnce();
     expect(result.outcome).toBe("dispatched");
     expect(result.request.dispatchAttempts).toBe(11);
     expect(table.rows).toHaveLength(1);
@@ -608,7 +608,7 @@ describe("workflow dispatch ledger (#288)", () => {
     const result = await first;
 
     expect(result.outcome).toBe("failed");
-    expect(inFlight.dispatcher).toHaveBeenCalledTimes(1);
+    expect(inFlight.dispatcher).toHaveBeenCalledOnce();
     expect(table.rows[0]).toMatchObject({
       status: "failed",
       dispatch_attempts: 2,
@@ -687,7 +687,7 @@ describe("workflow dispatch ledger (#288)", () => {
         DISPATCH_INPUT,
       );
 
-      expect(dispatcher).toHaveBeenCalledTimes(1);
+      expect(dispatcher).toHaveBeenCalledOnce();
       expect(landed).toBeGreaterThan(0);
       expect(result.outcome).toBe(status);
       expect(result.request.dispatchAttempts).toBe(landed + 1);
@@ -790,7 +790,7 @@ describe("workflow dispatch ledger (#288)", () => {
 
       await requestWorkflowDispatch({ client, dispatcher }, DISPATCH_INPUT);
 
-      expect(dispatcher).toHaveBeenCalledTimes(1);
+      expect(dispatcher).toHaveBeenCalledOnce();
       expect(calls).toEqual(["rpc:" + OUTCOME_COMMAND]);
     },
   );
@@ -862,7 +862,7 @@ describe("workflow dispatch ledger (#288)", () => {
         DISPATCH_INPUT,
       );
 
-      expect(dispatcher).toHaveBeenCalledTimes(1);
+      expect(dispatcher).toHaveBeenCalledOnce();
       expect(result.outcome).toBe("dispatched");
       expect(result.error).toBeNull();
       expect(result.request.eventIds).toEqual(["evt-other"]);
@@ -888,7 +888,7 @@ describe("workflow dispatch ledger (#288)", () => {
       DISPATCH_INPUT,
     );
 
-    expect(dispatcher).toHaveBeenCalledTimes(1);
+    expect(dispatcher).toHaveBeenCalledOnce();
     expect(result.outcome).toBe("failed");
     expect(result.error).toBe(REFUSED.error);
     expect(result.request.status).toBe("dead_letter");
@@ -913,7 +913,7 @@ describe("workflow dispatch ledger (#288)", () => {
       DISPATCH_INPUT,
     );
 
-    expect(dispatcher).toHaveBeenCalledTimes(1);
+    expect(dispatcher).toHaveBeenCalledOnce();
     expect(result.outcome).toBe("dispatched");
     expect(result.error).toBeNull();
     expect(result.request.eventIds).toEqual(["evt-late"]);
@@ -948,7 +948,7 @@ describe("workflow dispatch ledger (#288)", () => {
         DISPATCH_INPUT,
       );
 
-      expect(dispatcher).toHaveBeenCalledTimes(1);
+      expect(dispatcher).toHaveBeenCalledOnce();
       expect(result.outcome).toBe("failed");
       expect(result.error).toBe(error);
       expect(result.request.status).toBe("processing");
@@ -1022,7 +1022,7 @@ describe("workflow dispatch ledger (#288)", () => {
     );
 
     expect(scan).toMatchObject({ scanned: 1, dispatched: 1 });
-    expect(dispatcher).toHaveBeenCalledTimes(1);
+    expect(dispatcher).toHaveBeenCalledOnce();
     expect(dispatcher).toHaveBeenCalledWith(
       expect.objectContaining({
         envelope: expect.objectContaining({ dispatchRequestId: longest!.id }),
@@ -1340,7 +1340,7 @@ describe("dispatchWithWorkClaim reread and inbound ownership guard", () => {
     expect(result.request.eventIds).toEqual(["evt-invite-1"]);
     expect(fake.getRow().last_error_code).toBeNull();
     expect(fake.queriedTables).not.toContain("email_inbound_messages");
-    expect(dispatcher).toHaveBeenCalledTimes(1);
+    expect(dispatcher).toHaveBeenCalledOnce();
     expect(dispatcher).toHaveBeenCalledWith(
       expect.objectContaining({
         name: MEMBER_INVITATION_EVENT,
@@ -1585,7 +1585,7 @@ describe("dispatchWithWorkClaim reread and inbound ownership guard", () => {
       dispatch_attempts: 1,
       event_ids: ["evt-late"],
     });
-    expect(acceptedDispatcher).toHaveBeenCalledTimes(1);
+    expect(acceptedDispatcher).toHaveBeenCalledOnce();
   });
 
   it.each([

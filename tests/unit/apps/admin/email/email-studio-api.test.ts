@@ -203,7 +203,7 @@ describe("persistEmailTemplate", () => {
     );
 
     expect(saved).toEqual({ id: "tmpl_1", name: "Welcome" });
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledOnce();
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(url).toBe("/api/email/templates");
     expect(init.method).toBe("POST");

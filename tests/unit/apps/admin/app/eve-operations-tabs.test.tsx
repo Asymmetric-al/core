@@ -107,7 +107,7 @@ describe("Eve operations workspace tabs", () => {
     vi.mocked(Element.prototype.scrollIntoView).mockClear();
     fireEvent.click(screen.getByRole("link", { name: /^Budgets/ }));
     await settleFrames();
-    expect(Element.prototype.scrollIntoView).toHaveBeenCalledTimes(1);
+    expect(Element.prototype.scrollIntoView).toHaveBeenCalledOnce();
   });
 
   it("opens the tab named by the link a page was opened from", async () => {

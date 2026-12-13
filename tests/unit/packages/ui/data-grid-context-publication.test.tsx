@@ -528,7 +528,7 @@ describe("DataGrid context publication", () => {
     );
     expect(onRead.mock.calls[2]![0].context === committed.context).toBe(true);
     expect(onRowClick).toHaveBeenLastCalledWith(1, COMMITTED_ROWS[0]);
-    expect(onCommit).toHaveBeenCalledTimes(1);
+    expect(onCommit).toHaveBeenCalledOnce();
   });
 
   it("keeps context stable during resize and publishes the final sizing snapshot", () => {
@@ -552,7 +552,7 @@ describe("DataGrid context publication", () => {
     expect(
       screen.getByRole("status", { name: "Live column size" }).textContent,
     ).toBe("240");
-    expect(onCommit).toHaveBeenCalledTimes(1);
+    expect(onCommit).toHaveBeenCalledOnce();
     fireEvent.click(screen.getByRole("button", { name: "Finish resize" }));
     fireEvent.click(
       screen.getByRole("button", { name: "Read committed context" }),

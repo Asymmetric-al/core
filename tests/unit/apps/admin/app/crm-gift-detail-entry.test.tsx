@@ -1394,7 +1394,7 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
     await expect(view.findByText("Contribution details")).resolves.toBeTruthy();
 
     // The only navigation is the CRM gift deep link — never a route away.
-    expect(routerPushMock).toHaveBeenCalledTimes(1);
+    expect(routerPushMock).toHaveBeenCalledOnce();
     expect(routerPushMock).toHaveBeenCalledWith(
       `/crm?donor=${DONOR_RECORD_ID}&gift=${donationId}`,
       { scroll: false },

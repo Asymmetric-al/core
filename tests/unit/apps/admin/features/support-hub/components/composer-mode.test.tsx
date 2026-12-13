@@ -281,7 +281,7 @@ describe("Composer initiating action through the real mutation hooks", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Send twice" }));
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledOnce();
   });
 
   it.each([
@@ -370,7 +370,7 @@ describe("Composer initiating action through the real mutation hooks", () => {
       }
 
       fireEvent.click(initiator);
-      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(fetchMock).toHaveBeenCalledOnce();
       const [url, request] = fetchMock.mock.calls[0] ?? [];
       expect(url).toBe(
         `/api/admin/support/conversations/conversation-1/${endpoint}`,

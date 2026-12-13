@@ -589,7 +589,7 @@ describe("WP8a part 2 R1b: the Stripe adapter over the fake provider (index sect
     });
 
     expect(result.result).toBe("unknown");
-    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(fetchSpy).toHaveBeenCalledOnce();
   });
 
   it("A20 timers: a fractional timeoutMs reaches the transport as its floor, never 80,000", async () => {

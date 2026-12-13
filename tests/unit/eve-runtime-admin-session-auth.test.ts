@@ -493,7 +493,7 @@ describe("Human Eve sessions require the direct operations host and retain only 
     await expect(adminEveRouteAuth(request)).resolves.toBe(snapshot);
     expect(
       sessionOwnership.authorizeEveAdminRouteRequest,
-    ).toHaveBeenCalledTimes(1);
+    ).toHaveBeenCalledOnce();
 
     const forwarded = sessionOwnership.authorizeEveAdminRouteRequest.mock
       .calls[0]![0] as Request;

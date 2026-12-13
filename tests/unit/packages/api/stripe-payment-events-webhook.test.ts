@@ -613,7 +613,7 @@ describe("AL-2681 WP8c pull request 1, issue 2857 item 22 part 1: a fourth decli
 
     expect(res.status).toBe(200);
     await expect(res.json()).resolves.toMatchObject({ outcome: "abandoned" });
-    expect(sendCancel).toHaveBeenCalledTimes(1);
+    expect(sendCancel).toHaveBeenCalledOnce();
     expect(order).toEqual([
       `send:${OPERATION}:after:claim_provider_event,apply_payment_outcome`,
     ]);
@@ -639,7 +639,7 @@ describe("AL-2681 WP8c pull request 1, issue 2857 item 22 part 1: a fourth decli
     )(request(raw, signed(raw)));
 
     expect(res.status).toBe(200);
-    expect(sendCancel).toHaveBeenCalledTimes(1);
+    expect(sendCancel).toHaveBeenCalledOnce();
   });
 
   it("an apply with no cancel request sends nothing", async () => {

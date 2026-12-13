@@ -403,8 +403,8 @@ describe("#2407a upload/editor-image handler (B), care purposes only since WP7 2
     );
     const admitted = await adminPOST(req({ purpose: "care-thread" }));
     expect(admitted.status).toBe(201);
-    expect(rpc).toHaveBeenCalledTimes(1);
-    expect(h.issue).toHaveBeenCalledTimes(1);
-    expect(h.upload).toHaveBeenCalledTimes(1);
+    expect(rpc).toHaveBeenCalledOnce();
+    expect(h.issue).toHaveBeenCalledOnce();
+    expect(h.upload).toHaveBeenCalledOnce();
   });
 });

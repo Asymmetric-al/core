@@ -795,7 +795,7 @@ describe("preview role-gate diagnostics", () => {
       expect(response.cookies.get("sb-access-token")?.value).toBe(
         "private-refresh-cookie",
       );
-      expect(console.warn).toHaveBeenCalledTimes(1);
+      expect(console.warn).toHaveBeenCalledOnce();
     },
   );
 

@@ -262,7 +262,7 @@ describe("a website name is proved ready by its tested refusals (AL-2671 N5 part
     );
 
     expect((await res.json()).ok).toBe(true);
-    expect(fetchSignedProbe).toHaveBeenCalledTimes(1);
+    expect(fetchSignedProbe).toHaveBeenCalledOnce();
     expect(fetchSignedProbe.mock.calls[0]![0].url).toBe(
       `https://${HOST}${domainProbe.DOMAIN_PROBE_PATH}`,
     );
@@ -280,7 +280,7 @@ describe("a website name is proved ready by its tested refusals (AL-2671 N5 part
     }
 
     expect("ADMIN_DOMAIN_PROBE_PATH" in domainProbe).toBe(false);
-    expect(h.workerRecordCheck).toHaveBeenCalledTimes(1);
+    expect(h.workerRecordCheck).toHaveBeenCalledOnce();
     const payload = h.workerRecordCheck.mock.calls[0]![0];
     expect(
       payload.observations.map((o: { proofStep: string }) => o.proofStep),
@@ -412,7 +412,7 @@ describe("a website name is proved ready by its tested refusals (AL-2671 N5 part
         ok: false,
         missingProof: "refusals",
       });
-      expect(h.workerRecordCheck).toHaveBeenCalledTimes(1);
+      expect(h.workerRecordCheck).toHaveBeenCalledOnce();
 
       const refusals =
         h.workerRecordCheck.mock.calls[0]![0].observations.at(-1);
@@ -481,7 +481,7 @@ describe("a website name is proved ready by its tested refusals (AL-2671 N5 part
 
     expect(res.status).not.toBe(503);
     expect((await res.json()).ok).toBe(false);
-    expect(h.workerRecordCheck).toHaveBeenCalledTimes(1);
+    expect(h.workerRecordCheck).toHaveBeenCalledOnce();
     const payload = h.workerRecordCheck.mock.calls[0]![0];
     expect(
       payload.observations.some((o: { passed: boolean }) => !o.passed),
@@ -589,7 +589,7 @@ describe("a website name is proved ready by its tested refusals (AL-2671 N5 part
   }
 
   function expectAskedBeforeEveryPort() {
-    expect(h.workerIssueStart).toHaveBeenCalledTimes(1);
+    expect(h.workerIssueStart).toHaveBeenCalledOnce();
     const asked = h.workerIssueStart.mock.invocationCallOrder[0]!;
 
     const portCalls = outboundPorts().flatMap(
@@ -612,7 +612,7 @@ describe("a website name is proved ready by its tested refusals (AL-2671 N5 part
 
     expect((await res.json()).ok).toBe(true);
     expectAskedBeforeEveryPort();
-    expect(h.workerRecordCheck).toHaveBeenCalledTimes(1);
+    expect(h.workerRecordCheck).toHaveBeenCalledOnce();
     expect(h.workerRecordCheck.mock.calls[0]![0].observedAt).toBe(ISSUED_START);
   });
 
@@ -624,9 +624,9 @@ describe("a website name is proved ready by its tested refusals (AL-2671 N5 part
     );
 
     expect(res.status).toBe(200);
-    expect(ports.dns.resolveTxt).toHaveBeenCalledTimes(1);
+    expect(ports.dns.resolveTxt).toHaveBeenCalledOnce();
     expectAskedBeforeEveryPort();
-    expect(h.workerRecordCheck).toHaveBeenCalledTimes(1);
+    expect(h.workerRecordCheck).toHaveBeenCalledOnce();
     expect(h.workerRecordCheck.mock.calls[0]![0].observedAt).toBe(ISSUED_START);
   });
 
@@ -713,7 +713,7 @@ describe("a website name is proved ready by its tested refusals (AL-2671 N5 part
 
     expect(res.status).toBe(200);
     expect(probeRefusal).toHaveBeenCalledTimes(4);
-    expect(fetchSignedProbe).toHaveBeenCalledTimes(1);
+    expect(fetchSignedProbe).toHaveBeenCalledOnce();
     expect(rpc).toHaveBeenCalledWith("activate_domain", {
       p_tenant_id: TENANT_A,
       p_host: HOST,

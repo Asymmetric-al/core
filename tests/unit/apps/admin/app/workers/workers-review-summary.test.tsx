@@ -70,6 +70,6 @@ describe("AL-2678 r2b1: Home's Security level unreviewed summary (Q12)", () => {
     );
     expect(view.container.textContent).not.toMatch(/\b0\b/);
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-    expect(count.refetch).toHaveBeenCalledTimes(1);
+    expect(count.refetch).toHaveBeenCalledOnce();
   });
 });

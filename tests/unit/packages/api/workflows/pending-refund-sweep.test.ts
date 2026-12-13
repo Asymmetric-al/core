@@ -86,7 +86,7 @@ describe("dispatch recovery and retirement of legacy refunds", () => {
 
     const { result } = await oneTick();
     uuid.mockRestore();
-    expect(state.scan).toHaveBeenCalledTimes(1);
+    expect(state.scan).toHaveBeenCalledOnce();
     expect(state.page.mock.calls.map(([input]) => input.afterId)).toEqual([
       start,
       "24",
@@ -109,7 +109,7 @@ describe("dispatch recovery and retirement of legacy refunds", () => {
     state.scan.mockRejectedValue(new Error("ledger read failed"));
     state.page.mockResolvedValueOnce([{ id: "last" }]);
     const { error } = await oneTick();
-    expect(state.adopt).toHaveBeenCalledTimes(1);
+    expect(state.adopt).toHaveBeenCalledOnce();
     expect(String((error as Error)?.message ?? error)).toContain(
       "ledger read failed",
     );

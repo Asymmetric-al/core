@@ -191,7 +191,7 @@ describe("Support tickets, detail, and contacts outage vs empty states", () => {
     expect(screen.queryByRole("table")).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: /try again/i }));
-    expect(mocks.refresh).toHaveBeenCalledTimes(1);
+    expect(mocks.refresh).toHaveBeenCalledOnce();
   });
 
   it("renders a retryable error state on SupportTicketDetailPage instead of Not found when loading fails", async () => {
@@ -213,7 +213,7 @@ describe("Support tickets, detail, and contacts outage vs empty states", () => {
     expect(screen.queryByText(/not found/i)).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: /try again/i }));
-    expect(mocks.refresh).toHaveBeenCalledTimes(1);
+    expect(mocks.refresh).toHaveBeenCalledOnce();
   });
 
   it("renders a retryable error state on SupportContactsPage instead of empty contacts when loading fails", async () => {
@@ -235,7 +235,7 @@ describe("Support tickets, detail, and contacts outage vs empty states", () => {
     expect(screen.queryByText(/No saved contacts yet/i)).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: /try again/i }));
-    expect(mocks.refresh).toHaveBeenCalledTimes(1);
+    expect(mocks.refresh).toHaveBeenCalledOnce();
   });
 
   it("still propagates 403 authorization failures instead of masking them as transient errors", async () => {

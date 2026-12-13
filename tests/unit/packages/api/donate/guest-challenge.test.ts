@@ -30,7 +30,7 @@ describe("AL-2681 PR 2a: the server-verified challenge (plan :1149)", () => {
     });
 
     expect(verdict).toEqual({ ok: true });
-    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(fetchImpl).toHaveBeenCalledOnce();
 
     const [url, init] = fetchImpl.mock.calls[0] as unknown as [
       string,

@@ -350,7 +350,7 @@ describe("api/email/assets/upload", () => {
       "https://res.cloudinary.com/demo/image/upload/v1/email-assets/tenant_1/template_1/uuid-1234.png",
     );
     expect(body.asset.provider).toBe("cloudinary");
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledOnce();
 
     const [url, init] = fetchMock.mock.calls[0] ?? [];
     expect(url).toBe("https://api.cloudinary.com/v1_1/demo/image/upload");

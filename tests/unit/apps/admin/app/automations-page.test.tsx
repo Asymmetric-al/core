@@ -605,7 +605,7 @@ describe("apps/admin/app/(app)/automations/page-client", () => {
 
     const view = render(<AutomationsPage />);
 
-    expect(useMissionControlAutomationsMock).toHaveBeenCalledTimes(1);
+    expect(useMissionControlAutomationsMock).toHaveBeenCalledOnce();
     expect(view.getByText("Could not load automations")).toBeTruthy();
     expect(view.getByText("Server returned a string failure")).toBeTruthy();
   });
@@ -789,7 +789,7 @@ describe("apps/admin/app/(app)/automations/page-client", () => {
     const retry = view.getByRole("button", { name: "Retry" });
     act(() => retry.focus());
     fireEvent.click(retry);
-    expect(onRetry).toHaveBeenCalledTimes(1);
+    expect(onRetry).toHaveBeenCalledOnce();
 
     // A failed retry keeps the alert and its button where focus already is.
     view.rerender(<AutomationsPageView {...props} isError />);

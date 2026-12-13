@@ -105,7 +105,7 @@ describe("a change of person or organization runs the session-change cleanups wh
     dropFirst();
     runSessionChangeCleanups();
     dropSecond();
-    expect(first).toHaveBeenCalledTimes(1);
+    expect(first).toHaveBeenCalledOnce();
     expect(second).toHaveBeenCalledTimes(2);
   });
 
@@ -177,6 +177,6 @@ describe("a change of person or organization runs the session-change cleanups wh
       );
     });
     expect(navigationsAtCleanup).toEqual([0]);
-    expect(choose).toHaveBeenCalledTimes(1);
+    expect(choose).toHaveBeenCalledOnce();
   });
 });

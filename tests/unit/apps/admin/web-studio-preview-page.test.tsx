@@ -299,7 +299,7 @@ describe("Web Studio private preview page", () => {
     // The page hands the registry every stored block, in order, unknown
     // types included: it filters and dispatches nothing itself.
     await renderPreview();
-    expect(registry).toHaveBeenCalledTimes(1);
+    expect(registry).toHaveBeenCalledOnce();
     const handed = registry.mock.calls[0]?.[0] as { blockType: string }[];
     expect(handed.map((block) => block.blockType)).toEqual(
       layout.map((block) => (block as { blockType: string }).blockType),

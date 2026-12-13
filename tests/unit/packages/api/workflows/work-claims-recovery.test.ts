@@ -339,7 +339,7 @@ describe("dispatch recovery scan (#289)", () => {
 
     expect(summary.scanned).toBe(1);
     expect(summary.dispatched).toBe(1);
-    expect(dispatcher).toHaveBeenCalledTimes(1);
+    expect(dispatcher).toHaveBeenCalledOnce();
     expect(mock.rpc).toHaveBeenCalledWith(
       "acquire_workflow_work_claim",
       expect.objectContaining({

@@ -175,7 +175,7 @@ describe("SortableList (UI SDK reorder behavior, Maia styling)", () => {
     expect(onValueChange).not.toHaveBeenCalled();
 
     press("Apple", " ");
-    expect(onValueChange).toHaveBeenCalledTimes(1);
+    expect(onValueChange).toHaveBeenCalledOnce();
     expect(onValueChange).toHaveBeenLastCalledWith(
       ["pear", "apple", "plum"],
       expect.objectContaining({ reason: "move-key" }),
@@ -201,7 +201,7 @@ describe("SortableList (UI SDK reorder behavior, Maia styling)", () => {
     expect(order()).toEqual(["Pear", "Apple", "Plum"]);
     press("Pear", "ArrowDown", "ArrowUp", "Enter");
 
-    expect(onValueChange).toHaveBeenCalledTimes(1);
+    expect(onValueChange).toHaveBeenCalledOnce();
     expect(onValueChange).toHaveBeenLastCalledWith(
       ["pear", "apple", "plum"],
       expect.objectContaining({ reason: "move-key" }),

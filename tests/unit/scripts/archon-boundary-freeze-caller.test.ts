@@ -285,7 +285,7 @@ describe("freeze caller cleanup boundary", () => {
         micaiah_assignment: "",
         luke_assignment: "",
       });
-      expect(state.execute).toHaveBeenCalledTimes(1);
+      expect(state.execute).toHaveBeenCalledOnce();
     },
   );
 
@@ -475,7 +475,7 @@ describe("freeze install receipt contract", () => {
       });
 
       expect(existsSync(`${root}/issue/install.json`)).toBe(false);
-      expect(state.execute).toHaveBeenCalledTimes(1);
+      expect(state.execute).toHaveBeenCalledOnce();
     },
   );
 });

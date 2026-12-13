@@ -422,7 +422,7 @@ describe("Support Hub route-backed collections", () => {
       ),
     );
     await expect(fetchSupportConversations()).resolves.toEqual([valid]);
-    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledOnce();
     expect(warn).toHaveBeenCalledWith(
       "Support Hub dropped invalid collection rows",
       expect.objectContaining({

@@ -223,7 +223,7 @@ describe("Locations page", () => {
       within(editor).getByRole("button", { name: "Save location" }),
     );
 
-    await waitFor(() => expect(upsert).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(upsert).toHaveBeenCalledOnce());
     expect(upsert.mock.calls[0]?.[0]).toMatchObject({
       title: "Lima clinic",
       lat: -12.05,

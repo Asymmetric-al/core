@@ -126,7 +126,7 @@ describe("client session auth state", () => {
 
     returnToTab();
     await flushPromises();
-    expect(states).toHaveBeenCalledTimes(1);
+    expect(states).toHaveBeenCalledOnce();
     expect(clearQueryClientMock).not.toHaveBeenCalled();
 
     const next = deferred<Response>();
@@ -134,7 +134,7 @@ describe("client session auth state", () => {
     await setSignal(secondUser.id);
     returnToTab();
     await flushPromises();
-    expect(states).toHaveBeenCalledTimes(1);
+    expect(states).toHaveBeenCalledOnce();
     next.resolve(Response.json({ user: secondUser, profile: null }));
     await vi.waitFor(() =>
       expect(states).toHaveBeenLastCalledWith({
@@ -229,12 +229,12 @@ describe("client session auth state", () => {
       await import("../../../packages/auth/client-session");
 
     const stop = subscribeToClientAuthState(vi.fn());
-    await vi.waitFor(() => expect(route).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(route).toHaveBeenCalledOnce());
     stop();
     await setSignal("user-2");
     returnToTab();
     await flushPromises();
-    expect(route).toHaveBeenCalledTimes(1);
+    expect(route).toHaveBeenCalledOnce();
   });
 });
 

@@ -401,7 +401,7 @@ describe.skipIf(!ADMIN_URL)(
       });
       const { result } = await work(envelope!);
       expect(result).toEqual({ held: true });
-      expect(wire.body).toHaveBeenCalledTimes(1);
+      expect(wire.body).toHaveBeenCalledOnce();
       expect(wire.attachments).not.toHaveBeenCalled();
       expect(wire.route).not.toHaveBeenCalled();
       await expect(link(mail.id)).resolves.toBeNull();
@@ -466,8 +466,8 @@ describe.skipIf(!ADMIN_URL)(
 
       const { result } = await work(sent()[1]!);
       expect(result).toMatchObject({ routing: { status: "skipped" } });
-      expect(wire.body).toHaveBeenCalledTimes(1);
-      expect(wire.route).toHaveBeenCalledTimes(1);
+      expect(wire.body).toHaveBeenCalledOnce();
+      expect(wire.route).toHaveBeenCalledOnce();
     });
 
     it("a closed organization's held mail stays held across scans", async () => {
@@ -496,8 +496,8 @@ describe.skipIf(!ADMIN_URL)(
       expect(subjects()).toEqual([[active, mine.id]]);
       const { result } = await work(sent()[0]!);
       expect(result).toMatchObject({ routing: { status: "skipped" } });
-      expect(wire.body).toHaveBeenCalledTimes(1);
-      expect(wire.route).toHaveBeenCalledTimes(1);
+      expect(wire.body).toHaveBeenCalledOnce();
+      expect(wire.route).toHaveBeenCalledOnce();
 
       for (const mail of older) {
         await expect(link(mail.id)).resolves.toBeNull();
@@ -844,7 +844,7 @@ describe.skipIf(!ADMIN_URL)(
         await expect(link(mail.id)).resolves.toBe(ids[1]);
         expect((await work(old!)).result).toEqual({ superseded: true });
         await work(sent()[1]!);
-        expect(wire.body).toHaveBeenCalledTimes(1);
+        expect(wire.body).toHaveBeenCalledOnce();
       },
     );
 
@@ -862,7 +862,7 @@ describe.skipIf(!ADMIN_URL)(
       expect((await work(initial!)).result).toEqual({ superseded: true });
       expect(provider()).toBe(0);
       await work(sent()[1]!);
-      expect(wire.body).toHaveBeenCalledTimes(1);
+      expect(wire.body).toHaveBeenCalledOnce();
     });
 
     it("a stale reader cannot relink a resume after the winning worker holds it", async () => {
@@ -1108,8 +1108,8 @@ describe.skipIf(!ADMIN_URL)(
       try {
         const { result } = await work(sent()[0]!);
         expect(result).toMatchObject({ routing: { status: "routed" } });
-        expect(wire.body).toHaveBeenCalledTimes(1);
-        expect(wire.route).toHaveBeenCalledTimes(1);
+        expect(wire.body).toHaveBeenCalledOnce();
+        expect(wire.route).toHaveBeenCalledOnce();
         await expect(link(mail.id)).resolves.toBe(resumeId);
 
         const persisted = await db.query(
@@ -1193,8 +1193,8 @@ describe.skipIf(!ADMIN_URL)(
       await scan();
       const { result } = await work(sent().at(-1)!);
       expect(result).toMatchObject({ routing: { status: "skipped" } });
-      expect(wire.attachments).toHaveBeenCalledTimes(1);
-      expect(wire.body).toHaveBeenCalledTimes(1);
+      expect(wire.attachments).toHaveBeenCalledOnce();
+      expect(wire.body).toHaveBeenCalledOnce();
     });
 
     it("a lifecycle read that outlasts the worker's retries leaves the message for the scan, while a provider failure still marks the body failed", async () => {
@@ -1285,7 +1285,7 @@ describe.skipIf(!ADMIN_URL)(
         },
       ]);
       await scan();
-      expect(wire.list).toHaveBeenCalledTimes(1);
+      expect(wire.list).toHaveBeenCalledOnce();
 
       const marker = await db.query(
         "SELECT last_error FROM public.tenant_email_settings WHERE tenant_id = $1",
@@ -1302,7 +1302,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(recovered.rows).toHaveLength(1);
       expect(subjects()).toEqual([[held, recovered.rows[0]!.id]]);
       await scan();
-      expect(wire.list).toHaveBeenCalledTimes(1);
+      expect(wire.list).toHaveBeenCalledOnce();
     });
 
     it("W7 (AL-2677 WP4b Wave 3 fix): a connection proven a moment ago is recovered on the very next scan, with no grace period", async () => {
@@ -1346,7 +1346,7 @@ describe.skipIf(!ADMIN_URL)(
         },
       ]);
       await scan();
-      expect(wire.list).toHaveBeenCalledTimes(1);
+      expect(wire.list).toHaveBeenCalledOnce();
       expect(
         (
           await db.query(

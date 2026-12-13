@@ -227,7 +227,7 @@ describe("Eve governance global mutation authorization contract", () => {
     const response = await patch(createRequest("PATCH"));
 
     expect(response.status).toBe(200);
-    expect(setEveKillSwitch).toHaveBeenCalledTimes(1);
+    expect(setEveKillSwitch).toHaveBeenCalledOnce();
   });
 
   it("admits GET and POST for a confirmed platform operator only (ADR-0241)", async () => {

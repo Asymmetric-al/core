@@ -132,7 +132,7 @@ describe("POST /api/admin/crm/notes idempotency key validation", () => {
     const response = await POST(makePostRequest());
 
     expect(response.status).toBe(201);
-    expect(rpcMock).toHaveBeenCalledTimes(1);
+    expect(rpcMock).toHaveBeenCalledOnce();
     const args = rpcMock.mock.calls[0]?.[1] as { p_idempotency_key: string };
     expect(args.p_idempotency_key).toMatch(UUID);
   });

@@ -33,7 +33,7 @@ it("lands once a view that had focus is removed, from the element it left", () =
   act(() => screen.getByRole("button", { name: "Try again" }).focus());
 
   view.rerender(<Page showView={false} land={land} />);
-  expect(land).toHaveBeenCalledTimes(1);
+  expect(land).toHaveBeenCalledOnce();
   expect(land).toHaveBeenCalledWith(screen.getByRole("region"));
 });
 
@@ -44,12 +44,12 @@ it("lands only once, though focus moves on only after the page renders", () => {
   const view = render(<Page showView land={land} />);
   act(() => screen.getByRole("button", { name: "Try again" }).focus());
   view.rerender(<Page showView={false} land={land} />);
-  expect(land).toHaveBeenCalledTimes(1);
+  expect(land).toHaveBeenCalledOnce();
 
   // Later renders with focus lost are not a removal, so they land nowhere.
   view.rerender(<Page showView={false} land={land} />);
   view.rerender(<Page showView={false} land={land} />);
-  expect(land).toHaveBeenCalledTimes(1);
+  expect(land).toHaveBeenCalledOnce();
 });
 
 it("tries again after the next render while there is nowhere to land", () => {

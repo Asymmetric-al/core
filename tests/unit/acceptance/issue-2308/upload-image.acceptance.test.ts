@@ -165,7 +165,7 @@ async function stored(req: Request, _purpose = "avatars", ext = "webp") {
     true,
   );
   expect(h.upload).not.toHaveBeenCalled();
-  expect(h.uploadToSignedUrl).toHaveBeenCalledTimes(1);
+  expect(h.uploadToSignedUrl).toHaveBeenCalledOnce();
   expect(h.uploadToSignedUrl).toHaveBeenCalledWith(
     `tmp/${TENANT}/${ASSET_ID}`,
     "signed-token",
@@ -371,7 +371,7 @@ describe("#2308 missionary avatar and cover uploads (A)", () => {
     await expect(response.json()).resolves.toEqual({
       error: "Image upload failed.",
     });
-    expect(h.uploadToSignedUrl).toHaveBeenCalledTimes(1);
+    expect(h.uploadToSignedUrl).toHaveBeenCalledOnce();
   });
 
   it.each(["url", "key"])(

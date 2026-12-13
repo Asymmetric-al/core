@@ -84,7 +84,7 @@ describe("Inbox refinements", () => {
       labelSlugs: [],
       assignee: "",
     });
-    expect(mocks.setState).toHaveBeenCalledTimes(1);
+    expect(mocks.setState).toHaveBeenCalledOnce();
   });
 
   it("hands focus to the search box when Reset filters or Clear search removes itself", () => {

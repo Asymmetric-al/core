@@ -1087,7 +1087,7 @@ describe("what the installed Postgres adapter's logger receives when the role ch
     "%s logs a fixed diagnostic and no driver text",
     async (_case, query, code) => {
       const { logger, thrown } = await connectThroughAdapter(query);
-      expect(logger.error).toHaveBeenCalledTimes(1);
+      expect(logger.error).toHaveBeenCalledOnce();
 
       const [{ err, msg }] = logger.error.mock.calls[0] as [
         { err: Error & { code?: string }; msg: string },

@@ -404,7 +404,7 @@ describe.each(MOUNTS)("#2407a criterion 12 [A] %s mount", (mount) => {
     const body = await response.json();
     expect(body).toEqual({ error: expect.any(String) });
     expect(body.error).not.toContain("private detail");
-    expect(h.upload).toHaveBeenCalledTimes(1);
+    expect(h.upload).toHaveBeenCalledOnce();
   });
 });
 

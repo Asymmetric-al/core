@@ -62,7 +62,7 @@ describe("useAdminCrmRelationshipsGrid query key", () => {
     });
 
     // Initial query with no domain filters.
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
 
     // ["people"]
     act(() => result.current.onDomainToggle("people"));

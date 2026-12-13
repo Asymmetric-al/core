@@ -326,7 +326,7 @@ describe("WalletPage", () => {
 
     act(() => open.focus());
     fireEvent.click(open);
-    expect(state.portal.mutateAsync).toHaveBeenCalledTimes(1);
+    expect(state.portal.mutateAsync).toHaveBeenCalledOnce();
 
     state.portal.isPending = true;
     view.rerender(<WalletPage />);
@@ -334,7 +334,7 @@ describe("WalletPage", () => {
     expect(open.querySelector(".animate-spin")).not.toBeNull();
     expect(document.activeElement).toBe(open);
     fireEvent.click(open);
-    expect(state.portal.mutateAsync).toHaveBeenCalledTimes(1);
+    expect(state.portal.mutateAsync).toHaveBeenCalledOnce();
   });
 
   it("exposes the loading payment methods as a named status", () => {
@@ -391,7 +391,7 @@ describe("WalletPage", () => {
     state.wallet.refetch.mockReturnValue(pending.promise);
     const { view, retry, loaded } = failToLoad();
     fireEvent.click(retry);
-    expect(state.wallet.refetch).toHaveBeenCalledTimes(1);
+    expect(state.wallet.refetch).toHaveBeenCalledOnce();
 
     // With nothing cached, TanStack Query clears the error and loads again;
     // the button stays put instead of giving way to the skeleton.
@@ -424,7 +424,7 @@ describe("WalletPage", () => {
     expect(busy.getAttribute("aria-disabled")).toBe("true");
     expect(document.activeElement).toBe(busy);
     fireEvent.click(busy);
-    expect(state.wallet.refetch).toHaveBeenCalledTimes(1);
+    expect(state.wallet.refetch).toHaveBeenCalledOnce();
 
     state.wallet.error = null;
     await act(async () => pending.resolve({ isError: false, data: loaded }));

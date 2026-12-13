@@ -165,7 +165,7 @@ describe("the one create flow (D-18: WP6 part 2b folds the giving, project and u
     await act(async () => {
       fireEvent.submit(form());
     });
-    expect(create).toHaveBeenCalledTimes(1);
+    expect(create).toHaveBeenCalledOnce();
     const [url, init] = create.mock.calls[0] as [string, RequestInit];
     expect(url).toBe("/api/cms/web-studio/create-from-template");
     expect(init.credentials).toBe("include");

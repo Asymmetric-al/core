@@ -695,7 +695,7 @@ describe("apps/admin/app/(app)/reports/page-client", () => {
     );
 
     view.getByRole("button", { name: "Retry" }).click();
-    expect(onRetry).toHaveBeenCalledTimes(1);
+    expect(onRetry).toHaveBeenCalledOnce();
   });
 
   it("renders an honest empty state when there is no completed giving", () => {

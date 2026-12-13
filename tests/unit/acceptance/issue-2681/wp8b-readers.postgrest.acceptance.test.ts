@@ -695,7 +695,7 @@ describe.skipIf(!ready)(
           expect((await sweep()).adopted).toBe(0);
           expect(readSettlement).not.toHaveBeenCalled();
           await expect(refund(6000)).rejects.toMatchObject({ status: 409 });
-          expect(create).toHaveBeenCalledTimes(1);
+          expect(create).toHaveBeenCalledOnce();
 
           return;
         }
@@ -843,7 +843,7 @@ describe.skipIf(!ready)(
           decisionRecorded: true,
         });
         await expect(retry()).resolves.toMatchObject({ status: "pending" });
-        expect(refunds.create).toHaveBeenCalledTimes(1);
+        expect(refunds.create).toHaveBeenCalledOnce();
       } finally {
         await holder.end();
         await db.query(
@@ -980,7 +980,7 @@ describe.skipIf(!ready)(
               status: 409,
               message: expect.stringMatching(/staff review.*refunded amount/i),
             });
-            expect(create).toHaveBeenCalledTimes(1);
+            expect(create).toHaveBeenCalledOnce();
           } else {
             expect(outcome.action).toBe("refund_failed");
             await expect(refund(key)).resolves.toMatchObject({

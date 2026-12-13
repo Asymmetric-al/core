@@ -190,7 +190,7 @@ describe("Eve model-policy control", () => {
           supabaseAdmin: { rpc } as unknown as AdminSupabaseClient,
         }),
       ).resolves.toBe(overrideId);
-      expect(rpc).toHaveBeenCalledTimes(1);
+      expect(rpc).toHaveBeenCalledOnce();
       expect(rpc).toHaveBeenCalledWith(
         "apply_eve_model_budget_override",
         expect.objectContaining({

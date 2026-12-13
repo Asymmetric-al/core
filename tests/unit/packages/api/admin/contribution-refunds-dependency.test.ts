@@ -2158,7 +2158,7 @@ describe("legacy charge refund evidence", () => {
     );
     stripe.charges.retrieve.mockResolvedValue(snapshot());
     await apply();
-    expect(stripe.charges.retrieve).toHaveBeenCalledTimes(1);
+    expect(stripe.charges.retrieve).toHaveBeenCalledOnce();
     expect(stripe.refunds.list).toHaveBeenCalledTimes(2);
     expect(donation).toMatchObject({
       refund_amount: 7000,

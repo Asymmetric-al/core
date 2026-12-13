@@ -955,7 +955,7 @@ describe("factory storage guard", () => {
       targetIndex: 0,
     });
     expect(current.state.children.get("unfinished-work")).toBe(retained);
-    expect(current.io.unlink).toHaveBeenCalledTimes(1);
+    expect(current.io.unlink).toHaveBeenCalledOnce();
     expect(current.descriptors.size).toBe(0);
   });
 

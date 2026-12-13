@@ -813,7 +813,7 @@ describe("AL-2681 WP8c pull request 1, issue 2857 item 22 part 2: every POST che
 
       const res = await s.handler(request(body()));
       expect(res.status).toBe(status);
-      expect(fetchImpl).toHaveBeenCalledTimes(1);
+      expect(fetchImpl).toHaveBeenCalledOnce();
 
       if (status === 400) {
         await expect(res.json()).resolves.toEqual({

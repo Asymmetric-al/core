@@ -572,7 +572,7 @@ describe("sendContributionCorrectionNotification", () => {
       purpose: "correction_notice",
       recipient_id: "donor_1",
     });
-    expect(suppressionAuditMock).toHaveBeenCalledTimes(1);
+    expect(suppressionAuditMock).toHaveBeenCalledOnce();
     expect(suppressionAuditMock).toHaveBeenCalledWith(
       expect.objectContaining({
         p_email_send_log_id: "mail-1",

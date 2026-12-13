@@ -504,7 +504,7 @@ describe("Support composer send shortcut", () => {
         ctrlKey: true,
       });
 
-      expect(state.send).toHaveBeenCalledTimes(1);
+      expect(state.send).toHaveBeenCalledOnce();
       expect(notTaken).toBe(false);
       expect(hardBreaks(editor)).toBe(0);
       expect(editor.getText()).toBe("Ready to send.");

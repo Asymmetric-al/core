@@ -201,7 +201,7 @@ describe("orphaned factory runs", () => {
       error: "connection refused",
       orphans: [],
     });
-    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(fetchImpl).toHaveBeenCalledOnce();
   });
 
   it("runs before every admission pass and cannot fail it", () => {

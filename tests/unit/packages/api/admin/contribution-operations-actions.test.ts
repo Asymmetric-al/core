@@ -1246,7 +1246,7 @@ describe("contribution operations action executor", () => {
       }),
     ).rejects.toThrow(/returned no reference/i);
 
-    expect(refundContribution).toHaveBeenCalledTimes(1);
+    expect(refundContribution).toHaveBeenCalledOnce();
     expect(createCorrectionRecord).not.toHaveBeenCalled();
     expect(linkAndReconcilePendingRefundAttempt).not.toHaveBeenCalled();
     expect(appendAuditEvent).not.toHaveBeenCalled();
@@ -1785,7 +1785,7 @@ describe("contribution operations action executor", () => {
       },
     });
 
-    expect(createCorrectionRequest).toHaveBeenCalledTimes(1);
+    expect(createCorrectionRequest).toHaveBeenCalledOnce();
     expect(createCorrectionRequest).toHaveBeenCalledWith(
       expect.objectContaining({
         payload: { amount: 1500 },

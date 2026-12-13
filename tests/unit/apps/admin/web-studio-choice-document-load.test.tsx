@@ -243,7 +243,7 @@ describe("on: the chooser loads Web Studio as a document", () => {
         "/admin/web-studio/collections/pages",
       ),
     );
-    expect(actions.chooseToLoad).toHaveBeenCalledTimes(1);
+    expect(actions.chooseToLoad).toHaveBeenCalledOnce();
     expect(actions.choose).not.toHaveBeenCalled();
   });
 });
@@ -253,7 +253,7 @@ describe("off: today's chooser and action (guard)", () => {
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "0");
     render(await openChooserPage({ next: "/web-studio/collections/pages" }));
     fireEvent.click(screen.getByRole("button", { name: /Finance/ }));
-    await waitFor(() => expect(actions.choose).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(actions.choose).toHaveBeenCalledOnce());
     expect(actions.chooseToLoad).not.toHaveBeenCalled();
     expect(loadDocument).not.toHaveBeenCalled();
   });

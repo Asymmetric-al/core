@@ -78,7 +78,7 @@ describe("closeStripeTestAccount with a fake Stripe client", () => {
         closeStripeTestAccount(client, ACCOUNT_ID, report),
       ).resolves.toBeUndefined();
 
-      expect(report).toHaveBeenCalledTimes(1);
+      expect(report).toHaveBeenCalledOnce();
       const [line] = report.mock.calls[0] ?? [""];
       expect(line).not.toContain("\n");
       expect(line).toContain(ACCOUNT_ID);

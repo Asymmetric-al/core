@@ -135,7 +135,7 @@ describe("web-vitals analytics adapter", () => {
     initWebVitals();
 
     for (const observer of Object.values(observers)) {
-      expect(observer).toHaveBeenCalledTimes(1);
+      expect(observer).toHaveBeenCalledOnce();
     }
 
     report("onINP", metric({ name: "INP", value: 200, delta: 200 }));

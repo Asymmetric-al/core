@@ -405,7 +405,7 @@ describe("api/email/webhooks/resend", () => {
         eventType: "email.bounced",
         messageId: "msg_123",
       });
-      expect(applyEventMock).toHaveBeenCalledTimes(1);
+      expect(applyEventMock).toHaveBeenCalledOnce();
       expect(applyEventMock).toHaveBeenCalledWith("mail_delivery_apply_event", {
         p_event: expect.objectContaining({
           message_id: "msg_123",
@@ -415,7 +415,7 @@ describe("api/email/webhooks/resend", () => {
         }),
       });
       expect(tableCalls()).toEqual([]);
-      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn).toHaveBeenCalledOnce();
       expect(warn).toHaveBeenCalledWith(
         expect.stringMatching(/held/i),
         expect.objectContaining({
@@ -707,7 +707,7 @@ describe("api/email/webhooks/resend", () => {
         });
         expect(applyEventMock).not.toHaveBeenCalled();
         expect(tableCalls()).toEqual([]);
-        expect(info).toHaveBeenCalledTimes(1);
+        expect(info).toHaveBeenCalledOnce();
         expect(JSON.stringify(info.mock.calls)).not.toContain("@");
         expect(warn).not.toHaveBeenCalled();
       } finally {
@@ -793,7 +793,7 @@ describe("api/email/webhooks/resend", () => {
       "email_inbound_messages",
       "workflow_dispatch_requests",
     ]);
-    expect(storeInboundMock).toHaveBeenCalledTimes(1);
+    expect(storeInboundMock).toHaveBeenCalledOnce();
     const firstUpsertCall = storeInboundMock.mock.calls[0];
     expect(firstUpsertCall?.[0]).not.toHaveProperty("tenant_id");
     expect(firstUpsertCall?.[0]).toMatchObject({
@@ -843,7 +843,7 @@ describe("api/email/webhooks/resend", () => {
         eventType: "email.received",
         emailId: "inbound_ambiguous_1",
       });
-      expect(storeInboundMock).toHaveBeenCalledTimes(1);
+      expect(storeInboundMock).toHaveBeenCalledOnce();
       expect(applyEventMock).not.toHaveBeenCalled();
       expect(tableCalls()).toEqual([]);
       expect(requestWorkflowDispatchMock).not.toHaveBeenCalled();
@@ -888,7 +888,7 @@ describe("api/email/webhooks/resend", () => {
         held: true,
         emailId: "inbound_invalid_1",
       });
-      expect(storeInboundMock).toHaveBeenCalledTimes(1);
+      expect(storeInboundMock).toHaveBeenCalledOnce();
       expect(applyEventMock).not.toHaveBeenCalled();
       expect(tableCalls()).toEqual([]);
       expect(requestWorkflowDispatchMock).not.toHaveBeenCalled();
@@ -925,7 +925,7 @@ describe("api/email/webhooks/resend", () => {
     expect(body.code).toBe("tenant_resolution_dependency_unavailable");
     expect(getReceivedEmailMock).not.toHaveBeenCalled();
     expect(listReceivedEmailAttachmentsMock).not.toHaveBeenCalled();
-    expect(storeInboundMock).toHaveBeenCalledTimes(1);
+    expect(storeInboundMock).toHaveBeenCalledOnce();
   });
 
   it("AL-2681 P3: an outbound event goes to its delivery record first; the record's answer is the response and today's writes are skipped", async () => {
@@ -1073,7 +1073,7 @@ describe("api/email/webhooks/resend", () => {
     expect(listReceivedEmailAttachmentsMock).not.toHaveBeenCalled();
     expect(routeInboundToSupportHubMock).not.toHaveBeenCalled();
 
-    expect(storeInboundMock).toHaveBeenCalledTimes(1);
+    expect(storeInboundMock).toHaveBeenCalledOnce();
 
     const placeholder = storeInboundMock.mock.calls[0]?.[0] as Record<
       string,
@@ -1156,7 +1156,7 @@ describe("api/email/webhooks/resend", () => {
     expect(response.status).toBe(200);
     expect(body.accepted).toBe(true);
     expect(body.dispatch).toBe("pending");
-    expect(storeInboundMock).toHaveBeenCalledTimes(1);
+    expect(storeInboundMock).toHaveBeenCalledOnce();
     expect(requestWorkflowDispatchMock).not.toHaveBeenCalled();
     expect(JSON.stringify(body)).not.toMatch(/suspend|held/i);
   });

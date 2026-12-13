@@ -257,7 +257,7 @@ describe("querySupabaseCollectionOnce", () => {
 
       expect(result).toBe(delegatedResult);
       expect(calls).toEqual([]);
-      expect(supabaseQueryOnceMock).toHaveBeenCalledTimes(1);
+      expect(supabaseQueryOnceMock).toHaveBeenCalledOnce();
       expect(supabaseQueryOnceMock).toHaveBeenCalledWith(callback, client);
     },
   );
@@ -289,7 +289,7 @@ describe("querySupabaseCollectionOnce", () => {
 
     expect(result).toBe(delegatedResult);
     expect(calls).toEqual([]);
-    expect(supabaseQueryOnceMock).toHaveBeenCalledTimes(1);
+    expect(supabaseQueryOnceMock).toHaveBeenCalledOnce();
     expect(supabaseQueryOnceMock).toHaveBeenCalledWith(callback, client);
   });
 
@@ -518,7 +518,7 @@ describe("querySupabaseCollectionOnce", () => {
     const result = await querySupabaseCollectionOnce(callback, client);
 
     expect(result).toEqual([{ id: "post-1" }]);
-    expect(callback).toHaveBeenCalledTimes(1);
+    expect(callback).toHaveBeenCalledOnce();
     expect(calls).toEqual([
       ["from", "posts"],
       ["select", "*"],
@@ -548,7 +548,7 @@ describe("querySupabaseCollectionOnce", () => {
       ).rejects.toThrow(`${functionalClause} delegated`);
 
       expect(calls).toEqual([]);
-      expect(supabaseQueryOnceMock).toHaveBeenCalledTimes(1);
+      expect(supabaseQueryOnceMock).toHaveBeenCalledOnce();
       expect(supabaseQueryOnceMock).toHaveBeenCalledWith(callback, client);
     },
   );
@@ -648,7 +648,7 @@ describe("querySupabaseCollectionOnce", () => {
 
       expect(result).toBe(delegatedResult);
       expect(calls).toEqual([]);
-      expect(supabaseQueryOnceMock).toHaveBeenCalledTimes(1);
+      expect(supabaseQueryOnceMock).toHaveBeenCalledOnce();
       expect(supabaseQueryOnceMock).toHaveBeenCalledWith(callback, client);
     },
   );
@@ -671,7 +671,7 @@ describe("querySupabaseCollectionOnce", () => {
 
     expect(result).toBe(delegatedResult);
     expect(calls).toEqual([]);
-    expect(supabaseQueryOnceMock).toHaveBeenCalledTimes(1);
+    expect(supabaseQueryOnceMock).toHaveBeenCalledOnce();
     expect(supabaseQueryOnceMock).toHaveBeenCalledWith(callback, client);
   });
 
@@ -695,7 +695,7 @@ describe("querySupabaseCollectionOnce", () => {
     );
 
     expect(calls).toEqual([]);
-    expect(supabaseQueryOnceMock).toHaveBeenCalledTimes(1);
+    expect(supabaseQueryOnceMock).toHaveBeenCalledOnce();
     expect(supabaseQueryOnceMock).toHaveBeenCalledWith(callback, client);
   });
 
@@ -742,7 +742,7 @@ describe("querySupabaseCollectionOnce", () => {
 
       expect(result).toBe(delegatedResult);
       expect(calls).toEqual([]);
-      expect(supabaseQueryOnceMock).toHaveBeenCalledTimes(1);
+      expect(supabaseQueryOnceMock).toHaveBeenCalledOnce();
       expect(supabaseQueryOnceMock).toHaveBeenCalledWith(callback, client);
     },
   );

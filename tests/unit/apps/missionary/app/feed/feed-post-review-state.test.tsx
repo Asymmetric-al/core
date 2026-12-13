@@ -128,7 +128,7 @@ describe("the author sees where each update stands in review (AL-2680, WP7 pull 
     const onWithdraw = renderCard(post({ review_state: "submitted" }));
     await expect(menuItems()).resolves.toContain("Withdraw");
     fireEvent.click(screen.getByRole("menuitem", { name: "Withdraw" }));
-    expect(onWithdraw).toHaveBeenCalledTimes(1);
+    expect(onWithdraw).toHaveBeenCalledOnce();
     cleanup();
 
     renderCard(post({ review_state: "approved" }));

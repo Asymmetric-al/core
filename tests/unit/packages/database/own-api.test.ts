@@ -48,7 +48,7 @@ describe("ownApiFetch", () => {
       headers: { Accept: "application/json" },
     });
 
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledOnce();
     expect(fetchMock.mock.calls[0]![0]).toBe("/api/admin/funds?limit=200");
     const headers = sentHeaders();
     expect(headers.get("x-asym-tenant")).toBe(SCOPE.tenantId);
@@ -215,7 +215,7 @@ describe("ownApiDownload", () => {
       expect(files.revokeObjectURL).not.toHaveBeenCalled();
 
       await ownApiDownload("/api/donor/statements/2025");
-      expect(files.revokeObjectURL).toHaveBeenCalledTimes(1);
+      expect(files.revokeObjectURL).toHaveBeenCalledOnce();
       expect(files.revokeObjectURL).toHaveBeenCalledWith("blob:own-api-1");
 
       await vi.advanceTimersByTimeAsync(60_000);

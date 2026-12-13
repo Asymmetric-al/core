@@ -98,7 +98,7 @@ describe("AL-2681 P4a staff receipt-file field", () => {
     await view.findByText(
       "In the queue: files are made every 30 minutes, ten at a time. Reopen the gift to check.",
     );
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledOnce();
     const [url] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe(STATE_URL);
   });

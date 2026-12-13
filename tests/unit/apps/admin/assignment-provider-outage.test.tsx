@@ -150,7 +150,7 @@ describe("assignment callers during a persistent provider outage", () => {
     await expect(runForWebStudioDocument(handler)).rejects.toBeInstanceOf(
       WebStudioServerFunctionUnavailable,
     );
-    expect(provider.getUser).toHaveBeenCalledTimes(1);
+    expect(provider.getUser).toHaveBeenCalledOnce();
     expect(handler).not.toHaveBeenCalled();
   });
 });

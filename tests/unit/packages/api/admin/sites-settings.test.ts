@@ -312,7 +312,7 @@ describe("AL-2676 WP3b part 3: the Sites and brand routes (T3)", () => {
     expect(response.status).toBe(200);
     expectNoStore(response, "read");
     await expect(bodyOf(response)).resolves.toEqual(answer);
-    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(rpc).toHaveBeenCalledOnce();
     expect(rpc).toHaveBeenCalledWith("tenant_site_settings_v2", {
       p_tenant_id: TENANT,
     });
@@ -349,7 +349,7 @@ describe("AL-2676 WP3b part 3: the Sites and brand routes (T3)", () => {
         primary_domain: null,
       },
     });
-    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(rpc).toHaveBeenCalledOnce();
     expect(rpc).toHaveBeenCalledWith("create_site", {
       p_tenant_id: TENANT,
       p_name: "Spanish site",
@@ -623,7 +623,7 @@ describe("AL-2676 WP3b part 3: the Sites and brand routes (T3)", () => {
       expect(logged).not.toContain("tenant_guard:");
 
       if (status === 500) {
-        expect(h.captureError).toHaveBeenCalledTimes(1);
+        expect(h.captureError).toHaveBeenCalledOnce();
 
         const diagnostic = h.captureError.mock.calls[0]![1] as {
           code: string | null;
@@ -661,7 +661,7 @@ describe("AL-2676 WP3b part 3: the Sites and brand routes (T3)", () => {
 
       expect(logged).not.toContain("Spanish site");
       expect(logged).not.toContain("Hope Givers");
-      expect(h.captureError).toHaveBeenCalledTimes(1);
+      expect(h.captureError).toHaveBeenCalledOnce();
     },
   );
 
@@ -743,7 +743,7 @@ describe("AL-2676 WP3b part 3: the Sites and brand routes (T3)", () => {
       const body = await bodyOf(response);
       expect(body.code).toBe("SITES_UNAVAILABLE");
       expect(JSON.stringify(body)).not.toContain(OTHER_TENANT);
-      expect(h.captureError).toHaveBeenCalledTimes(1);
+      expect(h.captureError).toHaveBeenCalledOnce();
     },
   );
 
@@ -844,7 +844,7 @@ describe("AL-2679 WP6 rest: a created Site is handed to the CMS step", () => {
         primary_domain: null,
       },
     });
-    expect(step).toHaveBeenCalledTimes(1);
+    expect(step).toHaveBeenCalledOnce();
     expect(step).toHaveBeenCalledWith(
       expect.objectContaining({ siteId: SITE, tenantId: TENANT }),
     );
@@ -876,7 +876,7 @@ describe("AL-2679 WP6 rest: a created Site is handed to the CMS step", () => {
     await expect(bodyOf(response)).resolves.toMatchObject({
       site: { id: SITE },
     });
-    expect(h.captureError).toHaveBeenCalledTimes(1);
+    expect(h.captureError).toHaveBeenCalledOnce();
     expect(
       consoleError.mock.calls.filter((call: unknown[]) =>
         String(call[0]).startsWith("[admin.sites.create.presentation]"),

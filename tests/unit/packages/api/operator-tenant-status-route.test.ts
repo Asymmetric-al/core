@@ -179,7 +179,7 @@ describe("AL-2676 WP3a part 2b: operator tenant status route", () => {
     );
 
     expect(response.status).toBe(403);
-    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(rpc).toHaveBeenCalledOnce();
     expect(rpc).toHaveBeenCalledWith("platform_operator_session");
   });
 
@@ -192,7 +192,7 @@ describe("AL-2676 WP3a part 2b: operator tenant status route", () => {
     );
 
     expect(response.status).toBe(400);
-    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(rpc).toHaveBeenCalledOnce();
     expect(rpc).not.toHaveBeenCalledWith(
       "set_tenant_status",
       expect.anything(),

@@ -1598,7 +1598,7 @@ describe("release database steps", () => {
       ).rejects.toThrow(
         `needs the Supabase CLI ${pinnedSupabaseCliVersion()} on the PATH (found ${found})`,
       );
-      expect(runCommand).toHaveBeenCalledTimes(1);
+      expect(runCommand).toHaveBeenCalledOnce();
       expect(fake.run).not.toHaveBeenCalled();
     },
   );
@@ -1870,7 +1870,7 @@ describe("release database steps", () => {
       stopped = error;
     }
 
-    expect(runCommand).toHaveBeenCalledTimes(1);
+    expect(runCommand).toHaveBeenCalledOnce();
     expect(fake.run).not.toHaveBeenCalled();
     expect(stopped).toBeInstanceOf(ReleaseStop);
     const message = (stopped as Error).message;
@@ -2499,7 +2499,7 @@ describe("CMS role passwords through a hosted pooler", () => {
       });
 
       call(h);
-      expect(h.run).toHaveBeenCalledTimes(1);
+      expect(h.run).toHaveBeenCalledOnce();
 
       const set = h.run.mock.calls[0]![0] as {
         label: string;
@@ -2539,7 +2539,7 @@ describe("CMS role passwords through a hosted pooler", () => {
     expect(message).toContain("3 attempts over 90 seconds");
     expect(message).not.toContain(passwords.RELEASE_CMS_OWNER_PASSWORD);
     expect(message).not.toContain("SCRAM-SHA-256");
-    expect(h.run).toHaveBeenCalledTimes(1);
+    expect(h.run).toHaveBeenCalledOnce();
     expect(h.sleeps).toEqual([30_000, 60_000]);
   });
 
@@ -2607,7 +2607,7 @@ describe("CMS role passwords through a hosted pooler", () => {
     });
 
     expect(() => call(h)).toThrow(/Circuit breaker open/);
-    expect(h.run).toHaveBeenCalledTimes(1);
+    expect(h.run).toHaveBeenCalledOnce();
     expect(h.sleeps).toEqual([]);
   });
 

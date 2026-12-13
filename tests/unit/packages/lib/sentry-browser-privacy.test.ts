@@ -199,7 +199,7 @@ describe("real Sentry browser HTTP context under Core's collection policy", () =
       `/checkout?fund_id=f1&payment_intent_client_secret=${secret}`,
       "push",
     );
-    expect(spy).toHaveBeenCalledTimes(1);
+    expect(spy).toHaveBeenCalledOnce();
     expect(spy.mock.calls[0]![0]).not.toContain(secret);
   });
 

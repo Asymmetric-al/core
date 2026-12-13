@@ -696,7 +696,7 @@ describe("AL-2681 PR 2b: the guest checkout page", () => {
       challengeToken: "token-0",
     });
     expect(String(donates()[0]!.body.key)).toMatch(/^[0-9a-f-]{36}$/);
-    expect(stripe.submit).toHaveBeenCalledTimes(1);
+    expect(stripe.submit).toHaveBeenCalledOnce();
     expect(stripe.confirms[0]).toMatchObject({
       clientSecret: SECRET,
       redirect: "if_required",
@@ -2630,7 +2630,7 @@ describe("AL-2681 part C item zero: items 57, 62 to 64 and 67 to 69 on the page"
       }
     });
     await screen.findByText("Your gift was received.");
-    expect(stripe.submit).toHaveBeenCalledTimes(1);
+    expect(stripe.submit).toHaveBeenCalledOnce();
     expect(donates()).toHaveLength(1);
     expect(screen.queryByText(OPEN_ELSEWHERE)).toBeNull();
   });
@@ -2945,7 +2945,7 @@ describe("AL-2681 part C-3 fix round R1, issue 2857 item 72: a form that went aw
 
     const first = render(<CheckoutPageClient {...props()} />);
     await fillAndGive();
-    await waitFor(() => expect(stripe.submit).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(stripe.submit).toHaveBeenCalledOnce());
     first.unmount();
 
     render(<CheckoutPageClient {...props()} />);

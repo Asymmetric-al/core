@@ -71,7 +71,7 @@ describe("AL-2675 WP2c rest: the operator area's history with no organization", 
     }));
 
     const read = await readPlatformHistory(c);
-    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(rpc).toHaveBeenCalledOnce();
     expect(rpc).toHaveBeenCalledWith("platform_eve_history", { p_limit: 50 });
     expect(read).toEqual({
       kind: "rows",

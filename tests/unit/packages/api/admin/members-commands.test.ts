@@ -606,7 +606,7 @@ describe("AL-2676 WP3c item 7: member directory access and member management com
 
       expect(serializedDiagnostics).not.toContain(sentinelVerifier);
       expect(serializedDiagnostics).not.toContain(sentinelLink);
-      expect(h.captureError).toHaveBeenCalledTimes(1);
+      expect(h.captureError).toHaveBeenCalledOnce();
     } finally {
       for (const spy of consoleSpies) {
         spy.mockRestore();
@@ -834,7 +834,7 @@ describe("AL-2676: GET /api/admin/members/invitations expand-only reader and rol
     );
 
     expect(res.status).toBe(200);
-    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(rpc).toHaveBeenCalledOnce();
     expect(rpc).toHaveBeenCalledWith("tenant_membership_invitations_list", {
       p_tenant_id: TENANT,
     });
@@ -921,7 +921,7 @@ describe("AL-2676: GET /api/admin/members/invitations expand-only reader and rol
     );
 
     expect(res.status).toBe(403);
-    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(rpc).toHaveBeenCalledOnce();
     expect(rpc).toHaveBeenCalledWith("tenant_membership_invitations_list", {
       p_tenant_id: TENANT,
     });

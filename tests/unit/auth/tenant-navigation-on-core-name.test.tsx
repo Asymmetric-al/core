@@ -221,7 +221,7 @@ describe("with paths on, pages on Core's name keep the organization in their add
   ])("loads a document %s", async (_label, from, to) => {
     const moveTo = await boundaryLoadedAt(from);
     moveTo(to);
-    expect(reloadDocument).toHaveBeenCalledTimes(1);
+    expect(reloadDocument).toHaveBeenCalledOnce();
   });
 
   it("stays soft within one organization and sub-role", async () => {

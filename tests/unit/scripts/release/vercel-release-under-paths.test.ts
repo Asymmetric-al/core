@@ -209,7 +209,7 @@ describe("runCli hands its request and sleep to every step that calls out", () =
       `https://${PRODUCTION_HOSTS.admin}/api/health/migrations`,
     ]);
     expect(calls.filter((c) => c.path.includes("/promote/"))).toHaveLength(1);
-    expect(sleep).toHaveBeenCalledTimes(1);
+    expect(sleep).toHaveBeenCalledOnce();
   });
 
   it.each([

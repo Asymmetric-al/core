@@ -133,7 +133,7 @@ it("keeps focus on Try again while it retries, then moves it to the heading once
   history.refetch.mockReturnValue(pending.promise);
   const { retry } = failToLoad();
   fireEvent.click(retry);
-  expect(history.refetch).toHaveBeenCalledTimes(1);
+  expect(history.refetch).toHaveBeenCalledOnce();
 
   // The collection stays in its error state until the refetch lands.
   const busy = screen.getByRole("button", { name: "Trying again…" });
@@ -141,7 +141,7 @@ it("keeps focus on Try again while it retries, then moves it to the heading once
   expect(busy.getAttribute("aria-disabled")).toBe("true");
   expect(document.activeElement).toBe(retry);
   fireEvent.click(busy);
-  expect(history.refetch).toHaveBeenCalledTimes(1);
+  expect(history.refetch).toHaveBeenCalledOnce();
 
   history.isError = false;
   await act(async () => pending.resolve([{ isError: false, data: [] }]));

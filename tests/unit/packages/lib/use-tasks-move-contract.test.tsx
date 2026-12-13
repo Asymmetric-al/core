@@ -161,7 +161,7 @@ it.each<{
       status,
       sort_key: sortKey,
     });
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledOnce();
     expect(fetchMock).toHaveBeenCalledWith("/api/missionary/tasks/a", {
       method: "PATCH",
       credentials: "same-origin",
@@ -182,7 +182,7 @@ it.each<{
         .filter((task) => task.status === status)
         .map((task) => task.id),
     ).toEqual(order);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledOnce();
     expect(toast.error).not.toHaveBeenCalled();
   },
 );
@@ -211,9 +211,9 @@ it.each(["denied", "network"] as const)(
       await expect(saved).resolves.toBe(false);
     });
     expect(result.current.tasks).toEqual(tasks);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledOnce();
     expect(toast.error).not.toHaveBeenCalled();
-    expect(logged).toHaveBeenCalledTimes(1);
+    expect(logged).toHaveBeenCalledOnce();
   },
 );
 
@@ -458,7 +458,7 @@ it.each(
         result.current.moveTask("a", scenario.status, index),
       ).resolves.toBe(true);
     });
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledOnce();
     expect(fetchMock).toHaveBeenCalledWith("/api/missionary/tasks/a", {
       method: "PATCH",
       credentials: "same-origin",

@@ -168,7 +168,7 @@ describe("Web Studio View panel columns", () => {
     expect(up.hasAttribute("disabled")).toBe(false);
     expect(document.activeElement).toBe(up);
     fireEvent.click(up);
-    expect(onReorder).toHaveBeenCalledTimes(1);
+    expect(onReorder).toHaveBeenCalledOnce();
     expect(
       within(panel)
         .getByRole("button", { name: "Move Updated At down" })

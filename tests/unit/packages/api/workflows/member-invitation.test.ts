@@ -133,8 +133,8 @@ describe("member invitation dispatch", () => {
       await expect(processMemberInvitation(event, eventId)).resolves.toBe(
         "sent",
       );
-      expect(h.mint).toHaveBeenCalledTimes(1);
-      expect(h.mail).toHaveBeenCalledTimes(1);
+      expect(h.mint).toHaveBeenCalledOnce();
+      expect(h.mail).toHaveBeenCalledOnce();
       expect(h.sender.mock.invocationCallOrder.at(-1)!).toBeLessThan(
         h.mint.mock.invocationCallOrder[0]!,
       );
@@ -170,7 +170,7 @@ describe("member invitation dispatch", () => {
       }),
       "invitation_reissue_required",
     );
-    expect(h.status).toHaveBeenCalledTimes(1);
+    expect(h.status).toHaveBeenCalledOnce();
     expect(h.mail).not.toHaveBeenCalled();
   });
 

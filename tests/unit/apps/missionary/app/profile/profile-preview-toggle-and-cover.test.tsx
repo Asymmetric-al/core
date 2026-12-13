@@ -68,7 +68,7 @@ it("follows the preview mode and never leaves it unset", () => {
   expect(mobile.getAttribute("aria-pressed")).toBe("false");
 
   fireEvent.click(desktop);
-  expect(onChange).toHaveBeenCalledTimes(1);
+  expect(onChange).toHaveBeenCalledOnce();
   expect(desktop.getAttribute("aria-pressed")).toBe("true");
 });
 
@@ -115,5 +115,5 @@ it("opens the photo picker and withholds the legacy cover control", () => {
   );
   expect(screen.queryByRole("button", { name: /cover photo/i })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Upload photo" }));
-  expect(pick).toHaveBeenCalledTimes(1);
+  expect(pick).toHaveBeenCalledOnce();
 });

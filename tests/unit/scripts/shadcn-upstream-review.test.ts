@@ -343,7 +343,7 @@ describe("shadcn upstream review gate", () => {
           parseDryRun(preview("button"), "button", input.root),
         );
         expect(input.attempts()).toEqual([readOnlyArgs, readOnlyArgs]);
-        expect(warning).toHaveBeenCalledTimes(1);
+        expect(warning).toHaveBeenCalledOnce();
         expect(String(warning.mock.calls)).toContain("HTTP " + status);
         expect(String(warning.mock.calls)).not.toContain(
           "opaque-test-provider-token",
@@ -497,7 +497,7 @@ describe("shadcn upstream review gate", () => {
           );
 
           if (attempts === 2) {
-            expect(children[1].kill).toHaveBeenCalledTimes(1);
+            expect(children[1].kill).toHaveBeenCalledOnce();
           }
 
           await vi.advanceTimersByTimeAsync(2000);
@@ -546,7 +546,7 @@ describe("shadcn upstream review gate", () => {
           parseDryRun(preview("button"), "button", input.root),
         );
         expect(input.attempts()).toEqual([readOnlyArgs, readOnlyArgs]);
-        expect(warning).toHaveBeenCalledTimes(1);
+        expect(warning).toHaveBeenCalledOnce();
         expect(String(warning.mock.calls)).toContain(
           `public registry connect failure (${kind})`,
         );

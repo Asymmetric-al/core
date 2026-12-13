@@ -1511,7 +1511,7 @@ describe.skipIf(!ADMIN_URL)(
             cause: "no_record",
           },
         ]);
-        expect(warn).toHaveBeenCalledTimes(1);
+        expect(warn).toHaveBeenCalledOnce();
         expect(warn).toHaveBeenCalledWith(
           expect.stringMatching(/held/i),
           expect.objectContaining({ messageId: lost, cause: "no_record" }),

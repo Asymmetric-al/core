@@ -493,7 +493,7 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
       );
       await ask("known@example.test");
       await settle();
-      expect(lookup).toHaveBeenCalledTimes(1);
+      expect(lookup).toHaveBeenCalledOnce();
       expect(h.end.mock.calls).toEqual([issuedLink()]);
       expect(h.send).not.toHaveBeenCalled();
     });

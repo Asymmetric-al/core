@@ -163,5 +163,5 @@ it("does not refresh in the task in which its router began a document load", asy
   // A document still here after that task refreshes again (AR14).
   await act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
   router.refresh();
-  expect(next.refresh).toHaveBeenCalledTimes(1);
+  expect(next.refresh).toHaveBeenCalledOnce();
 });

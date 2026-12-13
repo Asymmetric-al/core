@@ -49,7 +49,7 @@ describe("Wave 3 test cleanup", () => {
       removeUser,
     });
 
-    expect(close).toHaveBeenCalledTimes(1);
+    expect(close).toHaveBeenCalledOnce();
     expect(removeUser.mock.calls).toEqual([["created before sign-in failed"]]);
     expect(failures).toEqual(["storage failed"]);
   });

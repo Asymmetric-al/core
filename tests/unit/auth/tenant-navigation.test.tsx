@@ -160,7 +160,7 @@ describe("TenantDocument: one reload, then the error", () => {
         </first.TenantDocument>
       </Boundary>,
     );
-    expect(reloadDocument).toHaveBeenCalledTimes(1);
+    expect(reloadDocument).toHaveBeenCalledOnce();
     expect(screen.queryByText("page")).toBeNull();
     cleanup();
 
@@ -173,7 +173,7 @@ describe("TenantDocument: one reload, then the error", () => {
         </second.TenantDocument>
       </Boundary>,
     );
-    expect(reloadDocument).toHaveBeenCalledTimes(1);
+    expect(reloadDocument).toHaveBeenCalledOnce();
     expect(screen.getByRole("alert").textContent).toBe(
       "TenantScopeMismatchError",
     );
@@ -189,7 +189,7 @@ describe("TenantDocument: one reload, then the error", () => {
         <p>page</p>
       </first.TenantDocument>,
     );
-    expect(reloadDocument).toHaveBeenCalledTimes(1);
+    expect(reloadDocument).toHaveBeenCalledOnce();
     cleanup();
 
     // The reload cured it: the new document renders its page.
@@ -253,7 +253,7 @@ describe("TenantDocument: the guard", () => {
       );
 
       expect(screen.queryByText("page")).toBeNull();
-      expect(reloadDocument).toHaveBeenCalledTimes(1);
+      expect(reloadDocument).toHaveBeenCalledOnce();
     },
   );
 
@@ -278,7 +278,7 @@ describe("TenantDocument: the guard", () => {
     );
 
     expect(screen.queryByText("page")).toBeNull();
-    expect(reloadDocument).toHaveBeenCalledTimes(1);
+    expect(reloadDocument).toHaveBeenCalledOnce();
   });
 
   it("reloads when a soft navigation lands before the page has hydrated", async () => {
@@ -294,7 +294,7 @@ describe("TenantDocument: the guard", () => {
     );
 
     expect(screen.queryByText("page")).toBeNull();
-    expect(reloadDocument).toHaveBeenCalledTimes(1);
+    expect(reloadDocument).toHaveBeenCalledOnce();
   });
 
   it("renders nothing instead of throwing when the address leaves the segment of a document that fixed its scope, loaded outside it (council round 1, A6)", async () => {
@@ -324,7 +324,7 @@ describe("TenantDocument: the guard", () => {
       ),
     ).not.toThrow();
     expect(screen.queryByText("page")).toBeNull();
-    expect(reloadDocument).toHaveBeenCalledTimes(1);
+    expect(reloadDocument).toHaveBeenCalledOnce();
   });
 
   it("fails loudly when a document is served under one address with another scope", async () => {
@@ -517,7 +517,7 @@ describe("TenantSegmentBoundary: a crossing is a document load", () => {
         </TenantDocument>,
       );
       expect(screen.queryByText("page")).toBeNull();
-      expect(reloadDocument).toHaveBeenCalledTimes(1);
+      expect(reloadDocument).toHaveBeenCalledOnce();
 
       const { getDocumentScope } =
         await import("../../../packages/database/document-scope");
@@ -566,7 +566,7 @@ describe("TenantSegmentBoundary: a crossing is a document load", () => {
     async (_label, from, to) => {
       const boundary = await boundaryLoadedAt(from);
       boundary.moveTo(to);
-      expect(reloadDocument).toHaveBeenCalledTimes(1);
+      expect(reloadDocument).toHaveBeenCalledOnce();
     },
   );
 
@@ -592,7 +592,7 @@ describe("TenantSegmentBoundary: a crossing is a document load", () => {
     async (_label, from, to) => {
       const boundary = await boundaryLoadedAt(from);
       boundary.moveTo(to);
-      expect(reloadDocument).toHaveBeenCalledTimes(1);
+      expect(reloadDocument).toHaveBeenCalledOnce();
     },
   );
 
@@ -663,7 +663,7 @@ describe("TenantSegmentBoundary: a crossing is a document load", () => {
     expect(loadDocument).toHaveBeenLastCalledWith(`/${TB}`, { replace: true });
     act(() => router!.push("/care"));
     expect(nav.push).toHaveBeenCalledWith(`${scopeA.addressPrefix}/care`);
-    expect(nav.push).toHaveBeenCalledTimes(1);
+    expect(nav.push).toHaveBeenCalledOnce();
   });
 
   // Council round 2, AR4: a crossing loads the address the link itself
@@ -713,7 +713,7 @@ describe("TenantSegmentBoundary: a crossing is a document load", () => {
       const link = screen.getByText("Web Studio");
       expect(link.getAttribute("href")).toBe(shown);
       act(() => link.click());
-      expect(loadDocument).toHaveBeenCalledTimes(1);
+      expect(loadDocument).toHaveBeenCalledOnce();
       expect(loadDocument).toHaveBeenLastCalledWith(shown, { replace: false });
     },
   );
@@ -766,12 +766,12 @@ describe("TenantSegmentBoundary: a crossing is a document load", () => {
     // Between two outside pages the router stays soft, and refresh works.
     act(() => router!.replace("/register"));
     act(() => router!.refresh());
-    expect(nav.refresh).toHaveBeenCalledTimes(1);
+    expect(nav.refresh).toHaveBeenCalledOnce();
 
     act(() => router!.replace("/tasks"));
     expect(loadDocument).toHaveBeenLastCalledWith("/tasks", { replace: true });
     act(() => router!.refresh());
-    expect(nav.refresh).toHaveBeenCalledTimes(1);
+    expect(nav.refresh).toHaveBeenCalledOnce();
   });
 
   it("does not refresh once a TenantLink has begun a document load", async () => {
@@ -794,14 +794,14 @@ describe("TenantSegmentBoundary: a crossing is a document load", () => {
     );
 
     act(() => screen.getByText("Web Studio").click());
-    expect(loadDocument).toHaveBeenCalledTimes(1);
+    expect(loadDocument).toHaveBeenCalledOnce();
     act(() => router!.refresh());
     expect(nav.refresh).not.toHaveBeenCalled();
 
     // After the task, the document that is still here refreshes (AR14).
     await act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
     act(() => router!.refresh());
-    expect(nav.refresh).toHaveBeenCalledTimes(1);
+    expect(nav.refresh).toHaveBeenCalledOnce();
   });
 
   // Council round 3, AR14: the mark lasts only the task that began the
@@ -832,7 +832,7 @@ describe("TenantSegmentBoundary: a crossing is a document load", () => {
 
     await act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
     act(() => router!.refresh());
-    expect(nav.refresh).toHaveBeenCalledTimes(1);
+    expect(nav.refresh).toHaveBeenCalledOnce();
   });
 
   // Council round 3, AR14: a link the browser downloads is not a navigation,
@@ -1050,7 +1050,7 @@ describe("one bounded reload for every guard, with a status in place of the page
     expect(screen.getByRole("status").textContent).toBe(
       "Loading this page again…",
     );
-    expect(reloadDocument).toHaveBeenCalledTimes(1);
+    expect(reloadDocument).toHaveBeenCalledOnce();
   });
 
   it("the segment's watcher reloads a crossing once, not again while that reload is the one already tried", async () => {
@@ -1071,7 +1071,7 @@ describe("one bounded reload for every guard, with a status in place of the page
       view.rerender(page());
     }
 
-    expect(reloadDocument).toHaveBeenCalledTimes(1);
+    expect(reloadDocument).toHaveBeenCalledOnce();
   });
 
   // Check of the fix lists, JR3, as narrowed: a crossing is a navigation
@@ -1118,7 +1118,7 @@ describe("one bounded reload for every guard, with a status in place of the page
     expect(screen.getByRole("status").textContent).toBe(
       "Loading this page again…",
     );
-    expect(reloadDocument).toHaveBeenCalledTimes(1);
+    expect(reloadDocument).toHaveBeenCalledOnce();
 
     // The new document (fresh modules, the same tab) lands on the same page
     // again.
@@ -1126,7 +1126,7 @@ describe("one bounded reload for every guard, with a status in place of the page
     const second = await load();
     render(<second.ReloadAcrossSegment />);
 
-    expect(reloadDocument).toHaveBeenCalledTimes(1);
+    expect(reloadDocument).toHaveBeenCalledOnce();
     expect(screen.getByRole("status").textContent).toBe(
       "This page could not load again.",
     );
@@ -1168,7 +1168,7 @@ describe("one bounded reload for every guard, with a status in place of the page
       );
     }
 
-    expect(reloadDocument).toHaveBeenCalledTimes(1);
+    expect(reloadDocument).toHaveBeenCalledOnce();
     expect(screen.getByRole("button", { name: "Reload" })).toBeTruthy();
   });
 
@@ -1205,7 +1205,7 @@ describe("one bounded reload for every guard, with a status in place of the page
     expect(screen.getByRole("status").textContent).toBe(
       "Loading this page again…",
     );
-    expect(reloadDocument).toHaveBeenCalledTimes(1);
+    expect(reloadDocument).toHaveBeenCalledOnce();
     errors.mockRestore();
   });
 });

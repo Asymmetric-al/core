@@ -375,7 +375,7 @@ describe("rich-text-editor/toolbar", () => {
     );
 
     fireEvent.click(screen.getByLabelText("Insert image"));
-    expect(onImageClick).toHaveBeenCalledTimes(1);
+    expect(onImageClick).toHaveBeenCalledOnce();
 
     const onImageUpload = vi
       .fn()
@@ -520,7 +520,7 @@ describe("rich-text-editor/toolbar", () => {
     document.body.append(outside);
     outside.focus();
     fireEvent.keyDown(outside, { key: "k", ctrlKey: true });
-    expect(pageSearch).toHaveBeenCalledTimes(1);
+    expect(pageSearch).toHaveBeenCalledOnce();
     expect(screen.queryByLabelText("Link URL")).toBeNull();
 
     const text = focusEditorText(editor);
@@ -529,7 +529,7 @@ describe("rich-text-editor/toolbar", () => {
     ).toBe("Add or edit link");
     fireEvent.keyDown(text, { key: "k", ctrlKey: true });
     await expect(screen.findByLabelText("Link URL")).resolves.toBeTruthy();
-    expect(pageSearch).toHaveBeenCalledTimes(1);
+    expect(pageSearch).toHaveBeenCalledOnce();
   });
 
   it("keeps the page's mod+K working while the editor view is not mounted", () => {
@@ -554,7 +554,7 @@ describe("rich-text-editor/toolbar", () => {
 
     fireEvent.keyDown(outside, { key: "k", ctrlKey: true });
 
-    expect(pageSearch).toHaveBeenCalledTimes(1);
+    expect(pageSearch).toHaveBeenCalledOnce();
   });
 
   it("leaves Ctrl+K alone while the editor cannot be edited", () => {

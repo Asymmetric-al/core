@@ -1194,7 +1194,7 @@ describe("bulk contribution preview and execution", () => {
       }),
     ).rejects.toThrow("result persistence failed");
 
-    expect(executeContributionAction).toHaveBeenCalledTimes(1);
+    expect(executeContributionAction).toHaveBeenCalledOnce();
     expect(itemUpdates.map((update) => update.status)).toEqual([
       "running",
       "succeeded",

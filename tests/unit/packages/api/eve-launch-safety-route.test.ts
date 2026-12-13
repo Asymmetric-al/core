@@ -256,7 +256,7 @@ describe("launch safety control authority", () => {
       });
 
       const needsOperator = mode !== "emergency_off";
-      expect(confirmed).toHaveBeenCalledTimes(1);
+      expect(confirmed).toHaveBeenCalledOnce();
       expect(rpc).not.toHaveBeenCalled();
 
       if (!passed) {
@@ -264,7 +264,7 @@ describe("launch safety control authority", () => {
         expect(sessionRpc).not.toHaveBeenCalled();
       } else {
         expect(response.status).toBe(200);
-        expect(sessionRpc).toHaveBeenCalledTimes(1);
+        expect(sessionRpc).toHaveBeenCalledOnce();
         expect(sessionRpc).toHaveBeenCalledWith(
           needsOperator
             ? "set_eve_release_control"
@@ -388,7 +388,7 @@ describe("the launch steps of the platform need the shared operator check", () =
         error: NOT_AN_OPERATOR,
         requestId: "request",
       });
-      expect(confirmed).toHaveBeenCalledTimes(1);
+      expect(confirmed).toHaveBeenCalledOnce();
       expect(rpc).not.toHaveBeenCalled();
       expect(sessionRpc).not.toHaveBeenCalled();
       expect(governance).not.toHaveBeenCalled();
@@ -402,7 +402,7 @@ describe("the launch steps of the platform need the shared operator check", () =
       confirmed.mockResolvedValue(true);
       const response = await post(body);
       expect(response.status).toBe(200);
-      expect(confirmed).toHaveBeenCalledTimes(1);
+      expect(confirmed).toHaveBeenCalledOnce();
 
       if (fn === "activate_eve_launch_manifest") {
         expect(rpc).toHaveBeenCalledOnce();
@@ -412,7 +412,7 @@ describe("the launch steps of the platform need the shared operator check", () =
           p_operator_id: "login",
           p_target: TARGET,
         });
-        expect(sessionRpc).toHaveBeenCalledTimes(1);
+        expect(sessionRpc).toHaveBeenCalledOnce();
         expect(sessionRpc.mock.calls[0]![0]).toBe(fn);
         expect(sessionRpc.mock.calls[0]![1]).toMatchObject({
           p_attestation_id: ATTESTATION,
@@ -426,7 +426,7 @@ describe("the launch steps of the platform need the shared operator check", () =
         }
       } else {
         expect(rpc).not.toHaveBeenCalled();
-        expect(sessionRpc).toHaveBeenCalledTimes(1);
+        expect(sessionRpc).toHaveBeenCalledOnce();
         expect(sessionRpc.mock.calls[0]![0]).toBe(fn);
 
         for (const key of NO_ORGANIZATION_OR_ACTOR) {

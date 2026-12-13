@@ -435,7 +435,7 @@ describe("DataTable row selection", () => {
     fireEvent.click(screen.getByRole("checkbox", { name: "Select all" }));
     fireEvent.click(screen.getByRole("button", { name: "Archive" }));
 
-    expect(onArchive).toHaveBeenCalledTimes(1);
+    expect(onArchive).toHaveBeenCalledOnce();
     expect(onArchive).toHaveBeenCalledWith(people.slice(0, 5));
   });
 });

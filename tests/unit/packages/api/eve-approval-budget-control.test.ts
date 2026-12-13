@@ -46,7 +46,7 @@ describe("an emergency override is applied once per identity (R1)", () => {
         sessionClient: { rpc } as unknown as RequestSessionClient,
       }),
     ).resolves.toBe(OVERRIDE_ID);
-    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(rpc).toHaveBeenCalledOnce();
     expect(rpc).toHaveBeenCalledWith("apply_eve_budget_emergency_override", {
       p_override_id: OVERRIDE_ID,
       p_scope_type: "expensive_feature",

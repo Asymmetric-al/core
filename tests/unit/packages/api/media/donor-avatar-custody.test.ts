@@ -322,7 +322,7 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
 
     expect(ownerRes.status).toBe(304);
     expect(ownerRes.headers.get("etag")).toBe(etag);
-    expect(mocks.readMediaVariant).toHaveBeenCalledTimes(1);
+    expect(mocks.readMediaVariant).toHaveBeenCalledOnce();
 
     mocks.readMediaVariant.mockClear();
     mocks.sessionRpc.mockImplementation(async (fn: string) => {

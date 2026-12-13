@@ -183,7 +183,7 @@ it("loads Mission Control as a document from the phone navigation", async () => 
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 50));
   });
-  expect(fixture.serverFunction).toHaveBeenCalledTimes(1);
+  expect(fixture.serverFunction).toHaveBeenCalledOnce();
 });
 
 it("loads Mission Control as a document from the not-found page", () => {

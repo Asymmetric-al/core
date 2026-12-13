@@ -118,7 +118,7 @@ describe("Eve model-policy admin route", () => {
     const response = await GET(request());
 
     expect(response.status).toBe(200);
-    expect(requireRoleMock).toHaveBeenCalledTimes(1);
+    expect(requireRoleMock).toHaveBeenCalledOnce();
     expect(operatorRpcMock).toHaveBeenCalledWith("platform_operator_session");
     expect(canManageMock).toHaveBeenCalledWith(
       expect.objectContaining({ platformOperator: true }),
@@ -180,7 +180,7 @@ describe("Eve model-policy admin route", () => {
     );
 
     expect(response.status).toBe(201);
-    expect(operatorRpcMock).toHaveBeenCalledTimes(1);
+    expect(operatorRpcMock).toHaveBeenCalledOnce();
     expect(createDraftMock).toHaveBeenCalledWith(
       expect.objectContaining({ platformOperator: true }),
     );

@@ -656,7 +656,7 @@ describe("CRM record drawer", () => {
         <DetailDrawer {...props} open={false} />
       </QueryProvider>,
     );
-    await waitFor(() => expect(onClosed).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(onClosed).toHaveBeenCalledOnce());
   });
 
   it("has exactly one close control", () => {
@@ -967,7 +967,7 @@ describe("CRM record drawer", () => {
     expect(within(activity).queryByText(/No timeline entries yet/)).toBeNull();
     expect(within(activity).queryByText("No gifts recorded yet")).toBeNull();
     fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
-    expect(refetch).toHaveBeenCalledTimes(1);
+    expect(refetch).toHaveBeenCalledOnce();
   });
 });
 

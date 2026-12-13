@@ -244,7 +244,7 @@ describe("test 10: starters in code and the create-from-template endpoint", () =
       id: "00000000-0000-4000-8000-00000000c0de",
       collectionSlug: "pages",
     });
-    expect(create).toHaveBeenCalledTimes(1);
+    expect(create).toHaveBeenCalledOnce();
     expect(create.mock.calls[0]?.[0]).toMatchObject({
       collection: "pages",
       draft: true,

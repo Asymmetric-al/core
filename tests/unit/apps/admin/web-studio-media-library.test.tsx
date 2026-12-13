@@ -147,7 +147,7 @@ describe("the media library's upload control (WP6 rest, pull request 2)", () => 
       credit: null,
       folder: null,
     });
-    expect(adapter.upload).toHaveBeenCalledTimes(1);
+    expect(adapter.upload).toHaveBeenCalledOnce();
   });
 });
 
@@ -216,7 +216,7 @@ describe("the media library's dialogs are never left busy, and keep a stored fil
           .hasAttribute("disabled"),
       ).toBe(false),
     );
-    expect(adapter.upload).toHaveBeenCalledTimes(1);
+    expect(adapter.upload).toHaveBeenCalledOnce();
   });
 
   it("ends a delete whose request throws: the failure shows and Delete and Cancel work again", async () => {

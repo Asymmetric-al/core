@@ -180,7 +180,7 @@ describe("runSupportMacro", () => {
       labelId: LABEL.id,
       mode: "add",
     });
-    expect(mutations.spies.snooze).toHaveBeenCalledTimes(1);
+    expect(mutations.spies.snooze).toHaveBeenCalledOnce();
   });
 
   it("logs an activity row per action", async () => {

@@ -92,7 +92,7 @@ describe("AL-2676: the demo donor portal snapshot takes the bypass session's org
     const response = await GET(request());
 
     expect(response.status).toBe(200);
-    expect(buildSpy).toHaveBeenCalledTimes(1);
+    expect(buildSpy).toHaveBeenCalledOnce();
     expect(buildSpy.mock.calls[0]?.[0].donor.tenant_id).toBe(T);
     const body = (await response.json()) as { portal: { donor: object } };
     expect(body.portal.donor).not.toHaveProperty("tenantId");

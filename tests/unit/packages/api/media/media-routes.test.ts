@@ -250,7 +250,7 @@ describe("signed-in media GET route (/api/media/[assetId])", () => {
       expectedTenantId: tenantA,
       proposedAssignmentId: assignmentA,
     });
-    expect(mocks.createRequestSessionClient).toHaveBeenCalledTimes(1);
+    expect(mocks.createRequestSessionClient).toHaveBeenCalledOnce();
     expect(mocks.createRequestSessionClient).toHaveBeenCalledWith(req, null);
 
     const routeClient =
@@ -1586,7 +1586,7 @@ describe("AL-2680 WP7 4f part 1: /api/media/[assetId] on an organization's name 
       orgRequest(assetId, "?variant=w320", { "if-none-match": '"hash-w320"' }),
     );
 
-    expect(mocks.anonymousRpc).toHaveBeenCalledTimes(1);
+    expect(mocks.anonymousRpc).toHaveBeenCalledOnce();
     expect(mocks.readPublicMediaVariant).toHaveBeenCalledWith(tenant, {
       assetId,
       variant: "w320",
@@ -1739,7 +1739,7 @@ describe("AL-2680 WP7 4f part 1: /api/media/[assetId] on an organization's name 
     );
 
     expect(response.status).toBe(401);
-    expect(mocks.sessionGetUser).toHaveBeenCalledTimes(1);
+    expect(mocks.sessionGetUser).toHaveBeenCalledOnce();
     expect(mocks.createAnonymousClient).not.toHaveBeenCalled();
     expect(mocks.readPublicMediaVariant).not.toHaveBeenCalled();
   });

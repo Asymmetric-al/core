@@ -32,7 +32,7 @@ describe("confirmCheckoutPayment", () => {
 
     const result = await confirmCheckoutPayment(baseRequest, { transport });
 
-    expect(transport).toHaveBeenCalledTimes(1);
+    expect(transport).toHaveBeenCalledOnce();
     expect(result.ok).toBe(true);
     expect(result.outcome.isSuccess).toBe(true);
     expect(result.outcome.showConfirmation).toBe(true);

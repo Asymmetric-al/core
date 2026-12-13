@@ -379,7 +379,7 @@ describe("migration health route", () => {
       const authed = await call(handler);
       expect(authed.status).toBe(200);
       expect(authed.body.cmsPool).toBe("runtime");
-      expect(readCmsPool).toHaveBeenCalledTimes(1);
+      expect(readCmsPool).toHaveBeenCalledOnce();
     });
 
     it.each(["runtime", "refused", "unchecked", "unavailable"] as const)(

@@ -1378,7 +1378,7 @@ describe("approval notification email delivery (#262)", () => {
     });
 
     expect(result.notificationsCreated).toBeGreaterThan(0);
-    expect(sendEmail).toHaveBeenCalledTimes(1);
+    expect(sendEmail).toHaveBeenCalledOnce();
     const [apiKey, options] = sendEmail.mock.calls[0]!;
     expect(apiKey).toBe("resend-key");
     expect(options.to).toEqual({
@@ -1470,7 +1470,7 @@ describe("approval notification email delivery (#262)", () => {
       dependencies,
     });
 
-    expect(sendEmail).toHaveBeenCalledTimes(1);
+    expect(sendEmail).toHaveBeenCalledOnce();
   });
 
   it("keeps the durable workflow intact when the email provider fails", async () => {
@@ -1558,7 +1558,7 @@ describe("approval notification email delivery (#262)", () => {
     const channels = state.approvalNotifications.map((row) => row.channel);
     expect(channels).toContain("in_app");
     expect(channels).toContain("email");
-    expect(sendEmail).toHaveBeenCalledTimes(1);
+    expect(sendEmail).toHaveBeenCalledOnce();
     const [, options] = sendEmail.mock.calls[0]!;
     expect(options.subject).toMatch(/approved/i);
     expect(options.text).toContain("Verified with the donor.");
@@ -1746,7 +1746,7 @@ describe("approval notification email delivery (#262)", () => {
       },
     });
 
-    expect(sendEmail).toHaveBeenCalledTimes(1);
+    expect(sendEmail).toHaveBeenCalledOnce();
     const [, options] = sendEmail.mock.calls[0]!;
     // Text keeps the verbatim reason; html escapes it.
     expect(options.text).toContain('a < b & "c" <img src=x onerror=alert(1)>');

@@ -442,7 +442,7 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
       expired: 0,
       listed: 0,
     });
-    expect(run).toHaveBeenCalledTimes(1);
+    expect(run).toHaveBeenCalledOnce();
   });
 
   it("its default run asks the sweep for a bounded list with the workflow's admin client and calls nothing when the list is empty", async () => {
@@ -567,7 +567,7 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
       expect(reached).not.toContain(id);
     }
 
-    expect(sendEmailMock).toHaveBeenCalledTimes(1);
+    expect(sendEmailMock).toHaveBeenCalledOnce();
     expect(sendEmailMock.mock.calls[0]![1]).toMatchObject({
       idempotencyKey: KEY,
       tags: [{ name: "asym_record", value: "1" }],

@@ -76,7 +76,7 @@ describe("ForYouNotice", () => {
       "1 of yours overdue or due within the hour",
     );
     fireEvent.click(screen.getByRole("button", { name: "Show mine" }));
-    expect(onShowMine).toHaveBeenCalledTimes(1);
+    expect(onShowMine).toHaveBeenCalledOnce();
   });
 
   it("respects saved in-app preferences: an off channel is not shown", () => {

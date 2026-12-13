@@ -151,7 +151,7 @@ it("saves a change of name alone for a partner with no e-mail, with no e-mail fi
     target: { value: "Avery Stone Jr" },
   });
   pressSave();
-  await waitFor(() => expect(boundary.update).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(boundary.update).toHaveBeenCalledOnce());
 
   const [{ value }] = boundary.update.mock.calls[0] as [
     { value: Record<string, unknown> },
@@ -186,7 +186,7 @@ it("sends only the changed field, never the address it did not touch (audit 3 H2
     target: { value: "+1-416-555-0199" },
   });
   pressSave();
-  await waitFor(() => expect(boundary.update).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(boundary.update).toHaveBeenCalledOnce());
 
   const [{ value }] = boundary.update.mock.calls[0] as [
     { value: Record<string, unknown> },

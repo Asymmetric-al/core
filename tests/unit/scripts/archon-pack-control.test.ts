@@ -1452,7 +1452,7 @@ describe("conditional writes", () => {
     await expect(
       run(["factory", "pause-intake", "--request", REQUEST]),
     ).rejects.toThrow("reconcile before retry");
-    expect(state.archon.put).toHaveBeenCalledTimes(1);
+    expect(state.archon.put).toHaveBeenCalledOnce();
   });
 });
 

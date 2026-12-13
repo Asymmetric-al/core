@@ -320,7 +320,7 @@ describe("handler database error sanitization regressions (AL-2671)", () => {
       const rawBody = await response.text();
       expect(rawBody).not.toContain("permission denied");
       expect(rawBody).not.toContain("secret@example.test");
-      expect(consoleSpy).toHaveBeenCalledTimes(1);
+      expect(consoleSpy).toHaveBeenCalledOnce();
       const logged = JSON.stringify(consoleSpy.mock.calls);
       expect(logged).not.toContain("secret@example.test");
       expect(logged).not.toContain("permission denied");

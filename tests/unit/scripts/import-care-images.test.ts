@@ -569,7 +569,7 @@ describe("import-care-images case-insensitive legacy storage URL detection (N5)"
       unresolved: 0,
       remaining: { "care-thread": 0, "care-note": 0 },
     });
-    expect(store).toHaveBeenCalledTimes(1);
+    expect(store).toHaveBeenCalledOnce();
     expect(body).toContain(`/api/media/${assetId}`);
     expect(body).not.toContain("Document-Uploads");
     expect(queries.some((q) => q.includes("lower(description)"))).toBe(true);

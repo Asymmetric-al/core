@@ -198,7 +198,7 @@ describe("the media library's registration and removal under /web-studio/api (WP
 
     expect(status).toBe(200);
     expect(body).toEqual({ id: ASSET });
-    expect(store.register).toHaveBeenCalledTimes(1);
+    expect(store.register).toHaveBeenCalledOnce();
     expect(store.register).toHaveBeenCalledWith(payload, {
       id: ASSET,
       tenantId: TENANT_A,

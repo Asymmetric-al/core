@@ -77,7 +77,7 @@ describe("Mission Control layout outage handling", () => {
     expect(alert.textContent).toMatch(/temporarily unavailable/i);
 
     fireEvent.click(screen.getByRole("button", { name: /try again/i }));
-    expect(mocks.refresh).toHaveBeenCalledTimes(1);
+    expect(mocks.refresh).toHaveBeenCalledOnce();
   });
 
   it("rethrows redirects such as /no-access without converting them to an unavailable screen", async () => {

@@ -828,7 +828,7 @@ describe("CRM records workspace", () => {
       renderWorkspace();
       const refresh = await screen.findByRole("button", { name: "Refresh" });
       fireEvent.click(refresh);
-      expect(state.onRefresh).toHaveBeenCalledTimes(1);
+      expect(state.onRefresh).toHaveBeenCalledOnce();
 
       const report = screen.getByRole("button", {
         name: "Export donor report",
@@ -1354,7 +1354,7 @@ describe("CRM records workspace", () => {
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain("CRM records are unavailable.");
     fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
-    expect(state.onRefresh).toHaveBeenCalledTimes(1);
+    expect(state.onRefresh).toHaveBeenCalledOnce();
     // Retry is the one way to try again; no Refresh beside it.
     expect(screen.queryByRole("button", { name: "Refresh" })).toBeNull();
   });
@@ -1368,7 +1368,7 @@ describe("CRM records workspace", () => {
     );
     const board = await screen.findByRole("region", { name: "CRM board" });
     fireEvent.click(within(board).getByRole("button", { name: "Refresh" }));
-    expect(state.onRefresh).toHaveBeenCalledTimes(1);
+    expect(state.onRefresh).toHaveBeenCalledOnce();
     expectDonorReportDownload(
       within(board).getByRole("button", { name: "Export donor report" }),
     );

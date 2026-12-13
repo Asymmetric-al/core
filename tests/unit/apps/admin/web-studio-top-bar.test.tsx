@@ -139,7 +139,7 @@ it("logs out through Mission Control's sign-out, not Payload's logout page", asy
   expect(logOut.getAttribute("href")).toBeNull();
   expect(logOut.closest("a")).toBeNull();
   fireEvent.click(logOut);
-  await waitFor(() => expect(session.signOut).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(session.signOut).toHaveBeenCalledOnce());
   // Its default: the server's sign-out first, then the login page as a
   // document.
   expect(session.signOut).toHaveBeenCalledWith();

@@ -118,7 +118,7 @@ it("retains pending deletion, error and retry through task refreshes", async () 
   );
   fireEvent.click(confirm);
   fireEvent.keyDown(dialog, { key: "Escape", code: "Escape" });
-  expect(tasks.deleteTask).toHaveBeenCalledTimes(1);
+  expect(tasks.deleteTask).toHaveBeenCalledOnce();
   expect(screen.getByRole("alertdialog")).toBe(dialog);
 
   await act(async () => finish(false));
@@ -205,7 +205,7 @@ it("performs one explicit deletion, keeps pending feedback and recovers focus af
     fireEvent.click(confirm);
   });
 
-  expect(tasks.deleteTask).toHaveBeenCalledTimes(1);
+  expect(tasks.deleteTask).toHaveBeenCalledOnce();
   expect(tasks.deleteTask).toHaveBeenCalledWith("task-anna");
   await waitFor(() =>
     expect(confirm.getAttribute("aria-disabled")).toBe("true"),
@@ -254,7 +254,7 @@ it.each(["false", "throw"])(
     expect((await within(dialog).findByRole("alert")).textContent).toContain(
       "Could not delete this task",
     );
-    expect(tasks.deleteTask).toHaveBeenCalledTimes(1);
+    expect(tasks.deleteTask).toHaveBeenCalledOnce();
     expect(
       within(dialog)
         .getByRole("button", { name: "Delete task" })

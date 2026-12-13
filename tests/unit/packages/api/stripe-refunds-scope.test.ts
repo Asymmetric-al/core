@@ -730,7 +730,7 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
       attempt: unsubmitted,
       stripe,
     });
-    expect(h.release).toHaveBeenCalledTimes(1);
+    expect(h.release).toHaveBeenCalledOnce();
     expect(h.note).toHaveBeenLastCalledWith(
       expect.objectContaining({ needsPerson: false }),
     );
@@ -759,7 +759,7 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
       action: "refund_claim_needs_review",
       reason: expect.stringMatching(/decision/i),
     });
-    expect(create).toHaveBeenCalledTimes(1);
+    expect(create).toHaveBeenCalledOnce();
 
     const expired = {
       ...submitted,
@@ -771,7 +771,7 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
       attempt: expired,
       stripe,
     });
-    expect(create).toHaveBeenCalledTimes(1);
+    expect(create).toHaveBeenCalledOnce();
 
     h.finalizeAttempt.mockResolvedValue({
       attempt: { ...attempt, state: "finalized" },

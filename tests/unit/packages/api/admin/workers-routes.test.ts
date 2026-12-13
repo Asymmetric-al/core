@@ -397,7 +397,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
     const raw = (await response.clone().json()) as Record<string, unknown>;
     expect(typeof raw.requestId).toBe("string");
     await expect(read(response)).resolves.toEqual({ error: FAILURE });
-    expect(h.captureError).toHaveBeenCalledTimes(1);
+    expect(h.captureError).toHaveBeenCalledOnce();
   });
 
   it("the reads refuse a missionary and a donor with withOperation's own 403 and a signed-out request with its 401, each with no-store", async () => {
@@ -452,7 +452,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
       const body = await read(response);
       expect(body).toEqual({ error: FAILURE });
       expect(JSON.stringify(body)).not.toContain(SECRET);
-      expect(h.captureError).toHaveBeenCalledTimes(1);
+      expect(h.captureError).toHaveBeenCalledOnce();
       expect(JSON.stringify(h.captureError.mock.calls)).not.toContain(SECRET);
     }
   });
@@ -770,7 +770,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
       );
 
       expect(bad.status).toBe(404);
-      expect(rpc).toHaveBeenCalledTimes(1);
+      expect(rpc).toHaveBeenCalledOnce();
     }
   });
 

@@ -192,7 +192,7 @@ describe("AddPartnerDialog public form behavior", () => {
     await openDialog();
     fillValidFields("Command partner");
     await submit();
-    await waitFor(() => expect(boundary.fetch).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(boundary.fetch).toHaveBeenCalledOnce());
     const call = sent(0);
     expect(call.path).toBe("/api/missionary/donors");
     expect(call.method).toBe("POST");
@@ -240,7 +240,7 @@ describe("AddPartnerDialog public form behavior", () => {
       "Refused partner",
     );
     expect(onSuccess).not.toHaveBeenCalled();
-    expect(consoleError).toHaveBeenCalledTimes(1);
+    expect(consoleError).toHaveBeenCalledOnce();
   });
 
   it("a true key conflict says the form was already used for a different partner and to press Add Partner again; the next press is a new submission (fix round F1 rules 5 and 6; red: the generic words, the same key)", async () => {
@@ -305,7 +305,7 @@ describe("AddPartnerDialog public form behavior", () => {
     await openDialog();
     fillValidFields("Unconnected partner");
     await submit();
-    await waitFor(() => expect(onNotSetUp).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(onNotSetUp).toHaveBeenCalledOnce());
     expect(boundary.error).not.toHaveBeenCalled();
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     fireEvent.click(screen.getByRole("button", { name: "Repair" }));
@@ -346,7 +346,7 @@ describe("AddPartnerDialog public form behavior", () => {
     const dialog = await openDialog("Empty state add");
     fillValidFields("Lost answer  partner ");
     await submit();
-    await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledOnce());
     expect(sent(1).key).toBe(sent(0).key);
     expect(within(dialog).queryByRole("alert")).toBeNull();
 
@@ -385,12 +385,12 @@ describe("AddPartnerDialog public form behavior", () => {
     expect(pending.getAttribute("aria-busy")).toBe("true");
     expect(pending.hasAttribute("disabled")).toBe(true);
     fireEvent.click(pending);
-    expect(boundary.fetch).toHaveBeenCalledTimes(1);
+    expect(boundary.fetch).toHaveBeenCalledOnce();
     await act(async () => {
       resolveSend(answer(201, ADDED));
     });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(onSuccess).toHaveBeenCalledTimes(1);
+    expect(onSuccess).toHaveBeenCalledOnce();
     expect(boundary.success).toHaveBeenCalledWith("Partner added successfully");
     await openDialog();
     expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("");

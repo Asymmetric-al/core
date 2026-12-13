@@ -138,7 +138,7 @@ describe("Support composer send shortcut on a Mac", () => {
         metaKey: true,
       });
 
-      expect(state.send).toHaveBeenCalledTimes(1);
+      expect(state.send).toHaveBeenCalledOnce();
       expect(notTaken).toBe(false);
       expect(JSON.stringify(editor.getJSON())).not.toContain('"hardBreak"');
       expect(editor.getText()).toBe("Ready to send.");

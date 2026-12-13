@@ -68,13 +68,13 @@ describe("useOwnApiDownload", () => {
 
     // A native `disabled` would drop focus to the page; the button stays
     // focusable, refuses a second press, and reports the work in progress.
-    expect(h.download).toHaveBeenCalledTimes(1);
+    expect(h.download).toHaveBeenCalledOnce();
     expect(document.activeElement).toBe(button);
     expect(button.hasAttribute("disabled")).toBe(false);
     expect(button.getAttribute("aria-disabled")).toBe("true");
     expect(button.getAttribute("aria-busy")).toBe("true");
     fireEvent.click(button);
-    expect(h.download).toHaveBeenCalledTimes(1);
+    expect(h.download).toHaveBeenCalledOnce();
 
     await act(async () => finish());
 
@@ -102,7 +102,7 @@ describe("useOwnApiDownload", () => {
         screen.getByRole("button", { name: "2026 giving statement" }),
       );
 
-      await waitFor(() => expect(h.toastError).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(h.toastError).toHaveBeenCalledOnce());
       expect(h.toastError).toHaveBeenCalledWith("The file didn't download.", {
         description: plain,
       });
@@ -120,7 +120,7 @@ describe("useOwnApiDownload", () => {
       screen.getByRole("button", { name: "2026 giving statement" }),
     );
 
-    await waitFor(() => expect(h.toastError).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(h.toastError).toHaveBeenCalledOnce());
     expect(h.toastError).toHaveBeenCalledWith("The file didn't download.", {
       description: "Check your connection and try again.",
     });

@@ -179,7 +179,7 @@ it.each([
     render(panel(giftId));
     const submit = await fillRequest();
     fireEvent.click(submit);
-    await waitFor(() => expect(refresh.write).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(refresh.write).toHaveBeenCalledOnce());
     expect(submit).toHaveProperty("disabled", true);
     await act(async () =>
       refresh.finish(
@@ -210,7 +210,7 @@ it("locks the draft and sends only once until the request settles", async () => 
   const submit = await fillRequest();
   const form = submit.closest("form")!;
   fireEvent.submit(form);
-  await waitFor(() => expect(gate.write).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(gate.write).toHaveBeenCalledOnce());
   const reason = screen.getByLabelText("Request reason");
 
   for (const field of [
@@ -228,7 +228,7 @@ it("locks the draft and sends only once until the request settles", async () => 
   fireEvent.change(reason, { target: { value: "Different draft" } });
   expect(reason).toHaveProperty("value", "Check amount");
   fireEvent.submit(form);
-  expect(gate.write).toHaveBeenCalledTimes(1);
+  expect(gate.write).toHaveBeenCalledOnce();
   await act(async () =>
     gate.finish(Response.json({ id: requestId, status: "pending" })),
   );
@@ -259,7 +259,7 @@ it.each(["Approve request", "Refuse request"])(
       first.click();
       other.click();
     });
-    expect(write).toHaveBeenCalledTimes(1);
+    expect(write).toHaveBeenCalledOnce();
     await act(async () =>
       gate.finish(
         Response.json({ error: "Decision refused." }, { status: 403 }),
@@ -343,7 +343,7 @@ it.each(["request", "decision"])(
       fireEvent.click(screen.getByRole("button", { name: "Approve request" }));
     }
 
-    await waitFor(() => expect(gate.write).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(gate.write).toHaveBeenCalledOnce());
     view.rerender(panel(nextId));
     await screen.findByText("No change requests.");
     await act(async () =>
@@ -357,7 +357,7 @@ it.each(["request", "decision"])(
     await waitFor(() => expect(getQueryClient().isMutating()).toBe(0));
     view.rerender(panel(giftId));
     await waitFor(() => expect(readOriginal).toHaveBeenCalledTimes(2));
-    expect(readNext).toHaveBeenCalledTimes(1);
+    expect(readNext).toHaveBeenCalledOnce();
   },
 );
 
@@ -378,7 +378,7 @@ it("preserves the newly opened gift's draft when a previous gift's send finishes
   await screen.findByLabelText("Amount in cents");
   view.rerender(panel(giftId));
   fireEvent.click(await fillRequest());
-  await waitFor(() => expect(gate.write).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(gate.write).toHaveBeenCalledOnce());
   view.rerender(panel(nextId));
   const reason = await screen.findByLabelText("Request reason");
   fireEvent.change(reason, { target: { value: "Review the second gift" } });

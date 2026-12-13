@@ -475,7 +475,7 @@ describe("useEngagement", () => {
 
     await waitFor(() => expect(result.current.isPending("love")).toBe(false));
     expect(result.current.snapshot.love).toEqual({ count: 2, mine: false });
-    expect(onError).toHaveBeenCalledTimes(1);
+    expect(onError).toHaveBeenCalledOnce();
     expect(onError).toHaveBeenCalledWith(
       expect.objectContaining({ code: "unavailable" }),
       { updateId: id, kind: "love" },
@@ -500,7 +500,7 @@ describe("useEngagement", () => {
     await waitFor(() => expect(result.current.isPending("love")).toBe(false));
 
     expect(result.current.snapshot.love).toEqual({ count: 1, mine: false });
-    expect(toast.error).toHaveBeenCalledTimes(1);
+    expect(toast.error).toHaveBeenCalledOnce();
   });
 
   it("coalesces rapid toggles: one op in flight, <=1 follow-up (I2)", async () => {

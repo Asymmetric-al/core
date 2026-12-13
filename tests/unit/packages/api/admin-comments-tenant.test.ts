@@ -168,7 +168,7 @@ describe("admin comments tenant isolation", () => {
     });
 
     expect(response.status).toBe(404);
-    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(rpc).toHaveBeenCalledOnce();
   });
 
   it(`PATCH sends the caller's tenant and the edited content to update_admin_post_comment ${D18}`, async () => {

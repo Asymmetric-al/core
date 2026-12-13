@@ -3615,13 +3615,7 @@
     "rule": "vitest/prefer-called-once",
     "workspace": "packages/api",
     "task": "RS-packages-api",
-    "count": 5
-  },
-  {
-    "rule": "vitest/prefer-called-once",
-    "workspace": "tests",
-    "task": "RS-tests",
-    "count": 416
+    "count": 7
   },
   {
     "rule": "vitest/prefer-called-with",

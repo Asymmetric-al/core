@@ -298,7 +298,7 @@ describe("AL-2675 WP2c part 2a, T4: the operator area's screens", () => {
     await openEnrolment();
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
     await waitFor(() =>
-      expect(session.signOutClientSession).toHaveBeenCalledTimes(1),
+      expect(session.signOutClientSession).toHaveBeenCalledOnce(),
     );
     expectSecretAbsent(session.domAtSignOut);
     expectNothingLeaked();
@@ -359,7 +359,7 @@ describe("AL-2675 WP2c part 2a, T4: the operator area's screens", () => {
     fireEvent.click(verify);
     fireEvent.submit(form);
     fireEvent.submit(form);
-    expect(mfa.verifyCode).toHaveBeenCalledTimes(1);
+    expect(mfa.verifyCode).toHaveBeenCalledOnce();
     expect(mfa.verifyCode).toHaveBeenCalledWith("v1", "654321");
     mfa.readFactorState.mockResolvedValue({
       kind: "area",
@@ -367,7 +367,7 @@ describe("AL-2675 WP2c part 2a, T4: the operator area's screens", () => {
     });
     await act(async () => pending.resolve({ ok: true }));
     await expect(screen.findByText(VERIFIED)).resolves.toBeTruthy();
-    expect(mfa.verifyCode).toHaveBeenCalledTimes(1);
+    expect(mfa.verifyCode).toHaveBeenCalledOnce();
   });
 
   it("tries each verified authenticator in turn until one accepts the code", async () => {
@@ -512,7 +512,7 @@ describe("AL-2675 WP2c part 2a, T4: the operator area's screens", () => {
     expect(document.body.textContent).not.toContain(VERIFIED);
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
     await waitFor(() =>
-      expect(session.signOutClientSession).toHaveBeenCalledTimes(1),
+      expect(session.signOutClientSession).toHaveBeenCalledOnce(),
     );
   });
 
@@ -596,7 +596,7 @@ describe("AL-2675 WP2c part 2a, fix round: the operator area's screens", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Verify" }));
     await expect(screen.findByText(RATE_LIMITED)).resolves.toBeTruthy();
-    expect(mfa.verifyCode).toHaveBeenCalledTimes(1);
+    expect(mfa.verifyCode).toHaveBeenCalledOnce();
   });
 
   it("R4: shows the wrong-code text when every authenticator refuses the code", async () => {
@@ -672,7 +672,7 @@ describe("AL-2675 WP2c part 2a, fix round: the operator area's screens", () => {
     );
     expect(screen.queryByText("Laptop")).toBeNull();
     expect(screen.queryAllByRole("button", { name: /^Remove / })).toEqual([]);
-    expect(mfa.removeFactor).toHaveBeenCalledTimes(1);
+    expect(mfa.removeFactor).toHaveBeenCalledOnce();
   });
 
   it("B2: says so when a removal did not happen, and offers the controls again", async () => {
@@ -706,7 +706,7 @@ describe("AL-2675 WP2c part 2a, fix round: the operator area's screens", () => {
       nextList.resolve({ kind: "area", factors: [factorRow("v1", "Phone")] }),
     );
     expect(screen.queryByText("Laptop")).toBeNull();
-    expect(mfa.removeFactor).toHaveBeenCalledTimes(1);
+    expect(mfa.removeFactor).toHaveBeenCalledOnce();
   });
 
   it("B3: keeps the key hidden and says so when Cancel could not remove the pending factor", async () => {
@@ -737,7 +737,7 @@ describe("AL-2675 WP2c part 2a, fix round: the operator area's screens", () => {
     const firstVerify = deferred<unknown>();
     mfa.verifyCode.mockReturnValueOnce(firstVerify.promise);
     fireEvent.click(screen.getByRole("button", { name: "Verify" }));
-    expect(mfa.verifyCode).toHaveBeenCalledTimes(1);
+    expect(mfa.verifyCode).toHaveBeenCalledOnce();
     const signingOut = deferred<{ ok: true; redirected: true }>();
     session.signOutClientSession.mockReturnValueOnce(signingOut.promise);
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
@@ -750,7 +750,7 @@ describe("AL-2675 WP2c part 2a, fix round: the operator area's screens", () => {
         mismatch: true,
       }),
     );
-    expect(mfa.verifyCode).toHaveBeenCalledTimes(1);
+    expect(mfa.verifyCode).toHaveBeenCalledOnce();
   });
 
   it("B5: shows the screen again when sign-out finishes without leaving the page", async () => {
@@ -763,7 +763,7 @@ describe("AL-2675 WP2c part 2a, fix round: the operator area's screens", () => {
     await screen.findByRole("button", { name: "Set up an authenticator" });
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
     await waitFor(() =>
-      expect(session.signOutClientSession).toHaveBeenCalledTimes(1),
+      expect(session.signOutClientSession).toHaveBeenCalledOnce(),
     );
     await expect(
       screen.findByRole("button", { name: "Set up an authenticator" }),
@@ -815,7 +815,7 @@ describe("AL-2675 WP2c part 2a, closing list: the operator area's screens", () =
       fresh.resolve({ kind: "area", factors: [factorRow("v2", "Laptop")] }),
     );
     expect(screen.queryByText("Phone")).toBeNull();
-    expect(mfa.removeFactor).toHaveBeenCalledTimes(1);
+    expect(mfa.removeFactor).toHaveBeenCalledOnce();
   });
 
   it.each([
@@ -842,7 +842,7 @@ describe("AL-2675 WP2c part 2a, closing list: the operator area's screens", () =
       );
       fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
       await act(async () => verify.resolve(answer));
-      expect(mfa.readFactorState).toHaveBeenCalledTimes(1);
+      expect(mfa.readFactorState).toHaveBeenCalledOnce();
     },
   );
 
@@ -859,7 +859,7 @@ describe("AL-2675 WP2c part 2a, closing list: the operator area's screens", () =
     );
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
     await act(async () => verify.resolve({ ok: true }));
-    expect(mfa.readFactorState).toHaveBeenCalledTimes(1);
+    expect(mfa.readFactorState).toHaveBeenCalledOnce();
   });
 
   it("F10: after a failed sign-out, a challenge whose panel is gone goes on to no other authenticator", async () => {
@@ -894,7 +894,7 @@ describe("AL-2675 WP2c part 2a, closing list: the operator area's screens", () =
         mismatch: true,
       }),
     );
-    expect(mfa.verifyCode).toHaveBeenCalledTimes(1);
+    expect(mfa.verifyCode).toHaveBeenCalledOnce();
   });
 
   it("F11: keeps an open second enrolment's key and QR when the list is read again", async () => {

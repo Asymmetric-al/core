@@ -82,7 +82,7 @@ it("communicates pending comment submission without allowing a duplicate", async
   const submit = screen.getByRole("button", { name: "Send comment" });
   expect(submit.hasAttribute("disabled")).toBe(true);
   fireEvent.submit(submit.closest("form")!);
-  expect(addComment).toHaveBeenCalledTimes(1);
+  expect(addComment).toHaveBeenCalledOnce();
   accept({ persisted: false });
   await screen.findByText("Thanks for the update");
 });

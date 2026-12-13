@@ -564,7 +564,7 @@ it("names standard table search and retains pending protection while filtering",
   render(<Harness kind="standard" search onAction={onAction} />);
   const search = screen.getByRole("textbox", { name: "Search partners" });
   fireEvent.change(search, { target: { value: "Ada 1" } });
-  expect(onAction).toHaveBeenCalledTimes(1);
+  expect(onAction).toHaveBeenCalledOnce();
   expect((search as HTMLInputElement).value).toBe("Ada 1");
   expect(search.hasAttribute("disabled")).toBe(true);
   fireEvent.click(screen.getByRole("button", { name: "Finish" }));

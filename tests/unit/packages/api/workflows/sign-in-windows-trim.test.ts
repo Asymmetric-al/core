@@ -46,7 +46,7 @@ async function oneTick() {
 describe("the sign-in limits' ended windows go on a schedule that already runs (AL-2671 N4, Y8)", () => {
   it("trims them within one tick of the half-hourly dispatch recovery scan, in the same step (AL-2681 part C-2b fix round F2: the tick's result also carries the aged pending refund sweep)", async () => {
     const { result } = await oneTick();
-    expect(state.trim).toHaveBeenCalledTimes(1);
+    expect(state.trim).toHaveBeenCalledOnce();
     expect(result).toEqual({
       retried: 0,
       refunds: { scanned: 0, outcomes: [] },

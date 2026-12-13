@@ -32,6 +32,6 @@ describe("ConversationDetail sheet loading state", () => {
 
     expect(screen.getByRole("button", { name: "Close" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
-    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onClose).toHaveBeenCalledOnce();
   });
 });

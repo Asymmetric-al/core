@@ -259,7 +259,7 @@ describe.each([
     );
 
     await settle();
-    expect(h.deliver).toHaveBeenCalledTimes(1);
+    expect(h.deliver).toHaveBeenCalledOnce();
     h.deliver.mockClear();
 
     const cases: (() => void)[] = [

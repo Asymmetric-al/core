@@ -82,7 +82,7 @@ describe("writes to /web-studio/api", () => {
       const inner = handler();
       const response = await call(sameOriginWrites(inner), "PATCH", headers);
       expect(response.status).toBe(200);
-      expect(inner).toHaveBeenCalledTimes(1);
+      expect(inner).toHaveBeenCalledOnce();
     }
   });
 
@@ -130,7 +130,7 @@ describe("writes to /web-studio/api", () => {
       await call(sameOriginWrites(inner), method, {
         origin: "https://evil.example",
       });
-      expect(inner).toHaveBeenCalledTimes(1);
+      expect(inner).toHaveBeenCalledOnce();
     }
   });
 
@@ -297,7 +297,7 @@ describe("writes to /web-studio/api", () => {
           expect(request.bodyUsed, label).toBe(false);
         } else {
           expect(response.status, label).toBe(200);
-          expect(inner, label).toHaveBeenCalledTimes(1);
+          expect(inner, label).toHaveBeenCalledOnce();
         }
       }
     },

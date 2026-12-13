@@ -167,7 +167,7 @@ describe("useDonorFeedPostPages", () => {
     expect(result.current.isLoading).toBe(false);
     expect(result.current.isPending).toBe(true);
     expect(result.current.data).toEqual([]);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledOnce();
 
     // The connection returns, so the retry runs and answers.
     setOnline(true);
@@ -230,7 +230,7 @@ describe("useDonorFeedPostPages", () => {
     act(() => result.current.retry());
     await waitFor(() => expect(result.current.isPaused).toBe(true));
     expect(result.current.isFetching).toBe(false);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledOnce();
 
     // Back online it runs; over loaded updates it is neither a first load
     // nor a page load, yet it has not answered.

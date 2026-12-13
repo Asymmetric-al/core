@@ -815,11 +815,11 @@ describe("dashboard admission when switch is ON (N5 part 2: the stamp names Core
     const logged = errorSpy.mock.calls.map((args) => args.join(" ")).join("\n");
     expect(logged).toContain("FRONT_STAMP_KEY");
     expect(logged).not.toContain(shortSecret);
-    expect(errorSpy).toHaveBeenCalledTimes(1);
+    expect(errorSpy).toHaveBeenCalledOnce();
 
     const second = await adminModule.proxy(adminRequest("/donors"));
     expect(second.status).toBe(403);
-    expect(errorSpy).toHaveBeenCalledTimes(1);
+    expect(errorSpy).toHaveBeenCalledOnce();
     errorSpy.mockRestore();
   });
 });

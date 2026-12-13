@@ -98,7 +98,7 @@ describe("AL-2671 N6 PR 1, invariant 5: the tab signal says which session is sig
     returnToTab();
     expect(mod.getDocumentScope()).toBeNull();
     expect(screen.queryByText("rows of the first organization")).toBeNull();
-    expect(reloadDocument).toHaveBeenCalledTimes(1);
+    expect(reloadDocument).toHaveBeenCalledOnce();
   });
 
   it("another tab's sign-out clears the signal, and the tab gives way on return", async () => {
@@ -106,7 +106,7 @@ describe("AL-2671 N6 PR 1, invariant 5: the tab signal says which session is sig
     await renderPage();
     signalFor(null);
     returnToTab();
-    expect(reloadDocument).toHaveBeenCalledTimes(1);
+    expect(reloadDocument).toHaveBeenCalledOnce();
   });
 
   it.each([
@@ -125,7 +125,7 @@ describe("AL-2671 N6 PR 1, invariant 5: the tab signal says which session is sig
       );
       expect(mod.getDocumentScope()).toBeNull();
       expect(screen.queryByText("rows of the first organization")).toBeNull();
-      expect(reloadDocument).toHaveBeenCalledTimes(1);
+      expect(reloadDocument).toHaveBeenCalledOnce();
     },
   );
 
@@ -139,6 +139,6 @@ describe("AL-2671 N6 PR 1, invariant 5: the tab signal says which session is sig
       </mod.DocumentScopeProvider>,
     );
     expect(mod.getDocumentScope()).toBeNull();
-    expect(reloadDocument).toHaveBeenCalledTimes(1);
+    expect(reloadDocument).toHaveBeenCalledOnce();
   });
 });

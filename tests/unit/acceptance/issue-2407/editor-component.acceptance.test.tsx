@@ -60,7 +60,7 @@ describe("#2407a criterion 15 [A] editor component", () => {
     });
 
     fireEvent.change(input!, { target: { files: [file] } });
-    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(fetch).toHaveBeenCalledOnce());
 
     const [url, init] = fetch.mock.calls[0]! as [
       string | URL | Request,

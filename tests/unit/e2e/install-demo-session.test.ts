@@ -72,7 +72,7 @@ describe("installDemoSessionInBrowser hermetic client identity", () => {
     ).resolves.toEqual({ ok: true, status: 200, synthetic: true });
 
     expect(fixture.addCookies).not.toHaveBeenCalled();
-    expect(fixture.route).toHaveBeenCalledTimes(1);
+    expect(fixture.route).toHaveBeenCalledOnce();
     const matches = fixture.route.mock.calls[0]![0] as (url: URL) => boolean;
     expect(typeof matches).toBe("function");
 

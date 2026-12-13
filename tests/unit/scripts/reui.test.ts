@@ -1040,7 +1040,7 @@ describe("ReUI readiness verification", () => {
           fetchImpl,
         }),
       ).rejects.toMatchObject({ message: expectedMessage });
-      expect(fetchImpl).toHaveBeenCalledTimes(1);
+      expect(fetchImpl).toHaveBeenCalledOnce();
     },
   );
 

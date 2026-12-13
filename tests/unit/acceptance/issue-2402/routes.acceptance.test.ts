@@ -138,7 +138,7 @@ it.each(names)("13: session-only %s; no actor arguments", async (name) => {
   expect((await run(names.indexOf(name))).status).toBe(200);
   expect(m.admin.rpc).not.toHaveBeenCalled();
   expect(m.admin.from).not.toHaveBeenCalled();
-  expect(m.session.rpc).toHaveBeenCalledTimes(1);
+  expect(m.session.rpc).toHaveBeenCalledOnce();
   const [fn, params] = m.session.rpc.mock.calls[0]!;
   expect(fn).toBe(name);
   expect(params.p_tenant_id).toBe(m.auth.tenantId);
@@ -153,7 +153,7 @@ it("13: cookie-only request uses session RPC", async () => {
   expect((await run(0, {}, false)).status).toBe(200);
   expect(m.admin.rpc).not.toHaveBeenCalled();
   expect(m.admin.from).not.toHaveBeenCalled();
-  expect(m.session.rpc).toHaveBeenCalledTimes(1);
+  expect(m.session.rpc).toHaveBeenCalledOnce();
 });
 
 it.each([400, 403, 404, 409, 500])("13: retains HTTP %i", async (status) => {

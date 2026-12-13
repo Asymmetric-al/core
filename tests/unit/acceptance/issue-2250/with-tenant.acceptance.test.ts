@@ -106,10 +106,10 @@ describe("#2250 withTenant fail-closed (criteria 6, 16(ii))", () => {
     const boom = new Error("boom");
     const fn = vi.fn().mockRejectedValue(boom);
     await expect(run(A, fn)).rejects.toBe(boom);
-    expect(fn).toHaveBeenCalledTimes(1);
+    expect(fn).toHaveBeenCalledOnce();
     answer(null, { message: "pg down" });
     await expect(run(A, (g) => g.rpc(ACQ, {}))).rejects.toThrow();
-    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(rpc).toHaveBeenCalledOnce();
   });
 
   it("identity/index.ts re-exports withTenant and TenantGuardError", async () => {

@@ -144,7 +144,7 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
     await act(async () => {
       fireEvent.submit(form());
     });
-    await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(create).toHaveBeenCalledOnce());
     expect(JSON.parse(String(create.mock.calls[0]![1]!.body))).toEqual({
       starterKey: "standard",
       site: SITE,
@@ -195,7 +195,7 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
     await act(async () => {
       fireEvent.submit(form());
     });
-    await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(create).toHaveBeenCalledOnce());
     expect(JSON.parse(String(create.mock.calls[0]![1]!.body))).toEqual({
       starterKey: "missionary-giving",
       site: SITE,
@@ -275,7 +275,7 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
     await act(async () => {
       fireEvent.submit(form());
     });
-    await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(create).toHaveBeenCalledOnce());
     client.clear();
   });
 

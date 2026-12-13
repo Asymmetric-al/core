@@ -222,7 +222,7 @@ describe("crossing the donor portal's boundary", () => {
         router!.refresh();
       });
 
-      expect(loadDocument, screenPath).toHaveBeenCalledTimes(1);
+      expect(loadDocument, screenPath).toHaveBeenCalledOnce();
       expect(loadDocument).toHaveBeenLastCalledWith("/donor-dashboard", {
         replace: true,
       });

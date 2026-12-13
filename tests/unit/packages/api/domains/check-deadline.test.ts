@@ -353,11 +353,11 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
       ok: true,
       phase: "ready",
     });
-    expect(ports.probeTransport.fetchSignedProbe).toHaveBeenCalledTimes(1);
+    expect(ports.probeTransport.fetchSignedProbe).toHaveBeenCalledOnce();
     expect(
       vi.mocked(ports.probeTransport.fetchSignedProbe).mock.calls[0]![0],
     ).toMatchObject({ probeHeader: signed.header });
-    expect(h.record).toHaveBeenCalledTimes(1);
+    expect(h.record).toHaveBeenCalledOnce();
   });
 
   it("refusal requests that all refused but one still open at the deadline answer 503 CHECK_DEADLINE_PASSED and record nothing", async () => {
@@ -393,7 +393,7 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
       code: "REFUSALS_PROOF_MISSING",
       missingProof: "refusals",
     });
-    expect(h.record).toHaveBeenCalledTimes(1);
+    expect(h.record).toHaveBeenCalledOnce();
     const [payload] = h.record.mock.calls[0]!;
 
     const refusals = payload.observations.find(
@@ -548,7 +548,7 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
       phase: "ready",
       domain: { host: HOST, state: "ready" },
     });
-    expect(h.record).toHaveBeenCalledTimes(1);
+    expect(h.record).toHaveBeenCalledOnce();
     expect(vi.getTimerCount()).toBe(0);
   });
 

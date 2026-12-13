@@ -119,7 +119,7 @@ it("keeps the receipt link bound to its paid gift and offers none for a processi
   const activate = vi.fn((event: Event) => event.preventDefault());
   receipt.addEventListener("click", activate);
   fireEvent.click(receipt);
-  expect(activate).toHaveBeenCalledTimes(1);
+  expect(activate).toHaveBeenCalledOnce();
   expect(ownApiDownloadMock).toHaveBeenCalledWith(
     `/api/donor/receipt-files/${transactions[0]!.id}`,
     {},

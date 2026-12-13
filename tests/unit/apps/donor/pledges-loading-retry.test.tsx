@@ -117,7 +117,7 @@ it("keeps focus on Try again while it retries, then moves it to the heading once
   state.refetch.mockReturnValue(pending.promise);
   const { view, retry } = failToLoad();
   fireEvent.click(retry);
-  expect(state.refetch).toHaveBeenCalledTimes(1);
+  expect(state.refetch).toHaveBeenCalledOnce();
 
   // With nothing cached, TanStack Query clears the error and loads again; the
   // button stays put instead of giving way to the skeleton.
@@ -150,7 +150,7 @@ it("shows Try again as busy while it retries over cached gifts, and refetches on
   expect(busy.getAttribute("aria-disabled")).toBe("true");
   expect(document.activeElement).toBe(busy);
   fireEvent.click(busy);
-  expect(state.refetch).toHaveBeenCalledTimes(1);
+  expect(state.refetch).toHaveBeenCalledOnce();
 
   state.error = null;
   await act(async () => pending.resolve({ isError: false, data: loaded }));

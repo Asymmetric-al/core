@@ -78,7 +78,7 @@ describe("Eve model-policy permission", () => {
         supabaseAdmin: createPermissionClient(),
       }),
     ).resolves.toBe(false);
-    expect(hasGrantMock).toHaveBeenCalledTimes(1);
+    expect(hasGrantMock).toHaveBeenCalledOnce();
   });
 
   it("recognizes an app-owned dedicated grant for a general admin", async () => {

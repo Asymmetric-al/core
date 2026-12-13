@@ -112,7 +112,7 @@ describe("AL-2671 N6 PR 1 addendum 2, E1: a render only reads the document's sco
       await act(async () => {
         await Promise.resolve();
       });
-      expect(listener).toHaveBeenCalledTimes(1);
+      expect(listener).toHaveBeenCalledOnce();
       unsubscribe();
 
       expect(
@@ -123,7 +123,7 @@ describe("AL-2671 N6 PR 1 addendum 2, E1: a render only reads the document's sco
       expect(reads.at(-1)).toBeNull();
       expect(mod.getDocumentScope()).toBeNull();
       expect(screen.queryByText("gifts of the first person")).toBeNull();
-      expect(reloadDocument).toHaveBeenCalledTimes(1);
+      expect(reloadDocument).toHaveBeenCalledOnce();
     },
   );
 
@@ -152,7 +152,7 @@ describe("AL-2671 N6 PR 1 addendum 2, E1: a render only reads the document's sco
         "retired",
       );
     });
-    expect(reloadDocument).toHaveBeenCalledTimes(1);
+    expect(reloadDocument).toHaveBeenCalledOnce();
   });
 
   it("a request about to be sent after a sign-out elsewhere is still never sent (JR1)", async () => {

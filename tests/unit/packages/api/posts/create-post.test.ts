@@ -142,7 +142,7 @@ describe("createMissionaryPost: the missionary submits through the own-ministry 
       }),
     });
 
-    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(rpc).toHaveBeenCalledOnce();
     expect(rpc).toHaveBeenCalledWith("save_ministry_update", {
       p_tenant_id: "tenant-1",
       p_post_id: null,

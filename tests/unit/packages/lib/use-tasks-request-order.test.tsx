@@ -66,7 +66,7 @@ it("keeps the post-save refresh after auth bootstrap starts the initial fetch", 
 
   auth.id = "missionary-fixture";
   rerender();
-  expect(fetchMock).toHaveBeenCalledTimes(1);
+  expect(fetchMock).toHaveBeenCalledOnce();
   let refresh = Promise.resolve();
   act(() => {
     refresh = result.current.refresh();

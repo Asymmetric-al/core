@@ -29,7 +29,7 @@ describe("canned response shortcode saves", () => {
     await expect(
       saveSupportCannedResponse({ ...input, shortCode: "Follow_Up" }),
     ).rejects.toThrow("Use lowercase letters, numbers and hyphens.");
-    expect(fixtures.save).toHaveBeenCalledTimes(1);
+    expect(fixtures.save).toHaveBeenCalledOnce();
   });
 
   it("rejects a case-insensitive collision for the same owner", async () => {

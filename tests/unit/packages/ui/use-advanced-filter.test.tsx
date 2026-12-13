@@ -36,7 +36,7 @@ describe("useAdvancedFilter", () => {
       result.current.addCondition("name");
     });
 
-    expect(onFilterChange).toHaveBeenCalledTimes(1);
+    expect(onFilterChange).toHaveBeenCalledOnce();
     expect(result.current.filter.conditions).toHaveLength(1);
     expect(onFilterChange).toHaveBeenLastCalledWith(result.current.filter);
 

@@ -191,7 +191,7 @@ describe("on: TenantDocument", () => {
         </TenantDocument>,
       );
       expect(screen.queryByText("page")).toBeNull();
-      expect(reloadDocument).toHaveBeenCalledTimes(1);
+      expect(reloadDocument).toHaveBeenCalledOnce();
     },
   );
 });
@@ -227,13 +227,13 @@ describe("on: a crossing between segments is a document load", () => {
   ])("loads a document %s (base: soft)", async (_label, from, to) => {
     const boundary = await boundaryLoadedAt(from);
     boundary.moveTo(to);
-    expect(reloadDocument).toHaveBeenCalledTimes(1);
+    expect(reloadDocument).toHaveBeenCalledOnce();
   });
 
   it("loads a document from the bare path to Web Studio (guard)", async () => {
     const boundary = await boundaryLoadedAt("/donors");
     boundary.moveTo("/web-studio");
-    expect(reloadDocument).toHaveBeenCalledTimes(1);
+    expect(reloadDocument).toHaveBeenCalledOnce();
   });
 
   it.each([

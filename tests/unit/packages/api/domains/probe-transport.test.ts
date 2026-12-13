@@ -346,7 +346,7 @@ describe("R5 domain probe transport: single public resolution, pinned address, b
     });
 
     expect(mixedAnswer.ok).toBe(false);
-    expect(mixedLookup).toHaveBeenCalledTimes(1);
+    expect(mixedLookup).toHaveBeenCalledOnce();
     expect(fakeMixed.calls).toHaveLength(0);
 
     let lookupCount = 0;
@@ -417,7 +417,7 @@ describe("R5 domain probe transport: single public resolution, pinned address, b
       probeHeader: "signed-probe",
     });
 
-    expect(rebindingLookup).toHaveBeenCalledTimes(1);
+    expect(rebindingLookup).toHaveBeenCalledOnce();
     expect(pinnedAll).toEqual([{ address: "76.76.21.21", family: 4 }]);
     expect(pinnedSingle).toEqual({ address: "76.76.21.21", family: 4 });
     expect(okAnswer).toEqual({

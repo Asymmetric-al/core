@@ -60,7 +60,7 @@ beforeEach(() => {
 describe("AL-2671 N6 PR 1 fix round 1, R4: the session route names the profile fields it returns", () => {
   it("asks for the named fields one by one, never every column", async () => {
     await GET(new Request("http://localhost:3000/api/auth/session?profile=1"));
-    expect(h.select).toHaveBeenCalledTimes(1);
+    expect(h.select).toHaveBeenCalledOnce();
 
     const columns = String(h.select.mock.calls[0]![0])
       .split(",")

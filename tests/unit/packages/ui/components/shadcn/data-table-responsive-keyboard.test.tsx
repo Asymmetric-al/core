@@ -223,7 +223,7 @@ describe("DataTableResponsive row keyboard", () => {
     const notCancelled = fireEvent.keyDown(second!, { key: "Enter" });
 
     expect(notCancelled).toBe(false);
-    expect(onRowClick).toHaveBeenCalledTimes(1);
+    expect(onRowClick).toHaveBeenCalledOnce();
     expect(onRowClick.mock.calls[0]![0].original).toEqual(data[1]);
   });
 

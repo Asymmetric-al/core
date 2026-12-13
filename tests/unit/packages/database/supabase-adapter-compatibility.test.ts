@@ -475,7 +475,7 @@ describe("published Supabase adapter compatibility with TanStack DB", () => {
       { new: { ...row("existing"), name: 42 } },
       true,
     );
-    expect(report).toHaveBeenCalledTimes(1);
+    expect(report).toHaveBeenCalledOnce();
     expect(collection.get("existing")?.name).toBe("existing");
 
     const failure = new Error("Realtime delete acceptance rejected");

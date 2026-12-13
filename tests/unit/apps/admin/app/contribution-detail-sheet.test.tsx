@@ -95,7 +95,7 @@ describe("ContributionDetailSheet a11y", () => {
     expect(closeButton).toBeTruthy();
 
     fireEvent.click(closeButton);
-    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onClose).toHaveBeenCalledOnce();
   });
 });
 
@@ -164,7 +164,7 @@ describe("ContributionDetailSheet loading and error states", () => {
 
     fireEvent.click(view.getByRole("button", { name: /retry/i }));
 
-    expect(onRetry).toHaveBeenCalledTimes(1);
+    expect(onRetry).toHaveBeenCalledOnce();
   });
 });
 
@@ -187,7 +187,7 @@ describe("ContributionDetailSheet stale detail after a failed refresh", () => {
     expect(notice.textContent).toMatch(/couldn.t refresh this contribution/i);
     expect(notice.textContent).toMatch(/last loaded details/i);
     fireEvent.click(within(notice).getByRole("button", { name: /retry/i }));
-    expect(onRetry).toHaveBeenCalledTimes(1);
+    expect(onRetry).toHaveBeenCalledOnce();
   });
 
   it("shows no stale notice when the detail loaded cleanly", () => {
@@ -660,7 +660,7 @@ describe("ContributionDetailSheet pending action focus", () => {
     expect(refund).toHaveProperty("disabled", true);
     fireEvent.click(receipt);
     fireEvent.click(refund);
-    expect(onSendReceipt).toHaveBeenCalledTimes(1);
+    expect(onSendReceipt).toHaveBeenCalledOnce();
     expect(onRefund).not.toHaveBeenCalled();
 
     view.rerender(<ContributionDetailSheet {...props} />);

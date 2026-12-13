@@ -401,7 +401,7 @@ describe("sign-out clears scoped browser storage keys while preserving guest che
       window.sessionStorage.getItem("asym.checkout.gift-payment.v2"),
     ).toBeNull();
     expect(result).toEqual({ ok: true, redirected: true });
-    expect(redirect).toHaveBeenCalledTimes(1);
+    expect(redirect).toHaveBeenCalledOnce();
   });
 
   it("B3 R2: local document-scope refusal 401 from ownApiFetch never erases a live donor's active checkout retry guard", async () => {
@@ -520,7 +520,7 @@ describe("sign-out clears scoped browser storage keys while preserving guest che
     }
 
     expect(result).toEqual({ ok: true, redirected: true });
-    expect(redirect).toHaveBeenCalledTimes(1);
+    expect(redirect).toHaveBeenCalledOnce();
     expect(
       window.sessionStorage.getItem("asym.checkout.gift-payment.v2"),
     ).toBeNull();

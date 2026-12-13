@@ -329,7 +329,7 @@ describe("sendStagedGiftReceipt consent gate", () => {
 
     expect((await send()).status).toBe("already_sent");
     expect(storage).not.toHaveBeenCalled();
-    expect(sendEmailMock).toHaveBeenCalledTimes(1);
+    expect(sendEmailMock).toHaveBeenCalledOnce();
   });
 
   it.each([404, 503])(
@@ -550,7 +550,7 @@ describe("sendStagedGiftReceipt consent gate", () => {
 
     const result = await sendStagedGiftReceipt(input);
 
-    expect(sendEmailMock).toHaveBeenCalledTimes(1);
+    expect(sendEmailMock).toHaveBeenCalledOnce();
     expect(admin.logs).toEqual([
       expect.objectContaining({
         id: "mail-1",

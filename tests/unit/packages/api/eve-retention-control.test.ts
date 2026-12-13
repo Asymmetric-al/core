@@ -388,7 +388,7 @@ describe("Eve retention controls", () => {
         storage: { upload, remove },
       }),
     ).rejects.toThrow("socket hang up");
-    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(rpc).toHaveBeenCalledOnce();
   });
 
   it("keeps pending metadata when completion and Storage cleanup both fail", async () => {

@@ -147,7 +147,7 @@ describe("the Add Partner submission key in the browser (AL-2678 WP5 rest, fix r
     release(answer(201));
     await expect(first).resolves.toEqual(ADDED);
     await expect(second).resolves.toEqual(ADDED);
-    expect(h.fetch).toHaveBeenCalledTimes(1);
+    expect(h.fetch).toHaveBeenCalledOnce();
   });
 
   it("two submissions of one intent at once whose shared answer is lost both fail, and the retry keeps the key (F12)", async () => {

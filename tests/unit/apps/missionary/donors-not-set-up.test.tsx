@@ -274,7 +274,7 @@ describe("the fix round of pull request 2884 on Partners (F5, F6)", () => {
     act(() => seen.current!.noteComposer.setNoteInput("Called to thank"));
     await act(() => seen.current!.noteComposer.save());
     expect(seen.current!.status.notSetUp).toBe(true);
-    await waitFor(() => expect(fixture.refetch).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(fixture.refetch).toHaveBeenCalledOnce());
     view.rerender(page(<DonorsPageContent />));
     expect(seen.current!.status.notSetUp).toBe(true);
     expect(screen.getByTestId("worker-record-not-set-up")).toBeTruthy();

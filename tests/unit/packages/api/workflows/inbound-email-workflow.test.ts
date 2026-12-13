@@ -506,7 +506,7 @@ describe("inbound email workflow adapter (#294)", () => {
     ).rejects.toThrow(
       "inbound_body_retrieval_failed: inbound_email_connection_unavailable",
     );
-    expect(fetchReceivedEmail).toHaveBeenCalledTimes(1);
+    expect(fetchReceivedEmail).toHaveBeenCalledOnce();
   });
 
   it("retrieves the body and marks the placeholder available", async () => {

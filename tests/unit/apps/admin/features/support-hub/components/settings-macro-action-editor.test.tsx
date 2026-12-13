@@ -151,7 +151,7 @@ describe("Macro action editor", () => {
     expect(onChange).not.toHaveBeenCalled();
     fireEvent.keyDown(handle, { key: " " });
 
-    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange).toHaveBeenCalledOnce();
     const next = onChange.mock.calls[0]![0];
     expect(next).toHaveLength(3);
     expect(next[0]).toBe(rows[1]);
@@ -476,7 +476,7 @@ describe("Macro action editor for an agent", () => {
 
     const byLabel = await run(bridge, ["Action 2: Add label Billing", 0]);
     expect(byLabel.ok, byLabel.error?.message).toBe(true);
-    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange).toHaveBeenCalledOnce();
     expect(onChange).toHaveBeenLastCalledWith([rows[1], rows[0], rows[2]]);
     expect(labelsShown()).toEqual(["Billing", "Urgent"]);
     await expect(itemsOf(bridge)).resolves.toEqual([

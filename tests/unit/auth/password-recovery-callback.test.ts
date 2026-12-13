@@ -108,7 +108,7 @@ describe("password recovery callback", () => {
         value: expect.stringContaining("base64-"),
       }),
     );
-    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch).toHaveBeenCalledOnce();
     expectPrivate(response);
   });
 

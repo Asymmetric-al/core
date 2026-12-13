@@ -59,7 +59,7 @@ it("keeps destructive confirmation open and blocks duplicates until its action c
     screen.getByRole("button", { name: "Cancel" }).hasAttribute("disabled"),
   ).toBe(true);
   fireEvent.click(screen.getByRole("button", { name: "Delete label" }));
-  expect(action).toHaveBeenCalledTimes(1);
+  expect(action).toHaveBeenCalledOnce();
   finish();
   await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
 });

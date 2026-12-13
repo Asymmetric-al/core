@@ -292,7 +292,7 @@ describe("AL-2671 N6 PR 1, invariant 4: the operator's second factor runs on the
       account: `operator-totp:${OPERATOR.id}`,
       address: `operator-totp:${VISITOR}`,
     });
-    expect(h.challengeAndVerify).toHaveBeenCalledTimes(1);
+    expect(h.challengeAndVerify).toHaveBeenCalledOnce();
     expect(h.challengeAndVerify).toHaveBeenCalledWith({
       factorId: "f-1",
       code: CODE,
@@ -369,7 +369,7 @@ describe("AL-2671 N6 PR 1, invariant 4: the operator's second factor runs on the
 
     await expect(response.json()).resolves.toEqual({ ok: true });
     expect(h.unenroll).toHaveBeenCalledWith({ factorId: "f-3" });
-    expect(h.refreshSession).toHaveBeenCalledTimes(1);
+    expect(h.refreshSession).toHaveBeenCalledOnce();
   });
 
   it("the platform history is read on the server only at aal2", async () => {

@@ -447,7 +447,7 @@ describe("AL-2681 PR 2a: the money schedule, one step-free function on the */30 
     await expect(moneyScheduleHandler({ step } as never, run)).resolves.toEqual(
       { parts: [] },
     );
-    expect(run).toHaveBeenCalledTimes(1);
+    expect(run).toHaveBeenCalledOnce();
   });
 
   it("its default runner holds an RPC-only client: one call of money_due_work and no table read (W8-R40; D-18, AL-2681 PR 2b: the purge of expired gift attempts comes first)", async () => {
@@ -679,7 +679,7 @@ describe("AL-2681 PR 2b: the schedule purges the limit's expired rows and keeps 
       ),
     );
 
-    expect(runOperation).toHaveBeenCalledTimes(1);
+    expect(runOperation).toHaveBeenCalledOnce();
     expect(budgets).toEqual([45_000]);
     expect(result.parts.find((p) => p.part === "worker")).toMatchObject({
       handled: 1,
@@ -1089,7 +1089,7 @@ describe("AL-2681 WP8c pull request 1, issue 2857 items 20, 21, 27, 28 and 29: t
         budgeted.rpc,
       ),
     );
-    expect(slowList).toHaveBeenCalledTimes(1);
+    expect(slowList).toHaveBeenCalledOnce();
     expect(slowList.mock.calls[0]![1]).toMatchObject({
       startingAfter: "pi_one",
     });
@@ -1727,7 +1727,7 @@ describe("AL-2681 WP8c fix round: the schedule's comparison, access loss and can
       deps({ runOperation: runOperation as never }, traced as never),
     );
 
-    expect(runOperation).toHaveBeenCalledTimes(1);
+    expect(runOperation).toHaveBeenCalledOnce();
     expect(runOperation.mock.calls[0]![0]).toMatchObject({ operationId: OP3 });
     expect(order.indexOf(`send:${OP3}`)).toBeGreaterThan(
       order.indexOf("apply_payment_outcome"),
@@ -1799,7 +1799,7 @@ describe("AL-2681 WP8c fix round: the schedule's comparison, access loss and can
       deps({ runOperation: broken as never }, failing.rpc),
     );
 
-    expect(broken).toHaveBeenCalledTimes(1);
+    expect(broken).toHaveBeenCalledOnce();
     expect(result.parts.find((p) => p.part === "events")).toMatchObject({
       handled: 1,
       failures: 0,
@@ -2357,7 +2357,7 @@ describe("AL-2681 the payments comparison pass (PR 2901 review, outcome 1): only
       deps({ paymentReader: () => ({ list }) }, rpc),
     );
 
-    expect(list).toHaveBeenCalledTimes(1);
+    expect(list).toHaveBeenCalledOnce();
     expect(
       calls.filter((c) => c.fn === "compare_provider_payments"),
     ).toHaveLength(1);
@@ -2396,7 +2396,7 @@ describe("AL-2681 the payments comparison pass (PR 2901 review, outcome 1): only
         deps({ paymentReader: () => ({ list }) }, rpc),
       );
 
-      expect(list).toHaveBeenCalledTimes(1);
+      expect(list).toHaveBeenCalledOnce();
       expect(reconciliation(result)).toMatchObject({
         handled: 0,
         failures: 1,
@@ -2730,7 +2730,7 @@ describe("AL-2681 the payments comparison pass (PR 2901 review, outcome 3): the 
 
     expect(signals).toHaveLength(1);
     expect(signals[0]!.aborted).toBe(true);
-    expect(list).toHaveBeenCalledTimes(1);
+    expect(list).toHaveBeenCalledOnce();
     expect(reconciledIds(base)).toEqual([ACCOUNT_ROW]);
     const part = result.parts.find((p) => p.part === "reconciliation")!;
     expect(part).toMatchObject({
@@ -2801,7 +2801,7 @@ describe("AL-2681 the payments comparison pass (PR 2901 review, outcome 3): the 
       ),
     );
 
-    expect(list).toHaveBeenCalledTimes(1);
+    expect(list).toHaveBeenCalledOnce();
     expect(
       calls.filter((c) => c.fn === "compare_provider_payments"),
     ).toHaveLength(0);
@@ -2836,7 +2836,7 @@ describe("AL-2681 the payments comparison pass (PR 2901 review, outcome 3): the 
       ),
     );
 
-    expect(list).toHaveBeenCalledTimes(1);
+    expect(list).toHaveBeenCalledOnce();
     expect(
       calls.filter((c) => c.fn === "compare_provider_payments"),
     ).toHaveLength(1);
@@ -2916,7 +2916,7 @@ describe("AL-2681 the payments comparison pass (PR 2901 review, outcome 3): the 
       ),
     );
 
-    expect(retrieve).toHaveBeenCalledTimes(1);
+    expect(retrieve).toHaveBeenCalledOnce();
     expect(reconciledIds(base)).toEqual([]);
     expect(list).not.toHaveBeenCalled();
     expect(result.parts.find((p) => p.part === "reconciliation")).toMatchObject(
@@ -3907,7 +3907,7 @@ describe("ended account payment reads", () => {
     await runMoneySchedule(
       deps({ paymentReader: () => ({ list }) }, stopped.rpc),
     );
-    expect(list).toHaveBeenCalledTimes(1);
+    expect(list).toHaveBeenCalledOnce();
   });
 
   it("retrieves the exact older intent on the frozen connected account with the reader deadline", async () => {
@@ -4233,7 +4233,7 @@ describe("ended account payment reads", () => {
       deps({ paymentReader: () => ({ list }) }, rpc),
     );
 
-    expect(list).toHaveBeenCalledTimes(1);
+    expect(list).toHaveBeenCalledOnce();
     expect(result.parts.at(-1)).toMatchObject({ failures: 1 });
     expect(result.parts.at(-1)?.error).toMatch(
       /^comparison_unrecorded 40001 conflict/,

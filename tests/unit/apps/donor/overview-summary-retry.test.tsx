@@ -111,7 +111,7 @@ it("keeps focus on Try again while it retries, then moves it to the heading once
   portal.refetch.mockReturnValue(pending.promise);
   const { view, retry } = failToLoad();
   fireEvent.click(retry);
-  expect(portal.refetch).toHaveBeenCalledTimes(1);
+  expect(portal.refetch).toHaveBeenCalledOnce();
 
   // With nothing cached, TanStack Query clears the error and loads again; the
   // button stays put instead of giving way to the skeleton.
@@ -123,7 +123,7 @@ it("keeps focus on Try again while it retries, then moves it to the heading once
   expect(busy.getAttribute("aria-disabled")).toBe("true");
   expect(document.activeElement).toBe(retry);
   fireEvent.click(busy);
-  expect(portal.refetch).toHaveBeenCalledTimes(1);
+  expect(portal.refetch).toHaveBeenCalledOnce();
 
   portal.isLoading = false;
   portal.data = snapshot;

@@ -160,7 +160,7 @@ describe("shared form accessible relationships", () => {
     expect(pending.hasAttribute("disabled")).toBe(true);
     fireEvent.click(pending);
     fireEvent.submit(screen.getByRole("form", { name: "Pending contract" }));
-    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(onSubmit).toHaveBeenCalledOnce();
     await act(async () => {
       complete();
     });

@@ -1745,7 +1745,7 @@ describe("freeze cleanup settlement", () => {
           readFileSync(settled.value.cleanup.receiptReference.path, "utf-8"),
         ),
       ).toEqual(cleanup.receipt);
-      expect(fire).toHaveBeenCalledTimes(1);
+      expect(fire).toHaveBeenCalledOnce();
     } finally {
       rmSync(artifactsDir, { recursive: true, force: true });
     }
@@ -1885,7 +1885,7 @@ describe("freeze cleanup settlement", () => {
       expect(state.doc("core/reservations")!.value.areas).toEqual({
         lockfile: 12,
       });
-      expect(fire).toHaveBeenCalledTimes(1);
+      expect(fire).toHaveBeenCalledOnce();
     },
   );
 });

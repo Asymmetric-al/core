@@ -336,7 +336,7 @@ describe("Support board keyboard moves", () => {
     await waitFor(() =>
       expect(screen.queryByRole("dialog", { name: "Snooze until" })).toBeNull(),
     );
-    expect(move).toHaveBeenCalledTimes(1);
+    expect(move).toHaveBeenCalledOnce();
     await waitFor(() => expect(document.activeElement).toBe(moveTrigger("c2")));
   });
 

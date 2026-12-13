@@ -96,7 +96,7 @@ describe("Sentry collection and compatibility policy", () => {
     "keeps $name from enabling new sensitive collection",
     async ({ name, load }) => {
       await load();
-      expect(init).toHaveBeenCalledTimes(1);
+      expect(init).toHaveBeenCalledOnce();
       const options = init.mock.calls[0]?.[0];
       expect(options?.dataCollection).toMatchObject({
         userInfo: false,
@@ -134,7 +134,7 @@ describe("Sentry collection and compatibility policy", () => {
         expect(options).not.toHaveProperty("replaysOnErrorSampleRate");
         expect(options).not.toHaveProperty("replaysSessionSampleRate");
       } else if (name.endsWith("browser")) {
-        expect(replayIntegration).toHaveBeenCalledTimes(1);
+        expect(replayIntegration).toHaveBeenCalledOnce();
         expect(options?.replaysOnErrorSampleRate).toBe(1);
         expect(options?.replaysSessionSampleRate).toBe(0.1);
       }

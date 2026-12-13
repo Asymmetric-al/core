@@ -539,7 +539,7 @@ describe("the dashboard's budget and its failures (WP6 rest, pull request 2, inv
     });
     render(<WebStudioDashboard data={data} />);
     expect(screen.getByText("Draft count unavailable")).toBeTruthy();
-    expect(payload.logger.error).toHaveBeenCalledTimes(1);
+    expect(payload.logger.error).toHaveBeenCalledOnce();
   });
 
   it("shows a failed version-status read as an unknown status, and reports it", async () => {
@@ -556,7 +556,7 @@ describe("the dashboard's budget and its failures (WP6 rest, pull request 2, inv
     ).toMatchObject({ status: "unknown" });
     render(<WebStudioDashboard data={data} />);
     expect(screen.getByText("Status unavailable")).toBeTruthy();
-    expect(payload.logger.error).toHaveBeenCalledTimes(1);
+    expect(payload.logger.error).toHaveBeenCalledOnce();
   });
 
   it("reports a failed count and a failed recent read as well as showing them", async () => {

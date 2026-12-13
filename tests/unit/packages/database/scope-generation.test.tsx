@@ -119,7 +119,7 @@ describe("ownApiFetch sends the document's generation", () => {
       "generation_mismatch",
     );
     const next = await ownApiFetch("/api/admin/funds");
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledOnce();
     expect(next.status).toBe(401);
     expect(next.headers.get("x-asym-scope-refused")).toBe("retired");
   });
@@ -134,7 +134,7 @@ describe("a scope of another generation in the same document", () => {
       </DocumentScopeProvider>,
     );
     expect(screen.queryByText("second")).toBeNull();
-    expect(reloadDocument).toHaveBeenCalledTimes(1);
+    expect(reloadDocument).toHaveBeenCalledOnce();
     expect(getDocumentScope()).toEqual(AT_7);
   });
 

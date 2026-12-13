@@ -162,8 +162,8 @@ describe("provider-owned retained drafts", () => {
     view.rerender(
       <RetainedDraftProvider owner={owner}>{editor}</RetainedDraftProvider>,
     );
-    expect(mounted).toHaveBeenCalledTimes(1);
-    expect(effect).toHaveBeenCalledTimes(1);
+    expect(mounted).toHaveBeenCalledOnce();
+    expect(effect).toHaveBeenCalledOnce();
     expect(document.activeElement).toBe(input);
     expect(screen.getByLabelText("Local text")).toBe(input);
     expect(input.value).toBe("Typed before resolution");

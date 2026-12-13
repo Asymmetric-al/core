@@ -70,7 +70,7 @@ describe("reading a password recovery session", () => {
   it("waits for a request before reading the session and the clock", async () => {
     auth.getClaims.mockResolvedValue({ data: null, error: null });
     await readPasswordRecovery();
-    expect(connection).toHaveBeenCalledTimes(1);
+    expect(connection).toHaveBeenCalledOnce();
     expect(connection.mock.invocationCallOrder[0]).toBeLessThan(
       auth.getClaims.mock.invocationCallOrder[0]!,
     );
@@ -149,7 +149,7 @@ describe("requiring an anonymous visitor", () => {
     await Promise.resolve();
     await Promise.resolve();
 
-    expect(connection).toHaveBeenCalledTimes(1);
+    expect(connection).toHaveBeenCalledOnce();
     expect(createClient).not.toHaveBeenCalled();
     expect(auth.getUser).not.toHaveBeenCalled();
 

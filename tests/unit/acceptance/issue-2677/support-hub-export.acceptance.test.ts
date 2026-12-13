@@ -365,7 +365,7 @@ describe("AL-2677 WP4b PR 2: governed Support Hub report export", () => {
     expect(csv).not.toContain("CONFIDENTIAL_PRIVATE_NOTE");
     expect(csv).not.toContain("11111111-1111-4111-8111-111111111111");
 
-    expect(auditRpc).toHaveBeenCalledTimes(1);
+    expect(auditRpc).toHaveBeenCalledOnce();
     expect(auditRpc.mock.calls[0]?.[0]).toBe("record_export_audit");
     expect(auditRpc.mock.calls[0]?.[1]).toMatchObject({
       p_membership_id: "33333333-3333-4333-8333-333333333333",

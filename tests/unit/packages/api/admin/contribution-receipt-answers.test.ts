@@ -320,7 +320,7 @@ describe("AL-2681 issue 2857 item 41: the re-send action answers this attempt's 
       referenceId: "send-log-1",
     });
     expect(sendEmailMock).not.toHaveBeenCalled();
-    expect(appendAuditEvent).toHaveBeenCalledTimes(1);
+    expect(appendAuditEvent).toHaveBeenCalledOnce();
     expect(appendAuditEvent.mock.calls[0]![0]).toMatchObject({
       providerOutcome: { status: "already_sent" },
       downstreamEffects: { receiptStatus: "already_sent" },

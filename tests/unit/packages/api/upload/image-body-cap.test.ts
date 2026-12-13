@@ -232,7 +232,7 @@ describe("#2308 upload body cap", () => {
       const response = await POST(upload(bytes, headers));
 
       expect(response.status).toBe(201);
-      expect(h.upload).toHaveBeenCalledTimes(1);
+      expect(h.upload).toHaveBeenCalledOnce();
       const stored = h.upload.mock.calls[0]![2] as File;
       expect(stored.size).toBe(MAX_PROFILE_IMAGE_BYTES);
     },

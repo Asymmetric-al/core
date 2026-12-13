@@ -292,7 +292,7 @@ describe("the staff idle limit on a page", () => {
     await advance(59 * MINUTE);
     expect(h.reloadDocument).not.toHaveBeenCalled();
     await advance(MINUTE);
-    expect(h.reloadDocument).toHaveBeenCalledTimes(1);
+    expect(h.reloadDocument).toHaveBeenCalledOnce();
     expect(calls("POST")).toEqual([]);
   });
 
@@ -310,7 +310,7 @@ describe("the staff idle limit on a page", () => {
     expect(screen.queryByRole("button", { name: "Stay signed in" })).toBeNull();
     expect(calls("GET")).toEqual([]);
     await advance(5 * MINUTE);
-    expect(h.reloadDocument).toHaveBeenCalledTimes(1);
+    expect(h.reloadDocument).toHaveBeenCalledOnce();
   });
 
   it("successful sign-out requests the bounded reload even when its claim is already taken", async () => {
@@ -326,7 +326,7 @@ describe("the staff idle limit on a page", () => {
     h.signOutOnServer.mockResolvedValue({ ok: true });
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
     await advance(0);
-    expect(h.signOutOnServer).toHaveBeenCalledTimes(1);
+    expect(h.signOutOnServer).toHaveBeenCalledOnce();
     expect(h.requestDocumentReload).toHaveBeenCalledExactlyOnceWith("refused");
     expect(h.reloadDocument).not.toHaveBeenCalled();
   });
@@ -356,7 +356,7 @@ describe("the staff idle limit on a page", () => {
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
     await advance(0);
     expect(h.signOutOnServer).toHaveBeenCalledTimes(2);
-    expect(h.reloadDocument).toHaveBeenCalledTimes(1);
+    expect(h.reloadDocument).toHaveBeenCalledOnce();
   });
 
   it("a sign-out request that rejects is shown as the sign-out failure and can be tried again", async () => {
@@ -446,7 +446,7 @@ describe("what the ended session left in the browser", () => {
       h.signOutOnServer.mockResolvedValue(reply);
       fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
       await advance(0);
-      expect(ended).toHaveBeenCalledTimes(1);
+      expect(ended).toHaveBeenCalledOnce();
       stop();
     },
   );
@@ -612,9 +612,9 @@ describe("a device whose clock differs from the server's", () => {
     await advance(4 * MINUTE);
     expect(h.reloadDocument).not.toHaveBeenCalled();
     await advance(MINUTE + 1000);
-    expect(h.reloadDocument).toHaveBeenCalledTimes(1);
+    expect(h.reloadDocument).toHaveBeenCalledOnce();
     await advance(MINUTE);
-    expect(h.reloadDocument).toHaveBeenCalledTimes(1);
+    expect(h.reloadDocument).toHaveBeenCalledOnce();
   });
 
   it("10 minutes slow: still warns 5 minutes before the server's deadline", async () => {
@@ -633,7 +633,7 @@ describe("a device whose clock differs from the server's", () => {
       `You will be signed out at ${clockTime(START + 50 * MINUTE)}.`,
     );
     await advance(5 * MINUTE + 1000);
-    expect(h.reloadDocument).toHaveBeenCalledTimes(1);
+    expect(h.reloadDocument).toHaveBeenCalledOnce();
   });
 });
 
@@ -920,7 +920,7 @@ describe("confirming a staff session", () => {
       await advance(MINUTE);
       expect(calls("GET")).toHaveLength(1);
       expect(calls("POST")).toHaveLength(0);
-      expect(clean).toHaveBeenCalledTimes(1);
+      expect(clean).toHaveBeenCalledOnce();
       expect(h.requestDocumentReload).toHaveBeenCalledExactlyOnceWith(
         "refused",
       );
@@ -1074,7 +1074,7 @@ describe("closing the warning", () => {
       expect(screen.queryByRole("alertdialog")).toBeNull();
       expect(h.reloadDocument).not.toHaveBeenCalled();
       await advance(3 * MINUTE);
-      expect(h.reloadDocument).toHaveBeenCalledTimes(1);
+      expect(h.reloadDocument).toHaveBeenCalledOnce();
       expect(calls("POST")).toEqual([]);
     },
   );
@@ -1206,7 +1206,7 @@ describe("the time an answer took to arrive", () => {
         root = hydrateRoot(container, element);
       });
       await advance(0);
-      expect(h.reloadDocument).toHaveBeenCalledTimes(1);
+      expect(h.reloadDocument).toHaveBeenCalledOnce();
       expect(
         screen.queryByRole("alertdialog", { name: "Your session ends soon" }),
       ).toBeNull();
@@ -1259,7 +1259,7 @@ describe("a device clock moved back while the page is open", () => {
     );
     expect(h.reloadDocument).not.toHaveBeenCalled();
     await advance(5 * MINUTE);
-    expect(h.reloadDocument).toHaveBeenCalledTimes(1);
+    expect(h.reloadDocument).toHaveBeenCalledOnce();
   });
 });
 
@@ -1373,7 +1373,7 @@ describe("round 2 of the reporter's notes", () => {
     expect(calls("GET")).toHaveLength(1);
     screen.getByRole("alertdialog");
     await advance(5 * MINUTE);
-    expect(h.reloadDocument).toHaveBeenCalledTimes(1);
+    expect(h.reloadDocument).toHaveBeenCalledOnce();
   });
 
   it("does not show an acknowledged 12-hour notice again for the same end time after a reload", async () => {
@@ -1401,7 +1401,7 @@ describe("round 2 of the reporter's notes", () => {
     await advance(MINUTE);
     expect(screen.queryByRole("alertdialog")).toBeNull();
     await advance(4 * MINUTE);
-    expect(h.reloadDocument).toHaveBeenCalledTimes(1);
+    expect(h.reloadDocument).toHaveBeenCalledOnce();
   });
 
   it("keeps a failed sign-out in view, with its retry, when another tab's renewal closes the warning meanwhile", async () => {
@@ -1434,7 +1434,7 @@ describe("round 2 of the reporter's notes", () => {
     h.signOutOnServer.mockResolvedValue({ ok: true });
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
     await advance(0);
-    expect(h.reloadDocument).toHaveBeenCalledTimes(1);
+    expect(h.reloadDocument).toHaveBeenCalledOnce();
   });
 
   it("a tab mounted before the device clock moved times another tab's renewal by its own clock, and leaves at the deadline it was told", async () => {
@@ -1464,7 +1464,7 @@ describe("round 2 of the reporter's notes", () => {
     expect(h.reloadDocument).not.toHaveBeenCalled();
     h.ownApiFetch.mockResolvedValue(expired());
     await advance(25 * MINUTE);
-    expect(h.reloadDocument).toHaveBeenCalledTimes(1);
+    expect(h.reloadDocument).toHaveBeenCalledOnce();
   });
 
   it("a sign-out that fails after the deadline does not bring the warning back over the ended session", async () => {
@@ -1480,7 +1480,7 @@ describe("round 2 of the reporter's notes", () => {
     await advance(55 * MINUTE);
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
     await advance(6 * MINUTE);
-    expect(h.reloadDocument).toHaveBeenCalledTimes(1);
+    expect(h.reloadDocument).toHaveBeenCalledOnce();
     await act(async () => refuse({ ok: false }));
     await advance(0);
     await expect(closed("Are you still there?")).resolves.toBeNull();
@@ -1492,7 +1492,7 @@ describe("round 2 of the reporter's notes", () => {
   it("says the session has ended over the hidden page, and stays so, when the page does not leave at the deadline", async () => {
     render(<StaffIdleLimit appName="Mission Control" deadlines={deadlines} />);
     await advance(61 * MINUTE);
-    expect(h.reloadDocument).toHaveBeenCalledTimes(1);
+    expect(h.reloadDocument).toHaveBeenCalledOnce();
     fireEvent.click(
       within(endedDialog()).getByRole("button", { name: "Sign in again" }),
     );
@@ -1609,7 +1609,7 @@ describe("a session the server has ended", () => {
         expect(concealed()).toBe(false);
         fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
         await advance(0);
-        expect(h.signOutOnServer).toHaveBeenCalledTimes(1);
+        expect(h.signOutOnServer).toHaveBeenCalledOnce();
         expect(seen).toEqual([
           ["cleanup", true],
           ["reload request", true],
@@ -1784,7 +1784,7 @@ describe("a session the server has ended", () => {
     fireEvent.click(
       within(notice).getByRole("button", { name: "Sign in again" }),
     );
-    expect(h.reloadDocument).toHaveBeenCalledTimes(1);
+    expect(h.reloadDocument).toHaveBeenCalledOnce();
     expect(h.ownApiFetch).not.toHaveBeenCalled();
   });
 

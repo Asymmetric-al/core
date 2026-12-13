@@ -104,7 +104,7 @@ describe("AL-2671 N6 PR 1, invariant 3: the auth state follows the route and the
     await vi.waitFor(() => expect(states.at(-1)?.user).toEqual(PERSON_A));
 
     window.dispatchEvent(new Event("focus"));
-    expect(h.ownApiFetch).toHaveBeenCalledTimes(1);
+    expect(h.ownApiFetch).toHaveBeenCalledOnce();
 
     await signal(PERSON_B.id);
     answer(PERSON_B, PROFILE_B);

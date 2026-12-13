@@ -61,7 +61,7 @@ describe.each([
     fireEvent.click(screen.getByRole("button", { name: "Switch account" }));
 
     await waitFor(() =>
-      expect(session.signOutClientSession).toHaveBeenCalledTimes(1),
+      expect(session.signOutClientSession).toHaveBeenCalledOnce(),
     );
   });
 

@@ -241,7 +241,7 @@ describe("preview role-resolution diagnostics", () => {
       // Council round 2, AR6: the code is read once, for the line a failed
       // read writes in every environment; the preview diagnostic, silent
       // here, does not read it.
-      expect(readCode).toHaveBeenCalledTimes(1);
+      expect(readCode).toHaveBeenCalledOnce();
       expect(console.error).toHaveBeenCalledExactlyOnceWith({
         event: "auth_membership_read_failed",
         reason: "membership_query_failed",
@@ -385,7 +385,7 @@ describe("preview role-resolution diagnostics", () => {
             : fakeSupabase({ throwError: new Error("rpc threw") });
 
       await expect(resolve(supabase)).resolves.toBeNull();
-      expect(console.warn).toHaveBeenCalledTimes(1);
+      expect(console.warn).toHaveBeenCalledOnce();
     },
   );
 });

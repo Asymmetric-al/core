@@ -250,7 +250,7 @@ describe("DataGridPanel", () => {
     const onOpen = vi.fn();
     render(<Grid onOpen={onOpen} />);
     fireEvent.click(screen.getByRole("button", { name: "Maya Chen" }));
-    expect(onOpen).toHaveBeenCalledTimes(1);
+    expect(onOpen).toHaveBeenCalledOnce();
     expect(onOpen).toHaveBeenLastCalledWith(PEOPLE[1]);
     fireEvent.click(screen.getByText("Tulsa"));
     expect(onOpen).toHaveBeenCalledTimes(2);
@@ -480,7 +480,7 @@ describe("DataGridPanel", () => {
     expect(alert.textContent).toContain("Service unavailable");
     expect(screen.queryByRole("table")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-    expect(onRetry).toHaveBeenCalledTimes(1);
+    expect(onRetry).toHaveBeenCalledOnce();
   });
 
   it("does not open the record when a control inside the row is used", () => {
@@ -488,11 +488,11 @@ describe("DataGridPanel", () => {
     const onRowAction = vi.fn();
     render(<Grid onOpen={onOpen} onRowAction={onRowAction} />);
     fireEvent.click(screen.getByRole("button", { name: "More for Maya Chen" }));
-    expect(onRowAction).toHaveBeenCalledTimes(1);
+    expect(onRowAction).toHaveBeenCalledOnce();
     expect(onOpen).not.toHaveBeenCalled();
     // A plain cell click still opens the record.
     fireEvent.click(screen.getByText("Denver"));
-    expect(onOpen).toHaveBeenCalledTimes(1);
+    expect(onOpen).toHaveBeenCalledOnce();
   });
 
   it("labels the error action after what it does", () => {
@@ -507,7 +507,7 @@ describe("DataGridPanel", () => {
       />,
     );
     fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
-    expect(onRetry).toHaveBeenCalledTimes(1);
+    expect(onRetry).toHaveBeenCalledOnce();
     expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
   });
 
@@ -784,7 +784,7 @@ describe("DataGridPanel", () => {
       document.querySelector('[data-slot="data-grid-panel-pagination"]'),
     ).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-    expect(onRetry).toHaveBeenCalledTimes(1);
+    expect(onRetry).toHaveBeenCalledOnce();
 
     rerender(<Grid view="list" cardLayout="balanced" pagination />);
     expect(screen.getByRole("list", { name: "People" })).toBeTruthy();
@@ -805,7 +805,7 @@ describe("DataGridPanel", () => {
     );
 
     fireEvent.click(screen.getByRole("button", { name: "Load more" }));
-    expect(onFetchMore).toHaveBeenCalledTimes(1);
+    expect(onFetchMore).toHaveBeenCalledOnce();
     rerender(
       <Grid
         view="list"

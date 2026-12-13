@@ -664,10 +664,10 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     fireEvent.click(sendButton);
 
     await waitFor(() => {
-      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(fetchMock).toHaveBeenCalledOnce();
     });
     fireEvent.click(sendButton);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledOnce();
 
     await act(async () => {
       resolveFetch(okBatchResponse({ processed: 1, succeeded: 1 }));
@@ -718,7 +718,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     });
     // The page wires this to invalidateContributionOperationQueries
     // (ADR-CD-032) so the table and needs-attention panel reload.
-    expect(onBulkReceiptSuccessMock).toHaveBeenCalledTimes(1);
+    expect(onBulkReceiptSuccessMock).toHaveBeenCalledOnce();
   });
 
   it("does not signal bulk receipt success when the batch request fails", async () => {
@@ -786,7 +786,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     expect(toastSuccessMock).toHaveBeenCalledWith(
       "Sent 29 receipts; 1 failed.",
     );
-    expect(onBulkReceiptSuccessMock).toHaveBeenCalledTimes(1);
+    expect(onBulkReceiptSuccessMock).toHaveBeenCalledOnce();
   });
 
   it("sends every process step through the own-API wrapper, so each carries the document's scope (WP2b, AL-2675)", async () => {
@@ -1100,7 +1100,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     const view = renderMainBody(rows);
     fireEvent.click(view.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
     fireEvent.click(await view.findByRole("button", { name: "Send receipts" }));
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
     view.unmount();
 
     const again = renderMainBody(rows);
@@ -1118,7 +1118,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     expect(
       sentTokens(fetchMock).map(({ confirmationToken }) => confirmationToken),
     ).toEqual(["11111111-1111-4111-8111-111111111111"]);
-    expect(toastSuccessMock).toHaveBeenCalledTimes(1);
+    expect(toastSuccessMock).toHaveBeenCalledOnce();
   });
 
   it("retires a dialog opened on a fresh page for a pending batch when that batch finishes before Send is pressed, so it never makes a second batch (red: the dialog stayed open with a new token to send)", async () => {
@@ -1145,7 +1145,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     const view = renderMainBody(rows);
     fireEvent.click(view.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
     fireEvent.click(await view.findByRole("button", { name: "Send receipts" }));
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
     view.unmount();
 
     const again = renderMainBody(rows);
@@ -1159,7 +1159,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     });
 
     await waitFor(() => expect(again.queryByRole("alertdialog")).toBeNull());
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledOnce();
     expect(
       sentTokens(fetchMock).map(({ confirmationToken }) => confirmationToken),
     ).toEqual(["11111111-1111-4111-8111-111111111111"]);
@@ -1189,7 +1189,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     const view = renderMainBody(rows);
     fireEvent.click(view.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
     fireEvent.click(await view.findByRole("button", { name: "Send receipts" }));
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
     view.unmount();
 
     const again = renderMainBody(rows);
@@ -1207,7 +1207,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     });
 
     await waitFor(() => expect(again.queryByRole("alertdialog")).toBeNull());
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledOnce();
     expect(
       sentTokens(fetchMock).map(({ confirmationToken }) => confirmationToken),
     ).toEqual(["11111111-1111-4111-8111-111111111111"]);

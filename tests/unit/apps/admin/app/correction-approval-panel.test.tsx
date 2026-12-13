@@ -678,7 +678,7 @@ describe("CorrectionApprovalPanel", () => {
 
     // A second click while pending posts nothing more.
     fireEvent.click(approve);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledOnce();
   });
 
   it("keeps each pending request's change with its own request", () => {
@@ -774,7 +774,7 @@ describe("CorrectionApprovalPanel", () => {
     expect(approve).toHaveProperty("disabled", false);
     fireEvent.click(approve);
 
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
     const [url, init] = fetchMock.mock.calls[0]!;
     expect(String(url)).toBe(DECISION_URL);
     const body = JSON.parse((init as RequestInit).body as string);
@@ -825,7 +825,7 @@ describe("CorrectionApprovalPanel", () => {
     });
     fireEvent.click(view.getByRole("button", { name: "Reject" }));
 
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
 
     const body = JSON.parse(
       (fetchMock.mock.calls[0]![1] as RequestInit).body as string,

@@ -200,7 +200,7 @@ describe("Member Care read truth", () => {
       TENANT_ID,
     );
 
-    expect(finance.rpc).toHaveBeenCalledTimes(1);
+    expect(finance.rpc).toHaveBeenCalledOnce();
     expect(second).toEqual({
       lastContacts: { [MEMBER_ID]: {} },
       personnelTotal: 0,

@@ -57,7 +57,7 @@ describe("the bounded reload's claim", () => {
     expect(chooser.requestDocumentReload()).toBe(true);
     const reloaded = await newDocument("reload");
     expect(reloaded.requestDocumentReload()).toBe(false);
-    expect(reloadDocument).toHaveBeenCalledTimes(1);
+    expect(reloadDocument).toHaveBeenCalledOnce();
   });
 
   it("where the browser cannot say how the document was loaded, the claim stops it, as before", async () => {
@@ -65,7 +65,7 @@ describe("the bounded reload's claim", () => {
     expect(chooser.requestDocumentReload()).toBe(true);
     const unknown = await newDocument();
     expect(unknown.requestDocumentReload()).toBe(false);
-    expect(reloadDocument).toHaveBeenCalledTimes(1);
+    expect(reloadDocument).toHaveBeenCalledOnce();
   });
 
   it("a refused scope's claim is kept for its window whatever the next document is (JR3)", async () => {
@@ -73,7 +73,7 @@ describe("the bounded reload's claim", () => {
     expect(first.requestDocumentReload("refused")).toBe(true);
     const next = await newDocument("navigate");
     expect(next.requestDocumentReload("refused")).toBe(false);
-    expect(reloadDocument).toHaveBeenCalledTimes(1);
+    expect(reloadDocument).toHaveBeenCalledOnce();
   });
 });
 
@@ -104,7 +104,7 @@ describe("a plain navigation between two scopes reloads once at most (record 962
         }
       }
 
-      expect(reloadDocument).toHaveBeenCalledTimes(1);
+      expect(reloadDocument).toHaveBeenCalledOnce();
     },
   );
 

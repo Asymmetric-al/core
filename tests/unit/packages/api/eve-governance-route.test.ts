@@ -223,7 +223,7 @@ describe("Eve governance admin route", () => {
 
     expect(response.status).toBe(200);
     expect(operatorRpcMock).toHaveBeenCalledWith("platform_operator_session");
-    expect(requireRoleMock).toHaveBeenCalledTimes(1);
+    expect(requireRoleMock).toHaveBeenCalledOnce();
     expect(loadEveGovernanceAdminViewMock).toHaveBeenCalledWith({
       sessionClient: expect.objectContaining({ from: expect.any(Function) }),
       tenantId: "tenant_1",
@@ -435,7 +435,7 @@ describe("Eve governance admin route", () => {
         "read_eve_governance_view_for_operator",
         { p_tenant_id: TENANT_A },
       );
-      expect(setEveKillSwitchMock).toHaveBeenCalledTimes(1);
+      expect(setEveKillSwitchMock).toHaveBeenCalledOnce();
 
       const body = (await response.json()) as {
         auditHistory: { id: string; tenantId?: string }[];

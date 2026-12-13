@@ -302,7 +302,7 @@ describe("transient retries", () => {
     });
 
     await rejection(github.pull(1));
-    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(fetchImpl).toHaveBeenCalledOnce();
   });
 
   it("backs off exponentially with half-range jitter", async () => {
@@ -343,7 +343,7 @@ describe("transient retries", () => {
   it("does not retry a 404 read", async () => {
     const { github, fetchImpl } = client([status(404, "missing"), json({})]);
     await rejection(github.pull(1));
-    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(fetchImpl).toHaveBeenCalledOnce();
   });
 
   it("does not retry a 422 read and reports the status and response detail", async () => {

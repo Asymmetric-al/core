@@ -464,7 +464,7 @@ describe("NativeCollectionGrid", () => {
     expect(fixture.setColumns).not.toHaveBeenCalled();
     fireEvent.keyDown(handle, { key: "Enter" });
 
-    expect(fixture.setColumns).toHaveBeenCalledTimes(1);
+    expect(fixture.setColumns).toHaveBeenCalledOnce();
 
     const saved = fixture.setColumns.mock.calls[0]?.[0] as {
       accessor: string;
@@ -1361,7 +1361,7 @@ describe("NativeCollectionGrid", () => {
     expect(within(alert).getByText("Couldn't load pages")).toBeTruthy();
     expect(alert.textContent).toContain("Reset it to see every document");
     fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
-    expect(fixture.refresh).toHaveBeenCalledTimes(1);
+    expect(fixture.refresh).toHaveBeenCalledOnce();
     expect(fixture.refineListData).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "Reset" })).toBeTruthy();
   });

@@ -86,7 +86,7 @@ describe("asking for a reset link, with the switch off: Core's route and its mai
 
     expect(document.activeElement).toBe(email);
     expect(email.value).toBe("ada@example.com");
-    expect(recoveryRoute).toHaveBeenCalledTimes(1);
+    expect(recoveryRoute).toHaveBeenCalledOnce();
     type("Email", "corrected@example.com");
     fireEvent.click(screen.getByRole("button", { name: "Send reset link" }));
     expect((await screen.findByRole("status")).textContent).toContain(
@@ -172,7 +172,7 @@ describe("asking for a reset link, with the switch off: Core's route and its mai
 
     await screen.findByRole("status");
     expect(document.activeElement).toBe(back);
-    expect(recoveryRoute).toHaveBeenCalledTimes(1);
+    expect(recoveryRoute).toHaveBeenCalledOnce();
   });
 
   it("labels its own field while the sign-in screen stays mounted and hidden", () => {
@@ -312,7 +312,7 @@ describe("choosing a new password", () => {
     try {
       render(<ResetPasswordScreen appId="donor" recovery="unavailable" />);
       fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-      expect(reload).toHaveBeenCalledTimes(1);
+      expect(reload).toHaveBeenCalledOnce();
     } finally {
       Object.defineProperty(window, "location", {
         configurable: true,
@@ -616,7 +616,7 @@ describe("choosing a new password", () => {
       fireEvent.click(
         screen.getByRole("button", { name: "Save new password" }),
       );
-      await waitFor(() => expect(passwordRoute).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(passwordRoute).toHaveBeenCalledOnce());
     } finally {
       vi.useRealTimers();
     }

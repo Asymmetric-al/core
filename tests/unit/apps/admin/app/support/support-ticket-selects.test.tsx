@@ -271,7 +271,7 @@ describe("support ticket intake", () => {
       form.requestSubmit();
       form.requestSubmit();
     });
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledOnce();
     const [url, init] = fetchMock.mock.calls[0] ?? [];
     expect(url).toBe("/api/admin/support/tickets");
     expect(JSON.parse(String(init?.body))).toEqual({

@@ -72,7 +72,7 @@ it("signs out to switch account, since /login sends a signed-in user back", asyn
     fireEvent.click(screen.getByRole("button", { name: "Switch account" }));
   });
 
-  expect(session.signOut).toHaveBeenCalledTimes(1);
+  expect(session.signOut).toHaveBeenCalledOnce();
   expect(screen.queryByRole("link", { name: "Switch account" })).toBeNull();
 });
 

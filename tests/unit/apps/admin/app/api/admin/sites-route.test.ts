@@ -34,7 +34,7 @@ describe("AL-2679 WP6 rest: Mission Control's Sites route", () => {
 
     expect(route.GET).toBe(h.get);
     expect(route.POST).toBe(h.post);
-    expect(h.factory).toHaveBeenCalledTimes(1);
+    expect(h.factory).toHaveBeenCalledOnce();
     expect(h.factory).toHaveBeenCalledWith(presentCreatedSite);
     expect(presentCreatedSite).toEqual(expect.any(Function));
   });

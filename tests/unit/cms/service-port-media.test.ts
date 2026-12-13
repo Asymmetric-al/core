@@ -82,7 +82,7 @@ describe("rule 13 in the service port (WP6 rest, pull request 2; #2773): ids and
     });
 
     expect(again).toMatchObject({ id: ASSET, tenant: A });
-    expect(payload.create).toHaveBeenCalledTimes(1);
+    expect(payload.create).toHaveBeenCalledOnce();
     expect([...rows.keys()]).toEqual([ASSET]);
   });
 

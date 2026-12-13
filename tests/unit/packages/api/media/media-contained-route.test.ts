@@ -387,7 +387,7 @@ describe("AL-2680 WP7 4f part 1: GET /api/media/[assetId] on an organization's n
     state.row = await narrowReadyRow();
     const unknown = await orgGet("?variant=w2400");
     expect(unknown.status).toBe(404);
-    expect(state.anonymousRpc).toHaveBeenCalledTimes(1);
+    expect(state.anonymousRpc).toHaveBeenCalledOnce();
     expect(state.streamDownloads).toEqual([]);
   });
 

@@ -323,7 +323,7 @@ it.each([
     expect(screen.queryByText("Recent")).toBeNull();
     expectAbsent(container, STORED_TITLE);
     expectAbsent(container, "Quarterly update");
-    expect(fixture.serverFunction).toHaveBeenCalledTimes(1);
+    expect(fixture.serverFunction).toHaveBeenCalledOnce();
   },
 );
 

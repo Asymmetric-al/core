@@ -181,7 +181,7 @@ describe("AL-2680 publish API routes & fulfilment", () => {
       contentDigest: "a".repeat(64),
     });
 
-    expect(mocks.adminRpc).toHaveBeenCalledTimes(1);
+    expect(mocks.adminRpc).toHaveBeenCalledOnce();
     expect(mocks.adminRpc).toHaveBeenCalledWith("fulfil_site_publish", {
       p_intent_id: intentA.toLowerCase(),
       p_page_doc_id: pageDocA.toLowerCase(),

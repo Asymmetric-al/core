@@ -186,7 +186,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
     fireEvent.click(
       within(publishDialog).getByRole("button", { name: "Publish now" }),
     );
-    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(onChanged).toHaveBeenCalledOnce());
     expect(fetchMock).toHaveBeenCalledWith(
       "/web-studio/api/web-studio/publish",
       expect.objectContaining({
@@ -204,7 +204,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
     fireEvent.click(
       within(withdrawDialog).getByRole("button", { name: "Withdraw now" }),
     );
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledOnce();
 
     fireEvent.change(within(withdrawDialog).getByLabelText("Reason"), {
       target: { value: "Campaign ended" },
@@ -300,12 +300,12 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
       within(dialog).getByRole("button", { name: "Withdraw now" }),
     );
     await expect(within(dialog).findByText(refusal)).resolves.toBeTruthy();
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledOnce();
     const [, init] = fetchMock.mock.calls[0]!;
     expect(JSON.parse(String(init?.body))).toMatchObject({
       expectedReleaseId: RELEASE_N,
     });
-    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(onChanged).toHaveBeenCalledOnce());
     expect(screen.getByRole("dialog", { name: /Withdraw from site/i })).toBe(
       dialog,
     );
@@ -412,7 +412,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
     fireEvent.click(
       within(dialog).getByRole("button", { name: "Publish now" }),
     );
-    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(onChanged).toHaveBeenCalledOnce());
     expect(fetchMock).toHaveBeenCalledWith(
       "/web-studio/api/web-studio/publish",
       expect.objectContaining({
@@ -466,7 +466,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
     fireEvent.click(
       within(dialog).getByRole("button", { name: "Contain now" }),
     );
-    await waitFor(() => expect(onContained).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(onContained).toHaveBeenCalledOnce());
     expect(mocks.ownApiFetch).toHaveBeenCalledWith(
       "/api/cms/media/contain",
       expect.objectContaining({
@@ -1481,7 +1481,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
     fireEvent.click(
       within(publishDialog).getByRole("button", { name: "Publish now" }),
     );
-    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(onChanged).toHaveBeenCalledOnce());
     expect(editorSubmit).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole("button", { name: "Publish" }));

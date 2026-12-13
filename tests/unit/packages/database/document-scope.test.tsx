@@ -110,7 +110,7 @@ describe("DocumentScopeProvider", () => {
       );
 
       expect(screen.queryByText(/tenant/)).toBeNull();
-      expect(reloadDocument).toHaveBeenCalledTimes(1);
+      expect(reloadDocument).toHaveBeenCalledOnce();
       // The document keeps the scope it was loaded with until it reloads.
       expect(getDocumentScope()).toEqual(A);
     },
@@ -134,7 +134,7 @@ describe("DocumentScopeProvider", () => {
     );
 
     expect(screen.queryByText(/tenant/)).toBeNull();
-    expect(reloadDocument).toHaveBeenCalledTimes(1);
+    expect(reloadDocument).toHaveBeenCalledOnce();
   });
 });
 

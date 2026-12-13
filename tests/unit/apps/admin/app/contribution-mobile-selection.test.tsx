@@ -110,7 +110,7 @@ describe("Contribution mobile card selection", () => {
         exact: true,
       }),
     );
-    await waitFor(() => expect(fetchBatch).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(fetchBatch).toHaveBeenCalledOnce());
     const [path, init] = fetchBatch.mock.calls[0];
     expect(path).toBe("/api/admin/contribution-batches");
     expect(JSON.parse(String(init?.body))).toMatchObject({

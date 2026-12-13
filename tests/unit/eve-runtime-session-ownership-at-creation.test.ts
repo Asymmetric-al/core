@@ -788,7 +788,7 @@ describe("Eve session ownership at creation (AL-2796)", () => {
     );
 
     expect(firstStreamResponse.status).toBe(200);
-    expect(firstStreamFake.getEventStreamMock).toHaveBeenCalledTimes(1);
+    expect(firstStreamFake.getEventStreamMock).toHaveBeenCalledOnce();
 
     await expect(
       invokeTurnStarted("session-1", sentAuth),
@@ -807,7 +807,7 @@ describe("Eve session ownership at creation (AL-2796)", () => {
     );
 
     expect(secondStreamResponse.status).toBe(200);
-    expect(secondStreamFake.getEventStreamMock).toHaveBeenCalledTimes(1);
+    expect(secondStreamFake.getEventStreamMock).toHaveBeenCalledOnce();
 
     expect(storeState.rows.size).toBe(1);
     expect(storeState.rows.get("session-1")).toMatchObject({
@@ -1112,7 +1112,7 @@ describe("Eve session ownership at creation (AL-2796)", () => {
     );
 
     expect(streamResponse.status).toBe(200);
-    expect(streamFake.getEventStreamMock).toHaveBeenCalledTimes(1);
+    expect(streamFake.getEventStreamMock).toHaveBeenCalledOnce();
   });
 
   describe("Test 5: a failed claim on POST /eve/v1/session rejects and returns no id", () => {
@@ -1350,7 +1350,7 @@ describe("Eve session ownership at creation (AL-2796)", () => {
       const createFake = createFakeArgs({ params: {} });
       await wrappedCreate.handler(createReq, createFake.args);
 
-      expect(createHandler).toHaveBeenCalledTimes(1);
+      expect(createHandler).toHaveBeenCalledOnce();
       const [passedCreateReq, passedCreateArgs] = createHandler.mock.calls[0]!;
       expect(passedCreateReq).toBe(createReq);
       expect(passedCreateArgs.send).not.toBe(createFake.args.send);
@@ -1360,7 +1360,7 @@ describe("Eve session ownership at creation (AL-2796)", () => {
       expect(passedCreateArgs.params).toBe(createFake.args.params);
       expect(passedCreateArgs.waitUntil).toBe(createFake.args.waitUntil);
       expect(passedCreateArgs.requestIp).toBe(createFake.args.requestIp);
-      expect(createFake.send).toHaveBeenCalledTimes(1);
+      expect(createFake.send).toHaveBeenCalledOnce();
 
       const continueReq = new Request(
         "https://admin.example.test/eve/v1/session/session-1",
@@ -1373,7 +1373,7 @@ describe("Eve session ownership at creation (AL-2796)", () => {
 
       await wrappedContinue.handler(continueReq, continueFake.args);
 
-      expect(continueHandler).toHaveBeenCalledTimes(1);
+      expect(continueHandler).toHaveBeenCalledOnce();
 
       const [passedContinueReq, passedContinueArgs] =
         continueHandler.mock.calls[0]!;
@@ -1386,7 +1386,7 @@ describe("Eve session ownership at creation (AL-2796)", () => {
       expect(passedContinueArgs.params).toBe(continueFake.args.params);
       expect(passedContinueArgs.waitUntil).toBe(continueFake.args.waitUntil);
       expect(passedContinueArgs.requestIp).toBe(continueFake.args.requestIp);
-      expect(continueFake.send).toHaveBeenCalledTimes(1);
+      expect(continueFake.send).toHaveBeenCalledOnce();
     });
 
     it("pin: exported eve channel has expected kind, five routes, and adapter turn.started handler", () => {
@@ -1480,7 +1480,7 @@ describe("Eve session ownership at creation (AL-2796)", () => {
       );
 
       expect(pStreamRes.status).toBe(200);
-      expect(pStreamFake.getEventStreamMock).toHaveBeenCalledTimes(1);
+      expect(pStreamFake.getEventStreamMock).toHaveBeenCalledOnce();
 
       const qStreamFake = createFakeArgs({
         params: { sessionId: "session-2" },

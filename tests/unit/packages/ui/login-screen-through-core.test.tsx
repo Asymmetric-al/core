@@ -323,7 +323,7 @@ describe("the sign-in screen goes through Core (AL-2671 N4 PR 1)", () => {
     await waitFor(() =>
       expect(router.replace).toHaveBeenCalledWith("/donor-dashboard"),
     );
-    expect(router.refresh).toHaveBeenCalledTimes(1);
+    expect(router.refresh).toHaveBeenCalledOnce();
 
     const passwordSends = routes.sent.filter((request) =>
       JSON.stringify(request.body ?? "").includes("fixture-password"),

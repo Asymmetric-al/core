@@ -97,7 +97,7 @@ describe("SignOutOtherSessions", () => {
     expect(button.hasAttribute("disabled")).toBe(false);
     expect(button.getAttribute("aria-disabled")).toBe("true");
     fireEvent.click(button);
-    expect(api.ownApiFetch).toHaveBeenCalledTimes(1);
+    expect(api.ownApiFetch).toHaveBeenCalledOnce();
 
     await act(async () => {
       finish(new Response(null, { status: 200 }));

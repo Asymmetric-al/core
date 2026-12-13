@@ -72,7 +72,7 @@ describe("useInboxShortcuts", () => {
       ["s", "openSnoozeMenu"],
     ] as const) {
       expect(press("Conversation card", { key })).toBe(false);
-      expect(actions[action]).toHaveBeenCalledTimes(1);
+      expect(actions[action]).toHaveBeenCalledOnce();
     }
   });
 
@@ -81,12 +81,12 @@ describe("useInboxShortcuts", () => {
     const onGlobalSearch = vi.fn();
     render(<Inbox handlers={actions} onGlobalSearch={onGlobalSearch} />);
     press("Conversation card", { key: "k", ctrlKey: true });
-    expect(actions.openCommandPalette).toHaveBeenCalledTimes(1);
+    expect(actions.openCommandPalette).toHaveBeenCalledOnce();
     expect(onGlobalSearch).not.toHaveBeenCalled();
 
     press("Shell control", { key: "k", ctrlKey: true });
-    expect(onGlobalSearch).toHaveBeenCalledTimes(1);
-    expect(actions.openCommandPalette).toHaveBeenCalledTimes(1);
+    expect(onGlobalSearch).toHaveBeenCalledOnce();
+    expect(actions.openCommandPalette).toHaveBeenCalledOnce();
   });
 
   it("never treats typing, focus outside the inbox, or a disabled inbox as a shortcut", () => {
@@ -151,12 +151,12 @@ describe("useInboxShortcuts", () => {
       ["s", "openSnoozeMenu"],
     ] as const) {
       expect(press("Assign", { key })).toBe(false);
-      expect(actions[action]).toHaveBeenCalledTimes(1);
+      expect(actions[action]).toHaveBeenCalledOnce();
     }
 
     expect(press("Reply message", { key: "j" }, "textbox")).toBe(true);
     expect(press("Another control", { key: "j" })).toBe(true);
-    expect(actions.nextConversation).toHaveBeenCalledTimes(1);
+    expect(actions.nextConversation).toHaveBeenCalledOnce();
   });
 
   it("leaves a key alone when the inbox gives it no handler", () => {

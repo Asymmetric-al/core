@@ -174,7 +174,7 @@ describe("AL-2681: caller-token gift hold and large-gift threshold commands", ()
       });
 
       expect(res.status).toBe(200);
-      expect(rpc).toHaveBeenCalledTimes(1);
+      expect(rpc).toHaveBeenCalledOnce();
       expect(rpc).toHaveBeenCalledWith("resolve_gift_hold", {
         p_tenant_id: TENANT,
         p_hold_id: HOLD,
@@ -317,7 +317,7 @@ describe("AL-2681: caller-token gift hold and large-gift threshold commands", ()
       expect(body.error).toBe("Failed to resolve gift hold.");
       expect(typeof body.requestId).toBe("string");
       expect(JSON.stringify(body)).not.toContain(RAW_DATABASE_TEXT);
-      expect(h.captureError).toHaveBeenCalledTimes(1);
+      expect(h.captureError).toHaveBeenCalledOnce();
       expect(JSON.stringify(h.captureError.mock.calls)).not.toContain(
         RAW_DATABASE_TEXT,
       );
@@ -481,7 +481,7 @@ describe("AL-2681: caller-token gift hold and large-gift threshold commands", ()
       const body = await bodyOf(res);
       expect(body.error).toBe("Failed to update the large-gift threshold.");
       expect(JSON.stringify(body)).not.toContain(RAW_DATABASE_TEXT);
-      expect(h.captureError).toHaveBeenCalledTimes(1);
+      expect(h.captureError).toHaveBeenCalledOnce();
     });
   });
 });

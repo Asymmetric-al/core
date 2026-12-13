@@ -254,7 +254,7 @@ describe("DataGridSelectionBar", () => {
     expect(tabStops(bar)).toEqual([send]);
 
     fireEvent.click(send);
-    expect(onSend).toHaveBeenCalledTimes(1);
+    expect(onSend).toHaveBeenCalledOnce();
   });
 
   it("returns focus to the row control it came from when Clear selection removes the bar", () => {

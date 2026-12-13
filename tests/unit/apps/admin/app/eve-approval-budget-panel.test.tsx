@@ -138,7 +138,7 @@ describe("Eve approval budget overrides", () => {
       fireEvent.click(screen.getByRole("button", { name: "Try again" }));
       await screen.findByText("No approval requests.");
       expect(fetchMock).toHaveBeenCalledTimes(2);
-      expect(refetch).toHaveBeenCalledTimes(1);
+      expect(refetch).toHaveBeenCalledOnce();
     } finally {
       refetch.mockRestore();
     }

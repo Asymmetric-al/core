@@ -73,7 +73,7 @@ describe("DataTableViewModeToggle", () => {
     expect(table.getAttribute("aria-pressed")).toBe("false");
 
     fireEvent.click(card);
-    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange).toHaveBeenCalledOnce();
     expect(card.getAttribute("aria-pressed")).toBe("true");
   });
 });

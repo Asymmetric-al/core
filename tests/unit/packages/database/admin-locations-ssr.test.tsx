@@ -122,6 +122,6 @@ it("hydrates the server's loading state without a mismatch, then loads in the br
   expect(recoverableErrors).toEqual([]);
   const item = await screen.findByRole("listitem", {}, { timeout: 2000 });
   expect(item.textContent).toBe("Nairobi team house");
-  await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
   expect(String(fetchMock.mock.calls[0]?.[0])).toBe("/api/admin/locations");
 });

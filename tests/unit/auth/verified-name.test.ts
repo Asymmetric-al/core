@@ -276,7 +276,7 @@ describe("the lookup client", () => {
     await expect(
       lookUpVerifiedName("give-hope-demo.localhost:25060", "missionary"),
     ).resolves.toEqual({ kind: "admitted", tenantId: TA, generation: 7 });
-    expect(mocks.createClient).toHaveBeenCalledTimes(1);
+    expect(mocks.createClient).toHaveBeenCalledOnce();
     expect(mocks.createClient).toHaveBeenCalledWith(
       "https://example.supabase.co",
       "publishable-key",

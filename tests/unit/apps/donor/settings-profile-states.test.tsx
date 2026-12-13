@@ -218,7 +218,7 @@ it("keeps focus on Try again while it retries, then in the tab once the settings
   fixture.refetch.mockReturnValue(pending.promise);
   const { view, retry } = failToLoad();
   fireEvent.click(retry);
-  expect(fixture.refetch).toHaveBeenCalledTimes(1);
+  expect(fixture.refetch).toHaveBeenCalledOnce();
 
   // With nothing cached, TanStack Query clears the error and loads again; the
   // button stays put instead of giving way to the skeleton.
@@ -251,7 +251,7 @@ it("shows Try again as busy while it retries over cached settings, and refetches
   expect(busy.getAttribute("aria-disabled")).toBe("true");
   expect(document.activeElement).toBe(busy);
   fireEvent.click(busy);
-  expect(fixture.refetch).toHaveBeenCalledTimes(1);
+  expect(fixture.refetch).toHaveBeenCalledOnce();
 
   fixture.error = null;
   await act(async () => pending.resolve({ isError: false }));
@@ -276,7 +276,7 @@ it("shows the retry as busy in the other tab too, so switching tabs does not ref
   expect(emailRetry.getAttribute("aria-disabled")).toBe("true");
   act(() => emailRetry.focus());
   fireEvent.click(emailRetry);
-  expect(fixture.refetch).toHaveBeenCalledTimes(1);
+  expect(fixture.refetch).toHaveBeenCalledOnce();
 
   fixture.error = null;
   await act(async () => pending.resolve({ isError: false }));
@@ -294,7 +294,7 @@ it("keeps focus in the email tab while its Try again runs, then in the tab once 
   const retry = within(emailPanel()).getByRole("button", { name: "Try again" });
   act(() => retry.focus());
   fireEvent.click(retry);
-  expect(fixture.refetch).toHaveBeenCalledTimes(1);
+  expect(fixture.refetch).toHaveBeenCalledOnce();
 
   view.rerender(<DonorSettingsPage />);
 

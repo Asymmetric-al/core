@@ -201,7 +201,7 @@ describe("A correction decision reads its route's answer (rule A)", () => {
         expect(buttons(view).approve).toHaveProperty("disabled", true),
       );
       expect(buttons(view).reject).toHaveProperty("disabled", true);
-      expect(read.refetch).toHaveBeenCalledTimes(1);
+      expect(read.refetch).toHaveBeenCalledOnce();
 
       await read.answerLatest(true);
 

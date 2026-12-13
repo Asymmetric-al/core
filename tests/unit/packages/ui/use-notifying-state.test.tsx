@@ -35,7 +35,7 @@ describe("useNotifyingState", () => {
     });
 
     expect(result.current[0]).toEqual({ row1: true });
-    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange).toHaveBeenCalledOnce();
     expect(onChange).toHaveBeenLastCalledWith({ row1: true });
   });
 

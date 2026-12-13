@@ -99,7 +99,7 @@ describe("Eve governance confirmation stability", () => {
     expect(view.getByText("Engage All automation?")).toBeTruthy();
     fireEvent.click(view.getByRole("button", { name: "Confirm engage" }));
 
-    expect(onSetKillSwitch).toHaveBeenCalledTimes(1);
+    expect(onSetKillSwitch).toHaveBeenCalledOnce();
     expect(onSetKillSwitch).toHaveBeenCalledWith("all_automation", true);
   });
 
@@ -140,7 +140,7 @@ describe("Eve governance confirmation stability", () => {
     expect(view.getByText("Engage All automation?")).toBeTruthy();
     fireEvent.click(view.getByRole("button", { name: "Confirm engage" }));
 
-    expect(onConfirmKillSwitch).toHaveBeenCalledTimes(1);
+    expect(onConfirmKillSwitch).toHaveBeenCalledOnce();
     expect(onConfirmKillSwitch).toHaveBeenCalledWith({
       switchKey: "all_automation",
       enabled: true,
@@ -192,7 +192,7 @@ describe("Eve governance confirmation stability", () => {
     expect(view.getByText("Clear All automation?")).toBeTruthy();
     fireEvent.click(view.getByRole("button", { name: "Confirm clear" }));
 
-    expect(onConfirmKillSwitch).toHaveBeenCalledTimes(1);
+    expect(onConfirmKillSwitch).toHaveBeenCalledOnce();
     expect(onConfirmKillSwitch).toHaveBeenCalledWith({
       switchKey: "all_automation",
       enabled: false,

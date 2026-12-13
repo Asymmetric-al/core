@@ -516,7 +516,7 @@ describe.skipIf(!ADMIN_URL)(
               error: { code: "55000", message: "stale_attempt" },
             },
           });
-          expect(log).toHaveBeenCalledTimes(1);
+          expect(log).toHaveBeenCalledOnce();
           expect(log.mock.calls[0]?.[0]).toMatchObject({
             operationId: intake.operationId,
             attempt: 1,
@@ -621,7 +621,7 @@ describe.skipIf(!ADMIN_URL)(
             error: { code: "55000", message: "lease_lost" },
           },
         });
-        expect(log).toHaveBeenCalledTimes(1);
+        expect(log).toHaveBeenCalledOnce();
         expect(log.mock.calls[0]?.[0]).toMatchObject({
           providerObjectId: object,
         });

@@ -65,7 +65,7 @@ describe("Eve build dispatch", () => {
           resolveProductionGovernance,
         }),
       ).toBe(0);
-      expect(resolveProductionGovernance).toHaveBeenCalledTimes(1);
+      expect(resolveProductionGovernance).toHaveBeenCalledOnce();
       expect(spawn).toHaveBeenCalledWith(
         process.execPath,
         [expect.any(String), "build", "--skip-sandbox-prewarm"],
@@ -104,7 +104,7 @@ describe("Eve build dispatch", () => {
           resolveProductionGovernance,
         }),
       ).toBe(1);
-      expect(resolveProductionGovernance).toHaveBeenCalledTimes(1);
+      expect(resolveProductionGovernance).toHaveBeenCalledOnce();
       expect(spawn).toHaveBeenCalledWith(
         process.execPath,
         [expect.any(String), "build"],

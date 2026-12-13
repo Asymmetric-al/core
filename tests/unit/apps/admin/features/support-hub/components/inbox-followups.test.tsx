@@ -143,12 +143,12 @@ it("keeps failed view deletion open, blocks duplicate deletion, and permits retr
   fireEvent.click(screen.getByRole("button", { name: "Delete view" }));
   fireEvent.keyDown(screen.getByRole("alertdialog"), { key: "Escape" });
   expect(close).not.toHaveBeenCalled();
-  expect(mocks.remove).toHaveBeenCalledTimes(1);
+  expect(mocks.remove).toHaveBeenCalledOnce();
   reject(new Error("Failed"));
   await screen.findByRole("alert");
   expect(close).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Delete view" }));
-  await waitFor(() => expect(close).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(close).toHaveBeenCalledOnce());
 });
 
 it("asks before discarding a changed label from settings", async () => {

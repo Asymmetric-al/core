@@ -97,7 +97,7 @@ describe("the donor app's sign-in callback landing", () => {
         await GET(callback("/auth/callback?code=abc&next=/donor-dashboard"))
       ).headers.get("location"),
     ).toBe("/no-access");
-    expect(held.link).toHaveBeenCalledTimes(1);
+    expect(held.link).toHaveBeenCalledOnce();
   });
 
   it("a donor lands on the dashboard (guard)", async () => {

@@ -160,7 +160,7 @@ it("chooses another type and never leaves the choice empty", () => {
   ]);
 
   fireEvent.click(chips[2]!);
-  expect(composer.setPostType).toHaveBeenCalledTimes(1);
+  expect(composer.setPostType).toHaveBeenCalledOnce();
   expect(chips[2]!.getAttribute("aria-pressed")).toBe("true");
 });
 

@@ -391,7 +391,7 @@ describe("logApiError and reportOperationFailure structured log sanitization (AL
         hint: "Email must be unique on table public.profiles",
       });
 
-      expect(consoleSpy).toHaveBeenCalledTimes(1);
+      expect(consoleSpy).toHaveBeenCalledOnce();
       expect(consoleSpy).toHaveBeenCalledWith(
         "[admin.members.role] Request failed",
         {

@@ -240,7 +240,7 @@ async function copyContribution() {
     screen.getByRole("button", { name: /^Contribution actions for / }),
   );
   fireEvent.click(await screen.findByRole("menuitem", { name: "Copy link" }));
-  await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(writeText).toHaveBeenCalledOnce());
 
   return writeText.mock.calls[0]![0] as string;
 }
@@ -248,7 +248,7 @@ async function copyContribution() {
 async function copySavedView() {
   fireEvent.click(screen.getByRole("button", { name: "Actions for My open" }));
   fireEvent.click(await screen.findByRole("menuitem", { name: "Copy link" }));
-  await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(writeText).toHaveBeenCalledOnce());
 
   return writeText.mock.calls[0]![0] as string;
 }

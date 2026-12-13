@@ -554,7 +554,7 @@ describe("WP8a part 2 R1b: runProviderOperation, one request from claim to repor
       });
       expect(calls).toHaveLength(2);
       expect(fake.calls()).toBe(1);
-      expect(log).toHaveBeenCalledTimes(1);
+      expect(log).toHaveBeenCalledOnce();
       expect(log.mock.calls[0]?.[0]).toMatchObject({
         operationId: OPERATION,
         attempt: 3,
@@ -598,7 +598,7 @@ describe("WP8a part 2 R1b: runProviderOperation, one request from claim to repor
       sent: true,
       report: { data: null, error: { message: "socket closed" } },
     });
-    expect(log).toHaveBeenCalledTimes(1);
+    expect(log).toHaveBeenCalledOnce();
     expect(log.mock.calls[0]?.[0]).not.toHaveProperty("providerObjectId");
   });
 
@@ -638,7 +638,7 @@ describe("WP8a part 2 R1b: runProviderOperation, one request from claim to repor
     });
 
     await runProviderOperation({ rpc, adapter, operationId: OPERATION });
-    expect(createPayment).toHaveBeenCalledTimes(1);
+    expect(createPayment).toHaveBeenCalledOnce();
     expect(createPayment).toHaveBeenCalledWith({
       account: ACCOUNT,
       idempotencyKey: KEY,
@@ -666,7 +666,7 @@ describe("WP8a part 2 R1b: runProviderOperation, one request from claim to repor
       const { rpc, calls } = claimedRpc({}, report);
       const { fake, adapter, createPayment } = fakeAdapter(succeed());
       await runProviderOperation({ rpc, adapter, operationId: OPERATION });
-      expect(createPayment).toHaveBeenCalledTimes(1);
+      expect(createPayment).toHaveBeenCalledOnce();
       expect(fake.calls()).toBe(1);
       expect(calls.map((c) => c.fn)).toEqual([
         "claim_provider_operation",
@@ -732,8 +732,8 @@ describe("WP8a part 2 R1b: runProviderOperation, one request from claim to repor
       answer: { result: "succeeded", providerObjectId: "pi_3Logged0001" },
       report: { data: null, error },
     });
-    expect(log).toHaveBeenCalledTimes(1);
-    expect(createPayment).toHaveBeenCalledTimes(1);
+    expect(log).toHaveBeenCalledOnce();
+    expect(createPayment).toHaveBeenCalledOnce();
     expect(calls.map((c) => c.fn)).toEqual([
       "claim_provider_operation",
       "record_provider_operation_result",

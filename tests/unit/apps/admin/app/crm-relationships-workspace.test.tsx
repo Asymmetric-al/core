@@ -952,7 +952,7 @@ describe("CRM relationships workspace", () => {
       ]);
       // Refresh stays on phones as a named icon button beside the search.
       fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
-      expect(state.onRefresh).toHaveBeenCalledTimes(1);
+      expect(state.onRefresh).toHaveBeenCalledOnce();
     });
   });
 

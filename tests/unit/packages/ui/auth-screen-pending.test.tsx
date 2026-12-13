@@ -169,7 +169,7 @@ describe("auth form pending submissions", () => {
       form.requestSubmit();
     });
 
-    expect(signIn).toHaveBeenCalledTimes(1);
+    expect(signIn).toHaveBeenCalledOnce();
     expect(signIn).toHaveBeenCalledWith({
       email: "fixture@example.test",
       password: "fixture-password",
@@ -179,7 +179,7 @@ describe("auth form pending submissions", () => {
     act(() => {
       form.requestSubmit();
     });
-    expect(signIn).toHaveBeenCalledTimes(1);
+    expect(signIn).toHaveBeenCalledOnce();
 
     await act(async () => {
       pending.resolve(
@@ -197,7 +197,7 @@ describe("auth form pending submissions", () => {
       expect(router.replace).toHaveBeenCalledWith("/donor-dashboard"),
     );
     expect(router.replace).toHaveBeenCalledWith("/donor-dashboard");
-    expect(router.refresh).toHaveBeenCalledTimes(1);
+    expect(router.refresh).toHaveBeenCalledOnce();
   });
 
   it("keeps registration loading until Core's route answers", async () => {

@@ -285,7 +285,7 @@ describe("Eve operator notifications", () => {
 
     expect(fetchDiscord).not.toHaveBeenCalled();
     expect(consultPolicy).not.toHaveBeenCalled();
-    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(rpc).toHaveBeenCalledOnce();
     expect(rpc.mock.calls[0]![0]).toBe("complete_eve_notification_attempt");
     expect(rpc.mock.calls[0]![1]).toMatchObject({
       p_notification_id: recordId,
@@ -294,7 +294,7 @@ describe("Eve operator notifications", () => {
       p_provider_response_class: "configuration_error",
       p_provider_message_id: null,
     });
-    expect(insertAudit).toHaveBeenCalledTimes(1);
+    expect(insertAudit).toHaveBeenCalledOnce();
     const [auditRow] = insertAudit.mock.calls[0]!;
     expect(auditRow).toEqual(
       expect.objectContaining({
@@ -591,7 +591,7 @@ describe("Eve operator notifications by email go through the mail gateway", () =
 
     const outcome = await mail.send(sendEmail);
 
-    expect(sendEmail).toHaveBeenCalledTimes(1);
+    expect(sendEmail).toHaveBeenCalledOnce();
     expect(outcome).toMatchObject({ success: true, messageId: "msg_notice" });
     expect(mail.logs).toEqual([
       expect.objectContaining({ status: "sent", error_code: null }),
@@ -936,7 +936,7 @@ describe("Eve operator notifications by email wait out the mail claim's window",
     run.advance(5);
     await run.deliver(run.record(later, "e", 1), unanswered);
 
-    expect(unanswered).toHaveBeenCalledTimes(1);
+    expect(unanswered).toHaveBeenCalledOnce();
     expect(run.attempts.map(([name, args]) => [name, args.p_status])).toEqual([
       ["complete_eve_notification_attempt", "retryable_failed"],
       ["defer_eve_notification_attempt", undefined],

@@ -426,7 +426,7 @@ describe("withOperation", () => {
     );
 
     expect((await asked(createRequest())).status).toBe(200);
-    expect(operatorRpc).toHaveBeenCalledTimes(1);
+    expect(operatorRpc).toHaveBeenCalledOnce();
   });
 
   it("adds requestId to handler-returned JSON error responses", async () => {
@@ -479,7 +479,7 @@ describe("withOperation", () => {
     expect(response.status).toBe(200);
     const body = await response.json();
     expect(body).toEqual({ ok: true });
-    expect(mockedCreateAuditLogger).toHaveBeenCalledTimes(1);
+    expect(mockedCreateAuditLogger).toHaveBeenCalledOnce();
   });
 
   it("rethrows Next.js prerender bailout errors instead of returning 500", async () => {

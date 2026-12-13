@@ -152,7 +152,7 @@ describe("DataTableCardView row action trigger", () => {
     const primary = screen.getByRole("button", { name: "Ada Lovelace" });
     expect(primary.tagName).toBe("BUTTON");
     fireEvent.click(primary);
-    expect(onRowClick).toHaveBeenCalledTimes(1);
+    expect(onRowClick).toHaveBeenCalledOnce();
   });
 
   it("renders mobile rows from the table model with forced selection and row actions", () => {
@@ -167,7 +167,7 @@ describe("DataTableCardView row action trigger", () => {
       />,
     );
 
-    expect(getRowModel).toHaveBeenCalledTimes(1);
+    expect(getRowModel).toHaveBeenCalledOnce();
     expect(
       screen.getByRole("checkbox", { name: "Select Ada Lovelace" }),
     ).toBeTruthy();
@@ -251,12 +251,12 @@ describe("DataTableCardView clickable card", () => {
     );
 
     fireEvent.click(screen.getByText("ada@x.org"));
-    expect(onRowClick).toHaveBeenCalledTimes(1);
+    expect(onRowClick).toHaveBeenCalledOnce();
 
     fireEvent.click(
       screen.getByRole("checkbox", { name: "Select Ada Lovelace" }),
     );
-    expect(onRowClick).toHaveBeenCalledTimes(1);
+    expect(onRowClick).toHaveBeenCalledOnce();
   });
 
   it("shows the primary text as plain text when the card does not open", () => {
@@ -284,7 +284,7 @@ describe("DataTableCardView clickable card", () => {
     );
 
     fireEvent.click(screen.getByRole("button", { name: "ada@x.org" }));
-    expect(onRowClick).toHaveBeenCalledTimes(1);
+    expect(onRowClick).toHaveBeenCalledOnce();
   });
 
   it('falls back to "Select row" without a primary field', () => {
@@ -319,7 +319,7 @@ describe("DataTableCardView clickable card", () => {
 
     expect(screen.getAllByRole("button")).toHaveLength(2);
     fireEvent.click(screen.getByRole("button", { name: "Open row" }));
-    expect(onRowClick).toHaveBeenCalledTimes(1);
+    expect(onRowClick).toHaveBeenCalledOnce();
   });
 
   it("treats whitespace-only card text as missing", () => {
@@ -347,7 +347,7 @@ describe("DataTableCardView clickable card", () => {
     expect(buttons).toHaveLength(1);
     expect(buttons[0]?.getAttribute("aria-label")).toBe("Open row");
     fireEvent.click(buttons[0]!);
-    expect(onRowClick).toHaveBeenCalledTimes(1);
+    expect(onRowClick).toHaveBeenCalledOnce();
   });
 
   it("opens from the secondary text when the primary text is blank", () => {
@@ -375,6 +375,6 @@ describe("DataTableCardView clickable card", () => {
     expect(buttons).toHaveLength(1);
     expect(buttons[0]).toBe(screen.getByRole("button", { name: "ada@x.org" }));
     fireEvent.click(buttons[0]!);
-    expect(onRowClick).toHaveBeenCalledTimes(1);
+    expect(onRowClick).toHaveBeenCalledOnce();
   });
 });

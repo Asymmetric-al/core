@@ -110,8 +110,8 @@ describe("legacy Unlayer adapter", () => {
       />,
     );
 
-    await waitFor(() => expect(onReady).toHaveBeenCalledTimes(1));
-    expect(onLoad).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(onReady).toHaveBeenCalledOnce());
+    expect(onLoad).toHaveBeenCalledOnce();
     expect(state.loadDesign).toHaveBeenCalledWith(state.design);
     expect(state.editorId).toBe("legacy-stored-editor");
   });
@@ -170,7 +170,7 @@ describe("legacy Unlayer adapter", () => {
     rerender(<LegacyUnlayerEmailEditor onDesignUpdate={next} />);
     act(() => state.listener?.({ design: state.design }));
     expect(next).toHaveBeenCalledWith(state.design);
-    expect(first).toHaveBeenCalledTimes(1);
+    expect(first).toHaveBeenCalledOnce();
     unmount();
     expect(state.removeEventListener).toHaveBeenCalledWith("design:updated");
     expect(state.listener).toBeUndefined();
@@ -206,7 +206,7 @@ describe("legacy Unlayer adapter", () => {
       expect(state.loadDesign).not.toHaveBeenCalled();
       state.deferReady = false;
       fireEvent.click(screen.getByRole("button", { name: "Retry editor" }));
-      expect(onReady).toHaveBeenCalledTimes(1);
+      expect(onReady).toHaveBeenCalledOnce();
       expect(state.loadDesign).toHaveBeenCalledWith(state.design);
       expect(screen.queryByRole("alert")).toBeNull();
       act(() => vi.advanceTimersByTime(60_000));
@@ -232,7 +232,7 @@ describe("legacy Unlayer adapter", () => {
       state.deferReady = false;
       fireEvent.click(screen.getByRole("button", { name: "Retry editor" }));
       expect(script.isConnected).toBe(false);
-      expect(state.loadDesign).toHaveBeenCalledTimes(1);
+      expect(state.loadDesign).toHaveBeenCalledOnce();
     } finally {
       script.remove();
     }
