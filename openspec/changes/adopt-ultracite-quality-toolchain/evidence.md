@@ -2850,6 +2850,120 @@ At `d460beec18`:
 - Focused suites exited 0 on Linux: the 15 E108 wiring, hook, consumer and contract files (312
   tests), `tests/unit/docs` plus manifest, compiler-program and allowlist-pin guards including
   `tests/unit/acceptance/issue-2419/static.acceptance.test.ts` (32 files, 606 tests), the 27
-  non-realstack directly formatted Vitest files (838 tests), and the two named oracle workspaces
+  non-realstack directly formatted test files (23 Vitest `*.test.ts(x)` files, 3 `*.oracle.ts` files and 1 Playwright spec in `7f1439f1e9`; 838 Vitest tests run), and the two named oracle workspaces
   (`packages/api`: 5 files, 1,327 tests; `packages/auth`: 1 file, 295 tests). Whole unit,
   acceptance, migration and E2E suites run in required CI on GitHub.
+
+## E111. Lint cutover qualification, parity extraction and residual bridge (C4) [X]
+
+Before changing any public script or ESLint configuration, `node scripts/verify/eslint-parity.mts --check`
+exited 0 on `b54be35a31` (post-#3220 `develop`, confirming `tooling/quality/eslint-parity.json` was current).
+Prior C4 qualification commits (`c287c1fa39..c13aec64ac`) extracted the 60 native Oxlint parity mappings and paths
+into `tooling/quality/parity-rules.json`, moved Core's four custom rules into Oxlint JS plugins, added
+`tooling/quality/eslint-residual.config.mjs`, extended `scripts/lib/oxlint-directives.mjs` to require a named
+rule, invariant and `AL-###` issue after `--`, and added the deadline assertion rejecting any of the 33 scoped
+React/Next parity rules in `pending.json`.
+
+- **Core rules in Oxlint.** All 84 tests in `quality-core-rules.test.ts` passed through the pinned JS plugin
+  loader, covering all three API prefixes, both organization-ID forms, named exceptions, tenant-keyed API reads,
+  one-comment allowances and import boundaries.
+- **Residual ESLint bridge.** Oxlint's JS plugin loader lacks `sourceCode.getInlineConfigNodes`, so
+  `oracle/no-oracle-disable` cannot run natively in Oxlint. `tooling/quality/eslint-residual.config.mjs` retains
+  all six `oracle/*` rules on `**/tests/oracles/**/*.oracle.ts` with `--no-inline-config`, retains
+  `@typescript-eslint/{ban-ts-comment,no-this-alias,triple-slash-reference}` across all authored `.{js,jsx,mjs,cjs}`
+  files (closing the pinned Oxlint JavaScript gap from E96), and retains `react-hooks/{config,gating}` plus
+  `react/no-deprecated` in app scopes (`quality-residual.test.ts`, 27 tests).
+- **Landmines 0.1.1 evaluation (decision 6.13).** An isolated trial over 5,925 files (excluding L2's vendored
+  grid) measured 50 `colocated-tests`, 3,214 `test-file-names`, 15,862 `no-comments`, 86 `no-fixed-sleep`,
+  337 `no-flake-masking`, 10,741 `no-test-doubles`, 57 `no-unsignaled-poll` and 7,685
+  `no-explicit-return-types`; the two zero-finding rules passed seeded positive/negative controls without adding a
+  dependency, and `reasons.landmines` in `oxlint.config.mts` records each of the ten decisions.
+
+## E112. Offline TSRS vs oxlint-tsgolint comparison at LC-1 cutover (BC-1) [X]
+
+Run offline on Ubuntu 24.04 (Node `v24.22.3`, `oxlint@1.96.0`, `tsrs@7.1.0-beta.tsrs7` built on
+`microsoft/TypeScript@3e9236361fa9`, `oxlint-tsgolint@7.0.2008`) inside a private `bwrap --unshare-net`
+disposable export of integrated cutover revision `1df037f24421a10ad36bc10b18213bdeb8f0dbf1` with frozen
+`bun ci --backend=copyfile` dependencies, Next route typegen across all four apps, and
+`CORE_LINT_AUDIT_PENDING=1` (all 728 rules across all 5,924 files). All 15 matrix cells completed with zero
+crashes, zero stderr output, zero `tsconfig-error` diagnostics and verified `/proc/<pid>/exe` backend witnesses.
+
+| Cell                          | Elapsed (s) | Peak RSS (MiB) | Backend RSS (MiB) | Findings | TS frames | Lint frames | Keys SHA (8) | Full SHA (8) |
+| ----------------------------- | ----------: | -------------: | ----------------: | -------: | --------: | ----------: | ------------ | ------------ |
+| `ref-2-forward-check0-fix0`   |       40.27 |        1,668.7 |           1,668.7 |  197,957 |         0 |      26,395 | `c47ceccf`   | `be85f591`   |
+| `stock-2-forward-check0-fix0` |       94.41 |        6,197.7 |           6,197.7 |  197,957 |         0 |      26,395 | `c47ceccf`   | `0606ce63`   |
+| `fast-2-forward-check0-fix0`  |       34.82 |        1,701.0 |           1,436.1 |  197,957 |         0 |      26,395 | `c47ceccf`   | `be85f591`   |
+| `ref-2-reverse-check0-fix0`   |       34.65 |        1,714.3 |           1,671.0 |  197,957 |         0 |      26,395 | `c47ceccf`   | `be85f591`   |
+| `stock-2-reverse-check0-fix0` |       89.19 |        8,540.0 |           8,540.0 |  197,957 |         0 |      26,395 | `c47ceccf`   | `f8f77747`   |
+| `fast-2-reverse-check0-fix0`  |       43.48 |        1,634.0 |           1,434.1 |  197,957 |         0 |      26,395 | `c47ceccf`   | `be85f591`   |
+| `ref-1-forward-check0-fix0`   |      113.47 |        1,564.9 |           1,564.9 |  197,957 |         0 |      26,395 | `c47ceccf`   | `be85f591`   |
+| `stock-1-forward-check0-fix0` |      243.38 |        8,810.6 |           8,810.6 |  197,957 |         0 |      26,395 | `c47ceccf`   | `71384478`   |
+| `fast-1-forward-check0-fix0`  |       71.56 |        1,527.9 |           1,359.2 |  197,957 |         0 |      26,395 | `c47ceccf`   | `be85f591`   |
+| `ref-2-forward-check1-fix0`   |       42.26 |        1,961.9 |           1,699.8 |  201,816 |     3,856 |      26,398 | `a3e13e31`   | `c5367bf7`   |
+| `stock-2-forward-check1-fix0` |      168.40 |        9,945.6 |           9,945.6 |  201,878 |     3,918 |      26,398 | `e2039007`   | `a1522548`   |
+| `fast-2-forward-check1-fix0`  |       80.24 |        1,853.8 |           1,464.6 |  201,816 |     3,856 |      26,398 | `a3e13e31`   | `c5367bf7`   |
+| `ref-2-forward-check0-fix1`   |       58.83 |        1,684.1 |           1,684.1 |   74,640 |         0 |      29,555 | `6d3d33c6`   | `89712e9f`   |
+| `stock-2-forward-check0-fix1` |      150.97 |        8,661.5 |           8,661.5 |   74,640 |         0 |      29,555 | `6d3d33c6`   | `49200683`   |
+| `fast-2-forward-check0-fix1`  |       43.85 |        1,590.8 |           1,444.2 |   74,640 |         0 |      29,555 | `6d3d33c6`   | `89712e9f`   |
+
+**Comparison findings:**
+
+- **Exact finding-set and safe-fix parity:** Across all 12 non-`--type-check` runs, `ref` (`TSRS_FAST=0`),
+  `fast` (`TSRS_FAST=1`) and `stock` (`oxlint-tsgolint@7.0.2008`) matched on every single finding key
+  (197,957 findings, `0` differences in either direction; 26,395 lint frames) and produced byte-identical
+  `safe.patch` diffs across all 4,821 auto-fixed files (74,640 remaining findings, 29,555 lint frames).
+- **Determinism and resource savings:** TSRS `ref` and `fast` were byte-identical (`full=be85f591`) across
+  forward/reverse file ordering and 1/2 threads, while running 2.3x–3.4x faster and using 3.7x–5.8x less peak
+  RSS than `stock` (1.5–1.7 GiB vs 6.2–8.8 GiB). `stock` differed on `full.gz` across 391 keys solely in
+  long-type ellipsis formatting (`...` vs `{ ...; }` between TS 7.1-beta and TS 7.0) and Go map-iteration order
+  across runs (`0606ce63`, `f8f77747`, `71384478`).
+- **Semantic reporting (`--type-check`):** TSRS `ref` and `fast` matched byte for byte (3,856 compiler frames,
+  26,398 lint frames). `stock` reported 62 additional `typescript(TS2353)` excess-property errors on untyped JS
+  option literals (for example `oxlint.config.mts:915`) because `oxlint-tsgolint@7.0.2008` bundles TypeScript 7.0
+  rather than Core's `@typescript/native@7.1.0-beta`. All three engines emitted the same +3 lint frames
+  (26,398 vs 26,395) in uncompiled central test `tests/unit/scripts/archon-storage.test.ts:78-80` when semantic
+  checking ran; Core does not use `--type-check` and keeps independent whole-project `tsc --noEmit` as the
+  compiler gate. TSRS remains qualified as the pinned backend.
+
+## E113. Linter cutover, standalone UI bridge, edit hook lint half and test port (LC-1 / WF-2) [X]
+
+Integrated on `chore/AL-2728-lint-cutover` (rebased on post-#3220 `develop` `b54be35a31` and merged with
+`origin/develop` `843cb09e30` / #3219):
+
+- **Standalone shadcn UI bridge (`b785706618`):** Reduced `tooling/quality/eslint-ui.config.mjs` to
+  `@typescript-eslint/parser`, `designSystemConfig()`, an inline stub for the nine vendored ReUI grid files and
+  `reportUnusedDisableDirectives: "error"`. Verified exact raw parity before and after: 1,098 `shadcn/*`
+  findings across 84 files (870 `no-restyle`, 142 `no-raw-colors`, 64 `no-arbitrary-values`, 17
+  `require-static-classes`, 3 `no-unknown-classes`, 2 `no-inline-styles`, 0 non-shadcn diagnostics, 0 gated
+  findings).
+- **Directives (`59de1b608e`):** Converted all 10 authored non-bridge `eslint-disable` hunks to validated
+  `oxlint-disable` directives (0 invalid under `invalidOxlintDirectives`) and pruned 252 dead
+  `eslint-disable-next-line no-restricted-imports` comments across 131 test files while preserving the two
+  `shadcn/no-inline-styles` directives and nine vendored ReUI files.
+- **Edit hook lint half (`972fcd886c`, WF-2):** Switched `scripts/agent-hooks/after-edit.mjs` (0 comments, down
+  from 48) and `.codex/hooks.json` to the untyped Oxlint launcher (`tooling/quality/lint.mts --format json`);
+  `tests/unit/scripts/agent-hooks.test.ts` passed 78/78 tests including live scratch-checkout verification without
+  any `eslint.config.mjs`.
+- **Public switchover (`7dd74de8a1`):** Updated root `package.json` (`lint`, `lint:fast`, `lint:residual`,
+  `fix`, `verify:lint-pending`, `lint-staged`), all 14 workspace `lint` scripts, `turbo.json` (`lint.cache: false`),
+  `tooling/eslint-config/turbo.json`, `.github/workflows/ci.yml` (`LINT_PENDING_BASE` + `bun run lint` +
+  `bun run verify:lint-pending`), `scripts/verify/ci-preflight.mjs`, `.husky/pre-commit`, and
+  `scripts/verify-eslint-config.mjs` (evaluating `oxlint.config.mts` directly). Retired root and all 14 workspace
+  `eslint.config.mjs` files, `tooling/eslint-config/{base,nextjs,library,restricted-imports,workspace}.mjs`,
+  `scripts/verify/eslint-parity.mts`, `tooling/quality/eslint-parity.json`, `eslint-plugin-import-x`, and
+  `eslint-plugin-unused-imports`. Deleting `eslint-parity.mts` retired two clean `scripts` pending entries
+  (`typescript/no-unsafe-argument`, `typescript/no-unsafe-assignment`; 771 -> 769 verified scopes).
+- **Ported tests & verification (`1df037f244`):** Ported all ESLint-bound suites (38 files, plus new
+  `tests/unit/scripts/quality-fix.test.ts` and unsupported-file staging test in `pre-commit.test.ts`) and
+  `packages/api/tests/verify-cms-public-boundary.mjs`. Verified on Ubuntu:
+  - `CORE_LINT_PARALLEL=1 bun run lint`: 0 warnings, 0 errors (typed Oxlint 5,924 files / 728 rules in 20.2s +
+    `lint:residual` + 6/6 `lint:query` + `lint:ui`).
+  - `bun run verify:eslint`: passed.
+  - `CORE_LINT_PARALLEL=1 bun run verify:lint-pending -- --base origin/develop`: 769 pending scopes verified.
+  - `bun run format:check`: 9,412 files clean in 1.4s.
+  - `bun run verify:comments -- --base origin/develop`: 2,309 files, 18,467 comments, none new.
+  - Uncached `bunx turbo run typecheck --force`: 15/15 tasks passed in 20.0s.
+  - Focused suites passed 100%: 10 Sub-batch 5A suites (537 tests), 12 `design-system-*.test.ts` suites (170
+    tests), 10 Sub-batch 5C Oxlint/residual suites (627 tests), `packages/api/tests/verify-cms-public-boundary.mjs`,
+    and all 18 `quality-*` / `typescript-*` / `agent-hooks` / `motion-contract` / `ci-build-policy` suites (945
+    tests).

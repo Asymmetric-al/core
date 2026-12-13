@@ -39,12 +39,13 @@ program ownership. #3215 then fixed a sign-in race on develop at `b2c20613d6`.
 #3216 merged as `b0d4d03946` and removed sixteen temporary React exceptions. E107 records
 the measurements for that change. #3218 then merged at `cdd69030b1`, the base for formatter integration.
 
-Steps 1 to 3 below are integrated. On the formatter branch (`chore/AL-2728-oxfmt`, base `cdd69030b1`),
-the public commands, preflight, read-only staged checks and edit-time formatting use Oxfmt (E108–E110).
-The direct Prettier dependency is gone, `7f1439f1e9` applies the mechanical pass (reproduced byte for byte
-by independent replay) and `d460beec18` records it in `.git-blame-ignore-revs`. The lint command and
-edit-time lint feedback still use ESLint until LC-1. Decision 6.12 is implemented in
-`ban-source-comments` D5 and design L7.
+Steps 1 to 5 are integrated. PR #3220 merged FC-1, FC-2, and the WF-2 formatter half into `develop` at
+`b54be35a31` (preserving `.git-blame-ignore-revs` target `7f1439f1e9` as an ancestor of `develop`; E108–E110),
+followed by PR #3219 at `843cb09e30`. On `chore/AL-2728-lint-cutover` (Step 6: LC-1, WF-2 lint half, and
+BC-1), public lint commands, workspace scripts, pre-commit, CI, preflight, agent edit hooks, and all
+ESLint-bound tests are cut over to Oxlint + TSRS and the three narrow ESLint bridges, general ESLint
+configurations are retired, `docs/ai/rules/code-quality.md` is added, and offline BC-1 qualified TSRS on
+`1df037f244` (E111–E113). Decision 6.12 is implemented in `ban-source-comments` D5 and design L7.
 
 ### 0.1 Pull requests before integration
 

@@ -79,6 +79,7 @@ Read the rulebooks for the work in scope; a small edit does not require loading 
 | Work                                 | Read before editing                                     |
 | ------------------------------------ | ------------------------------------------------------- |
 | General workflow, branches, PRs, CI  | `docs/ai/rules/general.md`                              |
+| Code quality, lint, format, comments | `docs/ai/rules/code-quality.md`                         |
 | Frontend, UI, UX, accessibility      | `docs/ai/rules/frontend.md` and `packages/ui/AGENTS.md` |
 | Backend, auth, Supabase, data        | `docs/ai/rules/backend.md`                              |
 | API routes or business data access   | `docs/guides/architecture/data-access-boundary.md`      |

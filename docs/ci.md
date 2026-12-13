@@ -227,21 +227,22 @@ production-targeting push always select full mode:
 7. `openspec:validate`
 8. `verify:openspec-deltas` (includes `verify:phase24-authority`)
 9. `verify:oracles` (every oracle law cites accepted text that still holds its quoted clause; companions and gap ledgers are well formed)
-10. `lint`
-11. `verify:comments` (the comment ratchet: no source file gains a comment, and `tooling/eslint-config/comment-baseline.json` matches the tree)
-12. `verify:service-role-clients` (the service-role client gate, with its ceiling compared to `origin/develop` when that ref is present)
-13. `verify:data-boundary`
-14. `verify:cms-public-sole-entry`
-15. `verify:cms-override-inventory`
-16. `verify:workspace-contract`
-17. `verify:bun-lock-drift`
-18. `verify:eslint`
-19. `verify:shadcn-config`
-20. `typecheck`
-21. Conditional `build` / `build:<app>` (full in `--full` or production mode; CI-compatible env defaults)
-22. `test:unit` (excludes `tests/unit/acceptance/` in the full profile)
-23. `test:acceptance` (`node scripts/verify/acceptance-tests.mjs`), as its own stage
-24. `test:oracles` (the oracle laws with the fixed seed), as its own stage
+10. `lint` (typed Oxlint + `lint:residual` + `lint:query` + `lint:ui`)
+11. `verify:lint-pending` (no-growth and clean-entry check against `tooling/quality/pending.json`)
+12. `verify:comments` (the comment ratchet: no source file gains a comment, and `tooling/eslint-config/comment-baseline.json` matches the tree)
+13. `verify:service-role-clients` (the service-role client gate, with its ceiling compared to `origin/develop` when that ref is present)
+14. `verify:data-boundary`
+15. `verify:cms-public-sole-entry`
+16. `verify:cms-override-inventory`
+17. `verify:workspace-contract`
+18. `verify:bun-lock-drift`
+19. `verify:eslint`
+20. `verify:shadcn-config`
+21. `typecheck`
+22. Conditional `build` / `build:<app>` (full in `--full` or production mode; CI-compatible env defaults)
+23. `test:unit` (excludes `tests/unit/acceptance/` in the full profile)
+24. `test:acceptance` (`node scripts/verify/acceptance-tests.mjs`), as its own stage
+25. `test:oracles` (the oracle laws with the fixed seed), as its own stage
 
 The shadcn upstream review (`bun run verify:shadcn-diff`) is not a preflight
 stage or a GitHub check. It compares every installed component with the public
@@ -268,10 +269,9 @@ without the network:
 3. `verify:phase25-spec`, `verify:phase27-spec`, `verify:phase28-spec`
    (scoped)
 4. `openspec:validate`, `verify:openspec-deltas`, `verify:oracles` (scoped)
-5. Lint of the affected workspaces (`turbo run lint --affected` with
-   `TURBO_SCM_BASE=origin/develop`, as pull-request CI runs it)
-6. `verify:comments`, `verify:service-role-clients`, `verify:data-boundary`,
-   `verify:cms-public-sole-entry`, `verify:workspace-contract` (scoped);
+5. Repository lint (`bun run lint`, uncached from the root, as pull-request CI runs it)
+6. `verify:lint-pending`, `verify:comments`, `verify:service-role-clients`, `verify:data-boundary`,
+   `verify:cms-public-sole-entry`, `verify:cms-override-inventory`, `verify:workspace-contract` (scoped);
    `verify:bun-lock-drift`, `verify:shadcn-config`
 7. Typecheck of the affected workspaces (`turbo run typecheck --affected`)
 
