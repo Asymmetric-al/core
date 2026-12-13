@@ -7,6 +7,7 @@ import {
   mkdtemp,
   readFile,
   rm,
+  symlink,
   writeFile,
 } from "node:fs/promises";
 import path from "node:path";
@@ -2626,6 +2627,37 @@ describe("verify-eslint-config", () => {
     expect(() =>
       runNodeScript(tempRoot, "scripts/verify-eslint-config.mjs"),
     ).not.toThrow();
+  });
+
+  it("rejects symlinked retired lint or format configs without following directory symlinks", async () => {
+    const tempRoot = await createEslintVerifyRepo();
+    const targetFile = path.join(tempRoot, "real-config.mjs");
+    await writeFile(targetFile, "export default [];\n");
+    await symlink(targetFile, path.join(tempRoot, "eslint.config.mjs"));
+
+    const nestedDir = path.join(tempRoot, "packages/lib");
+    await mkdir(nestedDir, { recursive: true });
+    await symlink(targetFile, path.join(nestedDir, ".prettierrc"));
+
+    const outsideDir = await createTempRepo("eslint-verify-outside-");
+    await writeFile(path.join(outsideDir, "biome.json"), "{}\n");
+    await symlink(outsideDir, path.join(tempRoot, "linked-dir"), "junction");
+
+    let failure = "";
+
+    try {
+      runNodeScript(tempRoot, "scripts/verify-eslint-config.mjs");
+    } catch (error) {
+      failure = error instanceof Error ? error.message : String(error);
+    }
+
+    expect(failure).toContain(
+      "Retired lint or format config must not exist: eslint.config.mjs",
+    );
+    expect(failure).toContain(
+      "Retired lint or format config must not exist: packages/lib/.prettierrc",
+    );
+    expect(failure).not.toContain("linked-dir/biome.json");
   });
 
   it.each([

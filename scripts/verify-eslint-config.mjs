@@ -79,7 +79,7 @@ async function pathExists(targetPath) {
   }
 }
 
-async function walkFiles(dirPath, fileList = []) {
+async function walkFiles(dirPath, fileList = [], includeSymlinks = false) {
   let entries;
 
   try {
@@ -110,8 +110,8 @@ async function walkFiles(dirPath, fileList = []) {
         continue;
       }
 
-      await walkFiles(fullPath, fileList);
-    } else if (entry.isFile()) {
+      await walkFiles(fullPath, fileList, includeSymlinks);
+    } else if (entry.isFile() || (includeSymlinks && entry.isSymbolicLink())) {
       fileList.push(fullPath);
     }
   }
@@ -182,7 +182,7 @@ async function verifyWorkspaceLintConfigs() {
 }
 
 async function verifyRetiredConfigFiles() {
-  for (const filePath of await walkFiles(ROOT)) {
+  for (const filePath of await walkFiles(ROOT, [], true)) {
     const name = path.basename(filePath);
 
     if (/^\.eslintrc(?:\..+)?$/i.test(name)) {
