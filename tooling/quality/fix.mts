@@ -1,9 +1,19 @@
 import { constants } from "node:buffer";
+import type {
+  SpawnSyncOptionsWithBufferEncoding,
+  SpawnSyncReturns,
+} from "node:child_process";
 import { spawnSync } from "node:child_process";
-import { realpathSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import path from "node:path";
 
 const root = realpathSync(path.resolve(import.meta.dirname, "../.."));
+
+type Spawn = (
+  command: string,
+  args: readonly string[],
+  options: SpawnSyncOptionsWithBufferEncoding,
+) => SpawnSyncReturns<Buffer>;
 
 function canonical(target: string): string {
   const resolved = path.resolve(process.cwd(), target);
@@ -21,6 +31,14 @@ function isSamePath(left: string, right: string): boolean {
     : left === right;
 }
 
+function stopped(result: SpawnSyncReturns<Buffer>): boolean {
+  if (result.error) {
+    process.stderr.write(`${result.error.message}\n`);
+  }
+
+  return result.error !== undefined || result.signal !== null;
+}
+
 function flushOutput(stdout: Buffer | null, stderr: Buffer | null): void {
   if (stdout !== null && stdout.length > 0) {
     process.stdout.write(stdout);
@@ -31,7 +49,10 @@ function flushOutput(stdout: Buffer | null, stderr: Buffer | null): void {
   }
 }
 
-export function runFix(args: string[]): number {
+export function runFix(
+  args: string[],
+  { spawn = spawnSync }: { spawn?: Spawn } = {},
+): number {
   const paths = args.filter((arg) => arg !== "--");
 
   if (paths.length === 0) {
@@ -62,14 +83,14 @@ export function runFix(args: string[]): number {
     ...paths,
   ];
 
-  const firstPass = spawnSync(process.execPath, lintArgs, {
+  const firstPass = spawn(process.execPath, lintArgs, {
     cwd: process.cwd(),
     stdio: "pipe",
     shell: false,
     maxBuffer: constants.MAX_STRING_LENGTH,
   });
 
-  if (firstPass.error || firstPass.signal || firstPass.status === 2) {
+  if (stopped(firstPass) || firstPass.status === 2) {
     flushOutput(firstPass.stdout, firstPass.stderr);
 
     return 2;
@@ -78,13 +99,13 @@ export function runFix(args: string[]): number {
   let lintStatus = firstPass.status ?? 2;
 
   if (lintStatus === 1) {
-    const secondPass = spawnSync(process.execPath, lintArgs, {
+    const secondPass = spawn(process.execPath, lintArgs, {
       cwd: process.cwd(),
       stdio: "inherit",
       shell: false,
     });
 
-    if (secondPass.error || secondPass.signal || secondPass.status === 2) {
+    if (stopped(secondPass) || secondPass.status === 2) {
       return 2;
     }
 
@@ -93,12 +114,17 @@ export function runFix(args: string[]): number {
     flushOutput(firstPass.stdout, firstPass.stderr);
   }
 
-  const format = spawnSync(
+  const format = spawn(
     process.execPath,
     [
       path.join(root, "node_modules/oxfmt/bin/oxfmt"),
       "--no-error-on-unmatched-pattern",
       "--disable-nested-config",
+      ...[".gitignore", ".prettierignore"].flatMap((file) => {
+        const candidate = path.join(root, file);
+
+        return existsSync(candidate) ? ["--ignore-path", candidate] : [];
+      }),
       "--write",
       "--",
       ...paths,
@@ -110,7 +136,7 @@ export function runFix(args: string[]): number {
     },
   );
 
-  if (format.error || format.signal || format.status !== 0) {
+  if (stopped(format) || format.status !== 0) {
     return 2;
   }
 

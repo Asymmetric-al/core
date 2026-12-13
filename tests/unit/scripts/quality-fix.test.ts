@@ -1,3 +1,4 @@
+import type { SpawnSyncReturns } from "node:child_process";
 import { execFileSync, spawnSync } from "node:child_process";
 import {
   copyFileSync,
@@ -10,7 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   policyFiles,
@@ -18,6 +19,7 @@ import {
   root,
   timeout,
 } from "../../fixtures/quality/launcher.ts";
+import { runFix as fix } from "../../../tooling/quality/fix.mts";
 
 const directories: string[] = [];
 
@@ -38,6 +40,7 @@ function createFixFixture() {
     "oxfmt.config.mts",
     "scripts/lib/format-options.mts",
     ".prettierignore",
+    ".gitignore",
     "package.json",
   ]) {
     mkdirSync(dirname(join(directory, file)), { recursive: true });
@@ -49,10 +52,10 @@ function createFixFixture() {
   return directory;
 }
 
-function runFix(cwd: string, args: string[]) {
+function runFix(cwd: string, args: string[], directory = cwd) {
   const result = spawnSync(
     process.execPath,
-    [join(cwd, "tooling/quality/fix.mts"), ...args],
+    [join(directory, "tooling/quality/fix.mts"), ...args],
     {
       cwd,
       encoding: "utf-8",
@@ -151,6 +154,76 @@ describe("tooling/quality/fix.mts", () => {
     const combined = result.stdout + result.stderr;
     expect(combined.match(/no-unused-vars/g)).toHaveLength(1);
   });
+
+  it(
+    "keeps the root ignore files when run from a subdirectory",
+    { timeout },
+    () => {
+      const directory = createFixFixture();
+      const workspace = join(directory, "apps/admin");
+      const target = join(workspace, "payload-types.ts");
+      const sibling = join(workspace, "sibling-probe.ts");
+      const generated = "export   type   PayloadProbe = { id:string }\n";
+      mkdirSync(workspace, { recursive: true });
+      writeFileSync(target, generated);
+      writeFileSync(sibling, "export   const   sibling = 1;\n");
+
+      const result = runFix(
+        workspace,
+        ["payload-types.ts", "sibling-probe.ts"],
+        directory,
+      );
+
+      expect(result.status).toBe(0);
+      expect(readFileSync(target, "utf-8")).toBe(generated);
+      expect(readFileSync(sibling, "utf-8")).toBe(
+        "export const sibling = 1;\n",
+      );
+    },
+  );
+
+  it.each([
+    ["the first lint pass", []],
+    ["the second lint pass", [1]],
+    ["the formatter", [0]],
+  ])(
+    "writes the error to stderr and exits 2 when %s cannot start",
+    (_step, statuses) => {
+      const spawned = (status: number): SpawnSyncReturns<Buffer> => ({
+        pid: 0,
+        output: [],
+        stdout: Buffer.alloc(0),
+        stderr: Buffer.alloc(0),
+        status,
+        signal: null,
+      });
+
+      const results = statuses.map(spawned);
+      const written: string[] = [];
+
+      const stderr = vi
+        .spyOn(process.stderr, "write")
+        .mockImplementation((chunk) => {
+          written.push(String(chunk));
+
+          return true;
+        });
+
+      const status = fix(["packages/lib/src/probe.ts"], {
+        spawn: () =>
+          results.shift() ?? {
+            ...spawned(0),
+            status: null,
+            error: new Error("spawnSync probe EACCES"),
+          },
+      });
+
+      stderr.mockRestore();
+
+      expect(status).toBe(2);
+      expect(written.join("")).toContain("spawnSync probe EACCES");
+    },
+  );
 
   it(
     "prints pass-1 usage errors once and exits 2 for missing paths",

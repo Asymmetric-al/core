@@ -42,18 +42,20 @@ const AFFECTED_FILTERS = [
 /**
  * Full profile (`bun run ci:preflight`). Mirrors blocking GitHub CI checks:
  * runtime -> format -> skills:verify -> verify:phase25-spec -> verify:phase27-spec -> verify:phase28-spec
- * -> openspec:validate -> verify:openspec-deltas -> verify:oracles -> lint -> verify:comments
+ * -> openspec:validate -> verify:openspec-deltas -> verify:oracles -> verify:down-sql-ownership
+ * -> verify:migration-expand-only -> verify:supabase-client-inventory -> lint (typed Oxlint and the
+ * ESLint bridges) -> verify:lint-pending -> verify:comments
  * -> verify:service-role-clients -> verify:data-boundary
  * -> verify:cms-public-sole-entry -> verify:cms-override-inventory
  * -> verify:workspace-contract -> verify:bun-lock-drift
- * -> verify:eslint -> verify:shadcn-config
+ * -> verify:eslint (lint config contract) -> verify:shadcn-config
  * -> typecheck -> build -> test-unit -> acceptance -> oracles
  */
-// Exceptions to the mirror: ci.yml has no step for verify:shadcn-config (it
-// runs only here), and getPreflightStages replaces `build` with the selected
-// compilation (none for routine development changes). The shadcn upstream
-// review is deliberately not a stage: it depends on the public registry, so
-// it runs only by hand.
+// Exception to the mirror: getPreflightStages replaces `build` with the
+// selected compilation (none for routine development changes). The shadcn
+// upstream review is deliberately not a stage: it depends on the public
+// registry, so it runs only by hand. Formatting is Oxfmt (`format:check`);
+// no Prettier or Biome configuration remains (verify:eslint rejects one).
 const stages = [
   {
     id: "runtime",
@@ -98,6 +100,10 @@ const stages = [
   {
     id: "verify-migration-expand-only",
     script: "verify:migration-expand-only",
+  },
+  {
+    id: "verify-supabase-client-inventory",
+    script: "verify:supabase-client-inventory",
   },
   {
     id: "lint",
@@ -174,10 +180,11 @@ const stages = [
 
 // Fast profile (the pre-push default): the full profile's order without the
 // slow stages that required CI already runs on every pull request.
-// skills:verify (183 s) and verify:eslint (54 s) were timed alone on the
-// loaded Windows host and were not cheap.
+// skills:verify (183 s), verify:eslint (54 s) and the Supabase client
+// inventory (65 s) were timed alone on the loaded Windows host.
 const FAST_EXCLUDED = new Set([
   "skills-verify",
+  "verify-supabase-client-inventory",
   "verify-eslint",
   "build",
   "test-unit",
@@ -266,8 +273,14 @@ const STAGE_INPUTS = {
   ],
   "verify-lint-pending": [
     "oxlint.config.mts",
-    "tooling/quality/",
-    "scripts/verify/lint-pending.mts",
+    "tooling/",
+    "scripts/",
+    "apps/",
+    "packages/",
+    "tests/",
+    ".oss-scanner/",
+    /(?:^|\/)tsconfig[^/]*\.json$/,
+    /^[^/]+\.(?:[cm]?[jt]s|[jt]sx)$/,
   ],
   "verify-migration-expand-only": [
     "supabase/migrations/",
@@ -582,7 +595,7 @@ export function completionLines({
     ];
 
   return [
-    `==> PASS fast pre-push profile: ${ran} stages ran and ${skipped} were skipped, in ${seconds}s. Required CI runs what this profile leaves out: the whole unit and acceptance suites, the oracle laws, skills:verify and verify:eslint on every pull request, and the build when the change calls for one; the local checks before a handback are in docs/ai/rules/general.md (CI gate)`,
+    `==> PASS fast pre-push profile: ${ran} stages ran and ${skipped} were skipped, in ${seconds}s. Required CI runs what this profile leaves out: the whole unit and acceptance suites, the oracle laws, skills:verify, verify:eslint and verify:supabase-client-inventory on every pull request, and the build when the change calls for one; the local checks before a handback are in docs/ai/rules/general.md (CI gate)`,
   ];
 }
 

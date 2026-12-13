@@ -83,11 +83,31 @@ describe("stripComments", () => {
 
   it("keeps machine-read comments", () => {
     const text =
-      "// eslint-disable-next-line no-console -- TODO(AL-1): use the logger\nconsole.log(1);\n// prettier-ignore\nexport const m = [1,0];\n";
+      "// oxlint-disable-next-line no-console -- TODO(AL-1): use the logger\nconsole.log(1);\n// prettier-ignore\nexport const m = [1,0];\n";
 
     expect(stripComments(text, "packages/api/src/a.ts")).toEqual({
       removed: 0,
       text,
+    });
+
+    const uiText =
+      "// eslint-disable-next-line shadcn/no-inline-styles -- TODO(AL-1): dynamic layer\nexport const x = 1;\n";
+
+    expect(stripComments(uiText, "apps/admin/src/a.tsx")).toEqual({
+      removed: 0,
+      text: uiText,
+    });
+  });
+
+  it("removes unread ESLint directives outside the UI bridge", () => {
+    expect(
+      stripComments(
+        "// eslint-disable-next-line no-console -- TODO(AL-1): dead directive\nconsole.log(1);\n",
+        "packages/api/src/a.ts",
+      ),
+    ).toEqual({
+      removed: 1,
+      text: "console.log(1);\n",
     });
   });
 

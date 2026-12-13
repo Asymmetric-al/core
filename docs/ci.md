@@ -227,22 +227,25 @@ production-targeting push always select full mode:
 7. `openspec:validate`
 8. `verify:openspec-deltas` (includes `verify:phase24-authority`)
 9. `verify:oracles` (every oracle law cites accepted text that still holds its quoted clause; companions and gap ledgers are well formed)
-10. `lint` (typed Oxlint + `lint:residual` + `lint:query` + `lint:ui`)
-11. `verify:lint-pending` (no-growth and clean-entry check against `tooling/quality/pending.json`)
-12. `verify:comments` (the comment ratchet: no source file gains a comment, and `tooling/eslint-config/comment-baseline.json` matches the tree)
-13. `verify:service-role-clients` (the service-role client gate, with its ceiling compared to `origin/develop` when that ref is present)
-14. `verify:data-boundary`
-15. `verify:cms-public-sole-entry`
-16. `verify:cms-override-inventory`
-17. `verify:workspace-contract`
-18. `verify:bun-lock-drift`
-19. `verify:eslint`
-20. `verify:shadcn-config`
-21. `typecheck`
-22. Conditional `build` / `build:<app>` (full in `--full` or production mode; CI-compatible env defaults)
-23. `test:unit` (excludes `tests/unit/acceptance/` in the full profile)
-24. `test:acceptance` (`node scripts/verify/acceptance-tests.mjs`), as its own stage
-25. `test:oracles` (the oracle laws with the fixed seed), as its own stage
+10. `verify:down-sql-ownership`
+11. `verify:migration-expand-only`
+12. `verify:supabase-client-inventory` (every Supabase client factory, wrapper and call site matches the committed inventory)
+13. `lint` (typed Oxlint + `lint:residual` + `lint:query` + `lint:ui`)
+14. `verify:lint-pending` (no-growth and clean-entry check against `tooling/quality/pending.json`)
+15. `verify:comments` (the comment ratchet: no source file gains a comment, and `tooling/eslint-config/comment-baseline.json` matches the tree)
+16. `verify:service-role-clients` (the service-role client gate, with its ceiling compared to `origin/develop` when that ref is present)
+17. `verify:data-boundary`
+18. `verify:cms-public-sole-entry`
+19. `verify:cms-override-inventory`
+20. `verify:workspace-contract`
+21. `verify:bun-lock-drift`
+22. `verify:eslint`
+23. `verify:shadcn-config`
+24. `typecheck`
+25. Conditional `build` / `build:<app>` (full in `--full` or production mode; CI-compatible env defaults)
+26. `test:unit` (excludes `tests/unit/acceptance/` in the full profile)
+27. `test:acceptance` (`node scripts/verify/acceptance-tests.mjs`), as its own stage
+28. `test:oracles` (the oracle laws with the fixed seed), as its own stage
 
 The shadcn upstream review (`bun run verify:shadcn-diff`) is not a preflight
 stage or a GitHub check. It compares every installed component with the public
@@ -283,14 +286,15 @@ required `integrity` or `lint` job.
 It leaves out the stages that are slow. Required CI covers each of them on
 every pull request:
 
-| Left out of the fast profile | Why                                           | Covered by                                          |
-| ---------------------------- | --------------------------------------------- | --------------------------------------------------- |
-| `skills:verify`              | 183 s alone on a loaded Windows host          | `integrity` job (required through `ci-gate`)        |
-| `verify:eslint`              | 54 s alone on the same host                   | `lint` job (required through `ci-gate`)             |
-| Compilation                  | Minutes per app                               | `build` job when the compilation plan selects apps  |
-| `test:unit`                  | The longest stage                             | `test-unit` job (required through `ci-gate`)        |
-| `test:acceptance`            | Runs after the unit suite in the full profile | `acceptance-tests` job (required through `ci-gate`) |
-| `test:oracles`               | Runs last in the full profile                 | `acceptance-tests` job (required through `ci-gate`) |
+| Left out of the fast profile       | Why                                           | Covered by                                          |
+| ---------------------------------- | --------------------------------------------- | --------------------------------------------------- |
+| `skills:verify`                    | 183 s alone on a loaded Windows host          | `integrity` job (required through `ci-gate`)        |
+| `verify:supabase-client-inventory` | 65 s alone on the same host                   | `integrity` job (required through `ci-gate`)        |
+| `verify:eslint`                    | 54 s alone on the same host                   | `lint` job (required through `ci-gate`)             |
+| Compilation                        | Minutes per app                               | `build` job when the compilation plan selects apps  |
+| `test:unit`                        | The longest stage                             | `test-unit` job (required through `ci-gate`)        |
+| `test:acceptance`                  | Runs after the unit suite in the full profile | `acceptance-tests` job (required through `ci-gate`) |
+| `test:oracles`                     | Runs last in the full profile                 | `acceptance-tests` job (required through `ci-gate`) |
 
 A failed stage in either profile ends with `==> FAIL <stage>`, the exact
 command that re-runs that stage alone (`bun run <script>` for a plain script
@@ -445,7 +449,14 @@ bun run openspec:validate
   `bun run verify:openspec-deltas` (including the read-only Phase 24 authority validator), and
   `bun run verify:oracles` (each oracle law still cites accepted text that
   holds its quoted clause, each oracle has its companion file, and each gap
-  ledger is well formed; it runs no law). On a pull request and in the merge
+  ledger is well formed; it runs no law), `bun run verify:down-sql-ownership`,
+  `bun run verify:migration-expand-only -- --require-base` and
+  `bun run verify:supabase-client-inventory` (every Supabase client factory,
+  wrapper and call site in `apps/`, `packages/`, `scripts/` and `tests/`
+  matches
+  `openspec/changes/adopt-ultracite-quality-toolchain/records/supabase-client-inventory.json`;
+  regenerate it with `node scripts/verify/supabase-client-inventory.mts --write`
+  and review the diff). On a pull request and in the merge
   queue the step sets `ORACLE_REVIEW_BASE`, and the check prints a notice on
   the run for each law whose cited file the change edits, so the reviewer
   reads that law again. A notice is not a failure. Locally,
@@ -481,7 +492,7 @@ bun run openspec:validate
 
 ### `lint`
 
-- _What it checks:_ Runs `bun run lint` (typed Oxlint + TSRS via `tooling/quality/lint.mts`, followed by `lint:residual`, `lint:query`, and `lint:ui`), then `bun run verify:lint-pending` (refusing new or widened pending scopes and requiring clean-entry deletion against `LINT_PENDING_BASE`), then `bun run verify:comments` (the comment ratchet: comments are banned in first-party TypeScript and JavaScript, so no file under `apps/`, `packages/`, `scripts/`, `tests/`, `tooling/` or the repository root may hold more comments than it does on the base branch, and `tooling/eslint-config/comment-baseline.json` must match the tree), then `bun run verify:service-role-clients -- --require-base` (the service-role client gate; its ceiling is compared with the base branch, and a row added, or a count raised, without a new `ruling:<ID>` token fails, as does a base that cannot be resolved; see `docs/security/tenant-guard.md`), then `bun run verify:data-boundary` (architecture/data-access boundary contract over live source; gitignored Eve `.eve`, `.nitro`, and `.output` generated trees are excluded), then `bun run verify:cms-public-sole-entry` (public CMS reads confined to the published-content reader choke-point — no raw Payload reads or `overrideAccess: true` in public code paths), then `bun run verify:cms-override-inventory` (`overrideAccess: true` and direct `payload.db.*` calls only in the CMS service port, `apps/admin/src/cms/ports/service-port.ts`, the lock-access read and the release's pool verdict; WP6 part 2b), then `bun run verify:workspace-contract` (workspace dependency contract), then `bun run verify:bun-lock-drift` (every workspace `package.json` dependency key and range is recorded in the matching `bun.lock` `workspaces` block), then `bun run verify:eslint` (lint config contract — no legacy `.eslintrc.*` or retired `eslint.config.mjs` files, workspace `lint` scripts call `tooling/quality/lint.mts`, `oxlint.config.mts` cross-app boundaries are active, disable directives carry tracking invariants/references, and design-system health passes), then `bun run verify:shadcn-config` (shared shadcn config guardrails).
+- _What it checks:_ Runs `bun run lint` (typed Oxlint + TSRS via `tooling/quality/lint.mts`, followed by `lint:residual`, `lint:query`, and `lint:ui`), then `bun run verify:lint-pending` (refusing new or widened pending scopes and requiring clean-entry deletion against `LINT_PENDING_BASE`), then `bun run verify:comments` (the comment ratchet: comments are banned in first-party TypeScript and JavaScript, so no file under `apps/`, `packages/`, `scripts/`, `tests/`, `tooling/` or the repository root may hold more comments than it does on the base branch, and `tooling/eslint-config/comment-baseline.json` must match the tree), then `bun run verify:service-role-clients -- --require-base` (the service-role client gate; its ceiling is compared with the base branch, and a row added, or a count raised, without a new `ruling:<ID>` token fails, as does a base that cannot be resolved; see `docs/security/tenant-guard.md`), then `bun run verify:data-boundary` (architecture/data-access boundary contract over live source; gitignored Eve `.eve`, `.nitro`, and `.output` generated trees are excluded), then `bun run verify:cms-public-sole-entry` (public CMS reads confined to the published-content reader choke-point — no raw Payload reads or `overrideAccess: true` in public code paths), then `bun run verify:cms-override-inventory` (`overrideAccess: true` and direct `payload.db.*` calls only in the CMS service port, `apps/admin/src/cms/ports/service-port.ts`, the lock-access read and the release's pool verdict; WP6 part 2b), then `bun run verify:workspace-contract` (workspace dependency contract), then `bun run verify:bun-lock-drift` (every workspace `package.json` dependency key and range is recorded in the matching `bun.lock` `workspaces` block), then `bun run verify:eslint` (lint config contract — no legacy `.eslintrc.*` and no retired `eslint.config.*`, `.prettierrc*`, `prettier.config.*` or `biome.json[c]` file anywhere, workspace `lint` scripts call `tooling/quality/lint.mts`, `oxlint.config.mts` cross-app boundaries are active, disable directives carry tracking invariants/references, an `eslint-disable` or `eslint-enable` comment appears only where the UI bridge reads it (a `shadcn/*` rule in a UI workspace, or the vendored ReUI grid), and design-system health passes), then `bun run verify:shadcn-config` (shared shadcn config guardrails).
 - _Why it exists:_ Enforces consistent code quality and prevents architecture, workspace, and ESLint config drift.
 - _Debug locally:_ Run each command individually: `bun run lint`, `bun run verify:lint-pending`, `bun run verify:comments` (after deleting comments, `bun run verify:comments -- --write` lowers the baseline), `bun run verify:service-role-clients -- --require-base` (on a branch without `origin/develop`, pass `--base <ref>`), `bun run verify:data-boundary`, `bun run verify:cms-public-sole-entry`, `bun run verify:workspace-contract`, `bun run verify:bun-lock-drift`, `bun run verify:eslint`, and `bun run verify:shadcn-config`.
 

@@ -2,6 +2,9 @@ import { readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { reuiDataGridFiles } from "./reui-data-grid-exceptions.mjs";
+import { uiWorkspaces } from "./ui-workspaces.mjs";
+
 const repositoryRoot = fileURLToPath(new URL("../../", import.meta.url));
 
 export const commentBaselineFile =
@@ -23,8 +26,18 @@ const GENERATED_OR_DATA = [
   /^scripts\/archon-factory\/pack\//,
 ];
 
+export const ESLINT_DIRECTIVE =
+  /^\s*eslint-(?:disable(?:-next-line|-line)?|enable)(?=\s|$)/;
+
+const ESLINT_LINE_DIRECTIVE = /^\s*eslint-disable(?:-next-line|-line)(?=\s|$)/;
+
+const SHADCN_RULE = /^shadcn\/[\w-]+$/;
+
+const vendoredGrid = new Set(
+  reuiDataGridFiles.map((file) => `packages/ui/${file}`),
+);
+
 const DIRECTIVES = [
-  /^\s*eslint-(?:disable|enable)(?:-next-line|-line)?(?:\s|$)/,
   /^\s*(?:oxlint|react-doctor)-(?:disable|enable)(?:-next-line|-line)?(?:\s|$)/,
   /^\s*@ts-(?:expect-error|ignore|nocheck|check)\b/,
   /^\/\s*<(?:reference|amd-module|amd-dependency)\s/,
@@ -59,8 +72,53 @@ export function inCommentBanScope(file) {
   );
 }
 
+export function eslintDirectiveRules(value) {
+  const match = ESLINT_DIRECTIVE.exec(value);
+
+  if (!match) {
+    return [];
+  }
+
+  const [names] = value.slice(match[0].length).split(/\s-{2,}\s|\s-{2,}$/u);
+
+  return names
+    .split(",")
+    .map((name) => name.trim())
+    .filter((name) => name !== "");
+}
+
+export function eslintDirectiveIsRead(value, file, type = "Block") {
+  if (!ESLINT_DIRECTIVE.test(value)) {
+    return false;
+  }
+
+  if (type !== "Block" && !ESLINT_LINE_DIRECTIVE.test(value)) {
+    return false;
+  }
+
+  const normalized = file.replaceAll("\\", "/");
+
+  if (vendoredGrid.has(normalized)) {
+    return true;
+  }
+
+  if (
+    !uiWorkspaces.some((workspace) => normalized.startsWith(`${workspace}/`))
+  ) {
+    return false;
+  }
+
+  const rules = eslintDirectiveRules(value);
+
+  return rules.length > 0 && rules.every((rule) => SHADCN_RULE.test(rule));
+}
+
 function isMachineRead(comment, file) {
   if (comment.type === "Shebang") return true;
+
+  if (ESLINT_DIRECTIVE.test(comment.value)) {
+    return eslintDirectiveIsRead(comment.value, file, comment.type);
+  }
 
   if (DIRECTIVES.some((pattern) => pattern.test(comment.value))) return true;
 
@@ -156,12 +214,3 @@ export const noCommentsPlugin = {
   meta: { name: "core" },
   rules: { "no-comments": noComments },
 };
-
-export const noCommentsConfig = [
-  {
-    name: "core/no-comments",
-    files: ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
-    plugins: { core: noCommentsPlugin },
-    rules: { "core/no-comments": "error" },
-  },
-];

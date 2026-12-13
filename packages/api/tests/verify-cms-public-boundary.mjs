@@ -96,6 +96,8 @@ try {
     "tooling/eslint-config/own-api.mjs",
     "tooling/quality/no-comments.mjs",
     "tooling/eslint-config/no-comments.mjs",
+    "tooling/eslint-config/reui-data-grid-exceptions.mjs",
+    "tooling/eslint-config/ui-workspaces.mjs",
     "scripts/verify/lint-pending.mts",
     "tests/fixtures/base-ui-compliance/tsconfig.json",
   ]) {

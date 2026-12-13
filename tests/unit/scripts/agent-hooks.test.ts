@@ -1012,6 +1012,7 @@ describe("edit hook process", () => {
       "tooling/eslint-config/own-api.mjs",
       "tooling/eslint-config/tenant-navigation.mjs",
       "tooling/eslint-config/reui-data-grid-exceptions.mjs",
+      "tooling/eslint-config/ui-workspaces.mjs",
       "scripts/verify/lint-pending.mts",
       "tests/fixtures/base-ui-compliance/tsconfig.json",
     ]) {

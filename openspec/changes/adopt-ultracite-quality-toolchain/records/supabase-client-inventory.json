@@ -287,12 +287,12 @@
   {
     "file": "packages/api/src/admin/comments/index.ts",
     "scope": "production",
-    "line": 65,
+    "line": 71,
     "column": 30,
     "kind": "assertion",
     "name": "satisfies ModerationCommentsAnswer",
     "database": "untyped",
-    "reads": ["packages/api/src/admin/comments/index.ts:15 from(post_comments)"]
+    "reads": ["packages/api/src/admin/comments/index.ts:16 from(post_comments)"]
   },
   {
     "file": "packages/api/src/admin/contribution-batches/batch-identity.ts",
@@ -1467,12 +1467,12 @@
   {
     "file": "packages/api/src/admin/fund-directory.ts",
     "scope": "production",
-    "line": 63,
+    "line": 66,
     "column": 30,
     "kind": "assertion",
     "name": "satisfies FundDirectoryAnswer",
     "database": "untyped",
-    "reads": ["packages/api/src/admin/fund-directory.ts:44 from(funds)"]
+    "reads": ["packages/api/src/admin/fund-directory.ts:45 from(funds)"]
   },
   {
     "file": "packages/api/src/admin/funds/gifts.ts",
@@ -1529,37 +1529,37 @@
   {
     "file": "packages/api/src/admin/members/revoke-invitation.ts",
     "scope": "production",
-    "line": 109,
+    "line": 134,
     "column": 7,
     "kind": "assertion",
     "name": "satisfies InvitationRevokeAnswer",
     "database": "structural",
     "reads": [
-      "packages/api/src/admin/members/revoke-invitation.ts:80 rpc(revoke_membership_invitation)"
+      "packages/api/src/admin/members/revoke-invitation.ts:84 rpc(revoke_membership_invitation)"
     ]
   },
   {
     "file": "packages/api/src/admin/members/revoke.ts",
     "scope": "production",
-    "line": 92,
+    "line": 120,
     "column": 7,
     "kind": "assertion",
     "name": "satisfies MembershipRevokeAnswer",
     "database": "structural",
     "reads": [
-      "packages/api/src/admin/members/revoke.ts:65 rpc(revoke_membership)"
+      "packages/api/src/admin/members/revoke.ts:69 rpc(revoke_membership)"
     ]
   },
   {
     "file": "packages/api/src/admin/members/role.ts",
     "scope": "production",
-    "line": 133,
+    "line": 158,
     "column": 7,
     "kind": "assertion",
     "name": "satisfies MemberRoleChangeAnswer",
     "database": "structural",
     "reads": [
-      "packages/api/src/admin/members/role.ts:78 rpc(change_membership_role)"
+      "packages/api/src/admin/members/role.ts:82 rpc(change_membership_role)"
     ]
   },
   {
@@ -1613,58 +1613,58 @@
   {
     "file": "packages/api/src/admin/payment-accounts/route.ts",
     "scope": "production",
-    "line": 237,
+    "line": 268,
     "column": 34,
     "kind": "assertion",
     "name": "satisfies PaymentAccountsAnswer",
     "database": "structural",
     "reads": [
-      "packages/api/src/admin/payment-accounts/route.ts:177 rpc(list_payment_legal_entities)"
+      "packages/api/src/admin/payment-accounts/route.ts:197 rpc(list_payment_legal_entities)"
     ]
   },
   {
     "file": "packages/api/src/admin/payment-accounts/route.ts",
     "scope": "production",
-    "line": 425,
+    "line": 458,
     "column": 11,
     "kind": "assertion",
     "name": "satisfies PaymentOnboardingAnswer",
     "database": "structural",
     "reads": [
-      "packages/api/src/admin/payment-accounts/route.ts:311 rpc(begin_payment_account_onboarding)"
+      "packages/api/src/admin/payment-accounts/route.ts:341 rpc(begin_payment_account_onboarding)"
     ]
   },
   {
     "file": "packages/api/src/admin/payment-accounts/tax-id.ts",
     "scope": "production",
-    "line": 102,
+    "line": 120,
     "column": 32,
     "kind": "assertion",
     "name": "satisfies PaymentTaxIdAnswer",
     "database": "structural",
     "reads": [
-      "packages/api/src/admin/payment-accounts/tax-id.ts:77 rpc(set_legal_entity_tax_id)"
+      "packages/api/src/admin/payment-accounts/tax-id.ts:94 rpc(set_legal_entity_tax_id)"
     ]
   },
   {
     "file": "packages/api/src/admin/posts/index.ts",
     "scope": "production",
-    "line": 137,
+    "line": 150,
     "column": 7,
     "kind": "assertion",
     "name": "satisfies ModerationPostsAnswer",
     "database": "untyped",
-    "reads": ["packages/api/src/admin/posts/index.ts:77 from(posts)"]
+    "reads": ["packages/api/src/admin/posts/index.ts:81 from(posts)"]
   },
   {
     "file": "packages/api/src/admin/posts/index.ts",
     "scope": "production",
-    "line": 141,
+    "line": 154,
     "column": 11,
     "kind": "assertion",
     "name": "as ModerationPostRow[]",
     "database": "untyped",
-    "reads": ["packages/api/src/admin/posts/index.ts:77 from(posts)"]
+    "reads": ["packages/api/src/admin/posts/index.ts:81 from(posts)"]
   },
   {
     "file": "packages/api/src/admin/posts/post.ts",
@@ -2391,12 +2391,12 @@
   {
     "file": "packages/api/src/admin/users.ts",
     "scope": "production",
-    "line": 100,
+    "line": 110,
     "column": 30,
     "kind": "assertion",
     "name": "satisfies DirectoryUsersAnswer",
     "database": "structural",
-    "reads": ["packages/api/src/admin/users.ts:82 rpc(tenant_member_directory)"]
+    "reads": ["packages/api/src/admin/users.ts:83 rpc(tenant_member_directory)"]
   },
   {
     "file": "packages/api/src/admin/workers/commands.ts",
@@ -2591,7 +2591,7 @@
   {
     "file": "packages/api/src/auth/cleanup-demo-users.ts",
     "scope": "production",
-    "line": 165,
+    "line": 167,
     "column": 53,
     "kind": "call",
     "name": "getAdminClient",
@@ -3171,7 +3171,7 @@
   {
     "file": "packages/api/src/donor-portal/index.ts",
     "scope": "production",
-    "line": 143,
+    "line": 144,
     "column": 23,
     "kind": "call",
     "name": "commandClient",
@@ -3198,17 +3198,17 @@
   {
     "file": "packages/api/src/donor-portal/service.ts",
     "scope": "production",
-    "line": 295,
+    "line": 292,
     "column": 5,
     "kind": "assertion",
     "name": "as SupabaseResult<DonorPortalProfileRow & { user_id: string }>",
     "database": "untyped",
-    "reads": ["packages/api/src/donor-portal/service.ts:295 from(profiles)"]
+    "reads": ["packages/api/src/donor-portal/service.ts:292 from(profiles)"]
   },
   {
     "file": "packages/api/src/donor-portal/service.ts",
     "scope": "production",
-    "line": 340,
+    "line": 337,
     "column": 26,
     "kind": "call",
     "name": "portalReads",
@@ -3217,7 +3217,7 @@
   {
     "file": "packages/api/src/donor-portal/service.ts",
     "scope": "production",
-    "line": 384,
+    "line": 378,
     "column": 33,
     "kind": "call",
     "name": "portalReads",
@@ -3226,7 +3226,7 @@
   {
     "file": "packages/api/src/donor-portal/service.ts",
     "scope": "production",
-    "line": 438,
+    "line": 429,
     "column": 35,
     "kind": "call",
     "name": "portalReads",
@@ -3235,7 +3235,7 @@
   {
     "file": "packages/api/src/donor-portal/service.ts",
     "scope": "production",
-    "line": 574,
+    "line": 559,
     "column": 5,
     "kind": "call",
     "name": "portalReads",
@@ -3244,25 +3244,25 @@
   {
     "file": "packages/api/src/donor-portal/service.ts",
     "scope": "production",
-    "line": 577,
+    "line": 562,
     "column": 5,
     "kind": "assertion",
     "name": "as Promise< SupabaseResult<DonorPortalFeedPreferencesRow> >",
     "database": "untyped",
     "reads": [
-      "packages/api/src/donor-portal/service.ts:577 from(donor_feed_preferences)"
+      "packages/api/src/donor-portal/service.ts:562 from(donor_feed_preferences)"
     ]
   },
   {
     "file": "packages/api/src/donor-portal/service.ts",
     "scope": "production",
-    "line": 772,
+    "line": 757,
     "column": 18,
     "kind": "assertion",
     "name": "as Record<string, unknown>",
     "database": "structural",
     "reads": [
-      "packages/api/src/donor-portal/service.ts:574 rpc(donor_own_pledges)"
+      "packages/api/src/donor-portal/service.ts:559 rpc(donor_own_pledges)"
     ]
   },
   {
@@ -3353,13 +3353,13 @@
   {
     "file": "packages/api/src/email/inbound-recovery.ts",
     "scope": "production",
-    "line": 146,
+    "line": 165,
     "column": 26,
     "kind": "assertion",
     "name": "as { id: string; tenant_id: string; connection_verified_at: string; resend_api_key_encrypted: string; }[]",
     "database": "untyped",
     "reads": [
-      "packages/api/src/email/inbound-recovery.ts:129 from(tenant_email_settings)"
+      "packages/api/src/email/inbound-recovery.ts:148 from(tenant_email_settings)"
     ]
   },
   {
@@ -4220,7 +4220,7 @@
   {
     "file": "packages/api/src/feed-preferences/index.ts",
     "scope": "production",
-    "line": 73,
+    "line": 74,
     "column": 1,
     "kind": "wrapper",
     "name": "openDonorSession",
@@ -4229,7 +4229,7 @@
   {
     "file": "packages/api/src/feed-preferences/index.ts",
     "scope": "production",
-    "line": 93,
+    "line": 94,
     "column": 26,
     "kind": "call",
     "name": "createRequestSessionClient",
@@ -4238,19 +4238,19 @@
   {
     "file": "packages/api/src/feed-preferences/index.ts",
     "scope": "production",
-    "line": 142,
+    "line": 143,
     "column": 42,
     "kind": "assertion",
     "name": "!",
     "database": "structural",
     "reads": [
-      "packages/api/src/feed-preferences/index.ts:116 rpc(donor_own_feed_context)"
+      "packages/api/src/feed-preferences/index.ts:117 rpc(donor_own_feed_context)"
     ]
   },
   {
     "file": "packages/api/src/feed-preferences/index.ts",
     "scope": "production",
-    "line": 231,
+    "line": 232,
     "column": 27,
     "kind": "call",
     "name": "openDonorSession",
@@ -4259,7 +4259,7 @@
   {
     "file": "packages/api/src/feed-preferences/index.ts",
     "scope": "production",
-    "line": 279,
+    "line": 280,
     "column": 27,
     "kind": "call",
     "name": "openDonorSession",
@@ -4280,7 +4280,7 @@
   {
     "file": "packages/api/src/follower-requests/request.ts",
     "scope": "production",
-    "line": 61,
+    "line": 62,
     "column": 22,
     "kind": "assertion",
     "name": "as FollowerRequestRow",
@@ -4440,8 +4440,8 @@
   {
     "file": "packages/api/src/identity/auth-mail-store.ts",
     "scope": "production",
-    "line": 215,
-    "column": 18,
+    "line": 217,
+    "column": 36,
     "kind": "call",
     "name": "adminClient",
     "database": "untyped"
@@ -4449,7 +4449,7 @@
   {
     "file": "packages/api/src/identity/auth-mail-store.ts",
     "scope": "production",
-    "line": 235,
+    "line": 237,
     "column": 5,
     "kind": "call",
     "name": "mailClient",
@@ -4458,7 +4458,7 @@
   {
     "file": "packages/api/src/identity/auth-mail-store.ts",
     "scope": "production",
-    "line": 278,
+    "line": 283,
     "column": 20,
     "kind": "call",
     "name": "adminClient",
@@ -4467,19 +4467,19 @@
   {
     "file": "packages/api/src/identity/auth-mail-store.ts",
     "scope": "production",
-    "line": 288,
+    "line": 295,
     "column": 37,
     "kind": "assertion",
     "name": "as WorkflowDispatchRequestRow",
     "database": "untyped",
     "reads": [
-      "packages/api/src/identity/auth-mail-store.ts:264 from(workflow_dispatch_requests)"
+      "packages/api/src/identity/auth-mail-store.ts:266 from(workflow_dispatch_requests)"
     ]
   },
   {
     "file": "packages/api/src/identity/auth-mail-store.ts",
     "scope": "production",
-    "line": 334,
+    "line": 341,
     "column": 33,
     "kind": "call",
     "name": "mailClient",
@@ -4488,7 +4488,7 @@
   {
     "file": "packages/api/src/identity/auth-mail-store.ts",
     "scope": "production",
-    "line": 365,
+    "line": 372,
     "column": 28,
     "kind": "call",
     "name": "adminClient",
@@ -4497,7 +4497,7 @@
   {
     "file": "packages/api/src/identity/auth-mail-store.ts",
     "scope": "production",
-    "line": 376,
+    "line": 383,
     "column": 27,
     "kind": "call",
     "name": "adminClient",
@@ -4506,7 +4506,7 @@
   {
     "file": "packages/api/src/identity/auth-mail-store.ts",
     "scope": "production",
-    "line": 409,
+    "line": 416,
     "column": 18,
     "kind": "call",
     "name": "adminClient",
@@ -4515,7 +4515,7 @@
   {
     "file": "packages/api/src/identity/auth-mail-store.ts",
     "scope": "production",
-    "line": 412,
+    "line": 419,
     "column": 5,
     "kind": "call",
     "name": "mailClient",
@@ -4524,7 +4524,7 @@
   {
     "file": "packages/api/src/identity/auth-mail-store.ts",
     "scope": "production",
-    "line": 451,
+    "line": 458,
     "column": 53,
     "kind": "call",
     "name": "adminClient",
@@ -4533,7 +4533,7 @@
   {
     "file": "packages/api/src/identity/auth-mail-store.ts",
     "scope": "production",
-    "line": 455,
+    "line": 462,
     "column": 10,
     "kind": "assertion",
     "name": "as string",
@@ -4543,7 +4543,7 @@
   {
     "file": "packages/api/src/identity/auth-mail-store.ts",
     "scope": "production",
-    "line": 459,
+    "line": 466,
     "column": 33,
     "kind": "call",
     "name": "adminClient",
@@ -4552,13 +4552,13 @@
   {
     "file": "packages/api/src/identity/auth-mail-store.ts",
     "scope": "production",
-    "line": 479,
+    "line": 486,
     "column": 14,
     "kind": "assertion",
     "name": "as | \"sent\" | \"delivered\" | \"bounced\" | \"complained\" | \"suppressed\" | \"failed\" | \"not_sent\"",
     "database": "untyped",
     "reads": [
-      "packages/api/src/identity/auth-mail-store.ts:459 from(email_send_logs)"
+      "packages/api/src/identity/auth-mail-store.ts:466 from(email_send_logs)"
     ]
   },
   {
@@ -4970,14 +4970,14 @@
     "name": "as T[]",
     "database": "untyped",
     "reads": [
-      "packages/api/src/missionary-portal/donors.ts:669 rpc(missionary_own_donor_activities)",
-      "packages/api/src/missionary-portal/donors.ts:684 from(donor_pledges)"
+      "packages/api/src/missionary-portal/donors.ts:666 rpc(missionary_own_donor_activities)",
+      "packages/api/src/missionary-portal/donors.ts:681 from(donor_pledges)"
     ]
   },
   {
     "file": "packages/api/src/missionary-portal/donors.ts",
     "scope": "production",
-    "line": 651,
+    "line": 648,
     "column": 25,
     "kind": "assertion",
     "name": "as MissionaryDonorSourceRow[]",
@@ -4989,119 +4989,119 @@
   {
     "file": "packages/api/src/missionary-portal/service.ts",
     "scope": "production",
-    "line": 238,
+    "line": 242,
     "column": 5,
     "kind": "assertion",
     "name": "as SupabaseResult<MissionaryPortalProfileRow>",
     "database": "untyped",
     "reads": [
-      "packages/api/src/missionary-portal/service.ts:238 from(profiles)"
+      "packages/api/src/missionary-portal/service.ts:242 from(profiles)"
     ]
   },
   {
     "file": "packages/api/src/missionary-portal/service.ts",
     "scope": "production",
-    "line": 247,
+    "line": 251,
     "column": 5,
     "kind": "assertion",
     "name": "as SupabaseResult<MissionaryPortalMissionaryRow>",
     "database": "untyped",
     "reads": [
-      "packages/api/src/missionary-portal/service.ts:247 rpc(missionary_own_workspace_record)"
+      "packages/api/src/missionary-portal/service.ts:251 rpc(missionary_own_workspace_record)"
     ]
   },
   {
     "file": "packages/api/src/missionary-portal/service.ts",
     "scope": "production",
-    "line": 272,
+    "line": 276,
     "column": 5,
     "kind": "assertion",
     "name": "as Promise< SupabaseResult<MissionaryPortalDonationRow[]> >",
     "database": "untyped",
     "reads": [
-      "packages/api/src/missionary-portal/service.ts:272 rpc(missionary_own_legacy_gifts)"
+      "packages/api/src/missionary-portal/service.ts:276 rpc(missionary_own_legacy_gifts)"
     ]
   },
   {
     "file": "packages/api/src/missionary-portal/service.ts",
     "scope": "production",
-    "line": 281,
+    "line": 285,
     "column": 5,
     "kind": "assertion",
     "name": "as Promise< SupabaseResult<MissionaryPortalDonorRow[]> >",
     "database": "untyped",
     "reads": [
-      "packages/api/src/missionary-portal/service.ts:281 rpc(missionary_own_partners)"
+      "packages/api/src/missionary-portal/service.ts:285 rpc(missionary_own_partners)"
     ]
   },
   {
     "file": "packages/api/src/missionary-portal/service.ts",
     "scope": "production",
-    "line": 288,
+    "line": 292,
     "column": 20,
     "kind": "assertion",
     "name": "as SupabaseResult<OwnTaskRpcRow[]>",
     "database": "untyped",
     "reads": [
-      "packages/api/src/missionary-portal/service.ts:288 rpc(missionary_own_tasks)"
+      "packages/api/src/missionary-portal/service.ts:292 rpc(missionary_own_tasks)"
     ]
   },
   {
     "file": "packages/api/src/missionary-portal/service.ts",
     "scope": "production",
-    "line": 298,
+    "line": 302,
     "column": 5,
     "kind": "assertion",
     "name": "as Promise< SupabaseResult<MissionaryPortalPostRow[]> >",
     "database": "untyped",
-    "reads": ["packages/api/src/missionary-portal/service.ts:298 from(posts)"]
+    "reads": ["packages/api/src/missionary-portal/service.ts:302 from(posts)"]
   },
   {
     "file": "packages/api/src/missionary-portal/service.ts",
     "scope": "production",
-    "line": 508,
+    "line": 512,
     "column": 7,
     "kind": "assertion",
     "name": "as SupabaseResult<PledgePageRow[]>",
     "database": "untyped",
     "reads": [
-      "packages/api/src/missionary-portal/service.ts:496 from(donor_pledges)"
+      "packages/api/src/missionary-portal/service.ts:500 from(donor_pledges)"
     ]
   },
   {
     "file": "packages/api/src/missionary-portal/service.ts",
     "scope": "production",
-    "line": 560,
+    "line": 567,
     "column": 5,
     "kind": "assertion",
     "name": "as SupabaseResult<OwnTaskRpcRow[]>",
     "database": "untyped",
     "reads": [
-      "packages/api/src/missionary-portal/service.ts:550 rpc(missionary_own_tasks)"
+      "packages/api/src/missionary-portal/service.ts:557 rpc(missionary_own_tasks)"
     ]
   },
   {
     "file": "packages/api/src/missionary-portal/service.ts",
     "scope": "production",
-    "line": 574,
+    "line": 583,
     "column": 5,
     "kind": "assertion",
     "name": "as SupabaseResult<WrittenTaskRow>",
     "database": "untyped",
     "reads": [
-      "packages/api/src/missionary-portal/service.ts:574 rpc(write_missionary_task)"
+      "packages/api/src/missionary-portal/service.ts:583 rpc(write_missionary_task)"
     ]
   },
   {
     "file": "packages/api/src/missionary-portal/service.ts",
     "scope": "production",
-    "line": 596,
+    "line": 605,
     "column": 26,
     "kind": "assertion",
     "name": "as SupabaseResult<{ id: string; name: string | null; email: string | null; avatar_url: string | null; named_to_worker?: boolean | null; }>",
     "database": "untyped",
     "reads": [
-      "packages/api/src/missionary-portal/service.ts:596 rpc(missionary_own_partners)"
+      "packages/api/src/missionary-portal/service.ts:605 rpc(missionary_own_partners)"
     ]
   },
   {
@@ -5288,7 +5288,7 @@
   {
     "file": "packages/api/src/posts/create.ts",
     "scope": "production",
-    "line": 57,
+    "line": 58,
     "column": 33,
     "kind": "call",
     "name": "commandClient",
@@ -5297,12 +5297,12 @@
   {
     "file": "packages/api/src/posts/create.ts",
     "scope": "production",
-    "line": 104,
+    "line": 107,
     "column": 21,
     "kind": "assertion",
     "name": "as FeedPostRow",
     "database": "untyped",
-    "reads": ["packages/api/src/posts/create.ts:90 from(posts)"]
+    "reads": ["packages/api/src/posts/create.ts:91 from(posts)"]
   },
   {
     "file": "packages/api/src/posts/index.ts",
@@ -5317,7 +5317,7 @@
   {
     "file": "packages/api/src/posts/post.ts",
     "scope": "production",
-    "line": 57,
+    "line": 61,
     "column": 57,
     "kind": "call",
     "name": "commandClient",
@@ -5326,17 +5326,17 @@
   {
     "file": "packages/api/src/posts/post.ts",
     "scope": "production",
-    "line": 134,
+    "line": 137,
     "column": 23,
     "kind": "assertion",
     "name": "as FeedPostRow",
     "database": "untyped",
-    "reads": ["packages/api/src/posts/post.ts:121 from(posts)"]
+    "reads": ["packages/api/src/posts/post.ts:122 from(posts)"]
   },
   {
     "file": "packages/api/src/posts/post.ts",
     "scope": "production",
-    "line": 146,
+    "line": 149,
     "column": 44,
     "kind": "call",
     "name": "commandClient",
@@ -5363,7 +5363,7 @@
   {
     "file": "packages/api/src/profile/index.ts",
     "scope": "production",
-    "line": 532,
+    "line": 533,
     "column": 42,
     "kind": "call",
     "name": "commandClient",
@@ -5372,7 +5372,7 @@
   {
     "file": "packages/api/src/profile/index.ts",
     "scope": "production",
-    "line": 593,
+    "line": 594,
     "column": 49,
     "kind": "call",
     "name": "commandClient",
@@ -5381,12 +5381,12 @@
   {
     "file": "packages/api/src/profile/index.ts",
     "scope": "production",
-    "line": 603,
+    "line": 604,
     "column": 20,
     "kind": "assertion",
     "name": "as { profile?: OwnProfileRow | null; missionary?: OwnMissionaryRow | null; } | null",
     "database": "structural",
-    "reads": ["packages/api/src/profile/index.ts:593 rpc(update_own_profile)"]
+    "reads": ["packages/api/src/profile/index.ts:594 rpc(update_own_profile)"]
   },
   {
     "file": "packages/api/src/profile/revisions.ts",
@@ -5573,7 +5573,7 @@
   {
     "file": "packages/api/src/shared/line-based-gifts.ts",
     "scope": "production",
-    "line": 229,
+    "line": 226,
     "column": 18,
     "kind": "assertion",
     "name": "as Record<string, unknown>[]",
@@ -5585,61 +5585,61 @@
   {
     "file": "packages/api/src/shared/line-based-gifts.ts",
     "scope": "production",
-    "line": 262,
+    "line": 256,
     "column": 18,
     "kind": "assertion",
     "name": "as Record<string, unknown>[]",
     "database": "structural",
     "reads": [
-      "packages/api/src/shared/line-based-gifts.ts:251 rpc(missionary_posted_effective_lines)"
+      "packages/api/src/shared/line-based-gifts.ts:248 rpc(missionary_posted_effective_lines)"
     ]
   },
   {
     "file": "packages/api/src/shared/line-based-gifts.ts",
     "scope": "production",
-    "line": 303,
+    "line": 297,
     "column": 18,
     "kind": "assertion",
     "name": "as Record<string, unknown>[]",
     "database": "structural",
     "reads": [
-      "packages/api/src/shared/line-based-gifts.ts:293 rpc(posted_gift_effective_lines_for_tenant)"
+      "packages/api/src/shared/line-based-gifts.ts:287 rpc(posted_gift_effective_lines_for_tenant)"
     ]
   },
   {
     "file": "packages/api/src/shared/line-based-gifts.ts",
     "scope": "production",
-    "line": 355,
+    "line": 349,
     "column": 23,
     "kind": "assertion",
     "name": "as Array<{ posted_gift_id?: unknown; is_anonymous?: unknown; }>",
     "database": "structural",
     "reads": [
-      "packages/api/src/shared/line-based-gifts.ts:346 rpc(posted_gift_anonymity_for_staff)"
+      "packages/api/src/shared/line-based-gifts.ts:340 rpc(posted_gift_anonymity_for_staff)"
     ]
   },
   {
     "file": "packages/api/src/shared/line-based-gifts.ts",
     "scope": "production",
-    "line": 423,
+    "line": 417,
     "column": 21,
     "kind": "assertion",
     "name": "as Array<{ donation_id?: unknown; }>",
     "database": "structural",
     "reads": [
-      "packages/api/src/shared/line-based-gifts.ts:411 from(staged_gift_holds)"
+      "packages/api/src/shared/line-based-gifts.ts:405 from(staged_gift_holds)"
     ]
   },
   {
     "file": "packages/api/src/shared/line-based-gifts.ts",
     "scope": "production",
-    "line": 456,
+    "line": 450,
     "column": 11,
     "kind": "assertion",
     "name": "as Record<string, unknown>[]",
     "database": "structural",
     "reads": [
-      "packages/api/src/shared/line-based-gifts.ts:447 from(staged_gift_holds)"
+      "packages/api/src/shared/line-based-gifts.ts:441 from(staged_gift_holds)"
     ]
   },
   {
@@ -6316,16 +6316,7 @@
   {
     "file": "packages/api/src/workflows/functions/inbound-email-processing.ts",
     "scope": "production",
-    "line": 81,
-    "column": 22,
-    "kind": "call",
-    "name": "getWorkflowAdminClient",
-    "database": "untyped"
-  },
-  {
-    "file": "packages/api/src/workflows/functions/inbound-email-processing.ts",
-    "scope": "production",
-    "line": 104,
+    "line": 86,
     "column": 24,
     "kind": "call",
     "name": "getWorkflowAdminClient",
@@ -6334,8 +6325,8 @@
   {
     "file": "packages/api/src/workflows/functions/inbound-email-processing.ts",
     "scope": "production",
-    "line": 130,
-    "column": 22,
+    "line": 111,
+    "column": 28,
     "kind": "call",
     "name": "getWorkflowAdminClient",
     "database": "untyped"
@@ -6343,8 +6334,8 @@
   {
     "file": "packages/api/src/workflows/functions/inbound-email-processing.ts",
     "scope": "production",
-    "line": 150,
-    "column": 22,
+    "line": 138,
+    "column": 24,
     "kind": "call",
     "name": "getWorkflowAdminClient",
     "database": "untyped"
@@ -6352,8 +6343,17 @@
   {
     "file": "packages/api/src/workflows/functions/inbound-email-processing.ts",
     "scope": "production",
-    "line": 171,
-    "column": 22,
+    "line": 160,
+    "column": 26,
+    "kind": "call",
+    "name": "getWorkflowAdminClient",
+    "database": "untyped"
+  },
+  {
+    "file": "packages/api/src/workflows/functions/inbound-email-processing.ts",
+    "scope": "production",
+    "line": 182,
+    "column": 24,
     "kind": "call",
     "name": "getWorkflowAdminClient",
     "database": "untyped"
@@ -6504,22 +6504,22 @@
   {
     "file": "packages/api/src/workflows/recovery.ts",
     "scope": "production",
-    "line": 237,
+    "line": 241,
     "column": 9,
     "kind": "assertion",
     "name": "as WorkflowDispatchRequestRow[]",
     "database": "untyped",
-    "reads": ["packages/api/src/workflows/recovery.ts:205 from(*)"]
+    "reads": ["packages/api/src/workflows/recovery.ts:209 from(*)"]
   },
   {
     "file": "packages/api/src/workflows/recovery.ts",
     "scope": "production",
-    "line": 238,
+    "line": 242,
     "column": 9,
     "kind": "assertion",
     "name": "as WorkflowDispatchRequestRow[]",
     "database": "untyped",
-    "reads": ["packages/api/src/workflows/recovery.ts:205 from(*)"]
+    "reads": ["packages/api/src/workflows/recovery.ts:209 from(*)"]
   },
   {
     "file": "packages/api/src/workflows/summaries.ts",
@@ -6536,7 +6536,7 @@
   {
     "file": "packages/api/tests/oracles/workflow-dispatch-ledger.oracle.ts",
     "scope": "test",
-    "line": 631,
+    "line": 632,
     "column": 18,
     "kind": "call",
     "name": "client",
@@ -8100,7 +8100,7 @@
   {
     "file": "tests/unit/acceptance/issue-2677/crm-reads.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 39,
+    "line": 42,
     "column": 14,
     "kind": "factory",
     "name": "createClient",
@@ -8110,7 +8110,7 @@
   {
     "file": "tests/unit/acceptance/issue-2677/crm-reads.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 234,
+    "line": 237,
     "column": 24,
     "kind": "factory",
     "name": "createClient",
@@ -8120,19 +8120,19 @@
   {
     "file": "tests/unit/acceptance/issue-2677/crm-reads.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 278,
+    "line": 281,
     "column": 23,
     "kind": "assertion",
     "name": "as string",
     "database": "untyped",
     "reads": [
-      "tests/unit/acceptance/issue-2677/crm-reads.postgrest.acceptance.test.ts:244 rpc(current_user_assignments)"
+      "tests/unit/acceptance/issue-2677/crm-reads.postgrest.acceptance.test.ts:247 rpc(current_user_assignments)"
     ]
   },
   {
     "file": "tests/unit/acceptance/issue-2677/crm-reads.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 481,
+    "line": 484,
     "column": 34,
     "kind": "call",
     "name": "createRequestSessionClient",
@@ -8141,7 +8141,7 @@
   {
     "file": "tests/unit/acceptance/issue-2677/crm-reads.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 872,
+    "line": 875,
     "column": 28,
     "kind": "call",
     "name": "createRequestSessionClient",
@@ -8150,7 +8150,7 @@
   {
     "file": "tests/unit/acceptance/issue-2677/crm-reads.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 929,
+    "line": 932,
     "column": 30,
     "kind": "call",
     "name": "createRequestSessionClient",
@@ -8159,7 +8159,7 @@
   {
     "file": "tests/unit/acceptance/issue-2677/crm-reads.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 965,
+    "line": 968,
     "column": 28,
     "kind": "call",
     "name": "createRequestSessionClient",
@@ -8168,7 +8168,7 @@
   {
     "file": "tests/unit/acceptance/issue-2677/crm-reads.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 1280,
+    "line": 1283,
     "column": 26,
     "kind": "call",
     "name": "createRequestSessionClient",
@@ -8177,7 +8177,7 @@
   {
     "file": "tests/unit/acceptance/issue-2677/crm-reads.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 1324,
+    "line": 1327,
     "column": 36,
     "kind": "call",
     "name": "createRequestSessionClient",
@@ -8186,7 +8186,7 @@
   {
     "file": "tests/unit/acceptance/issue-2677/crm-reads.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 1605,
+    "line": 1609,
     "column": 30,
     "kind": "call",
     "name": "createRequestSessionClient",
@@ -9476,7 +9476,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3b-receipt.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 887,
+    "line": 886,
     "column": 9,
     "kind": "call",
     "name": "mailClient",
@@ -9485,7 +9485,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3b-receipt.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 912,
+    "line": 911,
     "column": 9,
     "kind": "call",
     "name": "mailClient",
@@ -9494,7 +9494,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3b-receipt.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 972,
+    "line": 971,
     "column": 9,
     "kind": "call",
     "name": "mailClient",
@@ -9566,7 +9566,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p8a-snapshot-retirement.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 950,
+    "line": 947,
     "column": 11,
     "kind": "call",
     "name": "mailClient",

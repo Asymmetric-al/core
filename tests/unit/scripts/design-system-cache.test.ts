@@ -47,7 +47,8 @@ const sharedInputs = [
   "tooling/eslint-config/patches/@shadcn%2Flint@0.1.0.patch",
   "oxlint.config.mts",
   "tooling/quality/eslint-ui.config.mjs",
-  "tsconfig.json",
+  "tooling/quality/patches/ultracite@8.3.2.patch",
+  "tsconfig.root.json",
   "tooling/typescript-config/base.json",
 ];
 

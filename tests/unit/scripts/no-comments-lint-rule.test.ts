@@ -73,16 +73,6 @@ ruleTester.run("core/no-comments", rule, {
       code: "export const answer = 42;",
     },
     {
-      name: "an ESLint suppression with its reason",
-      filename: at("packages/api/src/clean.ts"),
-      code: "// eslint-disable-next-line no-console -- TODO(AL-1): replace with the logger\nconsole.log(1);",
-    },
-    {
-      name: "a block ESLint suppression",
-      filename: at("packages/api/src/clean.ts"),
-      code: "/* eslint-disable no-console -- TODO(AL-1): replace with the logger */\nconsole.log(1);\n/* eslint-enable no-console */",
-    },
-    {
       name: "a declared global",
       filename: at("scripts/tool.mjs"),
       code: "/* global Bun */\nexport const runtime = typeof Bun;",
@@ -213,6 +203,30 @@ ruleTester.run("core/no-comments", rule, {
       errors: [{ messageId: "banned" }, { messageId: "banned" }],
     },
     {
+      name: "an ESLint suppression outside the UI workspaces, which no linter reads",
+      filename: at("packages/api/src/clean.ts"),
+      code: "// eslint-disable-next-line no-console -- TODO(AL-1): replace with the logger\nconsole.log(1);",
+      errors: banned,
+    },
+    {
+      name: "a block ESLint suppression and its re-enable outside the UI workspaces",
+      filename: at("packages/api/src/clean.ts"),
+      code: "/* eslint-disable no-console -- TODO(AL-1): replace with the logger */\nconsole.log(1);\n/* eslint-enable no-console */",
+      errors: [{ messageId: "banned" }, { messageId: "banned" }],
+    },
+    {
+      name: "an ESLint suppression in a root test",
+      filename: at("tests/unit/apps/admin/app/holds.test.tsx"),
+      code: "// eslint-disable-next-line no-restricted-imports -- AL-2681: public UI boundary\nexport {};",
+      errors: banned,
+    },
+    {
+      name: "a suppression of a core rule in a UI app, which the UI bridge does not run",
+      filename: at("apps/admin/components/panel.tsx"),
+      code: "// eslint-disable-next-line no-console -- TODO(AL-1): Oxlint owns this rule\nconsole.log(1);",
+      errors: banned,
+    },
+    {
       name: "a JSDoc type tag in a TypeScript file",
       filename: at("packages/api/src/clean.ts"),
       code: "/** @param {string} name the name */\nexport const greet = (name: string) => name;",
@@ -302,6 +316,96 @@ describe("bannedComments", () => {
       ),
     ).toEqual([" why this exists", " global window is patched below"]);
   });
+
+  const shadcnLine =
+    " eslint-disable-next-line shadcn/no-inline-styles -- TODO(AL-1): runtime layer order";
+
+  it.each([
+    ["apps/admin/components/panel.tsx", "Line", shadcnLine],
+    ["apps/factory-console/src/app/page.tsx", "Line", shadcnLine],
+    ["packages/missionary/src/card.tsx", "Line", shadcnLine],
+    [
+      "packages/ui/components/shadcn/chart.tsx",
+      "Block",
+      " eslint-disable shadcn/no-inline-styles, shadcn/no-arbitrary-values -- TODO(AL-1): chart theme variables ",
+    ],
+    [
+      "packages/ui/components/shadcn/chart.tsx",
+      "Block",
+      " eslint-enable shadcn/no-inline-styles, shadcn/no-arbitrary-values ",
+    ],
+    [
+      "packages/ui/components/reui/data-grid/data-grid.tsx",
+      "Line",
+      " eslint-disable-next-line @typescript-eslint/no-explicit-any -- TODO(AL-1): invariant row type",
+    ],
+  ])(
+    "keeps the ESLint directive the UI bridge reads in %s",
+    (file, type, value) => {
+      expect(bannedComments([{ type, value }], file)).toEqual([]);
+    },
+  );
+
+  it.each([
+    [
+      "Line",
+      " eslint-disable shadcn/no-inline-styles -- TODO(AL-1): line comment ignored by ESLint",
+    ],
+    [
+      "Line",
+      " eslint-enable shadcn/no-inline-styles -- line comment ignored by ESLint",
+    ],
+    [
+      "Line",
+      " eslint-enable-next-line shadcn/no-inline-styles -- nonexistent directive",
+    ],
+    [
+      "Block",
+      " eslint-enable-next-line shadcn/no-inline-styles -- nonexistent directive ",
+    ],
+    [
+      "Block",
+      " eslint-enable-line shadcn/no-inline-styles -- nonexistent directive ",
+    ],
+  ])(
+    "bans %s comment ESLint form that ESLint does not read (%s)",
+    (type, value) => {
+      expect(
+        bannedComments(
+          [{ type, value }],
+          "packages/ui/components/shadcn/chart.tsx",
+        ),
+      ).toHaveLength(1);
+    },
+  );
+
+  it.each([
+    ["scripts/tool.mjs", shadcnLine],
+    ["tests/unit/apps/admin/app/holds.test.tsx", shadcnLine],
+    ["packages/api/src/clean.ts", shadcnLine],
+    ["playwright.config.ts", shadcnLine],
+    [
+      "apps/admin/components/panel.tsx",
+      " eslint-disable-next-line react-hooks/exhaustive-deps -- TODO(AL-1): Oxlint owns this rule",
+    ],
+    [
+      "packages/ui/components/panel.tsx",
+      " eslint-disable-next-line shadcn/no-inline-styles, no-console -- TODO(AL-1): mixed",
+    ],
+    ["apps/donor/components/panel.tsx", " eslint-disable "],
+    ["apps/donor/components/panel.tsx", " eslint-enable "],
+    [
+      "apps/donor/components/panel.tsx",
+      " eslint-disable-line -- TODO(AL-1): no rule named",
+    ],
+    [
+      "packages/ui/components/reui/kanban/kanban.tsx",
+      " eslint-disable-next-line @typescript-eslint/no-explicit-any -- TODO(AL-1): not the grid",
+    ],
+    ["apps/administration/components/panel.tsx", shadcnLine],
+  ])("bans the ESLint directive no linter reads in %s", (file, value) => {
+    expect(bannedComments([{ type: "Line", value }], file)).toHaveLength(1);
+  });
 });
 
 describe("the rule in the shared configuration", () => {
@@ -328,6 +432,14 @@ describe("the rule in the shared configuration", () => {
           "apps/donor/lib/probe-comment.ts",
           "// a new comment\nexport const probe = 1;\n",
         ],
+        [
+          "tests/unit/probe-directive.test.ts",
+          "// eslint-disable-next-line no-restricted-imports -- AL-2681: never read\nexport const probe = 1;\n",
+        ],
+        [
+          "apps/donor/lib/probe-directive.ts",
+          "// eslint-disable-next-line shadcn/no-inline-styles -- TODO(AL-1): read by the UI bridge\nexport const probe = 1;\n",
+        ],
       ]),
       1,
     );
@@ -338,11 +450,25 @@ describe("the rule in the shared configuration", () => {
   it.each([
     ["a library workspace", "packages/auth/probe-comment.ts"],
     ["an app workspace", "apps/donor/lib/probe-comment.ts"],
+    [
+      "a root test, for an ESLint directive",
+      "tests/unit/probe-directive.test.ts",
+    ],
   ])("is an error through Oxlint in %s", (_name, file) => {
     expect(
       findings.filter(
         (row) => row.filename === file && row.code === "core(no-comments)",
       ),
     ).toHaveLength(1);
+  });
+
+  it("keeps a shadcn directive in a UI workspace through Oxlint", () => {
+    expect(
+      findings.filter(
+        (row) =>
+          row.filename === "apps/donor/lib/probe-directive.ts" &&
+          row.code === "core(no-comments)",
+      ),
+    ).toEqual([]);
   });
 });

@@ -44,6 +44,10 @@ const EXPECTED_STAGES: Array<{ id: string; script: string }> = [
     id: "verify-migration-expand-only",
     script: "verify:migration-expand-only",
   },
+  {
+    id: "verify-supabase-client-inventory",
+    script: "verify:supabase-client-inventory",
+  },
   { id: "lint", script: "lint" },
   { id: "verify-lint-pending", script: "verify:lint-pending" },
   { id: "verify-comments", script: "verify:comments" },
@@ -181,7 +185,19 @@ const STAGE_INPUT_SAMPLES: Record<string, string[]> = {
   "verify-lint-pending": [
     "oxlint.config.mts",
     "tooling/quality/pending.json",
+    "tooling/quality/patches/ultracite@8.3.2.patch",
     "scripts/verify/lint-pending.mts",
+    "tooling/eslint-config/no-comments.mjs",
+    "tooling/eslint-config/comment-baseline.json",
+    "tests/fixtures/base-ui-compliance/tsconfig.json",
+    "tsconfig.root.json",
+    "apps/admin/tsconfig.json",
+    "apps/admin/features/mission-control/care/care-contact-trend.ts",
+    "packages/api/src/index.ts",
+    "scripts/verify/comment-ratchet.mjs",
+    "tests/unit/utils.test.ts",
+    "tooling/typescript-config/base.json",
+    "playwright.config.ts",
   ],
   "verify-comments": [
     "apps/donor/app/page.tsx",
@@ -424,6 +440,23 @@ describe("ci-preflight contract", () => {
     expect(scripts["verify:phase28-spec"]).toContain("render-spec.mjs --check");
     expect(scripts["verify:phase28-spec"]).toContain("verify-evidence.mjs");
     expect(scripts["verify:phase28-spec"]).not.toContain("--write");
+  });
+
+  it("checks the Supabase client inventory in the blocking integrity job, and leaves it out of the fast profile", () => {
+    const steps = integritySteps();
+
+    const inventory = steps.filter((step) =>
+      step.includes("run: bun run verify:supabase-client-inventory"),
+    );
+
+    expect(inventory).toHaveLength(1);
+    expect(inventory[0]).not.toMatch(/(?:^|\n)\s*(?:if|continue-on-error):/);
+    expect(readFileSync("package.json", "utf-8")).toContain(
+      '"verify:supabase-client-inventory": "node scripts/verify/supabase-client-inventory.mts --check"',
+    );
+    expect(fastStages(null).map((candidate) => candidate.id)).not.toContain(
+      "verify-supabase-client-inventory",
+    );
   });
 
   // The advisory Shadscan scan runs in its own reporting job, which makes no
@@ -834,7 +867,7 @@ describe("preflight arguments and output", () => {
     expect(text).not.toMatch(/run the full preflight/);
     expect(text).not.toMatch(/build stages on every pull request/);
     expect(text).toMatch(
-      /the whole unit and acceptance suites, the oracle laws, skills:verify and verify:eslint on every pull request/,
+      /the whole unit and acceptance suites, the oracle laws, skills:verify, verify:eslint and verify:supabase-client-inventory on every pull request/,
     );
     expect(text).toMatch(/the build when the change calls for one/);
     expect(text).toContain("docs/ai/rules/general.md");

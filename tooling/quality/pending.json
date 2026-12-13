@@ -2462,12 +2462,6 @@
   },
   {
     "rule": "typescript/no-unsafe-assignment",
-    "workspace": "(root)",
-    "task": "RS-root",
-    "count": 1
-  },
-  {
-    "rule": "typescript/no-unsafe-assignment",
     "workspace": "apps/admin",
     "task": "RS-apps-admin",
     "count": 17
@@ -2528,12 +2522,6 @@
   },
   {
     "rule": "typescript/no-unsafe-call",
-    "workspace": "(root)",
-    "task": "RS-root",
-    "count": 1
-  },
-  {
-    "rule": "typescript/no-unsafe-call",
     "workspace": "apps/admin",
     "task": "RS-apps-admin",
     "count": 5
@@ -2566,12 +2554,6 @@
     "rule": "typescript/no-unsafe-enum-comparison",
     "task": "RS-typescript",
     "count": 4
-  },
-  {
-    "rule": "typescript/no-unsafe-member-access",
-    "workspace": "(root)",
-    "task": "RS-root",
-    "count": 2
   },
   {
     "rule": "typescript/no-unsafe-member-access",
@@ -2647,12 +2629,6 @@
   },
   {
     "rule": "typescript/no-unsafe-return",
-    "workspace": "(root)",
-    "task": "RS-root",
-    "count": 1
-  },
-  {
-    "rule": "typescript/no-unsafe-return",
     "workspace": "apps/admin",
     "task": "RS-apps-admin",
     "count": 12
@@ -2704,12 +2680,6 @@
     "workspace": "tests",
     "task": "RS-tests",
     "count": 418
-  },
-  {
-    "rule": "typescript/no-unsafe-type-assertion",
-    "workspace": "(root)",
-    "task": "RS-root",
-    "count": 4
   },
   {
     "rule": "typescript/no-unsafe-type-assertion",
@@ -2964,12 +2934,6 @@
     "workspace": "tests",
     "task": "RS-tests",
     "count": 185
-  },
-  {
-    "rule": "typescript/strict-boolean-expressions",
-    "workspace": "(root)",
-    "task": "RS-root",
-    "count": 2
   },
   {
     "rule": "typescript/strict-boolean-expressions",
