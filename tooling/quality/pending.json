@@ -1554,12 +1554,6 @@
     "count": 1
   },
   {
-    "rule": "react/jsx-curly-brace-presence",
-    "workspace": "tests",
-    "task": "RS-tests",
-    "count": 1
-  },
-  {
     "rule": "react/jsx-no-constructed-context-values",
     "task": "RS-react",
     "count": 8

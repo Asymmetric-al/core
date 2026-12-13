@@ -122,7 +122,7 @@ describe("rich-text-editor/rich-text-viewer", () => {
 
   it("falls back to SafeHtml for legacy HTML strings", () => {
     render(
-      <RichTextViewer value={"<h2>Legacy</h2><p><strong>Body</strong></p>"} />,
+      <RichTextViewer value="<h2>Legacy</h2><p><strong>Body</strong></p>" />,
     );
 
     expect(screen.getByRole("heading", { name: "Legacy" })).toBeTruthy();
