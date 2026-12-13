@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 
 import { createClient } from "@supabase/supabase-js";
 import pg from "pg";
@@ -7,6 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
+  MIGRATIONS,
   asCaller,
   attempt,
   claimEvent,
@@ -970,6 +973,109 @@ describe.skipIf(!ADMIN_URL)(
             dismissed_at: expect.any(Date),
           },
         ]);
+      }));
+
+    it("reconciles more than 200 deferred payment tasks idempotently inside a single transaction", () =>
+      twoSessions(db, ADMIN_URL, async (runner, _unused, { A }) => {
+        const count = 205;
+        const sql = readFileSync(
+          join(
+            MIGRATIONS,
+            "20270170020000_wp8c2_reconcile_deferred_followups.sql",
+          ),
+          "utf8",
+        );
+        await db.query("begin");
+        const seeded = (
+          await db.query(
+            `with created as (
+               insert into public.mission_control_tasks
+                 (tenant_id, title, status, urgency, source_module, issue_type, created_by_kind)
+               select $1, 'Deferred payment task ' || n, 'open', 'high',
+                      'payments', 'payment_event_deferred', 'system'
+                 from generate_series(1, $2::int) as n
+               returning id
+             ),
+             linked as (
+               insert into public.mission_control_task_links
+                 (tenant_id, task_id, record_type, record_id, relationship)
+               select $1, id, 'stripe_connect_event', gen_random_uuid()::text, 'payment_event_deferred'
+                 from created
+               returning task_id
+             )
+             select task_id from linked order by task_id`,
+            [A.tenant, count],
+          )
+        ).rows.map((row) => row.task_id as string);
+        expect(seeded).toHaveLength(count);
+        await db.query(
+          "delete from public.mission_control_attention_items where tenant_id=$1",
+          [A.tenant],
+        );
+        await db.query("commit");
+
+        const snapshot = async () =>
+          (
+            await db.query(
+              `select id, task_id, dedupe_key, issue_type, urgency, status, summary, details,
+                      first_seen_at::text, last_seen_at::text, updated_at::text, ctid::text as tuple
+                 from public.mission_control_attention_items
+                where tenant_id=$1
+                order by task_id`,
+              [A.tenant],
+            )
+          ).rows;
+
+        expect(await snapshot()).toEqual([]);
+
+        const runInTransaction = async () => {
+          await runner.query("begin");
+          const beforeXid = (
+            await runner.query(
+              "select pg_catalog.pg_current_xact_id()::text as xid",
+            )
+          ).rows[0]!.xid as string;
+          await runner.query(sql).catch((error: pg.DatabaseError) => {
+            throw new Error(`${error.code ?? "error"}: ${error.message}`, {
+              cause: error,
+            });
+          });
+          const after = (
+            await runner.query(
+              `select pg_catalog.pg_current_xact_id()::text as xid,
+                      pg_catalog.current_setting('lock_timeout') as lock_timeout,
+                      pg_catalog.current_setting('search_path') as search_path`,
+            )
+          ).rows[0]! as {
+            xid: string;
+            lock_timeout: string;
+            search_path: string;
+          };
+          await runner.query("commit");
+          expect(after).toEqual({
+            xid: beforeXid,
+            lock_timeout: "5s",
+            search_path: "",
+          });
+        };
+
+        await runInTransaction();
+        const reconciled = await snapshot();
+        expect(reconciled).toHaveLength(count);
+        expect(reconciled.map((row) => row.task_id)).toEqual(seeded);
+        for (const row of reconciled) {
+          expect(row).toMatchObject({
+            dedupe_key: "deferred-payment:" + String(row.task_id),
+            issue_type: "payment_event_deferred",
+            urgency: "high",
+            status: "open",
+            details: {},
+            summary: expect.stringMatching(/checking/i),
+          });
+        }
+
+        await runInTransaction();
+        expect(await snapshot()).toEqual(reconciled);
       }));
   },
 );
