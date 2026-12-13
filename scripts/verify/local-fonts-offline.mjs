@@ -231,8 +231,8 @@ async function verifyBrowser(directory) {
         family.variable,
       );
 
-      assert(variable.includes(family.cssFamily));
-      assert(variable.includes(family.fallback.family));
+      assert.ok(variable.includes(family.cssFamily));
+      assert.ok(variable.includes(family.fallback.family));
 
       for (const subset of family.subsets) {
         for (const weight of family.weights) {
@@ -252,7 +252,7 @@ async function verifyBrowser(directory) {
             { name: family.cssFamily, weight, text: subset.sampleText },
           );
 
-          assert(
+          assert.ok(
             faces.some(
               (face) =>
                 face.status === "loaded" &&
@@ -322,7 +322,7 @@ try {
   const positive = fixture("positive", path.join(fontRoot, "index.ts"));
   const result = build(positive);
   assert.equal(result.status, 0, result.output);
-  assert(!result.output.includes("Using fallback font"), result.output);
+  assert.ok(!result.output.includes("Using fallback font"), result.output);
   console.log(
     `PASS: Next ${nextVersion} compiles the actual shared font export with no external network`,
   );
@@ -337,8 +337,8 @@ try {
     manifest.families[0].subsets[0].file,
   );
 
-  assert(missing.startsWith(path.join(negative, "fonts") + path.sep));
-  assert(existsSync(missing));
+  assert.ok(missing.startsWith(path.join(negative, "fonts") + path.sep));
+  assert.ok(existsSync(missing));
   rmSync(missing);
   const failure = build(negative);
   assert.notEqual(
@@ -346,7 +346,7 @@ try {
     0,
     "Missing font assets must fail compilation.",
   );
-  assert(
+  assert.ok(
     /(?:Font file not found|Can't resolve|Missing content when trying to generate the content hash for static asset)/.test(
       failure.output,
     ),
@@ -354,7 +354,7 @@ try {
   );
   console.log("PASS: deleting one required font file fails compilation");
 } finally {
-  assert(
+  assert.ok(
     path.dirname(temporary) === cacheRoot &&
       path.basename(temporary).startsWith("core-local-fonts-"),
   );

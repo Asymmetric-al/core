@@ -2775,12 +2775,6 @@
     "count": 21
   },
   {
-    "rule": "unicorn/consistent-assert",
-    "workspace": "scripts",
-    "task": "RS-scripts",
-    "count": 12
-  },
-  {
     "rule": "unicorn/consistent-date-clone",
     "workspace": "apps/admin",
     "task": "RS-apps-admin",

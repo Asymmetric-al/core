@@ -8,8 +8,8 @@ import { prepareCandidateView } from "../pack/.shared/candidate-view.mjs";
 import { executeCandidateCheck } from "../pack/.shared/executor.mjs";
 
 export async function qualifyCandidateViews({ root, image }) {
-  assert(path.isAbsolute(root), "Explicit qualification root required");
-  assert(/^sha256:[a-f0-9]{64}$/.test(image), "Inspected image ID required");
+  assert.ok(path.isAbsolute(root), "Explicit qualification root required");
+  assert.ok(/^sha256:[a-f0-9]{64}$/.test(image), "Inspected image ID required");
   const repositoryDirectory = path.join(root, "repository");
   const disposableRoot = path.join(root, "views");
   await mkdir(root, { mode: 0o700 });

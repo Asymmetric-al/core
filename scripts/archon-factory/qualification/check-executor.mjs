@@ -7,12 +7,12 @@ import { executeCandidateCheck } from "../pack/.shared/executor.mjs";
 const root = process.argv[2];
 const image = process.argv[3];
 
-assert(
+assert.ok(
   root && path.isAbsolute(root),
   "Explicit disposable qualification root required",
 );
 
-assert(/^sha256:[a-f0-9]{64}$/.test(image), "Inspected image ID required");
+assert.ok(/^sha256:[a-f0-9]{64}$/.test(image), "Inspected image ID required");
 
 await mkdir(root, { recursive: true, mode: 0o700 });
 
