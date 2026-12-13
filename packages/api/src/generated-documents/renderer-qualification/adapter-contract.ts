@@ -162,7 +162,7 @@ function hasExactProtocolValue(
       actualKeys.length === expectedKeys.length &&
       expectedKeys.every(
         (key) =>
-          Object.prototype.hasOwnProperty.call(actualRecord, key) &&
+          Object.hasOwn(actualRecord, key) &&
           hasExactProtocolValue(
             actualRecord[key],
             expectedRecord[key],

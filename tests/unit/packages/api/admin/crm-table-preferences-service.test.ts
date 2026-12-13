@@ -136,12 +136,7 @@ function createSupabaseStub(state: StubState = {}) {
         const actorProfileId = session.profileId;
 
         if (!actorCanManageDefaults) {
-          if (
-            Object.prototype.hasOwnProperty.call(
-              settingsPatch,
-              "delegatedManagerProfileIds",
-            )
-          ) {
+          if (Object.hasOwn(settingsPatch, "delegatedManagerProfileIds")) {
             return {
               data: null,
               error: {

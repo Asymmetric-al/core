@@ -426,7 +426,7 @@ describe("writes to /web-studio/api", () => {
       const parsed = qs.parse(query, installedOptions);
 
       if (
-        !Object.prototype.hasOwnProperty.call(parsed, "overrideLock") ||
+        !Object.hasOwn(parsed, "overrideLock") ||
         parsed.overrideLock === "false"
       ) {
         continue;

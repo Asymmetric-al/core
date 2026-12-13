@@ -157,7 +157,7 @@ export function parseEnvFile(content) {
 
 function applyEnvValues(env, values) {
   for (const [key, value] of Object.entries(values)) {
-    if (!Object.prototype.hasOwnProperty.call(env, key)) {
+    if (!Object.hasOwn(env, key)) {
       env[key] = value;
     }
   }

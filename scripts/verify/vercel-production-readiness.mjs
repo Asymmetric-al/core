@@ -519,7 +519,7 @@ function hiddenEnvValues(envKeys, envValues, envTypes, requiredEnv) {
     .filter(
       (key) =>
         present.has(key) &&
-        (!Object.prototype.hasOwnProperty.call(envValues, key) ||
+        (!Object.hasOwn(envValues, key) ||
           isSensitivePlaceholder(key, envValues, envTypes)),
     );
 }
@@ -532,7 +532,7 @@ function visiblyEmptyEnvValues(envKeys, envValues, envTypes, requiredEnv) {
     .filter(
       (key) =>
         present.has(key) &&
-        Object.prototype.hasOwnProperty.call(envValues, key) &&
+        Object.hasOwn(envValues, key) &&
         !isNonEmpty(envValues[key]) &&
         !isSensitivePlaceholder(key, envValues, envTypes),
     );

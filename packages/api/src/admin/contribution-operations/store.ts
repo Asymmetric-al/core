@@ -90,7 +90,7 @@ function asNullableString(value: unknown): string | null {
 }
 
 function hasOwn(value: object, key: string): boolean {
-  return Object.prototype.hasOwnProperty.call(value, key);
+  return Object.hasOwn(value, key);
 }
 
 function mapStoredProviderOutcome(

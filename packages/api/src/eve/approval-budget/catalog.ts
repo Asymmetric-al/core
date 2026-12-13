@@ -153,7 +153,7 @@ export const EVE_ACTION_CATALOG: Record<
 export function getEveActionCatalogEntry(
   actionId: string,
 ): EveActionCatalogEntry | null {
-  return Object.prototype.hasOwnProperty.call(EVE_ACTION_CATALOG, actionId)
+  return Object.hasOwn(EVE_ACTION_CATALOG, actionId)
     ? EVE_ACTION_CATALOG[actionId as EvePolicyActionId]
     : null;
 }

@@ -141,8 +141,7 @@ function redactEveValue(
   );
 
   const messageObject =
-    redactMessageBodies &&
-    (insideMessages || Object.prototype.hasOwnProperty.call(value, "role"));
+    redactMessageBodies && (insideMessages || Object.hasOwn(value, "role"));
 
   return Object.fromEntries(
     entries.map(([key, childValue]) => [

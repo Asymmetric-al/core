@@ -120,12 +120,7 @@ async function auditSubagentEvent(input: {
   specialistId: string;
   risk?: string;
 }) {
-  if (
-    !Object.prototype.hasOwnProperty.call(
-      EVE_SPECIALIST_CATALOG,
-      input.specialistId,
-    )
-  ) {
+  if (!Object.hasOwn(EVE_SPECIALIST_CATALOG, input.specialistId)) {
     return;
   }
 

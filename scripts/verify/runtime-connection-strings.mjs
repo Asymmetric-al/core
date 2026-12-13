@@ -249,7 +249,7 @@ function readSharedRuntimeConnectionStrings({ scope, run }) {
       !pagination ||
       typeof pagination !== "object" ||
       Array.isArray(pagination) ||
-      !Object.prototype.hasOwnProperty.call(pagination, "next")
+      !Object.hasOwn(pagination, "next")
     ) {
       throw new Error(
         `Vercel returned no pagination for the shared variables of ${scope}.`,
@@ -344,10 +344,7 @@ export function readRuntimeConnectionStrings({
     }
 
     if (
-      Object.prototype.hasOwnProperty.call(
-        listing,
-        "hiddenProductionEnvCount",
-      ) &&
+      Object.hasOwn(listing, "hiddenProductionEnvCount") &&
       listing.hiddenProductionEnvCount !== undefined
     ) {
       if (
@@ -368,7 +365,7 @@ export function readRuntimeConnectionStrings({
     }
 
     if (
-      Object.prototype.hasOwnProperty.call(listing, "pagination") &&
+      Object.hasOwn(listing, "pagination") &&
       listing.pagination !== undefined
     ) {
       const pagination = listing.pagination;
@@ -377,9 +374,9 @@ export function readRuntimeConnectionStrings({
         Boolean(pagination) &&
         typeof pagination === "object" &&
         !Array.isArray(pagination) &&
-        Object.prototype.hasOwnProperty.call(pagination, "count") &&
-        Object.prototype.hasOwnProperty.call(pagination, "next") &&
-        Object.prototype.hasOwnProperty.call(pagination, "prev") &&
+        Object.hasOwn(pagination, "count") &&
+        Object.hasOwn(pagination, "next") &&
+        Object.hasOwn(pagination, "prev") &&
         typeof pagination.count === "number" &&
         Number.isInteger(pagination.count) &&
         pagination.count >= 0 &&

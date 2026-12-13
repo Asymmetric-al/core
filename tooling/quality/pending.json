@@ -1205,11 +1205,6 @@
     "count": 21
   },
   {
-    "rule": "eslint/prefer-object-has-own",
-    "task": "RS-javascript",
-    "count": 11
-  },
-  {
     "rule": "eslint/prefer-object-spread",
     "workspace": "tests",
     "task": "RS-tests",

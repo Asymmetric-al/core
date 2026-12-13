@@ -254,9 +254,7 @@ function hasExactOwnFields(
 
   return (
     fields.length === expectedFields.length &&
-    expectedFields.every((field) =>
-      Object.prototype.hasOwnProperty.call(value, field),
-    )
+    expectedFields.every((field) => Object.hasOwn(value, field))
   );
 }
 
