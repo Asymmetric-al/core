@@ -274,6 +274,9 @@ export const GET = withPlatformOperation(
               cap === "contributions.request_corrections" ||
               cap === "contributions.approve_corrections",
           ),
+        canResolveHolds:
+          Boolean(detail.stagedGift) &&
+          viewerCapabilities.includes("contributions.apply_corrections"),
         correctionRequests,
         receiptDelivery: null,
         correctedReceiptPending: detail.isLineBasedGift && needsCorrectedFile,
