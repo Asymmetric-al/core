@@ -3092,8 +3092,9 @@
   },
   {
     "rule": "unicorn/relative-url-style",
+    "workspace": "tests",
     "task": "RS-unicorn",
-    "count": 8
+    "count": 2
   },
   {
     "rule": "unicorn/require-module-specifiers",

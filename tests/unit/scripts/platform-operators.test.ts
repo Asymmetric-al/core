@@ -81,7 +81,7 @@ describe("operator script target (the release job's one address check)", () => {
   const local = "postgresql://postgres:postgres@127.0.0.1:54322/postgres";
 
   const ca = fileURLToPath(
-    new URL("./release/fixtures/ca/ca.crt", import.meta.url),
+    new URL("release/fixtures/ca/ca.crt", import.meta.url),
   );
 
   const pooled = `postgresql://postgres.${REF}:secret-value@aws-0-us-east-1.pooler.supabase.com:5432/postgres?sslmode=verify-full&sslrootcert=${encodeURIComponent(ca)}`;

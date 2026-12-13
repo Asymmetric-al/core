@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 
 import { z } from "zod";
 
-const directory = fileURLToPath(new URL("./guard-reach/", import.meta.url));
+const directory = fileURLToPath(new URL("guard-reach/", import.meta.url));
 
 const fragmentSchema = z.object({
   reasons: z

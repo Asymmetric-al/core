@@ -14,7 +14,7 @@ interface LocaleFormatProbeTexts {
 }
 
 const workerPath = fileURLToPath(
-  new URL("./locale-format-cross-tz-worker.ts", import.meta.url),
+  new URL("locale-format-cross-tz-worker.ts", import.meta.url),
 );
 
 const UTC_SSR_TEXTS: LocaleFormatProbeTexts = {

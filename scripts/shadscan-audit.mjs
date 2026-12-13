@@ -42,7 +42,7 @@ export function scannerEnvironment(environment = process.env) {
 export function scannerArguments(binary, root, platform = process.platform) {
   return [
     ...(platform === "win32"
-      ? ["--import", new URL("./shadscan-glob.mjs", import.meta.url).href]
+      ? ["--import", new URL("shadscan-glob.mjs", import.meta.url).href]
       : []),
     binary,
     root,

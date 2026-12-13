@@ -8,7 +8,7 @@ const vitestCli = fileURLToPath(
 );
 
 const bunVersionScript = fileURLToPath(
-  new URL("./bun-version.mjs", import.meta.url),
+  new URL("bun-version.mjs", import.meta.url),
 );
 
 // The acceptance directory runs once, in the dedicated acceptance-tests CI job

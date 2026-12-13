@@ -185,7 +185,7 @@ export async function runLint({
 
   if (invocation.workspaces.length) {
     const healthStatus = await runCheckedProcess(
-      fileURLToPath(new URL("./health.mjs", import.meta.url)),
+      fileURLToPath(new URL("health.mjs", import.meta.url)),
       [
         "--root",
         rootDir,
