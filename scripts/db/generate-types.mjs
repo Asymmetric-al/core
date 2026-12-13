@@ -18,7 +18,7 @@ const generatedFile = fileURLToPath(
   ),
 );
 
-async function execute(command, args, options = {}) {
+export async function execute(command, args, options = {}) {
   const { error, stdout } = await new Promise((resolve) => {
     execFile(
       command,

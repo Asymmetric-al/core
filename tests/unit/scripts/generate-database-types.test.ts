@@ -6,6 +6,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import {
+  execute,
   generateDatabaseTypes,
   replayPublicSchema,
 } from "../../../scripts/db/generate-types.mjs";
@@ -435,19 +436,32 @@ test("discards the result if interrupted while stopping its container", async ()
 test("reports a failed command by its action and exit status alone", async () => {
   const bin = await mkdtemp(path.join(tmpdir(), "database-types-bin-"));
   const secret = "child-output-secret";
+  const script = path.join(bin, "failing-step.mjs");
 
   roots.push(bin);
   await writeFile(
-    path.join(bin, "docker"),
-    `#!/bin/sh\necho ${secret}\necho ${secret} >&2\nexit 7\n`,
-    { mode: 0o755 },
+    script,
+    `console.log(${JSON.stringify(secret)});\nconsole.error(${JSON.stringify(secret)});\nprocess.exit(7);\n`,
   );
-  vi.stubEnv("PATH", bin);
 
-  const failure = replayPublicSchema();
+  const scriptFailure = execute(process.execPath, [script]);
 
-  await expect(failure).rejects.toStrictEqual(new Error("image failed (7)"));
-  await expect(failure).rejects.not.toHaveProperty("cause");
+  await expect(scriptFailure).rejects.toStrictEqual(
+    new Error("failing-step.mjs failed (7)"),
+  );
+  await expect(scriptFailure).rejects.not.toHaveProperty("cause");
+
+  const hostFailure = execute(process.execPath, [
+    "--host",
+    `unix:///tmp/${secret}.sock`,
+    "image",
+    "ls",
+  ]);
+
+  await expect(hostFailure).rejects.toStrictEqual(
+    new Error("image failed (9)"),
+  );
+  await expect(hostFailure).rejects.not.toHaveProperty("cause");
 });
 
 test("stops immediately if Docker is missing", async () => {

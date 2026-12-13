@@ -469,15 +469,25 @@ function analyze(program: ts.Program, root: string) {
 
   function readsOf(value: ts.Node) {
     const reads = new Set<string>();
-    const seen = new Set<ts.Node>();
+    const seen = new Map<ts.Node, Set<number | undefined>>();
     let structural = false;
 
     function trace(node?: ts.Node, slot?: number) {
-      if (!node || seen.has(node)) {
+      if (!node) {
         return;
       }
 
-      seen.add(node);
+      const visited = seen.get(node);
+
+      if (visited?.has(slot)) {
+        return;
+      }
+
+      if (visited) {
+        visited.add(slot);
+      } else {
+        seen.set(node, new Set([slot]));
+      }
 
       if (ts.isIdentifier(node)) {
         const symbol = checker.getSymbolAtLocation(node);
@@ -583,8 +593,14 @@ function analyze(program: ts.Program, root: string) {
             );
           }
         }
-      } else if (ts.isArrayLiteralExpression(node) && slot !== undefined) {
-        trace(node.elements[slot]);
+      } else if (ts.isArrayLiteralExpression(node)) {
+        if (slot === undefined) {
+          for (const element of node.elements) {
+            trace(element);
+          }
+        } else {
+          trace(node.elements[slot]);
+        }
       } else if (ts.isCallExpression(node)) {
         const callee = node.expression;
 

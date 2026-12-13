@@ -316,4 +316,32 @@ describe("Supabase source inventory", () => {
       /inventory/,
     );
   });
+
+  it("tracks distinct Promise.all tuple slots and aggregate assertions without a slot", () => {
+    const found = scan({
+      "packages/db/tuple.ts": `
+        import { createClient } from "@supabase/supabase-js";
+        const db = createClient("", "");
+        const [fallback, result] = await Promise.all([
+          Promise.resolve(null),
+          db.rpc("list"),
+        ]);
+        const merged = (fallback ?? result.data) as { id: string }[];
+        const aggregate = (await Promise.all([db.rpc("other")])) as [
+          { data: { id: string }[] },
+        ];
+      `,
+    });
+
+    expect(found.filter((site) => site.kind === "assertion")).toMatchObject([
+      {
+        name: "as { id: string }[]",
+        reads: ["packages/db/tuple.ts:6 rpc(list)"],
+      },
+      {
+        name: "as [ { data: { id: string }[] }, ]",
+        reads: ["packages/db/tuple.ts:9 rpc(other)"],
+      },
+    ]);
+  });
 });

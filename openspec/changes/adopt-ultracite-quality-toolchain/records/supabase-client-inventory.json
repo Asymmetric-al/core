@@ -4195,7 +4195,8 @@
     "name": "satisfies EveSharedContextSnapshot",
     "database": "untyped",
     "reads": [
-      "packages/api/src/eve/shared-context/store.ts:202 from(eve_shared_context_claims)"
+      "packages/api/src/eve/shared-context/store.ts:202 from(eve_shared_context_claims)",
+      "packages/api/src/eve/shared-context/store.ts:210 from(eve_shared_context_conflicts)"
     ]
   },
   {
@@ -7346,6 +7347,19 @@
     "kind": "call",
     "name": "resolveEveRuntimeDbAccess",
     "database": "untyped"
+  },
+  {
+    "file": "packages/eve-runtime/src/specialists/runtime-policy.ts",
+    "scope": "production",
+    "line": 76,
+    "column": 13,
+    "kind": "assertion",
+    "name": "as const",
+    "database": "untyped",
+    "reads": [
+      "packages/api/src/eve/model-policy/store.ts:153 from(eve_model_policies)",
+      "packages/api/src/eve/model-policy/store.ts:212 from(eve_model_budget_overrides)"
+    ]
   },
   {
     "file": "packages/eve-runtime/src/specialists/shared-context-tool.ts",
