@@ -801,9 +801,10 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         },
       });
       const ranges: [number, number][] = [];
+      const workers = rpcClient(client);
       const paged = {
         rpc: (fn: string, args: Record<string, unknown>) => {
-          const query = client.rpc(fn, args);
+          const query = workers.rpc(fn, args);
           const range = query.range.bind(query);
           return Object.assign(query, {
             range: (from: number, to: number) => {
@@ -813,8 +814,8 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           });
         },
       };
-      const inPages = await readWorkerRows(rpcClient(paged), null, 2);
-      const whole = await readWorkerRows(rpcClient(client), null);
+      const inPages = await readWorkerRows(paged, null, 2);
+      const whole = await readWorkerRows(workers, null);
       if (!inPages.ok || !whole.ok)
         throw new Error(JSON.stringify({ inPages, whole }));
       const ids = inPages.rows.map((row) => row.assignment_id);
