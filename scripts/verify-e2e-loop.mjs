@@ -72,7 +72,7 @@ const main = async () => {
 
     try {
       summary = JSON.parse(result.raw.trim());
-    } catch (error) {
+    } catch {
       process.stderr.write("Failed to parse verify:e2e JSON output.\n");
       process.stderr.write(`${result.raw}\n`);
       process.exit(1);

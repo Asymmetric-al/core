@@ -121,7 +121,7 @@ const main = async () => {
 
   try {
     report = JSON.parse(fs.readFileSync(reportPath, "utf-8"));
-  } catch (error) {
+  } catch {
     const summary = {
       ok: false,
       failed: [

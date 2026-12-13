@@ -3155,11 +3155,6 @@
     "count": 49
   },
   {
-    "rule": "unicorn/prefer-optional-catch-binding",
-    "task": "RS-unicorn",
-    "count": 4
-  },
-  {
     "rule": "unicorn/prefer-query-selector",
     "workspace": "apps/admin",
     "task": "RS-apps-admin",

@@ -286,7 +286,7 @@ export function ImageUpload({
           `Large file (${formatFileSize(file.size)}) will be optimized on upload`,
         );
       }
-    } catch (_error) {
+    } catch {
       toast.error("Failed to read the image file");
     }
   }, []);
