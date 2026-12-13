@@ -1,7 +1,8 @@
 "use client";
 
 import { Check, ChevronDown, Search, X } from "lucide-react";
-import { useMemo, useRef, type Ref } from "react";
+import { useMemo, useRef } from "react";
+import type { Ref } from "react";
 
 import { cn } from "../../../../lib/utils";
 import { Badge } from "../../badge";

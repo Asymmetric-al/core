@@ -22,8 +22,8 @@ import {
   normalizeLocalBaseUrl,
   resolveSurfaceBaseUrl,
   shouldReuseExistingServer,
-  type BoneyardSurface,
 } from "../../tests/e2e/playwright-shared";
+import type { BoneyardSurface } from "../../tests/e2e/playwright-shared";
 
 type WebServerEntry = {
   command: string;

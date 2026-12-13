@@ -2,11 +2,8 @@
 
 import { formatPledgeDate } from "@asym/api/donor-portal/pledge-view";
 import { formatMoney, isSupportedCurrency } from "@asym/api/money";
-import {
-  useDonorPortalSnapshot,
-  useDonorWallet,
-  type DonorPortalRecurringGift,
-} from "@asym/database/hooks";
+import { useDonorPortalSnapshot, useDonorWallet } from "@asym/database/hooks";
+import type { DonorPortalRecurringGift } from "@asym/database/hooks";
 import { PageHeader } from "@asym/ui/components/page-header";
 import {
   Avatar,

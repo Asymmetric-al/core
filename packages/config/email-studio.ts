@@ -1,8 +1,8 @@
 import {
   DEFAULT_MERGE_TAG_REGISTRY,
   toLegacyUnlayerMergeTags,
-  type MergeTagRegistry,
 } from "@asym/email/merge-tags";
+import type { MergeTagRegistry } from "@asym/email/merge-tags";
 import { clientEnv } from "@asym/env";
 
 import { resolveStudioEnvironment } from "./studio-environment";

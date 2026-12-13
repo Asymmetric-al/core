@@ -1,8 +1,6 @@
 import { givingConfigDeps } from "./config-deps";
-import {
-  createGivingConfigHandler,
-  type GivingConfigRpc,
-} from "./config-handler";
+import { createGivingConfigHandler } from "./config-handler";
+import type { GivingConfigRpc } from "./config-handler";
 import { serviceGivingRpc, sessionGiver } from "./intake-route";
 
 export const POST = createGivingConfigHandler({

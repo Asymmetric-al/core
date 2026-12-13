@@ -6,7 +6,8 @@ import {
 } from "@asym/auth/tenant-navigation";
 import { useIsHydrated } from "@asym/lib/hooks/use-locale-format";
 import { Menu } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
+import type { ReactNode } from "react";
 
 import { Button } from "../shadcn/button";
 import {

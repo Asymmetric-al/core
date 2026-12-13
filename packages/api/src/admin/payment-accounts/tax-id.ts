@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
-import { type PaymentTaxIdAnswer } from "./answer";
+import type { PaymentTaxIdAnswer } from "./answer";
 import { databaseStaffRefusal } from "../../identity/staff-refusal";
 import {
   ensureJsonBody,

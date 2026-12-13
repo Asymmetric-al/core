@@ -11,8 +11,8 @@ import { createWebStudioCallerResolver } from "../../../../apps/admin/src/cms/au
 import {
   WEB_STUDIO_REFUSAL_HEADER,
   WEB_STUDIO_REFUSAL_MESSAGES,
-  type WebStudioRefusal,
 } from "../../../../apps/admin/src/cms/auth/web-studio-refusal";
+import type { WebStudioRefusal } from "../../../../apps/admin/src/cms/auth/web-studio-refusal";
 import { claimedCallsOnly } from "../../../../apps/admin/src/cms/web-studio-api-route";
 
 const routeHandlers = vi.hoisted(() => {

@@ -11,8 +11,10 @@ import {
 import { after } from "next/server";
 import { z } from "zod";
 
-import { generateProviderToken, type ProviderTokenKind } from "./auth-links";
-import { readAuthSender, type AuthMail, type AuthSender } from "./auth-mail";
+import { generateProviderToken } from "./auth-links";
+import type { ProviderTokenKind } from "./auth-links";
+import { readAuthSender } from "./auth-mail";
+import type { AuthMail, AuthSender } from "./auth-mail";
 import { surfaceOfRequest } from "./doorway-page";
 import {
   CORE_LINK_GENERATION,
@@ -37,8 +39,8 @@ import {
   releaseLinkIssuanceLease,
   takeLinkIssuance,
   takeLinkIssuanceLease,
-  type ProtectedSurface,
 } from "../identity/protected-links";
+import type { ProtectedSurface } from "../identity/protected-links";
 import { ApiHttpError, ensureJsonBody } from "../shared/http-errors";
 
 const SEND_LEASE_SECONDS = 300;

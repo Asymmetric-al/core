@@ -2,12 +2,8 @@ import { sendEmail } from "@asym/email";
 
 import { evaluateEmailConsentRecord } from "../../email/consent";
 import { decryptResendApiKey } from "../../email/crypto";
-import {
-  deliverMail,
-  mailClient,
-  suppressionAudit,
-  type MailDependencies,
-} from "../../email/gateway";
+import { deliverMail, mailClient, suppressionAudit } from "../../email/gateway";
+import type { MailDependencies } from "../../email/gateway";
 import { readSystemTenantSender } from "../../email/sender-secrets";
 import { tenantMemberProfileIds } from "../../shared/tenant-members";
 

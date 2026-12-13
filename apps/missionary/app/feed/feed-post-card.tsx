@@ -46,8 +46,8 @@ import {
   normalizeVisibility,
   postTypeLabel,
   VISIBILITY_LABELS,
-  type Post,
 } from "./feed-model";
+import type { Post } from "./feed-model";
 
 const SHORT_DATE: Intl.DateTimeFormatOptions = {
   month: "short",

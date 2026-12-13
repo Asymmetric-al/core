@@ -2,15 +2,16 @@ import {
   STAFF_ACTIVITY_HEADER,
   STAFF_ACTIVITY_PATH,
   staffDeadlinesOf,
-  type StaffDeadlines,
 } from "@asym/database/session-activity";
+import type { StaffDeadlines } from "@asym/database/session-activity";
 import {
   isLoopbackHost,
   SESSION_CACHE_HEADERS,
   sessionCookieClears,
-  type SessionCookiePolicy,
 } from "@asym/database/session-cookie";
-import { NextResponse, type NextRequest } from "next/server";
+import type { SessionCookiePolicy } from "@asym/database/session-cookie";
+import { NextResponse } from "next/server";
+import type { NextRequest } from "next/server";
 
 import { isCoreName } from "./core-names";
 import { requestOrigin } from "./request-headers";

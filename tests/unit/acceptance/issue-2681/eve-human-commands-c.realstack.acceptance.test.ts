@@ -17,10 +17,9 @@ import {
   onOperatorList,
   revoke,
   suspend,
-  type Answer,
-  type Caller,
   verifiedOperator,
 } from "./eve-human-commands-harness";
+import type { Answer, Caller } from "./eve-human-commands-harness";
 import { evaluateEveLaunchReadiness } from "../../../../packages/api/src/eve/launch-readiness/evaluator";
 import { hashEveLaunchManifest } from "../../../../packages/api/src/eve/launch-readiness/manifest-hash";
 import {

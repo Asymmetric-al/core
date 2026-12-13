@@ -6,9 +6,11 @@ import {
   requireCapability,
   requireRoleClass,
   requireTenantAdministrator,
-  type AuthenticatedContext,
-  type Capability,
-  type RoleClass,
+} from "@asym/auth/context";
+import type {
+  AuthenticatedContext,
+  Capability,
+  RoleClass,
 } from "@asym/auth/context";
 import { mutationMediaType, requestOrigin } from "@asym/auth/request-headers";
 import { markRouteRefusal } from "@asym/database/request-scope-headers";
@@ -28,8 +30,8 @@ import { confirmPlatformOperator } from "./platform-operator";
 import {
   createRequestSessionClient,
   requestCarriesSupabaseSession,
-  type RequestSessionClient,
 } from "./request-session-client";
+import type { RequestSessionClient } from "./request-session-client";
 import { requireFreshProof } from "../identity/require-fresh-proof";
 
 import type { NextRequest } from "next/server";

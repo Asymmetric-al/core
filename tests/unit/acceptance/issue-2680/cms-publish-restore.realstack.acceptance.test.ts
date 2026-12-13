@@ -7,12 +7,10 @@ import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
   bootCmsStack,
-  type CmsStack,
 } from "../issue-2679/cms-harness";
-import {
-  createRealPgSupabaseClient,
-  type RealPgSessionSpec,
-} from "./pg-supabase-adapter";
+import type { CmsStack } from "../issue-2679/cms-harness";
+import { createRealPgSupabaseClient } from "./pg-supabase-adapter";
+import type { RealPgSessionSpec } from "./pg-supabase-adapter";
 
 const SESSION_SPECS = vi.hoisted(() => new Map<string, RealPgSessionSpec>());
 

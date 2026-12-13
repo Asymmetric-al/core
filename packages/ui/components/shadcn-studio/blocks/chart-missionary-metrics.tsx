@@ -18,11 +18,11 @@ import {
   CardTitle,
 } from "@asym/ui/components/shadcn/card";
 import {
-  type ChartConfig,
   ChartContainer,
   ChartTooltip,
   ChartTooltipContent,
 } from "@asym/ui/components/shadcn/chart";
+import type { ChartConfig } from "@asym/ui/components/shadcn/chart";
 import {
   MetricHighlightPair,
   MetricTileGrid,

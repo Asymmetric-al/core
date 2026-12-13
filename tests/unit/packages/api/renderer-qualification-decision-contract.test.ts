@@ -5,8 +5,8 @@ import {
   RendererCharterValidationError,
   freezeRendererQualificationCharter,
   validateRendererQualificationCharterInput,
-  type RendererQualificationCharterInput,
 } from "../../../../packages/api/src/generated-documents/renderer-qualification";
+import type { RendererQualificationCharterInput } from "../../../../packages/api/src/generated-documents/renderer-qualification";
 
 const EXPECTED_SELECTION_ORDER = [
   "neither_finalist_passes_every_hard_gate:no_winner",

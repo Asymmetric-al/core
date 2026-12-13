@@ -25,10 +25,8 @@ import {
   seedTwoTenants,
   staff,
   storeEvent,
-  type Fixture,
-  type Side,
-  type Staff,
 } from "./wp8a-rest1-harness";
+import type { Fixture, Side, Staff } from "./wp8a-rest1-harness";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "requires the real reconciliation database",

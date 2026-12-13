@@ -1,8 +1,8 @@
 "use client";
 
-import {
-  type EmailStudioEditorHandle,
-  type EmailStudioExportResult,
+import type {
+  EmailStudioEditorHandle,
+  EmailStudioExportResult,
 } from "@asym/email/email-builder-types";
 import { forwardRef } from "react";
 

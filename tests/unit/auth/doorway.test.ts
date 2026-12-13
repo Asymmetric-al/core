@@ -131,8 +131,8 @@ import {
   openWithLanding,
   sealWithVerifier,
   verifierDigest,
-  type LinkContext,
 } from "../../../packages/api/src/auth/link-seal";
+import type { LinkContext } from "../../../packages/api/src/auth/link-seal";
 
 const TENANT = "1f1e2d3c-4b5a-4968-8776-655443322110";
 const HOST = "app.asymmetric.al";

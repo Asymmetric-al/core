@@ -28,10 +28,8 @@ import {
   createRequestSessionClient,
   requestCarriesSupabaseSession,
 } from "../../shared/request-session-client";
-import {
-  withPlatformOperation,
-  type OperationRouteContext,
-} from "../../shared/with-operation";
+import { withPlatformOperation } from "../../shared/with-operation";
+import type { OperationRouteContext } from "../../shared/with-operation";
 import { executeContributionAction } from "../contribution-operations/actions";
 import { parseContributionCommand } from "../contribution-operations/command";
 import { createContributionActionDependencies } from "../contribution-operations/dependencies";

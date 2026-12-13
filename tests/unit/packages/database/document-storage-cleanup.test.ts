@@ -6,8 +6,8 @@ import {
   heldGiftKeys,
   rememberedPayment,
   rememberPayment,
-  type GiftKeyInputs,
 } from "../../../../apps/donor/app/(public)/(solid)/checkout/checkout-gift-key";
+import type { GiftKeyInputs } from "../../../../apps/donor/app/(public)/(solid)/checkout/checkout-gift-key";
 import { clearScopedBrowserStorage } from "../../../../packages/database/document-storage-cleanup";
 
 const GIFT: Omit<GiftKeyInputs, "mode"> = {

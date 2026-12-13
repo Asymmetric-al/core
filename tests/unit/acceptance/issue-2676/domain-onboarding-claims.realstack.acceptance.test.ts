@@ -22,10 +22,8 @@ import {
 } from "../../../../scripts/release/migration-heads.mjs";
 
 import { verifyDomainProbe } from "../../../../packages/auth/domain-probe";
-import {
-  lookUpVerifiedNameSurfaces,
-  type VerifiedNameClient,
-} from "../../../../packages/auth/verified-name";
+import { lookUpVerifiedNameSurfaces } from "../../../../packages/auth/verified-name";
+import type { VerifiedNameClient } from "../../../../packages/auth/verified-name";
 import { executeAdminActivateDomain } from "../../../../packages/api/src/domains/admin-routes";
 import {
   RESERVED_DOMAIN_SUFFIXES,
@@ -39,10 +37,10 @@ import { caller, resolveAsAnon, snapshot } from "./site-fixture";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
-  type Caller,
   fixtureIds,
   fixtureSql,
 } from "../issue-2675/harness";
+import type { Caller } from "../issue-2675/harness";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),

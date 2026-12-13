@@ -1,10 +1,8 @@
 import { TenantLink as Link } from "@asym/auth/tenant-navigation";
 import { redirectInTenant } from "@asym/auth/tenant-server";
 import { renderPublicCmsPageContent } from "@asym/lib/cms/public-page-renderer";
-import {
-  renderPublicBlocks,
-  type PublicBlockSurface,
-} from "@asym/ui/components/public/blocks";
+import { renderPublicBlocks } from "@asym/ui/components/public/blocks";
+import type { PublicBlockSurface } from "@asym/ui/components/public/blocks";
 import {
   Alert,
   AlertDescription,

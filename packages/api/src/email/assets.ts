@@ -1,7 +1,8 @@
 import { serverEnv } from "@asym/env";
 import { generateCloudinarySignature } from "@asym/lib/cloudinary-server";
 import { NextResponse } from "next/server";
-import sharp, { type Metadata } from "sharp";
+import sharp from "sharp";
+import type { Metadata } from "sharp";
 
 import { ApiHttpError, ApiResponseContractError } from "../shared/http-errors";
 import { withOperation } from "../shared/with-operation";
@@ -13,8 +14,8 @@ import {
   matchesImageSignature,
   MAX_PROFILE_IMAGE_BYTES,
   readForm,
-  type ProfileImageType,
 } from "../upload/image-format";
+import type { ProfileImageType } from "../upload/image-format";
 
 import type { AuthenticatedContext } from "@asym/auth/context";
 

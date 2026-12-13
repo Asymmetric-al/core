@@ -12,8 +12,8 @@ import {
   recordInboundProcessingFailure,
   retrieveInboundBody,
   routeReadyInboundEmail,
-  type InboundEmailRow,
 } from "../../../../../packages/api/src/workflows/adapters/inbound-email";
+import type { InboundEmailRow } from "../../../../../packages/api/src/workflows/adapters/inbound-email";
 
 import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
 

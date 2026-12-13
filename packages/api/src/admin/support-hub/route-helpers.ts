@@ -7,7 +7,8 @@ import {
 } from "@asym/auth/context";
 import { markRouteRefusal } from "@asym/database/request-scope-headers";
 import { SESSION_CACHE_HEADERS } from "@asym/database/session-cookie";
-import { ZodError, type ZodType } from "zod";
+import { ZodError } from "zod";
+import type { ZodType } from "zod";
 
 import { supportHubAdapter } from "./adapter";
 import { SupportCannedResponseError } from "./canned-response-error";

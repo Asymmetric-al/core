@@ -21,9 +21,11 @@ import {
   buildEditDonorPatch,
   createInitialEditDonorFormValues,
   editDonorSchema,
-  type EditDonorFormValues,
-  type EditDonorFormSource,
-  type EditDonorPatch,
+} from "./edit-donor-form-model";
+import type {
+  EditDonorFormValues,
+  EditDonorFormSource,
+  EditDonorPatch,
 } from "./edit-donor-form-model";
 
 const PREFERRED_CONTACT_OPTIONS = [

@@ -3,11 +3,8 @@
 import { ownApiFetch } from "@asym/database/own-api";
 import { readRouteRefusal } from "@asym/database/worker-record-state";
 
-import {
-  partnerIntent,
-  toPartnerCommandBody,
-  type PartnerFormValues,
-} from "./add-partner-form-model";
+import { partnerIntent, toPartnerCommandBody } from "./add-partner-form-model";
+import type { PartnerFormValues } from "./add-partner-form-model";
 
 export type AddedPartner = {
   donorId: string;

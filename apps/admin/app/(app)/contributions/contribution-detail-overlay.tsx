@@ -21,10 +21,8 @@ import {
   isContributionGiftParam,
   useContributionDetail,
 } from "./contribution-detail-query";
-import {
-  ContributionDetailSheet,
-  type ContributionDetailPendingAction,
-} from "./contribution-detail-sheet";
+import { ContributionDetailSheet } from "./contribution-detail-sheet";
+import type { ContributionDetailPendingAction } from "./contribution-detail-sheet";
 import { ContributionOperationShell } from "./operation-shell";
 import { unknownOutcomeTitle } from "./unknown-outcome-title";
 

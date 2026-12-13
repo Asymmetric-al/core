@@ -1,17 +1,17 @@
 import { z } from "zod";
 
 import { fillEveNotificationChannelDefaults } from "./registry";
-import {
-  EVE_NOTIFICATION_CHANNELS,
-  EVE_NOTIFICATION_STATUSES,
-  type EveNotificationAdminView,
-  type EveNotificationChannelConfig,
-  type EveNotificationEnvelope,
-  type EveNotificationRecipient,
-  type EveNotificationRecord,
+import { EVE_NOTIFICATION_CHANNELS, EVE_NOTIFICATION_STATUSES } from "./types";
+import type {
+  EveNotificationAdminView,
+  EveNotificationChannelConfig,
+  EveNotificationEnvelope,
+  EveNotificationRecipient,
+  EveNotificationRecord,
 } from "./types";
 import { staffRefusalError } from "../../identity/staff-refusal";
-import { commandClient, type CommandRefusal } from "../../posts/command-client";
+import { commandClient } from "../../posts/command-client";
+import type { CommandRefusal } from "../../posts/command-client";
 import { ApiHttpError } from "../../shared/api-http-error";
 import { readAllPages } from "../../shared/read-all-pages";
 import { listTenantMembers } from "../../shared/tenant-members";

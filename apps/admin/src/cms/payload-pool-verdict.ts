@@ -1,8 +1,10 @@
 import {
   payloadSessionRoleIssueCodeOf,
   requirePayloadRuntimeSession,
-  type PayloadDatabaseSessionClient,
-  type PayloadSessionRoleIssueCode,
+} from "./payload-database-config";
+import type {
+  PayloadDatabaseSessionClient,
+  PayloadSessionRoleIssueCode,
 } from "./payload-database-config";
 
 export type PayloadPoolVerdict =

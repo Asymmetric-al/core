@@ -1,8 +1,5 @@
-import {
-  getAuthContext,
-  requestScopeOf,
-  type AuthContext,
-} from "@asym/auth/context";
+import { getAuthContext, requestScopeOf } from "@asym/auth/context";
+import type { AuthContext } from "@asym/auth/context";
 import { getAdminClient } from "@asym/database/supabase/admin";
 import { createClient } from "@asym/database/supabase/server";
 import { createAuditLogger } from "@asym/lib/audit/logger";

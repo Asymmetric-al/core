@@ -1,7 +1,8 @@
 "use client";
 
 import { custodyImageSource } from "@asym/database/media-address";
-import { type NodeViewProps, NodeViewWrapper } from "@tiptap/react";
+import { NodeViewWrapper } from "@tiptap/react";
+import type { NodeViewProps } from "@tiptap/react";
 import { Trash } from "lucide-react";
 import {
   useEffect,
@@ -9,10 +10,8 @@ import {
   useReducer,
   useRef,
   useState,
-  type KeyboardEvent,
-  type MouseEvent,
-  type TouchEvent,
 } from "react";
+import type { KeyboardEvent, MouseEvent, TouchEvent } from "react";
 
 import { cn } from "@asym/ui/lib/utils";
 

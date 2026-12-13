@@ -1,14 +1,10 @@
 "use client";
 
-import {
-  useShortcut,
-  type ShortcutOptions,
-} from "@asym/ui/components/primitives/shortcut";
+import { useShortcut } from "@asym/ui/components/primitives/shortcut";
+import type { ShortcutOptions } from "@asym/ui/components/primitives/shortcut";
 
-import {
-  SUPPORT_INBOX_KEYMAP,
-  type SupportShortcutAction,
-} from "../../lib/keymap";
+import { SUPPORT_INBOX_KEYMAP } from "../../lib/keymap";
+import type { SupportShortcutAction } from "../../lib/keymap";
 
 import type * as React from "react";
 

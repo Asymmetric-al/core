@@ -3,7 +3,8 @@
 import { execFileSync } from "node:child_process";
 
 import { act } from "react";
-import { hydrateRoot, type Root } from "react-dom/client";
+import { hydrateRoot } from "react-dom/client";
+import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { AppIcon } from "../../../../packages/ui/components/shadcn/icons/AppIcon";

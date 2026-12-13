@@ -29,23 +29,21 @@ import {
   seedTwoTenants,
   storeEvent,
   work,
-  type Fixture,
-  type GiftRequest,
-  type Side,
 } from "./wp8a-rest2a-harness";
-import {
-  runProviderOperation,
-  type ProviderOperationRpc,
-  type ProviderOperationRpcArgs,
-  type ProviderOperationRpcName,
+import type { Fixture, GiftRequest, Side } from "./wp8a-rest2a-harness";
+import { runProviderOperation } from "../../../../packages/api/src/donate/provider-operations/run";
+import type {
+  ProviderOperationRpc,
+  ProviderOperationRpcArgs,
+  ProviderOperationRpcName,
 } from "../../../../packages/api/src/donate/provider-operations/run";
 import { createStripePaymentAdapter } from "../../../../packages/api/src/donate/provider-operations/stripe-adapter";
 import {
   createStripeProviderFake,
   hold,
   loseAfterActing,
-  type StripeProviderFake,
 } from "../../../fixtures/stripe-provider-fake";
+import type { StripeProviderFake } from "../../../fixtures/stripe-provider-fake";
 
 function autocommitWorker(
   client: pg.Client,

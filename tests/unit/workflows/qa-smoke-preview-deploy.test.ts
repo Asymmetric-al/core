@@ -2,10 +2,8 @@ import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
-import {
-  evaluateIfCondition,
-  type WorkflowStep,
-} from "../helpers/workflow-yaml";
+import { evaluateIfCondition } from "../helpers/workflow-yaml";
+import type { WorkflowStep } from "../helpers/workflow-yaml";
 import {
   FORK_ONLY_SHA,
   loadPreviewWorkflow,

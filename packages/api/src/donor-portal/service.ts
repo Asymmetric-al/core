@@ -1,24 +1,21 @@
 import { z } from "zod";
 
-import {
-  buildDonorPortalSnapshot,
-  postedGiftIdsShown,
-  type DonorPortalDonationRow,
-  type DonorPostedGiftLine,
-  type DonorPortalDonorRow,
-  type DonorPortalFeedPreferencesRow,
-  type DonorPortalPledgeRow,
-  type DonorPortalProfileRow,
-  type DonorPortalSnapshot,
+import { buildDonorPortalSnapshot, postedGiftIdsShown } from "./model";
+import type {
+  DonorPortalDonationRow,
+  DonorPostedGiftLine,
+  DonorPortalDonorRow,
+  DonorPortalFeedPreferencesRow,
+  DonorPortalPledgeRow,
+  DonorPortalProfileRow,
+  DonorPortalSnapshot,
 } from "./model";
-import {
-  loadPortalFieldPolicy,
-  projectPortalRow,
-  type PortalAssignment,
-} from "../projection/portal";
+import { loadPortalFieldPolicy, projectPortalRow } from "../projection/portal";
+import type { PortalAssignment } from "../projection/portal";
 import { loadDonorReceiptFiles } from "../receipt-files/donor-file-states";
 import { ApiHttpError, toApiHttpError } from "../shared/http-errors";
-import { findOwnDonor, type OwnDonorLookup } from "../shared/queries";
+import { findOwnDonor } from "../shared/queries";
+import type { OwnDonorLookup } from "../shared/queries";
 
 import type { RequestSessionClient } from "../shared/request-session-client";
 

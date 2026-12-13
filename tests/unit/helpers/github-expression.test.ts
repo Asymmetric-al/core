@@ -6,8 +6,8 @@ import {
   exprEquals,
   parseExpression,
   usesStatusFunction,
-  type EvalContext,
 } from "./github-expression";
+import type { EvalContext } from "./github-expression";
 
 const ctx = (github: Record<string, unknown>): EvalContext => ({
   contexts: { github: github as never, needs: {} },

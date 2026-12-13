@@ -18,15 +18,11 @@ import { buildMentionExtension } from "./extensions/mention-suggestion";
 import { SendShortcutPassthrough } from "./extensions/send-shortcut-passthrough";
 import { QuickActionsSlot } from "./QuickActionsSlot";
 import { SignatureChip } from "./SignatureChip";
-import {
-  SupportTipTapEditor,
-  type SupportEditorHandle,
-} from "./SupportTipTapEditor";
+import { SupportTipTapEditor } from "./SupportTipTapEditor";
+import type { SupportEditorHandle } from "./SupportTipTapEditor";
 import { useComposerHotkeys } from "./use-composer-hotkeys";
-import {
-  useConversationComposer,
-  type ComposerMode,
-} from "./use-conversation-composer";
+import { useConversationComposer } from "./use-conversation-composer";
+import type { ComposerMode } from "./use-conversation-composer";
 import { useSupportAgents } from "../../../hooks/use-support-agents";
 import { useSupportCannedResponses } from "../../../hooks/use-support-canned-responses";
 import { buildMergeVariableContext } from "../../../lib/merge-variables";

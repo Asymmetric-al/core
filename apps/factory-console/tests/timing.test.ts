@@ -1,14 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import { duration, elapsed, scrub } from "../src/lib/contracts";
-import {
-  issueTiming,
-  measure,
-  runIntervals,
-  union,
-  type RoundTrace,
-  type RunIntervals,
-} from "../src/lib/timing";
+import { issueTiming, measure, runIntervals, union } from "../src/lib/timing";
+import type { RoundTrace, RunIntervals } from "../src/lib/timing";
 
 describe("authoritative run wall intervals", () => {
   it("uses terminal lifecycle time instead of summing overlapping attempts", () => {

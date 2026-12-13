@@ -4,8 +4,8 @@ import {
   mailClient,
   withholdMail,
   withoutAddress,
-  type MailDependencies,
 } from "./gateway";
+import type { MailDependencies } from "./gateway";
 import {
   prepareStagedGiftReceipt,
   rebuildStagedGiftReceipt,

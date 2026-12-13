@@ -62,14 +62,8 @@ import React, { useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
 import { FollowerRequestsCard } from "./feed-follow-requests";
-import {
-  POST_TYPES,
-  postTypeLabel,
-  VISIBILITY_LABELS,
-  type Post,
-  type PostStatus,
-  type Visibility,
-} from "./feed-model";
+import { POST_TYPES, postTypeLabel, VISIBILITY_LABELS } from "./feed-model";
+import type { Post, PostStatus, Visibility } from "./feed-model";
 import { DraftPostCard, PublishedPostCard } from "./feed-post-card";
 import { EmptyState, PublishedFeedPane } from "./feed-support-ui";
 import { useWorkerFeedPageView } from "./use-worker-feed-page-view";

@@ -16,10 +16,10 @@ import {
   sendCorrectionNotification,
 } from "../action-runtime";
 import { directContributionCapabilityForAction } from "../permissions";
-import {
-  correctionStatusForProviderOutcome,
-  type ContributionActionResult,
-  type ExecuteContributionActionInput,
+import { correctionStatusForProviderOutcome } from "../types";
+import type {
+  ContributionActionResult,
+  ExecuteContributionActionInput,
 } from "../types";
 
 export async function executeRefund<TContribution>(

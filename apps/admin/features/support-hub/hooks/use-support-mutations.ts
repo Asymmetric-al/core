@@ -33,10 +33,12 @@ import {
   notifyManager,
   useMutation,
   useQueryClient,
-  type Query,
-  type QueryCache,
-  type QueryClient,
-  type QueryKey,
+} from "@tanstack/react-query";
+import type {
+  Query,
+  QueryCache,
+  QueryClient,
+  QueryKey,
 } from "@tanstack/react-query";
 import { useEffect, useEffectEvent } from "react";
 
@@ -105,8 +107,8 @@ import { isUnknownOutcome } from "@/features/mission-control/route-answer";
 import {
   forgetUnconfirmedWrites,
   useRereadAfterUnknown,
-  type ReadResult,
 } from "@/features/mission-control/use-reread-after-unknown";
+import type { ReadResult } from "@/features/mission-control/use-reread-after-unknown";
 
 interface RunMacroInputWithSlot extends RunMacroInput {
   onCannedResponseInsert?: (input: { text: string; html: string }) => void;

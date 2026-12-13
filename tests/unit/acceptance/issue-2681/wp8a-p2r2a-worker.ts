@@ -1,10 +1,11 @@
-import { tryClaim, tryReport, type Attempt } from "./wp8a-p2r1a-harness";
-import {
-  runProviderOperation,
-  type ProviderOperationRpc,
-  type ProviderOperationRpcArgs,
-  type ProviderOperationRpcName,
-  type RpcResponse,
+import { tryClaim, tryReport } from "./wp8a-p2r1a-harness";
+import type { Attempt } from "./wp8a-p2r1a-harness";
+import { runProviderOperation } from "../../../../packages/api/src/donate/provider-operations/run";
+import type {
+  ProviderOperationRpc,
+  ProviderOperationRpcArgs,
+  ProviderOperationRpcName,
+  RpcResponse,
 } from "../../../../packages/api/src/donate/provider-operations/run";
 import { createStripePaymentAdapter } from "../../../../packages/api/src/donate/provider-operations/stripe-adapter";
 

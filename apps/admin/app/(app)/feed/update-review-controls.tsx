@@ -23,22 +23,15 @@ import {
 } from "@asym/ui/components/shadcn/radio-group";
 import { PostContent } from "@asym/ui/components/shadcn/rich-text-editor";
 import { Textarea } from "@asym/ui/components/shadcn/textarea";
-import {
-  useContext,
-  useEffect,
-  useId,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
+import { useContext, useEffect, useId, useRef, useState } from "react";
+import type { ReactNode } from "react";
 
 import {
   ModerationNotice,
   authorName,
   useModerationActions,
-  type ModerationPost,
-  type PublicationMode,
 } from "./use-moderation-feed";
+import type { ModerationPost, PublicationMode } from "./use-moderation-feed";
 
 const REASON_MAX = 500;
 

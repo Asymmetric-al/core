@@ -9,8 +9,8 @@ import {
   required,
   service,
   url,
-  type Person,
 } from "../issue-2678/identity-keys.postgrest-fixture";
+import type { Person } from "../issue-2678/identity-keys.postgrest-fixture";
 
 describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
   "AL-2680 WP7 4b NA-06: signed-in donors, missionaries and staff read the five post tables as before; since AL-2677 Wave 3 only staff read locations, and only their own tenant's",

@@ -5,8 +5,8 @@ import {
   EditorRoot,
   EditorToolbar,
   useEditorContext,
-  type Extensions,
 } from "@asym/ui/components/shadcn/rich-text-editor";
+import type { Extensions } from "@asym/ui/components/shadcn/rich-text-editor";
 import { cn } from "@asym/ui/lib/utils";
 import * as React from "react";
 

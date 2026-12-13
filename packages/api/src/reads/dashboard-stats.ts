@@ -1,8 +1,8 @@
 import {
   deriveEffectiveContribution,
   mapContributionAdjustmentRow,
-  type ContributionAdjustmentRecord,
 } from "../admin/contribution-shared/effective-values";
+import type { ContributionAdjustmentRecord } from "../admin/contribution-shared/effective-values";
 import {
   deriveSharedGiftDate,
   normalizeSharedPaymentStatus,

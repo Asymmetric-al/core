@@ -20,10 +20,8 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
-import {
-  viewMutationErrorToast,
-  type ViewSettingsPatch,
-} from "./crm-detail-shared";
+import { viewMutationErrorToast } from "./crm-detail-shared";
+import type { ViewSettingsPatch } from "./crm-detail-shared";
 
 import type { OperationDefinition } from "@asym/api/admin/contribution-operations/catalog";
 import type {

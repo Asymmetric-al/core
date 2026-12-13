@@ -20,10 +20,10 @@ import {
 } from "@asym/auth/request-headers";
 import { isServeUnderPathsEnabled } from "@asym/database/app-base-path";
 
-import {
-  createWebStudioCallerResolver,
-  type WebStudioCaller,
-  type WebStudioCallerInput,
+import { createWebStudioCallerResolver } from "./auth/supabase-strategy";
+import type {
+  WebStudioCaller,
+  WebStudioCallerInput,
 } from "./auth/supabase-strategy";
 import { webStudioRefusalResponse } from "./auth/web-studio-refusal";
 

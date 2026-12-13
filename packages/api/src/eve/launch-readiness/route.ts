@@ -2,7 +2,7 @@ import { requestScopeOf } from "@asym/auth/context";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
-import { type EveLaunchReadinessAnswer } from "./answer";
+import type { EveLaunchReadinessAnswer } from "./answer";
 import {
   activateEveLaunchManifest,
   closeEveLaunchCanary,
@@ -28,8 +28,8 @@ import { readJsonBodyOrNull, toErrorResponse } from "../../shared/http-errors";
 import {
   createRequestSessionClient,
   requestCarriesSupabaseSession,
-  type RequestSessionClient,
 } from "../../shared/request-session-client";
+import type { RequestSessionClient } from "../../shared/request-session-client";
 import {
   withOperation,
   withPlatformOperation,

@@ -54,7 +54,8 @@ import {
   Lock,
   MessageSquareText,
 } from "lucide-react";
-import { useId, useRef, useState, type ReactNode } from "react";
+import { useId, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import { toast } from "sonner";
 
 import { ACTIVITY_TYPE_LABELS, CHECK_IN_INTERVAL_DAYS } from "./care-display";

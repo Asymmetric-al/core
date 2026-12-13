@@ -17,12 +17,11 @@ import {
   SERVICE_SENTINEL,
   TABLES,
   URL_VAR,
-  type Fixture,
-  type RunResult,
   lines,
   removeTempDirs,
   runScript,
 } from "./harness";
+import type { Fixture, RunResult } from "./harness";
 
 afterAll(removeTempDirs);
 

@@ -35,10 +35,8 @@ import {
   staff,
   uniqueEmail,
   worker,
-  type Fixture,
-  type Side,
-  type Staff,
 } from "./wp8a-rest1-harness";
+import type { Fixture, Side, Staff } from "./wp8a-rest1-harness";
 import { blockedBy, pidOf } from "./wp8a-rest2a-harness";
 import { createContributionActionDependencies } from "../../../../packages/api/src/admin/contribution-operations/dependencies";
 

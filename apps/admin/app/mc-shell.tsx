@@ -9,15 +9,12 @@ import {
   findNavDestination,
   getNavItemsByRole,
   getNavSectionsByRole,
-  type NavItem,
-  type Role,
 } from "@asym/config/navigation";
+import type { NavItem, Role } from "@asym/config/navigation";
 import { MCProvider, useMC } from "@asym/lib/mission-control/context";
 import { ROLE_LABELS } from "@asym/lib/mission-control/roles";
-import {
-  AgentBridge,
-  type AgentPermission,
-} from "@asym/ui/components/primitives/agent-bridge";
+import { AgentBridge } from "@asym/ui/components/primitives/agent-bridge";
+import type { AgentPermission } from "@asym/ui/components/primitives/agent-bridge";
 import {
   ShortcutHelp,
   ShortcutHelpMenuItem,
@@ -71,8 +68,8 @@ import {
 } from "@asym/ui/components/shadcn/sidebar";
 import ProfileDropdown, {
   initialsOf,
-  type ProfileDropdownMenuItem,
 } from "@asym/ui/components/shadcn-studio/blocks/dropdown-profile";
+import type { ProfileDropdownMenuItem } from "@asym/ui/components/shadcn-studio/blocks/dropdown-profile";
 import { RouteMainViewTransitionBoundary } from "@asym/ui/components/view-transitions";
 import { cn } from "@asym/ui/lib/utils";
 import { ChevronRight, Info, Shield, UserRound, Users } from "lucide-react";

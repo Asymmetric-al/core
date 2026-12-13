@@ -1,14 +1,15 @@
-import {
-  PDF_TEMPLATE_CATEGORIES,
-  type PDF_TEMPLATE_ENGINES,
-  type PDF_TEMPLATE_MIGRATION_STATUSES,
-  type PDF_TEMPLATE_ORIENTATIONS,
-  type PDF_TEMPLATE_PAGE_SIZES,
-  type PDF_TEMPLATE_STATUSES,
-  type PdfTemplateMargins,
-  type PdfTemplateRowAnswer,
+import { PDF_TEMPLATE_CATEGORIES } from "./answers";
+import type {
+  PDF_TEMPLATE_ENGINES,
+  PDF_TEMPLATE_MIGRATION_STATUSES,
+  PDF_TEMPLATE_ORIENTATIONS,
+  PDF_TEMPLATE_PAGE_SIZES,
+  PDF_TEMPLATE_STATUSES,
+  PdfTemplateMargins,
+  PdfTemplateRowAnswer,
 } from "./answers";
-import { commandHttpError, type CommandRpcError } from "../shared/command-rpc";
+import { commandHttpError } from "../shared/command-rpc";
+import type { CommandRpcError } from "../shared/command-rpc";
 import { ApiHttpError } from "../shared/http-errors";
 
 import type { RequestSessionClient } from "../shared/request-session-client";

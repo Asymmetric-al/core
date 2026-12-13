@@ -5,8 +5,8 @@ import {
   deleteUser,
   findUserIdByEmail,
   readAuthMailEnv,
-  type AuthMailEnv,
 } from "../../../tests/e2e/helpers/auth-mail";
+import type { AuthMailEnv } from "../../../tests/e2e/helpers/auth-mail";
 
 /**
  * AL-2674, phase 15: the auth email helpers write memberships to the stack's

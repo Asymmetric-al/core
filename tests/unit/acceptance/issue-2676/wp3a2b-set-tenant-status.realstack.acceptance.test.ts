@@ -6,12 +6,12 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
-  type Outcome,
   fixtureIds,
   fixtureSql,
   migration,
   read,
 } from "../issue-2675/harness";
+import type { Outcome } from "../issue-2675/harness";
 import { fixtureSessionId } from "../shared/provider-session";
 import {
   claim,

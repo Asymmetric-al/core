@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto";
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
-import { codeOf, createDomainWorld, type Org } from "./domain-world";
+import { codeOf, createDomainWorld } from "./domain-world";
+import type { Org } from "./domain-world";
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2675/harness";
 
 import type pg from "pg";

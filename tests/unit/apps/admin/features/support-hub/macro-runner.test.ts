@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import {
-  runSupportMacro,
-  type MacroLookup,
-  type MacroMutationBag,
+import { runSupportMacro } from "../../../../../../apps/admin/features/support-hub/lib/macro-runner";
+import type {
+  MacroLookup,
+  MacroMutationBag,
 } from "../../../../../../apps/admin/features/support-hub/lib/macro-runner";
 import type {
   SupportAssignee,

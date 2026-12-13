@@ -1,12 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
-import {
-  expect,
-  test,
-  type Dialog,
-  type Page,
-  type Request,
-  type Route,
-} from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import type { Dialog, Page, Request, Route } from "@playwright/test";
 
 import {
   signInAs,

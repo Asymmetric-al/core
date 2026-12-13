@@ -1,12 +1,13 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import pg from "pg";
 
 import {
   createGivingWorld,
   journeyAccounts,
   removeGivingWorld,
-  type GivingWorld,
 } from "./helpers/guest-giving";
+import type { GivingWorld } from "./helpers/guest-giving";
 import {
   checkoutTakes,
   closeFund,
@@ -15,8 +16,8 @@ import {
   restrictFrameWorker,
   seedFrameWorld,
   WORDS,
-  type FrameWorld,
 } from "./helpers/public-release";
+import type { FrameWorld } from "./helpers/public-release";
 
 const DB_URL = process.env.PUBLIC_RELEASE_E2E_DB_URL ?? "";
 

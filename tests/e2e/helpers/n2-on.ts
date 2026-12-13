@@ -1,9 +1,5 @@
-import {
-  expect,
-  type BrowserContext,
-  type Page,
-  type Request,
-} from "@playwright/test";
+import { expect } from "@playwright/test";
+import type { BrowserContext, Page, Request } from "@playwright/test";
 
 import {
   isLoopbackDatabaseUrl,

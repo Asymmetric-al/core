@@ -15,9 +15,8 @@ import {
   onOperatorList,
   revoke,
   suspend,
-  type Answer,
-  type Caller,
 } from "./eve-human-commands-harness";
+import type { Answer, Caller } from "./eve-human-commands-harness";
 import {
   finding,
   lifecycleOf,

@@ -1,6 +1,4 @@
 import {
-  type LucideIcon,
-  type LucideProps,
   Settings,
   LayoutDashboard,
   Globe,
@@ -34,6 +32,7 @@ import {
   Megaphone,
   Send,
 } from "lucide-react";
+import type { LucideIcon, LucideProps } from "lucide-react";
 
 import type React from "react";
 

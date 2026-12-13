@@ -2,11 +2,8 @@ import { custodyImagePath } from "@asym/database/media-address";
 import Image from "next/image";
 import { Fragment } from "react";
 
-import {
-  isReleaseAssetId,
-  readReleaseImage,
-  type ReleaseImage,
-} from "./release-image";
+import { isReleaseAssetId, readReleaseImage } from "./release-image";
+import type { ReleaseImage } from "./release-image";
 import { readPublicLinkAddress } from "../payments/checkout-designations";
 
 import type { ReactNode } from "react";

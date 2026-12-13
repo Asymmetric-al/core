@@ -19,11 +19,10 @@ import {
   PublicationPolicyDialog,
   ReasonDialog,
 } from "./update-review-controls";
-import {
-  useModerationActions,
-  useProfileReviews,
-  type ModerationProfile,
-  type PublicationPolicy,
+import { useModerationActions, useProfileReviews } from "./use-moderation-feed";
+import type {
+  ModerationProfile,
+  PublicationPolicy,
 } from "./use-moderation-feed";
 import { WorkerBadges } from "../../../features/mission-control/workers/worker-display";
 

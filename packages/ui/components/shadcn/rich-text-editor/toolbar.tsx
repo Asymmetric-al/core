@@ -1,6 +1,7 @@
 "use client";
 
-import { type Editor, useEditorState } from "@tiptap/react";
+import { useEditorState } from "@tiptap/react";
+import type { Editor } from "@tiptap/react";
 import {
   Bold,
   Italic,

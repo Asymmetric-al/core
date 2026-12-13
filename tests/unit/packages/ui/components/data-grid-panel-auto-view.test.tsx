@@ -7,8 +7,8 @@ import {
   DataGridPanel,
   dataGridFeatures,
   useTable,
-  type DataGridColumnDef,
 } from "../../../../../packages/ui/components/data-grid-panel";
+import type { DataGridColumnDef } from "../../../../../packages/ui/components/data-grid-panel";
 
 type Row = { id: string; name: string; owner: string };
 

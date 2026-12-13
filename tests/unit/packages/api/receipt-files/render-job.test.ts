@@ -19,8 +19,10 @@ import {
   receiptFileRenderingOn,
   resolveProductionReceiptRenderer,
   runReceiptFileJob,
-  type ReceiptFileJobClient,
-  type ReceiptRenderer,
+} from "../../../../../packages/api/src/receipt-files/render-job";
+import type {
+  ReceiptFileJobClient,
+  ReceiptRenderer,
 } from "../../../../../packages/api/src/receipt-files/render-job";
 
 const TENANT = "11111111-1111-4111-8111-111111111111";

@@ -26,7 +26,7 @@ import { useCurrentSupportAgentId } from "../lib/current-agent";
 import { inboxContentState } from "../lib/inbox-content-state";
 import { SupportNowProvider, useSupportNow } from "../lib/now";
 import { useSupportInboxState } from "../lib/route-state";
-import { type SupportConversationFilter } from "../lib/selectors";
+import type { SupportConversationFilter } from "../lib/selectors";
 import {
   SupportSnoozeMenuRequestProvider,
   useSupportSnoozeMenuRequest,

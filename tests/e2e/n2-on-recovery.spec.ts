@@ -1,12 +1,7 @@
 import { randomBytes } from "node:crypto";
 
-import {
-  expect,
-  test,
-  type Browser,
-  type BrowserContext,
-  type Response,
-} from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import type { Browser, BrowserContext, Response } from "@playwright/test";
 
 import { NAME, Q_EMAIL, TA, proofReady, sql } from "./helpers/n2-on";
 import {

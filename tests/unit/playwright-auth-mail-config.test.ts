@@ -6,10 +6,8 @@ import path from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import {
-  loadWorkflowDocument,
-  type WorkflowStep,
-} from "./helpers/workflow-yaml";
+import { loadWorkflowDocument } from "./helpers/workflow-yaml";
+import type { WorkflowStep } from "./helpers/workflow-yaml";
 import { adminServerLogFile } from "../e2e/helpers/auth-mail";
 
 /**

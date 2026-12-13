@@ -1,18 +1,12 @@
-import {
-  differs,
-  oracleProperty,
-  pass,
-  violation,
-  type Observation,
-  type Verdict,
-} from "@tanstack/oracles";
+import { differs, oracleProperty, pass, violation } from "@tanstack/oracles";
+import type { Observation, Verdict } from "@tanstack/oracles";
 import fc from "fast-check";
 
 import {
   GiftProcessingFeePolicyError,
   quoteGiftProcessingFee,
-  type GiftPaymentMethod,
 } from "../../src/donate/fee-policy";
+import type { GiftPaymentMethod } from "../../src/donate/fee-policy";
 
 type Rate = { permille: bigint; fixedCents: bigint; capCents: bigint | null };
 

@@ -1,7 +1,5 @@
-import {
-  POSTED_GIFT_MUTATION_UNAVAILABLE_REASON,
-  type LineBasedRefundApprovalBlock,
-} from "./action-availability";
+import { POSTED_GIFT_MUTATION_UNAVAILABLE_REASON } from "./action-availability";
+import type { LineBasedRefundApprovalBlock } from "./action-availability";
 import "./operations";
 import { isFailedProviderOutcomeStatus } from "./types";
 import { ApiHttpError } from "../../shared/http-errors";

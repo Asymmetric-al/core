@@ -3,12 +3,8 @@ import { visitorAddress } from "@asym/auth/visitor-address";
 import { z } from "zod";
 
 import { quoteGiftProcessingFee } from "../fee-policy";
-import {
-  normalizeRequestHost,
-  verifyGuestChallenge,
-  type ChallengeVerdict,
-  type VerifyChallengeInput,
-} from "./challenge";
+import { normalizeRequestHost, verifyGuestChallenge } from "./challenge";
+import type { ChallengeVerdict, VerifyChallengeInput } from "./challenge";
 
 export type GuestRpcError = {
   code?: string;

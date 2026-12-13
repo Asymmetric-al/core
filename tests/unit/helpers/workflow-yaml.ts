@@ -11,10 +11,8 @@ import {
   truthy,
   usesStatusFunction,
   walkExpression,
-  type EvalContext,
-  type ExprNode,
-  type ExprValue,
 } from "./github-expression";
+import type { EvalContext, ExprNode, ExprValue } from "./github-expression";
 import { MIGRATION_JOBS, PROGRAM_SHARDS, SEED_READY } from "./migrate-jobs";
 import { validateCiGate } from "../../../scripts/verify/ci-build-policy.mjs";
 

@@ -1,9 +1,5 @@
-import {
-  allSteps,
-  loadWorkflowJobs,
-  type WorkflowJob,
-  type WorkflowStep,
-} from "./workflow-yaml";
+import { allSteps, loadWorkflowJobs } from "./workflow-yaml";
+import type { WorkflowJob, WorkflowStep } from "./workflow-yaml";
 
 export const LOCAL_SUPABASE_WORKFLOW = ".github/workflows/local-supabase.yml";
 

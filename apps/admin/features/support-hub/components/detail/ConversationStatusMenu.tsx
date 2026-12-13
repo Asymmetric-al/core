@@ -16,10 +16,10 @@ import { ChevronDown } from "lucide-react";
 
 import { useSetSupportConversationStatus } from "../../hooks/use-support-mutations";
 import { CONVERSATION_STATUS_LABELS } from "../../lib/status-labels";
-import {
-  SUPPORT_CONVERSATION_STATUSES,
-  type SupportConversation,
-  type SupportConversationStatus,
+import { SUPPORT_CONVERSATION_STATUSES } from "../../types/conversation";
+import type {
+  SupportConversation,
+  SupportConversationStatus,
 } from "../../types/conversation";
 
 interface ConversationStatusMenuProps {

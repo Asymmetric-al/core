@@ -7,7 +7,8 @@ import {
   collectReferences,
   idOf,
 } from "./reference-guard";
-import { refuse, type FieldRefusal } from "./refusal";
+import { refuse } from "./refusal";
+import type { FieldRefusal } from "./refusal";
 import { readEditingActor } from "../access/tenant-context";
 import { logCmsChangeAudit, logCmsDeleteAudit } from "../hooks/audit";
 import { isServicePortRequest } from "../ports/service-port";

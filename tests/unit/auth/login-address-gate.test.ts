@@ -9,9 +9,8 @@ import {
   AUTH_LINKS,
   GATE_LIMIT,
   loginAddressViolations,
-  type PackageInfo,
-  type Sources,
 } from "./login-address-gate-rules";
+import type { PackageInfo, Sources } from "./login-address-gate-rules";
 
 const ROOT = path.resolve(__dirname, "../../..");
 const SOURCE = /\.(ts|tsx|mts|cts|js|jsx|mjs|cjs|sql)$/;

@@ -4,8 +4,10 @@ import {
   EVE_SHARED_CONTEXT_CATEGORIES,
   EVE_SHARED_CONTEXT_PROVENANCE_KINDS,
   EVE_SHARED_CONTEXT_RISKS,
-  type EveSharedContextValue,
-  type EveSharedContextWriteInput,
+} from "./types";
+import type {
+  EveSharedContextValue,
+  EveSharedContextWriteInput,
 } from "./types";
 
 function isJsonValue(value: unknown): value is EveSharedContextValue {

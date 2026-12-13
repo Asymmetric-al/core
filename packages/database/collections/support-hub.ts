@@ -2,7 +2,7 @@
 
 import { createCollection } from "@tanstack/db";
 import { queryCollectionOptions } from "@tanstack/query-db-collection";
-import { type z } from "zod";
+import type { z } from "zod";
 
 import { ownApiFetch } from "@asym/database/own-api";
 

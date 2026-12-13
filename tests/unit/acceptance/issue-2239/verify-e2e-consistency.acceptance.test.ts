@@ -11,12 +11,10 @@ import { describe, expect } from "vitest";
 
 import {
   attempt,
-  type Counters,
   itPosix as it,
   report,
   reportEntries,
   reportPathOf,
-  type Run,
   spec,
   suite,
   summary,
@@ -24,6 +22,7 @@ import {
   WRAPPER,
   wrapper,
 } from "./harness";
+import type { Counters, Run } from "./harness";
 
 import type { JSONReport, JSONReportSuite } from "@playwright/test/reporter";
 

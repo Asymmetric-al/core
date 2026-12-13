@@ -1,12 +1,10 @@
 import { hasServiceBearer } from "@asym/auth/bearer";
 import { getAdminClient } from "@asym/database/supabase/admin";
-import { type NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
+import type { NextRequest } from "next/server";
 
-import {
-  createMigrationHealthHandler,
-  type MigrationHealthDeps,
-  type RpcClientResult,
-} from "./migrations";
+import { createMigrationHealthHandler } from "./migrations";
+import type { MigrationHealthDeps, RpcClientResult } from "./migrations";
 
 /**
  * The health probes' one service-key client: the database probe below and

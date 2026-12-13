@@ -5,12 +5,11 @@ import {
   sessionCookiePolicyForRequest,
   SESSION_CACHE_HEADERS,
 } from "@asym/database/session-cookie";
-import {
-  getSupabasePublicConfig,
-  type SupabasePublicConfig,
-} from "@asym/database/supabase/config";
+import { getSupabasePublicConfig } from "@asym/database/supabase/config";
+import type { SupabasePublicConfig } from "@asym/database/supabase/config";
 import { createServerClient } from "@supabase/ssr";
-import { NextResponse, type NextRequest } from "next/server";
+import { NextResponse } from "next/server";
+import type { NextRequest } from "next/server";
 
 import { reportAccessDiagnostic } from "./access-diagnostics";
 import { getBearerToken, getUserBearerToken } from "./bearer";
@@ -21,8 +20,8 @@ import {
   getE2EAuthCookieNameForProxyHost,
   isE2EAuthBypassEnabled,
   parseE2EAuthCookieValue,
-  type E2EAuthSession,
 } from "./e2e-auth";
+import type { E2EAuthSession } from "./e2e-auth";
 import { frontNotFound } from "./front";
 import {
   admitApiMutation,
@@ -33,7 +32,8 @@ import {
   anonymousRequest,
   isOrganizationNameRequest,
 } from "./organization-name";
-import { hasAnyRole, type RoleSnapshot } from "./permissions";
+import { hasAnyRole } from "./permissions";
+import type { RoleSnapshot } from "./permissions";
 import { readActiveAssignments } from "./principal/assignment";
 import { listE2EAuthAssignments } from "./principal/e2e-assignments";
 import {
@@ -56,8 +56,8 @@ import {
   stripTrustedProxyHeaders,
   TENANT_HEADER,
   TENANT_REWRITE_HEADER,
-  type VerifiedNameFacts,
 } from "./request-headers";
+import type { VerifiedNameFacts } from "./request-headers";
 import { isUnassignedGiver } from "./resolve-user-role";
 import {
   isListedRouteMatch,
@@ -91,8 +91,8 @@ import {
   isWebStudioPath,
   WEB_STUDIO_CHOOSER_PATH,
   WEB_STUDIO_TENANT_COOKIE,
-  type WebStudioCookieState,
 } from "./web-studio";
+import type { WebStudioCookieState } from "./web-studio";
 import {
   refreshWebStudioApiSession,
   webStudioChooserUrl,

@@ -21,9 +21,8 @@ import {
   refusedView,
   replayedView,
   surfaceOfRequest,
-  type DoorwayContext,
-  type DoorwaySurface,
 } from "./doorway-page";
+import type { DoorwayContext, DoorwaySurface } from "./doorway-page";
 import { doorwayProducer } from "./doorway-producers";
 import {
   CORE_LINK_GENERATION,

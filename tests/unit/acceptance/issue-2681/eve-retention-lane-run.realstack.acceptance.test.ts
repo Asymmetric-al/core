@@ -14,8 +14,8 @@ import {
   runSummary,
   serviceClient,
   unownedLifecycleCount,
-  type LaneOrg,
 } from "./eve-retention-lane-harness";
+import type { LaneOrg } from "./eve-retention-lane-harness";
 import { runEveRetentionExpiry } from "../../../../packages/api/src/eve/retention/control";
 
 import type { AuthenticatedContext } from "@asym/auth/context";

@@ -1,4 +1,5 @@
-import { serve, type RequestHandler } from "inngest/next";
+import { serve } from "inngest/next";
+import type { RequestHandler } from "inngest/next";
 import { NextRequest } from "next/server";
 
 import { dispatchRecoveryScan } from "./functions/dispatch-recovery-scan";

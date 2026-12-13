@@ -16,8 +16,8 @@ import {
   seedTwoTenants,
   staff,
   worker,
-  type Side,
 } from "../issue-2681/wp8a-rest1-harness";
+import type { Side } from "../issue-2681/wp8a-rest1-harness";
 import { expectSecondDonorRefused } from "../shared/donor-party";
 
 const MIGRATION =

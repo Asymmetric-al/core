@@ -1,10 +1,10 @@
-import {
-  EVE_SPECIALIST_IDS,
-  type EveDelegationCap,
-  type EveDelegationDecision,
-  type EveSpecialistCatalogEntry,
-  type EveSpecialistId,
-  type EveWorkflowType,
+import { EVE_SPECIALIST_IDS } from "./types";
+import type {
+  EveDelegationCap,
+  EveDelegationDecision,
+  EveSpecialistCatalogEntry,
+  EveSpecialistId,
+  EveWorkflowType,
 } from "./types";
 
 const READ_ONLY_REPOSITORY_TOOLS = [

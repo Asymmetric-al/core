@@ -3,8 +3,8 @@ import { describe, expect, it, vi } from "vitest";
 import {
   operatorDocumentProblems,
   readFailedRequest,
-  type Read,
 } from "../../e2e/helpers/operator-reads";
+import type { Read } from "../../e2e/helpers/operator-reads";
 
 import type { APIRequestContext, Request } from "@playwright/test";
 

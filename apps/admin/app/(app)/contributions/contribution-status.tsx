@@ -1,8 +1,8 @@
 import {
   SHARED_PAYMENT_STATUS_LABELS,
   SHARED_RECEIPT_STATUS_LABELS,
-  type SharedContributionReceiptStatus,
 } from "@asym/api/admin/contribution-shared";
+import type { SharedContributionReceiptStatus } from "@asym/api/admin/contribution-shared";
 import { Badge } from "@asym/ui/components/shadcn/badge";
 import { cn } from "@asym/ui/lib/utils";
 import {

@@ -1,9 +1,8 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
 
-import {
-  getDemoRoleMap,
-  type DemoAvailabilityPayload,
-} from "./helpers/demo-auth";
+import { getDemoRoleMap } from "./helpers/demo-auth";
+import type { DemoAvailabilityPayload } from "./helpers/demo-auth";
 import { demoTenantPath } from "./helpers/tenant-address";
 import { DEMO_TENANT_ID } from "../../packages/auth/constants";
 import { buildTenantPrefix } from "../../packages/auth/tenant-address";

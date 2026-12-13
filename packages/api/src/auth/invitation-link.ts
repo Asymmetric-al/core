@@ -7,10 +7,11 @@ import {
 } from "@asym/database/app-base-path";
 
 import { generateProviderToken } from "./auth-links";
-import { invitationMail, readAuthSender, type AuthSender } from "./auth-mail";
-import {
-  type InvitationMailReason,
-  type InvitationRefusalCode,
+import { invitationMail, readAuthSender } from "./auth-mail";
+import type { AuthSender } from "./auth-mail";
+import type {
+  InvitationMailReason,
+  InvitationRefusalCode,
 } from "./invitation-delivery";
 import { linkOrigin } from "./link-request";
 import {
@@ -21,11 +22,8 @@ import {
 } from "./link-seal";
 import { endUnsentLink, mailNotSent } from "./unsent-link";
 import { typedMailbox } from "../email/address";
-import {
-  deliverAuthMail,
-  refuseAuthMail,
-  type AuthMailRequest,
-} from "../identity/auth-mail-store";
+import { deliverAuthMail, refuseAuthMail } from "../identity/auth-mail-store";
+import type { AuthMailRequest } from "../identity/auth-mail-store";
 import {
   admitLinkRecipient,
   extendLinkIssuanceLease,

@@ -9,8 +9,8 @@ import {
   role,
   seedTwoTenants,
   staff,
-  type Side,
 } from "./wp8a-rest2a-harness";
+import type { Side } from "./wp8a-rest2a-harness";
 
 export const sha = (bytes: Uint8Array) =>
   createHash("sha256").update(bytes).digest("hex");

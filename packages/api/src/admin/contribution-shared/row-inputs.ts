@@ -1,18 +1,20 @@
-import {
-  buildContributionDesignationSet,
-  type DesignationAllocationInput,
-  type DesignationFundInput,
+import { buildContributionDesignationSet } from "./designation-set";
+import type {
+  DesignationAllocationInput,
+  DesignationFundInput,
 } from "./designation-set";
 import {
   deriveEffectiveContribution,
   mapContributionAdjustmentRow,
-  type EffectiveContributionResult,
 } from "./effective-values";
+import type { EffectiveContributionResult } from "./effective-values";
 import {
   asPostedContributionRowsClient,
   loadStaffPostedContributionRows,
-  type PostedContributionRowsSourceClient,
-  type StaffPostedContributionRow,
+} from "./posted-rows";
+import type {
+  PostedContributionRowsSourceClient,
+  StaffPostedContributionRow,
 } from "./posted-rows";
 import { resolveContributionProfileLabel } from "./profile-label";
 import { SHARED_FEE_COVER_FUND_NAME } from "./row-contract";

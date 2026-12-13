@@ -13,11 +13,8 @@ import {
   trustedMutationSource,
 } from "@asym/auth/request-headers";
 import { parseOperationsNames } from "@asym/env/operations-names";
-import {
-  ForbiddenError,
-  UnauthenticatedError,
-  type AuthFn,
-} from "eve/channels/auth";
+import { ForbiddenError, UnauthenticatedError } from "eve/channels/auth";
+import type { AuthFn } from "eve/channels/auth";
 
 import {
   bindAdminSessionClient,

@@ -3,8 +3,8 @@ import { describe, expect, it } from "vitest";
 import {
   receiptFileLineName,
   receiptFileTemplate,
-  type ReceiptFileInput,
 } from "../../../../../packages/api/src/receipt-files/template";
+import type { ReceiptFileInput } from "../../../../../packages/api/src/receipt-files/template";
 
 function input(overrides: Partial<ReceiptFileInput["facts"]> = {}) {
   return {

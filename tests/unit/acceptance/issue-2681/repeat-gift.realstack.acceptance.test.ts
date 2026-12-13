@@ -30,9 +30,8 @@ import {
   storeEvent,
   twoSessions,
   work,
-  type GiftRequest,
-  type Outcome,
 } from "./wp8a-rest2a-harness";
+import type { GiftRequest, Outcome } from "./wp8a-rest2a-harness";
 import { expectSecondDonorRefused } from "../shared/donor-party";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(

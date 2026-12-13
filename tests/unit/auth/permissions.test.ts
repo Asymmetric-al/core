@@ -1,10 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import {
-  derivePrimaryRole,
-  hasRole,
-  type AuthMembership,
-  type RoleSnapshot,
+import { derivePrimaryRole, hasRole } from "../../../packages/auth/permissions";
+import type {
+  AuthMembership,
+  RoleSnapshot,
 } from "../../../packages/auth/permissions";
 
 function membership(overrides: Partial<AuthMembership> = {}): AuthMembership {

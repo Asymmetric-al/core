@@ -1,10 +1,7 @@
 import path from "node:path";
 
-import {
-  defineConfig,
-  devices,
-  type PlaywrightTestConfig,
-} from "@playwright/test";
+import { defineConfig, devices } from "@playwright/test";
+import type { PlaywrightTestConfig } from "@playwright/test";
 
 import { playwrightSummaryReporters } from "../../scripts/verify/failure-summary-reporter.cjs";
 

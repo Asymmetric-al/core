@@ -4,8 +4,8 @@ import {
   describeViolation,
   sortViolations,
   violationLog,
-  type PolicyViolation,
 } from "../../e2e/helpers/policy-violation";
+import type { PolicyViolation } from "../../e2e/helpers/policy-violation";
 
 const STORAGE = "http://127.0.0.1:24599";
 const PAGE = "http://localhost:24632/";

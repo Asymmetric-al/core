@@ -7,14 +7,15 @@ import {
   ChartContainer,
   ChartTooltip,
   ChartTooltipContent,
-  type ChartConfig,
 } from "@asym/ui/components/shadcn/chart";
+import type { ChartConfig } from "@asym/ui/components/shadcn/chart";
 import {
   ToggleGroup,
   ToggleGroupItem,
 } from "@asym/ui/components/shadcn/toggle-group";
 import dynamic from "next/dynamic";
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
+import type { ReactNode } from "react";
 
 export interface GivingByFundPoint {
   label: string;

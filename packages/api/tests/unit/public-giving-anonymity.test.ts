@@ -4,8 +4,8 @@ import {
   buildReceiptIdentitySnapshot,
   isIdentityPrivilegedScope,
   projectGiftForViewer,
-  type RawGiftForView,
 } from "../../src/public-giving";
+import type { RawGiftForView } from "../../src/public-giving";
 
 /**
  * Public-giving WIRING — gift anonymity redaction projection.

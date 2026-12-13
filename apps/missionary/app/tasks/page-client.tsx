@@ -10,10 +10,8 @@ import {
 } from "@asym/missionary/components/paused-overlays";
 import { TaskDialog } from "@asym/missionary/components/task-dialog";
 import { TaskKanbanBoard } from "@asym/missionary/components/task-kanban-board";
-import {
-  TaskRow,
-  type TaskCompletionControl,
-} from "@asym/missionary/components/task-row";
+import { TaskRow } from "@asym/missionary/components/task-row";
+import type { TaskCompletionControl } from "@asym/missionary/components/task-row";
 import {
   WorkerRecordNotSetUp,
   WorkerRecordStatus,
@@ -82,7 +80,8 @@ import * as React from "react";
 
 import { MissionaryTasksListBoneyardFixture } from "./boneyard-fixture";
 import { taskMatchesClientSearch } from "./task-search-match";
-import { TasksStatsGrid, type TasksSummary } from "./tasks-stats";
+import { TasksStatsGrid } from "./tasks-stats";
+import type { TasksSummary } from "./tasks-stats";
 
 import type {
   Task,

@@ -154,11 +154,8 @@ vi.mock("./principal/e2e-assignments", () => ({
   listE2EAuthAssignments: () => mocks.bypassRows,
 }));
 
-import {
-  getAuthContext,
-  scopeRefusedHeaders,
-  type AuthContext,
-} from "./context";
+import { getAuthContext, scopeRefusedHeaders } from "./context";
+import type { AuthContext } from "./context";
 import { selectAssignment } from "./principal/assignment";
 import { isNameTenantRefused } from "./request-headers";
 import { resolveUserRoleFromDatabase } from "./resolve-user-role";

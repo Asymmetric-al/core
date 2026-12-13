@@ -3,8 +3,8 @@ import { describe, expect, it } from "vitest";
 import {
   getVirtualPadding,
   resolveVirtualizationConfig,
-  type VirtualizationDefaults,
 } from "../../packages/ui/components/shadcn/data-table/hooks/use-data-table-virtualization";
+import type { VirtualizationDefaults } from "../../packages/ui/components/shadcn/data-table/hooks/use-data-table-virtualization";
 
 const defaults: VirtualizationDefaults = {
   enabled: false,

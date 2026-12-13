@@ -31,8 +31,8 @@ import {
   body,
   evaluate,
   PREFLIGHT_PHRASE,
-  type FkRow,
 } from "./harness";
+import type { FkRow } from "./harness";
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";

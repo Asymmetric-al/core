@@ -4,9 +4,11 @@ import {
   crmReportExportHref,
   crmReportPeriodRange,
   useAdminCrmReport,
-  type CrmReportGroup,
-  type CrmReportPeriodKey,
-  type CrmReportSelection,
+} from "@asym/database/hooks";
+import type {
+  CrmReportGroup,
+  CrmReportPeriodKey,
+  CrmReportSelection,
 } from "@asym/database/hooks";
 import {
   MetricCard,
@@ -41,7 +43,8 @@ import {
 import { useOwnApiDownload } from "@asym/ui/hooks";
 import { AlertTriangle, ArrowDown, RotateCw } from "lucide-react";
 import { parseAsStringEnum, useQueryStates } from "nuqs";
-import { useId, useMemo, type ReactNode } from "react";
+import { useId, useMemo } from "react";
+import type { ReactNode } from "react";
 
 import { FundsGrid } from "./funds-grid";
 import { GivingSummaryDialog } from "./giving-summary-dialog";

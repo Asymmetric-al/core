@@ -17,8 +17,8 @@ import {
   isUnknownProviderOutcome,
   onboardingIntentIdempotencyKey,
   resolveAdminConfiguredOrigin,
-  type StripeConnectClient,
 } from "../../src/stripe/connect";
+import type { StripeConnectClient } from "../../src/stripe/connect";
 
 const authState = vi.hoisted(() => ({
   tenantId: "00000000-0000-0000-0000-000000000001",

@@ -1,8 +1,5 @@
-import {
-  PdfEditor,
-  type PdfEditorRef,
-  ReactEmailStarterKitReference,
-} from "@asym/pdf-editor";
+import { PdfEditor, ReactEmailStarterKitReference } from "@asym/pdf-editor";
+import type { PdfEditorRef } from "@asym/pdf-editor";
 import {
   ConditionalSection,
   DataTableBlock,

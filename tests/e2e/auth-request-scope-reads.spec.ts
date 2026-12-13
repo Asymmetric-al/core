@@ -1,4 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
 
 import { readAuthMailEnv, warmUpRoutes } from "./helpers/auth-mail";
 import {
@@ -21,10 +22,8 @@ import {
   sorted,
   stripScopeHeaders,
   withOwner,
-  type Fixtures,
-  type Person,
-  type PageRead,
 } from "./helpers/request-scope-reads";
+import type { Fixtures, Person, PageRead } from "./helpers/request-scope-reads";
 import { chooseNamedOrganization } from "./helpers/web-studio";
 
 /**

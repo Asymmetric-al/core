@@ -25,12 +25,12 @@ import {
   ACCEPTANCE_DIR,
   CRITERION_2_TEST_FILE,
   DATE_PATTERN,
-  type GrepHit,
   formatHits,
   grepTracked,
   markdownSections,
   readRepoFile,
 } from "./repo-scan";
+import type { GrepHit } from "./repo-scan";
 
 const ARCHIVE = "openspec/changes/archive/";
 

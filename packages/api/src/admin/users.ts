@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 
-import { type STAFF_SUBROLES } from "./members/command-answers";
-import { type DirectoryUsersAnswer } from "./users-answer";
+import type { STAFF_SUBROLES } from "./members/command-answers";
+import type { DirectoryUsersAnswer } from "./users-answer";
 import { adminUsersListQuerySchema } from "../schemas/admin";
 import { logApiError } from "../shared/http-errors";
 import { withOperation } from "../shared/with-operation";

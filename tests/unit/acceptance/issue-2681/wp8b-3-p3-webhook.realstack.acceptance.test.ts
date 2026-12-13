@@ -38,8 +38,8 @@ import {
   receiptClockClient,
   serviceClient,
   setReceipt,
-  type MailSide,
 } from "./wp8b-3-p3-harness";
+import type { MailSide } from "./wp8b-3-p3-harness";
 import { runMailPart } from "../../../../packages/api/src/email/mail-part";
 import { POST } from "../../../../packages/api/src/email/webhooks/resend";
 import { sendStagedGiftReceipt } from "../../../../packages/api/src/giving/receipts";

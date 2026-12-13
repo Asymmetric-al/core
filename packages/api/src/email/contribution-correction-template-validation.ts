@@ -1,8 +1,10 @@
 import {
   CONTRIBUTION_CORRECTION_TEMPLATE_FAMILIES,
   getContributionCorrectionRequiredTags,
-  type ContributionCorrectionTemplateFamily,
-  type ContributionCorrectionTemplateVariant,
+} from "@asym/email/contribution-correction-tags";
+import type {
+  ContributionCorrectionTemplateFamily,
+  ContributionCorrectionTemplateVariant,
 } from "@asym/email/contribution-correction-tags";
 import {
   parseMergeTags,

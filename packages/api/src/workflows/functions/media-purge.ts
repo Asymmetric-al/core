@@ -1,7 +1,5 @@
-import {
-  runMediaPurgeAndSweep,
-  type MediaPurgeRunSummary,
-} from "../../storage/media-store";
+import { runMediaPurgeAndSweep } from "../../storage/media-store";
+import type { MediaPurgeRunSummary } from "../../storage/media-store";
 import { inngest } from "../inngest/client";
 
 export async function mediaPurgeHandler(

@@ -11,8 +11,10 @@ import {
   DocumentScopeProvider,
   isDocumentScopeFixed,
   useDocumentScope,
-  type DocumentScope,
-  type DocumentSegment,
+} from "@asym/database/document-scope";
+import type {
+  DocumentScope,
+  DocumentSegment,
 } from "@asym/database/document-scope";
 import {
   ScopeReloadNotice,

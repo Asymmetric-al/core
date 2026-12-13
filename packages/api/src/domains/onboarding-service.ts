@@ -10,8 +10,10 @@ import {
   claimVerifiedDomain,
   issueDomainCheckStart,
   recordDomainCheck,
-  type DomainCheckObservationInput,
-  type DomainWorkerRpcClient,
+} from "../identity/domains";
+import type {
+  DomainCheckObservationInput,
+  DomainWorkerRpcClient,
 } from "../identity/domains";
 
 import type { DomainAttemptRecord, DomainRecord } from "./contract";

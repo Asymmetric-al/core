@@ -24,8 +24,8 @@ import {
   releaseMailPart,
   removeMailSides,
   serviceClient,
-  type MailSide,
 } from "./wp8b-3-p3-harness";
+import type { MailSide } from "./wp8b-3-p3-harness";
 import {
   accountClaimMail,
   addressChangeCurrentMail,
@@ -44,9 +44,11 @@ import {
   authMailConsent,
   deliverAuthMail,
   refuseAuthMail,
-  type AuthMailAnchor,
-  type AuthMailPurpose,
-  type AuthMailRequest,
+} from "../../../../packages/api/src/identity/auth-mail-store";
+import type {
+  AuthMailAnchor,
+  AuthMailPurpose,
+  AuthMailRequest,
 } from "../../../../packages/api/src/identity/auth-mail-store";
 
 import type { EmailSendResult } from "@asym/email/types";

@@ -3,7 +3,8 @@ import "server-only";
 import { createHash } from "node:crypto";
 
 import { getAdminClient } from "@asym/database/supabase/admin";
-import sharp, { type Metadata, type Sharp } from "sharp";
+import sharp from "sharp";
+import type { Metadata, Sharp } from "sharp";
 
 import { validateStrictImageContainer } from "./image-container";
 import {
@@ -21,9 +22,11 @@ import {
   MEDIA_VARIANT_DESCENDING_ORDER,
   MEDIA_VARIANT_WIDTHS,
   selectBoundedVariantWidths,
-  type MediaMimeType,
-  type MediaStatus,
-  type MediaVariantName,
+} from "./media-constants";
+import type {
+  MediaMimeType,
+  MediaStatus,
+  MediaVariantName,
 } from "./media-constants";
 import { ApiHttpError } from "../shared/api-http-error";
 

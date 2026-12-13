@@ -3,8 +3,8 @@ import { openMailReplay } from "./wp8b-mail-migration-replay";
 import {
   sendLegacySnapshotReceiptFixture,
   sendPriorBuildReceipt,
-  type LegacyReceiptSnapshotFixtureContent,
 } from "./wp8b-3-legacy-receipt-fixture";
+import type { LegacyReceiptSnapshotFixtureContent } from "./wp8b-3-legacy-receipt-fixture";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -24,8 +24,8 @@ import {
   removeMailSides,
   serviceClient,
   setReceipt,
-  type MailSide,
 } from "./wp8b-3-p3-harness";
+import type { MailSide } from "./wp8b-3-p3-harness";
 import {
   deliverMail,
   mailClient,

@@ -5,7 +5,8 @@ import os from "node:os";
 import path from "node:path";
 
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
 
 // Reference proof for Core's UI SDK integration: the shared Maia-styled Rating
 // (packages/ui/components/primitives/rating.tsx) renders on the server,

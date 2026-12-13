@@ -23,9 +23,8 @@ import {
   storeEvent,
   twoSessions,
   work,
-  type GiftRequest,
-  type Outcome,
 } from "./wp8a-rest2a-harness";
+import type { GiftRequest, Outcome } from "./wp8a-rest2a-harness";
 import { attempt, claim, report } from "./wp8a-p2r1a-harness";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(

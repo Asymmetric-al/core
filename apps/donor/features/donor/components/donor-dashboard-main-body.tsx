@@ -6,8 +6,8 @@ import {
   useDonorFeedPosts,
   useDonorPortalSnapshot,
   useDonorWallet,
-  type DonorPortalSnapshot,
 } from "@asym/database/hooks";
+import type { DonorPortalSnapshot } from "@asym/database/hooks";
 import { calendarStart, useCalendarNow } from "@asym/lib/hooks";
 import { useWithinViewTransitionRouteLayer } from "@asym/lib/view-transitions";
 import { PageHeader } from "@asym/ui/components/page-header";

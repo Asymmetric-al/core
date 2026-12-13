@@ -13,10 +13,10 @@ import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import {
-  type CodeownersRule,
   effectiveOwners,
   parseCodeowners,
 } from "../issue-2067/command-harness";
+import type { CodeownersRule } from "../issue-2067/command-harness";
 
 const FILE = ".github/CODEOWNERS";
 const BLAKE = "@II-ricky-bobby-II";

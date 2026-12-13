@@ -5,8 +5,8 @@ import { useCallback, useEffect, useState } from "react";
 import {
   signOutClientSession,
   subscribeToClientAuthState,
-  type ClientAuthState,
 } from "./client-session";
+import type { ClientAuthState } from "./client-session";
 
 export function useAuth() {
   const [state, setState] = useState<ClientAuthState>({

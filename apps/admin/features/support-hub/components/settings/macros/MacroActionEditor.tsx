@@ -38,7 +38,8 @@ import {
   CONVERSATION_STATUS_LABELS,
   MACRO_ACTION_LABELS,
 } from "../../../lib/status-labels";
-import { createDraftRow, type DraftRow } from "../draft-rows";
+import { createDraftRow } from "../draft-rows";
+import type { DraftRow } from "../draft-rows";
 
 import type { SupportMacroAction } from "../../../types";
 

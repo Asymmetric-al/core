@@ -29,8 +29,8 @@ import {
   isCountedIntake,
   loadGiftHolds,
   loadLineBasedGiftLines,
-  type LineBasedGiftLine,
 } from "../../shared/line-based-gifts";
+import type { LineBasedGiftLine } from "../../shared/line-based-gifts";
 import { missionariesWithLoginProfiles } from "../../shared/queries";
 import { tenantMemberProfileIds } from "../../shared/tenant-members";
 import {
@@ -40,8 +40,8 @@ import {
 import {
   asPostedContributionRowsClient,
   loadStaffPostedContributionRows,
-  type PostedContributionRowsSourceClient,
 } from "../contribution-shared/posted-rows";
+import type { PostedContributionRowsSourceClient } from "../contribution-shared/posted-rows";
 import { resolveContributionProfileLabel } from "../contribution-shared/profile-label";
 
 import type { CrmPostLinkInput } from "./crm-post-state";

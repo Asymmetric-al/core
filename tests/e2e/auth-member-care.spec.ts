@@ -12,8 +12,8 @@ import {
   SEEDED_PASSWORD,
   signIn,
   withOwner,
-  type Person,
 } from "./helpers/request-scope-reads";
+import type { Person } from "./helpers/request-scope-reads";
 
 const env = readAuthMailEnv();
 const runTag = randomUUID().slice(0, 6);

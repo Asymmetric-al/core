@@ -14,10 +14,10 @@ import {
   useEffect,
   useMemo,
   useRef,
-  type ReactNode,
 } from "react";
+import type { ReactNode } from "react";
 
-import { type MCBootstrapState } from "./bootstrap";
+import type { MCBootstrapState } from "./bootstrap";
 import { ROLE_LABELS } from "./roles";
 
 import type { Role, User, Tenant } from "./types";

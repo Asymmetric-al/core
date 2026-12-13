@@ -4,7 +4,8 @@
 // the evidence bound to the published candidate). Below the minimum sample a
 // statistic says there is not enough history instead of estimating, and
 // nothing is ranked by lines, tokens or any invented score.
-import { measure, type Span } from "./timing";
+import { measure } from "./timing";
+import type { Span } from "./timing";
 
 import type { WorkItem } from "./factory";
 

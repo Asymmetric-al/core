@@ -13,9 +13,11 @@ import {
   jobRunsOn,
   parseWorkflowSource,
   workflowTriggerEvents,
-  type WorkflowDocument,
-  type WorkflowJob,
-  type WorkflowStep,
+} from "./workflow-yaml";
+import type {
+  WorkflowDocument,
+  WorkflowJob,
+  WorkflowStep,
 } from "./workflow-yaml";
 
 export type Workflows = Record<string, string>;

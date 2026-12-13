@@ -7,9 +7,9 @@ import {
   isContributionCorrectionTemplateFamily,
   validateContributionCorrectionTemplate,
 } from "./contribution-correction-template-validation";
-import {
-  type EmailTemplateSavedAnswer,
-  type EmailTemplatesAnswer,
+import type {
+  EmailTemplateSavedAnswer,
+  EmailTemplatesAnswer,
 } from "./template-answers";
 import {
   createEmailTemplate,
@@ -21,8 +21,8 @@ import {
   requireEmailTemplate,
   restoreEmailTemplateVersion,
   updateEmailTemplate,
-  type EmailTemplateRow,
 } from "./template-store";
+import type { EmailTemplateRow } from "./template-store";
 import { ApiHttpError, ensureJsonBody } from "../shared/http-errors";
 import { withOperation } from "../shared/with-operation";
 

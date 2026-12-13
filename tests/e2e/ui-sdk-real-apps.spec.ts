@@ -4,23 +4,20 @@ import os from "node:os";
 import path from "node:path";
 
 import AxeBuilder from "@axe-core/playwright";
-import {
-  expect,
-  test,
-  type Locator,
-  type Page,
-  type PlaywrightWorkerArgs,
-  type TestInfo,
+import { expect, test } from "@playwright/test";
+import type {
+  Locator,
+  Page,
+  PlaywrightWorkerArgs,
+  TestInfo,
 } from "@playwright/test";
 
 import { waitForOverlayOpen } from "./helpers/overlay";
 
 import { adminBaseURL, donorBaseURL } from "./base-urls";
 import { getDemoRoleMap } from "./helpers/demo-auth";
-import {
-  installDemoSessionInBrowser,
-  type DemoAccountRole,
-} from "./helpers/install-demo-session";
+import { installDemoSessionInBrowser } from "./helpers/install-demo-session";
+import type { DemoAccountRole } from "./helpers/install-demo-session";
 import { hideNextDevOverlay } from "./helpers/next-dev-overlay";
 import { skipUnlessRequired } from "./ui-sdk-real-apps-required";
 

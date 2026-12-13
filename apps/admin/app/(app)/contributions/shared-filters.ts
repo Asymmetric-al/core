@@ -5,9 +5,11 @@ import {
   SHARED_CRM_POST_STATUS_LABELS,
   SHARED_PAYMENT_STATUS_LABELS,
   SHARED_REFUND_STATE_LABELS,
-  type SharedContributionFilter,
-  type SharedContributionFilterDefinition,
-  type SharedContributionFilterId,
+} from "@asym/api/admin/contribution-shared";
+import type {
+  SharedContributionFilter,
+  SharedContributionFilterDefinition,
+  SharedContributionFilterId,
 } from "@asym/api/admin/contribution-shared";
 
 import type { Contribution } from "./types";

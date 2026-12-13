@@ -17,11 +17,13 @@ import {
   seedTwoTenants,
   staff,
   worker,
-  type Attempt,
-  type GiftOptions,
-  type Row,
-  type Side,
-  type Staff,
+} from "./wp8a-rest2a-harness";
+import type {
+  Attempt,
+  GiftOptions,
+  Row,
+  Side,
+  Staff,
 } from "./wp8a-rest2a-harness";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(

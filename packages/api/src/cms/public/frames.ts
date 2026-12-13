@@ -3,8 +3,8 @@ import { createAnonymousClient } from "@asym/database/supabase/server";
 import {
   isReleaseAssetId,
   readReleaseImage,
-  type ReleaseImage,
 } from "@asym/lib/cms/release-image";
+import type { ReleaseImage } from "@asym/lib/cms/release-image";
 import { z } from "zod";
 
 import type { SiteFunctions } from "@asym/database/types";

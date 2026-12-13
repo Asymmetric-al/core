@@ -28,8 +28,8 @@ import {
   parseWorkflowStatusFilter,
   summarizeWorkflowRuns,
   WorkflowSummariesTable,
-  type WorkflowStatusFilter,
 } from "@/features/mission-control/components/WorkflowSummariesTable";
+import type { WorkflowStatusFilter } from "@/features/mission-control/components/WorkflowSummariesTable";
 import { readRoute } from "@/features/mission-control/route-answer";
 
 const WORKFLOW_RUNS_UNAVAILABLE =

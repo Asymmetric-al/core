@@ -10,10 +10,8 @@
  * the address the publish step's parse judged.
  */
 
-import {
-  readReleaseImage,
-  type ReleaseImage,
-} from "@asym/lib/cms/release-image";
+import { readReleaseImage } from "@asym/lib/cms/release-image";
+import type { ReleaseImage } from "@asym/lib/cms/release-image";
 import { readPublicLinkAddress } from "@asym/lib/payments/checkout-designations";
 
 export type RawBlock = Readonly<Record<string, unknown>>;

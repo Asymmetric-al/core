@@ -3,8 +3,8 @@ import {
   hasContextRoleClass,
   requestScopeOf,
   scopeRefusedHeaders,
-  type AuthContext,
 } from "@asym/auth/context";
+import type { AuthContext } from "@asym/auth/context";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -14,10 +14,8 @@ import {
   readJsonBodyOrNull,
   respondToSessionOutage,
 } from "../shared/http-errors";
-import {
-  createRequestSessionClient,
-  type RequestSessionClient,
-} from "../shared/request-session-client";
+import { createRequestSessionClient } from "../shared/request-session-client";
+import type { RequestSessionClient } from "../shared/request-session-client";
 
 import type { DonorFeedPreferences } from "@asym/database/types";
 

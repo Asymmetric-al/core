@@ -1,21 +1,16 @@
-import {
-  differs,
-  oracleProperty,
-  pass,
-  violation,
-  type Observation,
-} from "@tanstack/oracles";
+import { differs, oracleProperty, pass, violation } from "@tanstack/oracles";
+import type { Observation } from "@tanstack/oracles";
 import fc from "fast-check";
 
-import {
-  CONTRIBUTION_SOURCE_SURFACES,
-  type ContributionActionType,
-  type ContributionSourceSurface,
+import { CONTRIBUTION_SOURCE_SURFACES } from "../../src/admin/contribution-operations/types";
+import type {
+  ContributionActionType,
+  ContributionSourceSurface,
 } from "../../src/admin/contribution-operations/types";
-import {
-  deriveEffectiveContribution,
-  type ContributionAdjustmentRecord,
-  type OriginalContributionValues,
+import { deriveEffectiveContribution } from "../../src/admin/contribution-shared/effective-values";
+import type {
+  ContributionAdjustmentRecord,
+  OriginalContributionValues,
 } from "../../src/admin/contribution-shared/effective-values";
 
 import type { PaymentStateCorrectionStatus } from "../../src/admin/contribution-operations/payment-status-allowlist";

@@ -19,13 +19,13 @@ import {
   mailSide,
   provider,
   removeMailSides,
-  type MailSide,
 } from "./wp8b-3-p3-harness";
+import type { MailSide } from "./wp8b-3-p3-harness";
 import {
   deliverMail,
   requestDigest,
-  type MailSubmission,
 } from "../../../../packages/api/src/email/gateway";
+import type { MailSubmission } from "../../../../packages/api/src/email/gateway";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies the local database",

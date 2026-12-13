@@ -4,17 +4,17 @@ import {
   ACCOUNT_READ_DEADLINE_MS,
   runMoneySchedule,
   sendOneOperation,
-  type AccountReader,
-  type MoneyScheduleRpc,
-  type PaymentReader,
-  type ProviderPayment,
+} from "../../donate/money-schedule";
+import type {
+  AccountReader,
+  MoneyScheduleRpc,
+  PaymentReader,
+  ProviderPayment,
 } from "../../donate/money-schedule";
 import { createStripePaymentAdapter } from "../../donate/provider-operations/stripe-adapter";
 import { createStripeClient } from "../../stripe/client";
-import {
-  fetchConnectedAccountSnapshot,
-  type StripeConnectClient,
-} from "../../stripe/connect";
+import { fetchConnectedAccountSnapshot } from "../../stripe/connect";
+import type { StripeConnectClient } from "../../stripe/connect";
 import { assertStripeTestModeKey } from "../../stripe/test-mode-key";
 import { requireWorkflowAdminClient } from "../admin-client";
 import { inngest } from "../inngest/client";

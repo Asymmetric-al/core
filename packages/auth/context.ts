@@ -6,7 +6,8 @@ import {
 } from "@asym/database/session-cookie";
 import { getSupabasePublicConfig } from "@asym/database/supabase/config";
 import { createServerClient, parseCookieHeader } from "@supabase/ssr";
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { createClient } from "@supabase/supabase-js";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { cookies, headers } from "next/headers";
 import { unstable_rethrow } from "next/navigation";
 import { connection } from "next/server";
@@ -22,8 +23,8 @@ import {
   getE2EAuthCookieNameForRequest,
   isE2EAuthBypassEnabled,
   parseE2EAuthCookieValue,
-  type E2EAuthSession,
 } from "./e2e-auth";
+import type { E2EAuthSession } from "./e2e-auth";
 import {
   OrganizationNamesReadError,
   readOrganizationNames,
@@ -34,8 +35,8 @@ import {
   hasMembershipClass,
   hasRole,
   hasTenantAdministratorMembership,
-  type AuthMembership,
 } from "./permissions";
+import type { AuthMembership } from "./permissions";
 import {
   readActiveAssignments,
   resolveActiveAssignment,
@@ -63,8 +64,8 @@ import {
   SCOPE_GENERATION_HEADER,
   SCOPE_REFUSED_HEADER,
   TENANT_HEADER,
-  type NameTenantState,
 } from "./request-headers";
+import type { NameTenantState } from "./request-headers";
 
 import type { Capability } from "./capabilities/registry";
 

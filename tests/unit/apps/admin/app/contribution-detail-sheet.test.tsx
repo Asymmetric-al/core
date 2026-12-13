@@ -26,8 +26,8 @@ import {
   flushContributionTestDomEffects,
   installContributionTestDom,
   restoreContributionTestDom,
-  type ContributionTestDom,
 } from "./contribution-test-dom";
+import type { ContributionTestDom } from "./contribution-test-dom";
 
 type ContributionDetailSheetComponent =
   typeof import("../../../../../apps/admin/app/(app)/contributions/contribution-detail-sheet").ContributionDetailSheet;

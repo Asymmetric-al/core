@@ -15,9 +15,8 @@ import {
   useRef,
   useReducer,
   useCallback,
-  type MutableRefObject,
-  type ReactNode,
 } from "react";
+import type { MutableRefObject, ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 import { cn } from "@asym/ui/lib/utils";

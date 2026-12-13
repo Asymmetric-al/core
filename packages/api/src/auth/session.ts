@@ -1,8 +1,5 @@
-import {
-  sessionProfileOf,
-  sessionUserOf,
-  type SessionProfile,
-} from "@asym/auth/session-profile";
+import { sessionProfileOf, sessionUserOf } from "@asym/auth/session-profile";
+import type { SessionProfile } from "@asym/auth/session-profile";
 import { createClient } from "@asym/database/supabase/server";
 
 import { refuseUnlessCoreName } from "./core-name-only";

@@ -10,9 +10,8 @@ import {
   eveOrg,
   humanContext,
   verifiedOperator,
-  type Caller,
-  type HumanContext,
 } from "./eve-human-commands-harness";
+import type { Caller, HumanContext } from "./eve-human-commands-harness";
 import { backendPid, waitsOrSettles } from "../issue-2678/harness";
 
 type Outcome = { ok: boolean; code?: string; message?: string };

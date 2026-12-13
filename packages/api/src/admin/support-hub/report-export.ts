@@ -10,10 +10,12 @@ import {
 import {
   buildServerSupportReportSeries,
   SUPPORT_REPORT_SLICES,
-  type SupportReportExportParams,
-  type SupportReportGroupBy,
-  type SupportReportScopeKind,
-  type SupportReportSlice,
+} from "./report-series";
+import type {
+  SupportReportExportParams,
+  SupportReportGroupBy,
+  SupportReportScopeKind,
+  SupportReportSlice,
 } from "./report-series";
 import { loadFieldPolicies } from "../../field-policies/reader";
 import { ApiHttpError, reportOperationFailure } from "../../shared/http-errors";

@@ -25,9 +25,8 @@ import {
   useMemo,
   useRef,
   useState,
-  type ReactNode,
-  type RefObject,
 } from "react";
+import type { ReactNode, RefObject } from "react";
 
 interface ShellNavigation {
   requestAction: (action: () => void) => void;

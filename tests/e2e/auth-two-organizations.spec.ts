@@ -9,8 +9,8 @@ import {
   uniqueTestEmail,
   waitForHydratedForm,
   warmUpRoutes,
-  type AuthMailMembership,
 } from "./helpers/auth-mail";
+import type { AuthMailMembership } from "./helpers/auth-mail";
 import { buildTenantPrefix } from "../../packages/auth/tenant-address";
 
 /**

@@ -1,8 +1,5 @@
-import {
-  ADDRESS_HEAD_LENGTH,
-  addressPrefixEnds,
-  type AddressPrefixEnds,
-} from "./tenant-address";
+import { ADDRESS_HEAD_LENGTH, addressPrefixEnds } from "./tenant-address";
+import type { AddressPrefixEnds } from "./tenant-address";
 
 export const OPERATOR_AREA_ROOT = "/operator";
 export const OPERATOR_API_ROOT = "/api/operator";

@@ -5,8 +5,8 @@ import { withOperation } from "../../shared/with-operation";
 import {
   countWorkflowNotifications,
   evaluateWorkflowNotification,
-  type WorkflowNotificationOverrides,
 } from "../../workflows/notification-policy";
+import type { WorkflowNotificationOverrides } from "../../workflows/notification-policy";
 
 import type { WorkflowSummariesAnswer } from "./summaries-answers";
 import type { RequestSessionClient } from "../../shared/request-session-client";

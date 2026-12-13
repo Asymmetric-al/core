@@ -6,8 +6,8 @@ import {
   WEB_STUDIO_CLAIM_TENANT_HEADER,
   WEB_STUDIO_REFUSAL_MESSAGES,
   webStudioRefusalDigest,
-  type WebStudioRefusal,
 } from "./auth/web-studio-refusal";
+import type { WebStudioRefusal } from "./auth/web-studio-refusal";
 import { readWebStudioSelection } from "./web-studio-access";
 
 import type { WebStudioSelectionState } from "./web-studio-access";

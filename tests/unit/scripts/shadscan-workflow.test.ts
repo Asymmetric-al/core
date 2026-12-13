@@ -6,13 +6,10 @@ import {
   truthy,
   unwrapExpression,
   usesStatusFunction,
-  type ExprValue,
 } from "../helpers/github-expression";
-import {
-  loadWorkflowDocument,
-  type WorkflowJob,
-  type WorkflowStep,
-} from "../helpers/workflow-yaml";
+import type { ExprValue } from "../helpers/github-expression";
+import { loadWorkflowDocument } from "../helpers/workflow-yaml";
+import type { WorkflowJob, WorkflowStep } from "../helpers/workflow-yaml";
 
 const HEAD = "0123456789abcdef0123456789abcdef01234567";
 const MERGE = "fedcba9876543210fedcba9876543210fedcba98";

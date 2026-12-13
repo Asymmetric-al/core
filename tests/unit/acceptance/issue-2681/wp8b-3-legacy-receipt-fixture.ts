@@ -2,13 +2,13 @@ import {
   defaultMailDependencies,
   deliverMail,
   mailClient,
-  type MailDependencies,
 } from "../../../../packages/api/src/email/gateway";
+import type { MailDependencies } from "../../../../packages/api/src/email/gateway";
 import {
   prepareStagedGiftReceipt,
   receiptAnswer,
-  type ReceiptSendResult,
 } from "../../../../packages/api/src/giving/receipts";
+import type { ReceiptSendResult } from "../../../../packages/api/src/giving/receipts";
 import { formatMoney } from "../../../../packages/api/src/money";
 
 export interface LegacyReceiptSnapshotFixtureContent {

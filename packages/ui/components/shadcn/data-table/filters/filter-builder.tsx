@@ -1,22 +1,15 @@
 "use client";
 
-import {
-  useLocaleFormat,
-  type LocaleFormatters,
-} from "@asym/lib/hooks/use-locale-format";
+import { useLocaleFormat } from "@asym/lib/hooks/use-locale-format";
+import type { LocaleFormatters } from "@asym/lib/hooks/use-locale-format";
 import { PlusIcon, FilterIcon, XIcon } from "lucide-react";
-import { type ComponentProps, Fragment, useCallback } from "react";
+import { Fragment, useCallback } from "react";
+import type { ComponentProps } from "react";
 
 import { cn } from "@asym/ui/lib/utils";
 
 import { FilterRow } from "./filter-row";
 import {
-  type AdvancedFilterState,
-  type FilterConditionGroup,
-  type FilterFieldDefinition,
-  type FilterCondition,
-  type FilterOperator,
-  type FilterValue,
   createFilterCondition,
   createEmptyFilterState,
   countActiveFilters,
@@ -24,6 +17,14 @@ import {
   filterStateOfGroups,
   getDefaultOperator,
   getDefaultValue,
+} from "./types";
+import type {
+  AdvancedFilterState,
+  FilterConditionGroup,
+  FilterFieldDefinition,
+  FilterCondition,
+  FilterOperator,
+  FilterValue,
 } from "./types";
 import { Badge } from "../../badge";
 import { Button } from "../../button";

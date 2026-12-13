@@ -1,13 +1,13 @@
 "use client";
 
 import {
-  type RefObject,
   useCallback,
   useEffect,
   useLayoutEffect,
   useReducer,
   useRef,
 } from "react";
+import type { RefObject } from "react";
 
 /** Nothing holds focus: it is on the page body, or nowhere. */
 export function focusIsLost(): boolean {

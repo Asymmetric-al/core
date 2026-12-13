@@ -1,9 +1,5 @@
-import {
-  expect as baseExpect,
-  test,
-  type Locator,
-  type Page,
-} from "@playwright/test";
+import { expect as baseExpect, test } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 import { installDemoSessionInBrowser } from "./helpers/install-demo-session";
 import { TENANTS } from "./helpers/tenant-address";

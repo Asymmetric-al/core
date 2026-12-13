@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen, within } from "@testing-library/react";
-import React, { type ComponentType } from "react";
+import React from "react";
+import type { ComponentType } from "react";
 import {
   afterEach,
   beforeAll,

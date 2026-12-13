@@ -1,6 +1,7 @@
 import { EventEmitter } from "node:events";
 import { readFileSync } from "node:fs";
-import { createServer, type AddressInfo } from "node:net";
+import { createServer } from "node:net";
+import type { AddressInfo } from "node:net";
 import path from "node:path";
 
 import { describe, expect, it, vi } from "vitest";
@@ -31,8 +32,10 @@ import {
   scratchRowsSql,
   serverEnvironment,
   stackValuesFromStatus,
-  type ProofDatabase,
-  type ProofSeed,
+} from "../../../scripts/e2e/run-n2-on-proof.mts";
+import type {
+  ProofDatabase,
+  ProofSeed,
 } from "../../../scripts/e2e/run-n2-on-proof.mts";
 import {
   ADMIN_SURFACE,

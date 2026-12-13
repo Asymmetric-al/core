@@ -15,9 +15,9 @@ import {
   recordsOf,
   refused,
   receiptClockClient,
-  type MailSide,
   serviceClient,
 } from "./wp8b-3-p3-harness";
+import type { MailSide } from "./wp8b-3-p3-harness";
 import { sendEmail } from "../../../../packages/email/resend";
 import { suppressionAudit } from "../../../../packages/api/src/email/gateway";
 import { runMailPart } from "../../../../packages/api/src/email/mail-part";

@@ -1,9 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
-import {
-  createGivingConfigHandler,
-  type GivingConfigDeps,
-} from "../../../../../packages/api/src/donate/guest/config-handler";
+import { createGivingConfigHandler } from "../../../../../packages/api/src/donate/guest/config-handler";
+import type { GivingConfigDeps } from "../../../../../packages/api/src/donate/guest/config-handler";
 
 const FUND = "11111111-1111-4111-8111-111111111111";
 const UNAVAILABLE = { error: "giving_unavailable" };

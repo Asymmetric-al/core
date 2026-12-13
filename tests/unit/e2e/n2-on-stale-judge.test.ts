@@ -3,8 +3,8 @@ import { describe, expect, it } from "vitest";
 import {
   judgeStaleCalls,
   NAVIGATION_ABORT,
-  type JudgedCall,
 } from "../../e2e/helpers/n2-on-judge";
+import type { JudgedCall } from "../../e2e/helpers/n2-on-judge";
 
 const MOVED = "8";
 

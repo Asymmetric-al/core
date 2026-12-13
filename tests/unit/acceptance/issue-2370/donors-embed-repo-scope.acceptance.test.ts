@@ -27,8 +27,8 @@ import {
   checkDonorsEmbed,
   grepRepo,
   scanMode,
-  type ScanMode,
 } from "./donors-embed-scan";
+import type { ScanMode } from "./donors-embed-scan";
 
 const FR_INDEX = "packages/api/src/follower-requests/index.ts";
 const FR_REQUEST = "packages/api/src/follower-requests/request.ts";

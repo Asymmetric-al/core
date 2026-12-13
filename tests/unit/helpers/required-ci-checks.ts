@@ -20,11 +20,13 @@ import {
   jobCallsReusableWorkflow,
   needsList,
   scenarioContext,
-  type EventScenario,
-  type WorkflowDocument,
-  type WorkflowJob,
-  type WorkflowJobs,
-  type WorkflowStep,
+} from "./workflow-yaml";
+import type {
+  EventScenario,
+  WorkflowDocument,
+  WorkflowJob,
+  WorkflowJobs,
+  WorkflowStep,
 } from "./workflow-yaml";
 
 export const CI = ".github/workflows/ci.yml";

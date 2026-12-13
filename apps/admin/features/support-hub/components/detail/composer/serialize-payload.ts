@@ -1,7 +1,5 @@
-import {
-  applyMergeVariables,
-  type MergeVariableContext,
-} from "../../../lib/merge-variables";
+import { applyMergeVariables } from "../../../lib/merge-variables";
+import type { MergeVariableContext } from "../../../lib/merge-variables";
 
 import type {
   SupportAttachmentDraft,

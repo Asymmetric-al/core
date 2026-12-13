@@ -1,8 +1,6 @@
 import { PRINCIPAL_LINKS_SLUG } from "../access/tenant-context";
-import {
-  normalizeSitePagePath,
-  type SitePageSubject,
-} from "../publish-serializer";
+import { normalizeSitePagePath } from "../publish-serializer";
+import type { SitePageSubject } from "../publish-serializer";
 import { idOf } from "../tenancy/reference-id";
 
 import type {

@@ -9,11 +9,10 @@ import { useQueryClient } from "@tanstack/react-query";
 import * as React from "react";
 import { toast } from "sonner";
 
-import {
-  insertDonorActivity,
-  type DonorActivityType,
-} from "./donor-mutation-client";
-import { filterAndSortDonors, type SortOption } from "./donors-list-model";
+import { insertDonorActivity } from "./donor-mutation-client";
+import type { DonorActivityType } from "./donor-mutation-client";
+import { filterAndSortDonors } from "./donors-list-model";
+import type { SortOption } from "./donors-list-model";
 import {
   applyDonorsStatFilter,
   createDefaultDonorsFilters,
@@ -23,8 +22,10 @@ import {
   removeTagSelection,
   toPartnerSafeDonor,
   toggleTagSelection,
-  type DonorsPageSummary,
-  type DonorsStatFilterType,
+} from "./donors-page-model";
+import type {
+  DonorsPageSummary,
+  DonorsStatFilterType,
 } from "./donors-page-model";
 
 import type { Address, Donor } from "./donor-types";

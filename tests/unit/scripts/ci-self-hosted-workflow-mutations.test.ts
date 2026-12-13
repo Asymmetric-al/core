@@ -71,7 +71,6 @@ import {
   isSelfHostedJob,
   isHostedUbuntuLatest,
   evaluateFlag,
-  type EventScenario,
   needsList,
   parseWorkflowSource,
   renderStepText,
@@ -83,10 +82,13 @@ import {
   unmodeledTriggerEvents,
   workflowJobs,
   workflowTriggerEvents,
-  type WorkflowJob,
-  type WorkflowJobs,
   loadDatabaseAction,
-  type WorkflowStep,
+} from "../helpers/workflow-yaml";
+import type {
+  EventScenario,
+  WorkflowJob,
+  WorkflowJobs,
+  WorkflowStep,
 } from "../helpers/workflow-yaml";
 
 const REJECT_JOBS = [...MIGRATION_JOBS, "smoke"];

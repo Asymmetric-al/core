@@ -7,11 +7,13 @@ import {
   DataGridSortSelect,
   dataGridFeatures,
   useTable,
-  type DataGridColumnDef,
-  type DataGridPanelError,
-  type DataGridRow,
-  type PaginationState,
-  type SortingState,
+} from "@asym/ui/components/data-grid-panel";
+import type {
+  DataGridColumnDef,
+  DataGridPanelError,
+  DataGridRow,
+  PaginationState,
+  SortingState,
 } from "@asym/ui/components/data-grid-panel";
 import { DataGridColumnHeader } from "@asym/ui/components/reui/data-grid/data-grid-column-header";
 import { Badge } from "@asym/ui/components/shadcn/badge";

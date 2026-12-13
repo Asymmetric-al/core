@@ -24,10 +24,8 @@ import {
   syncLease,
   tryApply,
   work,
-  type Fixture,
-  type LineIntake,
-  type StoredEvent,
 } from "./wp8a-p2r2a-harness";
+import type { Fixture, LineIntake, StoredEvent } from "./wp8a-p2r2a-harness";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",

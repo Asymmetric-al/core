@@ -5,17 +5,19 @@ import {
   nativeRenderAnswerSchema,
   pdfTemplateAnswerSchema,
   pdfTemplatesAnswerSchema,
-  type PdfTemplateRowAnswer,
 } from "@asym/api/pdf-templates/answers";
-import { type EmailStudioFullConfig } from "@asym/config/email-studio";
-import { type PDFStudioFullConfig } from "@asym/config/pdf-studio";
+import type { PdfTemplateRowAnswer } from "@asym/api/pdf-templates/answers";
+import type { EmailStudioFullConfig } from "@asym/config/email-studio";
+import type { PDFStudioFullConfig } from "@asym/config/pdf-studio";
 import { ownApiFetch } from "@asym/database/own-api";
 import { readJsonBody } from "@asym/lib/http/fetch-result";
 import {
   DocumentTemplateV1Schema,
   starterPdfTemplateFixtureByCategory,
-  type DocumentTemplateV1,
-  type TemplateCategory,
+} from "@asym/pdf-template-schema";
+import type {
+  DocumentTemplateV1,
+  TemplateCategory,
 } from "@asym/pdf-template-schema";
 import {
   ShortcutHint,
@@ -117,10 +119,8 @@ import React, {
 } from "react";
 import { toast } from "sonner";
 
-import {
-  NativePdfDocumentBuilderSection,
-  type NativePreviewState,
-} from "./native-pdf-document-builder-section";
+import { NativePdfDocumentBuilderSection } from "./native-pdf-document-builder-section";
+import type { NativePreviewState } from "./native-pdf-document-builder-section";
 import {
   FREE_MODE_PDF_EXPORT_NOTE,
   isUnlayerPdfExportBlocked,
@@ -140,11 +140,11 @@ import type { LegacyUnlayerDocumentEditorHandle } from "@asym/ui/components/stud
 import { useStudioFullscreen } from "@/components/studio/shell-navigation-guard";
 import {
   StudioExportedHtmlPreview,
-  type StudioPreviewDevice,
   StudioPreviewDeviceToggle,
   StudioSaveButton,
   StudioTemplateBreadcrumb,
 } from "@/components/studio/studio-chrome";
+import type { StudioPreviewDevice } from "@/components/studio/studio-chrome";
 import {
   isUnknownOutcome,
   readRefusalError,

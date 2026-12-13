@@ -9,11 +9,12 @@ import {
   useContext,
   useEffect,
   useState,
-  type ReactNode,
 } from "react";
+import type { ReactNode } from "react";
 
 import { FooterBrand, FooterCredit, siteInitials } from "./footer";
-import { NavbarClient, type NavLink } from "./navbar-client";
+import { NavbarClient } from "./navbar-client";
+import type { NavLink } from "./navbar-client";
 
 export interface ServedSiteChrome {
   name: string | null;

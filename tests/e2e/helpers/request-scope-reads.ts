@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
-import { expect, type Page } from "@playwright/test";
+import { expect } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import pg from "pg";
 
 import {
@@ -9,8 +10,8 @@ import {
   deleteUser,
   uniqueTestEmail,
   waitForHydratedForm,
-  type AuthMailEnv,
 } from "./auth-mail";
+import type { AuthMailEnv } from "./auth-mail";
 
 /**
  * Real people, real rows and the pages' own reads for the request-scope

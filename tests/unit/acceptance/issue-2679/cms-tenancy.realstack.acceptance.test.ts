@@ -11,10 +11,8 @@ import {
   relationshipNode,
   textNode,
   uploadNode,
-  type CmsStack,
-  type Doc,
-  type Person,
 } from "./cms-harness";
+import type { CmsStack, Doc, Person } from "./cms-harness";
 
 vi.mock(
   "@payload-config",

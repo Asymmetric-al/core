@@ -1,12 +1,7 @@
 import { randomBytes } from "node:crypto";
 
-import {
-  expect,
-  test,
-  type Browser,
-  type BrowserContext,
-  type Page,
-} from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import type { Browser, BrowserContext, Page } from "@playwright/test";
 
 import {
   seedDonorPortalFixture,
@@ -21,8 +16,8 @@ import {
   organizationSender,
   quote,
   sessionEmail,
-  type SentMail,
 } from "./helpers/n2-on-mail";
+import type { SentMail } from "./helpers/n2-on-mail";
 
 test.skip(!proofReady(), "run through bun run test:e2e:n2-on");
 

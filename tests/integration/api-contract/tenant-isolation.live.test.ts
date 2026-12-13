@@ -52,14 +52,10 @@ import {
   removeTenantFixture,
   SEED_USER_A,
   TENANT_A,
-  type TenantFixture,
 } from "./fixtures";
-import {
-  isRefusalOf,
-  qualifiedName,
-  readAllPages,
-  type Relation,
-} from "./isolation-probe";
+import type { TenantFixture } from "./fixtures";
+import { isRefusalOf, qualifiedName, readAllPages } from "./isolation-probe";
+import type { Relation } from "./isolation-probe";
 import {
   adminDatabase,
   anonClient,

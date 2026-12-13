@@ -23,8 +23,8 @@ import {
   laneSender,
   pauseLaneOrgs,
   removeLaneOrgs,
-  type LaneOrg,
 } from "./notification-lane-harness";
+import type { LaneOrg } from "./notification-lane-harness";
 import { encryptResendApiKey } from "../../../../packages/api/src/email/crypto";
 import { runEveNotificationSweep } from "../../../../packages/eve-runtime/src/notifications/sweep";
 

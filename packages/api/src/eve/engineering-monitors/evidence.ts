@@ -3,12 +3,12 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 
 import { classifyEveAdminMemoryExclusions } from "../admin-memory";
-import {
-  EVE_ENGINEERING_FINDING_SEVERITIES,
-  type EveEngineeringFinding,
-  type EveEngineeringFindingSeverity,
-  type EveEngineeringMonitorConfig,
-  type EveEngineeringMonitorEvidence,
+import { EVE_ENGINEERING_FINDING_SEVERITIES } from "./types";
+import type {
+  EveEngineeringFinding,
+  EveEngineeringFindingSeverity,
+  EveEngineeringMonitorConfig,
+  EveEngineeringMonitorEvidence,
 } from "./types";
 
 const safeUrlSchema = z

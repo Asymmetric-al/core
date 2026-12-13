@@ -21,8 +21,8 @@ import {
   role,
   signedInStep,
   verifiedActor,
-  type GiftRequest,
 } from "./wp8a-rest2a-harness";
+import type { GiftRequest } from "./wp8a-rest2a-harness";
 
 const CORE = "give.asymmetric.al";
 

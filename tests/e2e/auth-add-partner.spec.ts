@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
-import { expect, test, type Page, type Route } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import type { Page, Route } from "@playwright/test";
 
 import { readAuthMailEnv, warmUpRoutes } from "./helpers/auth-mail";
 import {
@@ -10,8 +11,8 @@ import {
   nextRead,
   signIn,
   withOwner,
-  type Person,
 } from "./helpers/request-scope-reads";
+import type { Person } from "./helpers/request-scope-reads";
 
 const env = readAuthMailEnv();
 const tag = randomUUID().slice(0, 6);

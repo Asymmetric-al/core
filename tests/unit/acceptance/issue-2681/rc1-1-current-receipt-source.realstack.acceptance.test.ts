@@ -19,9 +19,8 @@ import {
   staff,
   storeEvent,
   worker,
-  type Line,
-  type Side,
 } from "./wp8a-rest2a-harness";
+import type { Line, Side } from "./wp8a-rest2a-harness";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrated database", () =>
   expect(ADMIN_URL).toBeTruthy(),

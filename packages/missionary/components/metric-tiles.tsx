@@ -1,6 +1,7 @@
 "use client";
 
-import { useDonationMetrics, type ChartDataPoint } from "@asym/lib/hooks";
+import { useDonationMetrics } from "@asym/lib/hooks";
+import type { ChartDataPoint } from "@asym/lib/hooks";
 import { Badge } from "@asym/ui/components/shadcn/badge";
 import { Card, CardContent } from "@asym/ui/components/shadcn/card";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";

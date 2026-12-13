@@ -1,4 +1,5 @@
-import { requestScopeOf, type AuthenticatedContext } from "@asym/auth/context";
+import { requestScopeOf } from "@asym/auth/context";
+import type { AuthenticatedContext } from "@asym/auth/context";
 import {
   admitPublicRequest,
   isPublicReleaseAdmissionOn,
@@ -10,7 +11,7 @@ import { z } from "zod";
 
 import { NAME_MAX_CODE_POINTS } from "../../admin/sites/contract";
 import { givableOrganizationFunds } from "../../donate/guest/giving-accepted";
-import { type PublicOrganizationFund } from "../../donate/public-organization-funds";
+import type { PublicOrganizationFund } from "../../donate/public-organization-funds";
 import {
   createRequestSessionClient,
   requestCarriesSupabaseSession,

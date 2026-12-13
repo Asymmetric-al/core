@@ -17,10 +17,8 @@ vi.mock("next/cache", () => ({
   cacheLife: vi.fn(),
 }));
 
-import {
-  getDashboardStats,
-  type DashboardStatsClient,
-} from "../../../../../packages/api/src/reads/dashboard-stats";
+import { getDashboardStats } from "../../../../../packages/api/src/reads/dashboard-stats";
+import type { DashboardStatsClient } from "../../../../../packages/api/src/reads/dashboard-stats";
 
 type QueryResult<T> = {
   data: T;

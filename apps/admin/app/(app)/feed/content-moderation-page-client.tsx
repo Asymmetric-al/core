@@ -48,7 +48,8 @@ import {
   TabsContent,
 } from "@asym/ui/components/shadcn/tabs";
 import { useQueryClient } from "@tanstack/react-query";
-import { useId, useState, type ReactNode } from "react";
+import { useId, useState } from "react";
+import type { ReactNode } from "react";
 
 import { ProfileReviewList } from "./profile-review-list";
 import {
@@ -61,10 +62,12 @@ import {
   readModeration,
   useModerationFeed,
   useModerationScope,
-  type ModerationPost,
-  type ModerationPostsResponse,
-  type ModerationRead,
-  type PublicationMode,
+} from "./use-moderation-feed";
+import type {
+  ModerationPost,
+  ModerationPostsResponse,
+  ModerationRead,
+  PublicationMode,
 } from "./use-moderation-feed";
 
 import { UnknownOutcomeError } from "@/features/mission-control/route-answer";

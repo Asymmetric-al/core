@@ -1,7 +1,8 @@
 /** @vitest-environment jsdom */
 
 import { act, screen, waitFor } from "@testing-library/react";
-import { hydrateRoot, type Root } from "react-dom/client";
+import { hydrateRoot } from "react-dom/client";
+import type { Root } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 

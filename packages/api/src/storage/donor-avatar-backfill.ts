@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 
-import sharp, { type Metadata, type Sharp } from "sharp";
+import sharp from "sharp";
+import type { Metadata, Sharp } from "sharp";
 
 import { validateStrictImageContainer } from "./image-container";
 import {
@@ -12,9 +13,8 @@ import {
   MEDIA_MAX_VARIANT_BYTES,
   MEDIA_VARIANT_WIDTHS,
   selectBoundedVariantWidths,
-  type MediaMimeType,
-  type MediaVariantName,
 } from "./media-constants";
+import type { MediaMimeType, MediaVariantName } from "./media-constants";
 import { ApiHttpError } from "../shared/api-http-error";
 
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";

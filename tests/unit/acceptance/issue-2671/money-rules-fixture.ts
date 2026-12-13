@@ -3,7 +3,8 @@ import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { z } from "zod";
 
-import { type World, type GiftCase, refusalOf } from "./money-rules-cases";
+import { refusalOf } from "./money-rules-cases";
+import type { World, GiftCase } from "./money-rules-cases";
 import { storedLines, footprintRow } from "./money-rules-rows";
 import {
   ADMIN_URL,
@@ -15,9 +16,8 @@ import {
   signedInStep,
   staff,
   verifiedActor,
-  type Attempt,
-  type GiftRequest,
 } from "../issue-2681/wp8a-rest2a-harness";
+import type { Attempt, GiftRequest } from "../issue-2681/wp8a-rest2a-harness";
 
 const FOOTPRINT = `
   SELECT (SELECT count(*) FROM public.donations WHERE tenant_id = ANY($1::uuid[]))::int AS intakes,

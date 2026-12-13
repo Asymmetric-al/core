@@ -6,7 +6,8 @@
  * No test here talks to GitHub. Module tests inject a fake `run`; CLI tests
  * put a fake `gh` (and a fake `bun`) first on PATH in a throwaway git repo.
  */
-import { spawnSync, type SpawnSyncReturns } from "node:child_process";
+import { spawnSync } from "node:child_process";
+import type { SpawnSyncReturns } from "node:child_process";
 import {
   chmodSync,
   existsSync,

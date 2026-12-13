@@ -1,4 +1,5 @@
-import { MEDIA_MAX_PIXELS, type MediaMimeType } from "./media-constants";
+import { MEDIA_MAX_PIXELS } from "./media-constants";
+import type { MediaMimeType } from "./media-constants";
 import { ApiHttpError } from "../shared/api-http-error";
 
 export interface VerifiedImageContainer {

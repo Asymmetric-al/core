@@ -7,20 +7,18 @@ import * as React from "react";
 
 import { cn } from "@asym/ui/lib/utils";
 
-import {
-  type ColumnDef,
-  type ColumnFiltersState,
-  type SortingState,
-  type VisibilityState,
-  type RowData,
-  type RowSelectionState,
-  type PaginationState,
-  type Row,
-  type Table as DataTableInstance,
-  type TableOptions,
-  dataTableFeatures,
-  flexRender,
-  useTable,
+import { dataTableFeatures, flexRender, useTable } from "./tanstack";
+import type {
+  ColumnDef,
+  ColumnFiltersState,
+  SortingState,
+  VisibilityState,
+  RowData,
+  RowSelectionState,
+  PaginationState,
+  Row,
+  Table as DataTableInstance,
+  TableOptions,
 } from "./tanstack";
 import { Checkbox } from "../checkbox";
 import {

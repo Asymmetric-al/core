@@ -20,9 +20,11 @@ import {
   freezeRendererQualificationCharter,
   validateRendererQualificationCharterInput,
   verifyRendererQualificationCharter,
-  type FrozenRendererQualificationCharter,
-  type Phase18ContestFreezeInput,
-  type RendererQualificationCharterInput,
+} from "../../../../packages/api/src/generated-documents/renderer-qualification";
+import type {
+  FrozenRendererQualificationCharter,
+  Phase18ContestFreezeInput,
+  RendererQualificationCharterInput,
 } from "../../../../packages/api/src/generated-documents/renderer-qualification";
 
 function mutated(

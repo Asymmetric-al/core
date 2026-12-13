@@ -6,8 +6,8 @@ import {
   quoteGiftProcessingFee,
   readStoredGiftProcessingFeeStripeMetadata,
   toGiftProcessingFeeStripeMetadata,
-  type GiftPaymentMethod,
 } from "../../src/donate/fee-policy";
+import type { GiftPaymentMethod } from "../../src/donate/fee-policy";
 
 /**
  * Gift processing-fee policy — integer-cents quotes for Guest Giving.

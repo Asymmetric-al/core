@@ -6,10 +6,12 @@ import { DataTableToolbarResponsive } from "../../../packages/ui/components/shad
 import {
   dataTableFeatures,
   useTable,
-  type ColumnDef,
-  type ColumnFiltersState,
-  type ColumnVisibilityState,
-  type PaginationState,
+} from "../../../packages/ui/components/shadcn/data-table/tanstack";
+import type {
+  ColumnDef,
+  ColumnFiltersState,
+  ColumnVisibilityState,
+  PaginationState,
 } from "../../../packages/ui/components/shadcn/data-table/tanstack";
 
 interface Person {

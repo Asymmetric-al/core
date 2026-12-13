@@ -2,13 +2,14 @@ import { createHash, randomUUID } from "node:crypto";
 
 import { getAdminClient } from "@asym/database/supabase/admin";
 import { verifyResendWebhookSignature } from "@asym/email";
-import {
-  type ResendInboundEventData,
-  type ResendWebhookEnvelope,
-  type ResendWebhookHeaders,
+import type {
+  ResendInboundEventData,
+  ResendWebhookEnvelope,
+  ResendWebhookHeaders,
 } from "@asym/email/types";
 import { serverEnv } from "@asym/env";
-import { type NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
+import type { NextRequest } from "next/server";
 
 import { withoutAddress } from "../address";
 import { MAIL_RECORD_MARK, mailClient } from "../gateway";

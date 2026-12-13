@@ -6,8 +6,8 @@ import {
   DEMO,
   deletePerson,
   signIn,
-  type Person,
 } from "./helpers/request-scope-reads";
+import type { Person } from "./helpers/request-scope-reads";
 
 const env = readAuthMailEnv();
 

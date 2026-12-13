@@ -1,7 +1,5 @@
-import {
-  hasContextRoleClass,
-  type AuthenticatedContext,
-} from "@asym/auth/context";
+import { hasContextRoleClass } from "@asym/auth/context";
+import type { AuthenticatedContext } from "@asym/auth/context";
 import { custodyImagePath } from "@asym/database/media-address";
 import { NextResponse } from "next/server";
 import { z } from "zod";
@@ -13,8 +11,8 @@ import {
   PROFILE_REVISION_PENDING_OTHER_AUTHOR,
   readOwnProfileRevision,
   submitProfileChanges,
-  type ProfileRevision,
 } from "./revisions";
+import type { ProfileRevision } from "./revisions";
 import { commandClient } from "../posts/command-client";
 import { loadPortalFieldPolicy, projectPortalRow } from "../projection/portal";
 import {

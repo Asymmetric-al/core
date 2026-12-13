@@ -7,8 +7,8 @@ import {
   redactDonorRelationshipForMissionary,
   redactGiftForMissionary,
   redactTaskDonorForMissionary,
-  type GivingPreferences,
 } from "./redaction";
+import type { GivingPreferences } from "./redaction";
 
 import type { RawProfileForPublic } from "../public-giving/types";
 

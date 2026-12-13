@@ -17,8 +17,8 @@ import {
   addressChangeCurrentMail,
   addressChangeNewMail,
   readAuthSender,
-  type AuthSender,
 } from "./auth-mail";
+import type { AuthSender } from "./auth-mail";
 import { surfaceOfRequest } from "./doorway-page";
 import { linkOrigin } from "./link-request";
 import {
@@ -38,11 +38,8 @@ import {
 } from "./sign-in-answers";
 import { endUnsentLink, mailNotSent } from "./unsent-link";
 import { typedMailbox } from "../email/address";
-import {
-  deliverAuthMail,
-  refuseAuthMail,
-  type AuthMailRequest,
-} from "../identity/auth-mail-store";
+import { deliverAuthMail, refuseAuthMail } from "../identity/auth-mail-store";
+import type { AuthMailRequest } from "../identity/auth-mail-store";
 import {
   admitLinkRecipient,
   extendLinkIssuanceLease,
@@ -51,8 +48,10 @@ import {
   releaseLinkIssuanceLease,
   takeLinkIssuance,
   takeLinkIssuanceLease,
-  type AddressChangeKind,
-  type ProtectedSurface,
+} from "../identity/protected-links";
+import type {
+  AddressChangeKind,
+  ProtectedSurface,
 } from "../identity/protected-links";
 import { ApiHttpError, ensureJsonBody } from "../shared/http-errors";
 

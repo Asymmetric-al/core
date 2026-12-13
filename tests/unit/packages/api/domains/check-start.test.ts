@@ -8,8 +8,8 @@ import {
   DomainWorkerCommandError,
   issueDomainCheckStart,
   recordDomainCheck,
-  type DomainWorkerRpcClient,
 } from "../../../../../packages/api/src/identity/domains";
+import type { DomainWorkerRpcClient } from "../../../../../packages/api/src/identity/domains";
 
 import type { DomainOnboardingPorts } from "../../../../../packages/api/src/domains/ports";
 

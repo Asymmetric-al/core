@@ -23,8 +23,8 @@ import {
   boundRevision,
   isHeldSave,
   writeExistingPost,
-  type SavedAnswer,
 } from "./post-write-queue";
+import type { SavedAnswer } from "./post-write-queue";
 
 import type {
   DraftMove,

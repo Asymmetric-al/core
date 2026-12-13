@@ -1,4 +1,4 @@
-import { type AuthenticatedContext } from "@asym/auth/context";
+import type { AuthenticatedContext } from "@asym/auth/context";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 

@@ -4,10 +4,8 @@ import { TenantLink as Link } from "@asym/auth/tenant-navigation";
 import { useMC } from "@asym/lib/mission-control/context";
 import { PageShell } from "@asym/ui/components/primitives/page-shell";
 import { Button, buttonVariants } from "@asym/ui/components/shadcn/button";
-import {
-  DataTableResponsive,
-  type ColumnDef,
-} from "@asym/ui/components/shadcn/data-table";
+import { DataTableResponsive } from "@asym/ui/components/shadcn/data-table";
+import type { ColumnDef } from "@asym/ui/components/shadcn/data-table";
 import {
   Empty,
   EmptyHeader,
@@ -26,12 +24,8 @@ import { useMemo } from "react";
 
 import { CreateWorkerDialog } from "./worker-dialogs";
 import { WorkerBadges } from "./worker-display";
-import {
-  SAFETY_CAPABILITY,
-  isUnreviewed,
-  useWorkers,
-  type Worker,
-} from "./workers-api";
+import { SAFETY_CAPABILITY, isUnreviewed, useWorkers } from "./workers-api";
+import type { Worker } from "./workers-api";
 
 const PAGE_SIZE = 20;
 

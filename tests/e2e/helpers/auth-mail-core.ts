@@ -1,8 +1,10 @@
 import { randomBytes } from "node:crypto";
 
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
 
-import { mailStub, sealSenderKey, type MailStub } from "./n2-on-mail";
+import { mailStub, sealSenderKey } from "./n2-on-mail";
+import type { MailStub } from "./n2-on-mail";
 import { withOwner } from "./request-scope-reads";
 
 import type { AuthMailEnv } from "./auth-mail";

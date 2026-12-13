@@ -7,10 +7,8 @@ import { ownApiFetch } from "@asym/database/own-api";
 import { getQueryClient } from "@asym/database/providers";
 import { SCOPE_REFUSED_HEADER } from "@asym/database/request-scope-headers";
 
-import {
-  signOutOnServer as defaultSignOutOnServer,
-  type ServerSignOutResult,
-} from "./client-signout";
+import { signOutOnServer as defaultSignOutOnServer } from "./client-signout";
+import type { ServerSignOutResult } from "./client-signout";
 import { markSharedBrowserSessionChange } from "./clipboard-reset";
 
 import type { SessionProfile, SessionUser } from "./session-profile";

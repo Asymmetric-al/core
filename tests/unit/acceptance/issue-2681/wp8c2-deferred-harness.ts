@@ -14,8 +14,8 @@ import {
   staff,
   storeEvent,
   work,
-  type Side,
 } from "./wp8a-rest2a-harness";
+import type { Side } from "./wp8a-rest2a-harness";
 
 import type pg from "pg";
 

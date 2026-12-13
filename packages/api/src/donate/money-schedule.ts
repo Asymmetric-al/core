@@ -8,8 +8,10 @@ import {
 import {
   MIN_CALLER_BUDGET_MS,
   runProviderOperation,
-  type PaymentProviderAdapter,
-  type ProviderOperationRpc,
+} from "./provider-operations/run";
+import type {
+  PaymentProviderAdapter,
+  ProviderOperationRpc,
 } from "./provider-operations/run";
 
 export const MONEY_SCHEDULE_PARTS = [

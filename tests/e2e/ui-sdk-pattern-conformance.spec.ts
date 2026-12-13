@@ -4,7 +4,8 @@ import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
 
 // UI SDK's testing kit checks any rendered widget against its WAI-ARIA
 // pattern: roles, names, states, one tab stop, and the pattern's keys driven

@@ -25,10 +25,8 @@ import {
   staff,
   storeEvent,
   work,
-  type Fixture,
-  type Side,
-  type Staff,
 } from "./wp8a-rest1-harness";
+import type { Fixture, Side, Staff } from "./wp8a-rest1-harness";
 import { createProviderSession } from "../shared/provider-session";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(

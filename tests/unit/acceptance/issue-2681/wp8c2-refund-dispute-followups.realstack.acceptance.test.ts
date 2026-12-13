@@ -1,7 +1,7 @@
-import {
-  buildDonorPortalSnapshot,
-  type DonorPortalDonationRow,
-  type DonorPostedGiftLine,
+import { buildDonorPortalSnapshot } from "../../../../packages/api/src/donor-portal/model";
+import type {
+  DonorPortalDonationRow,
+  DonorPostedGiftLine,
 } from "../../../../packages/api/src/donor-portal/model";
 import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
@@ -27,8 +27,8 @@ import {
   staff,
   storeEvent,
   worker,
-  type Side,
 } from "./wp8a-rest2a-harness";
+import type { Side } from "./wp8a-rest2a-harness";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires a migrated database", () =>
   expect(ADMIN_URL).toBeTruthy(),

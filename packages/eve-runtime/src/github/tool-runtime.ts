@@ -5,10 +5,10 @@ import {
   createEveAuditStore,
   createGithubBotEveAuditIdentity,
 } from "@asym/api/eve/audit";
-import {
-  executeEveGithubOperation,
-  type EveGithubChangedFile,
-  type EveGithubOperatorRequest,
+import { executeEveGithubOperation } from "@asym/api/eve/github-operator";
+import type {
+  EveGithubChangedFile,
+  EveGithubOperatorRequest,
 } from "@asym/api/eve/github-operator";
 import { createWorkerEveGovernanceStore } from "@asym/api/eve/governance";
 

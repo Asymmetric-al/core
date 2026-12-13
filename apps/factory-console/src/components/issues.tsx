@@ -1,10 +1,8 @@
 "use client";
 
 import { Button } from "@asym/ui/components/shadcn/button-component";
-import {
-  DataTableResponsive,
-  type DataTableFilterField,
-} from "@asym/ui/components/shadcn/data-table";
+import { DataTableResponsive } from "@asym/ui/components/shadcn/data-table";
+import type { DataTableFilterField } from "@asym/ui/components/shadcn/data-table";
 import {
   Field,
   FieldDescription,

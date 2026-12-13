@@ -3,8 +3,10 @@ import {
   claimEveSessionOwnership,
   createServiceEveSessionIdentity,
   identityFromEveSessionAuthSnapshot,
-  type EveSessionAuthSnapshot,
-  type EveSessionIdentity,
+} from "@asym/api/eve/session-ownership";
+import type {
+  EveSessionAuthSnapshot,
+  EveSessionIdentity,
 } from "@asym/api/eve/session-ownership";
 
 import type { RequestSessionClient } from "@asym/api/shared/request-session-client";

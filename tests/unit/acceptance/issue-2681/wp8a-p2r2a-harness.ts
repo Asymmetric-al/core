@@ -3,16 +3,8 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import {
-  attempt,
-  enterAs,
-  paymentIntent,
-  role,
-  type Attempt,
-  type Outcome,
-  type Row,
-  type Side,
-} from "./wp8a-p2r1a-harness";
+import { attempt, enterAs, paymentIntent, role } from "./wp8a-p2r1a-harness";
+import type { Attempt, Outcome, Row, Side } from "./wp8a-p2r1a-harness";
 
 import type pg from "pg";
 

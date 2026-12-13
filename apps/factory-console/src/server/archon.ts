@@ -6,11 +6,8 @@ import {
   healthSchema,
   scrub,
   scrubDeep,
-  type NodeTiming,
-  type Run,
-  type RunDetailView,
-  type RunRow,
 } from "../lib/contracts";
+import type { NodeTiming, Run, RunDetailView, RunRow } from "../lib/contracts";
 import { runIntervals } from "../lib/timing";
 
 import type { Configuration } from "./security";

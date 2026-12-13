@@ -20,8 +20,8 @@ import {
   keepAs,
   lit,
   who,
-  type Who,
 } from "./harness";
+import type { Who } from "./harness";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),

@@ -1,13 +1,12 @@
-import { requestScopeOf, type AuthenticatedContext } from "@asym/auth/context";
+import { requestScopeOf } from "@asym/auth/context";
+import type { AuthenticatedContext } from "@asym/auth/context";
 import { readStaffSession } from "@asym/auth/staff-session";
 import { SESSION_CACHE_HEADERS } from "@asym/database/session-cookie";
 import { NextResponse } from "next/server";
 
 import { staffRefusalResponse } from "./staff-refusal";
-import {
-  createRequestSessionClient,
-  type RequestSessionClient,
-} from "../shared/request-session-client";
+import { createRequestSessionClient } from "../shared/request-session-client";
+import type { RequestSessionClient } from "../shared/request-session-client";
 
 const acceptedProofMethods = new Set(["password"]);
 

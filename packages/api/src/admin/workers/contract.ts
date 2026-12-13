@@ -7,12 +7,14 @@ import {
   NOT_PERMITTED_TEXT,
   OUTCOME_UNKNOWN_TEXT,
   SECURITY_LEVELS,
-  type workerRowSchema,
   workerRowsSchema,
-  type Worker,
-  type WorkerErrorCode,
-  type WorkerOutcomeUnknown,
-  type WorkerRefusal,
+} from "./envelopes";
+import type {
+  workerRowSchema,
+  Worker,
+  WorkerErrorCode,
+  WorkerOutcomeUnknown,
+  WorkerRefusal,
 } from "./envelopes";
 import { normalizesToNothing } from "./safety-text";
 import { databaseStaffRefusal } from "../../identity/staff-refusal";

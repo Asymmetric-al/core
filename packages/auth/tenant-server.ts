@@ -13,9 +13,8 @@ import {
   nameTenantIdOf,
   readNameGeneration,
   readNameTenantState,
-  type NameGenerationState,
-  type NameTenantState,
 } from "./request-headers";
+import type { NameGenerationState, NameTenantState } from "./request-headers";
 import {
   parseSubRoleAddress,
   parseTenantAddress,

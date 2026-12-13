@@ -31,10 +31,12 @@ import {
   onOperatorList,
   revoke,
   suspend,
-  type Answer,
-  type Caller,
-  type HumanContext,
   verifiedOperator,
+} from "../issue-2681/eve-human-commands-harness";
+import type {
+  Answer,
+  Caller,
+  HumanContext,
 } from "../issue-2681/eve-human-commands-harness";
 
 const RETIRED_EXCEPTIONS = [

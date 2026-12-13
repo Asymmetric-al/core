@@ -4,17 +4,15 @@ import {
   hasAnyContextRole,
   hasContextCapability,
   requestScopeOf,
-  type AuthContext,
 } from "@asym/auth/context";
+import type { AuthContext } from "@asym/auth/context";
 import { isE2EAuthBypassEnabled } from "@asym/auth/e2e-auth";
 import { getProtectedAppRedirectPath } from "@asym/auth/redirects";
 import { CHOOSER_PATH } from "@asym/auth/tenant-address";
 import { readDocumentScope, redirectInTenant } from "@asym/auth/tenant-server";
 import { createClient } from "@asym/database/supabase/server";
-import {
-  createMCBootstrapState,
-  type MCBootstrapState,
-} from "@asym/lib/mission-control/bootstrap";
+import { createMCBootstrapState } from "@asym/lib/mission-control/bootstrap";
+import type { MCBootstrapState } from "@asym/lib/mission-control/bootstrap";
 import { z } from "zod";
 
 import type { DocumentScope } from "@asym/database/document-scope";

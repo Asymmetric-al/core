@@ -11,15 +11,14 @@ import {
   CI,
   CII,
   requiredCheckProblems,
-  type Workflows,
 } from "../helpers/required-ci-checks";
+import type { Workflows } from "../helpers/required-ci-checks";
 import {
   loadWorkflowDocument,
   loadWorkflowJobs,
   parseWorkflowSource,
-  type WorkflowJob,
-  type WorkflowStep,
 } from "../helpers/workflow-yaml";
+import type { WorkflowJob, WorkflowStep } from "../helpers/workflow-yaml";
 
 const CI_FIXTURE = `
 jobs:

@@ -9,17 +9,19 @@ import {
   doorwayResponse,
   doorwayUnavailable,
   refusedView,
-  type DoorwayContext,
-  type DoorwayProducer,
-  type DoorwayView,
+} from "./doorway-page";
+import type {
+  DoorwayContext,
+  DoorwayProducer,
+  DoorwayView,
 } from "./doorway-page";
 import {
   defaultHome,
   landingKey,
   linkOf,
   sharedOriginChanged,
-  type Supabase,
 } from "./doorway-password";
+import type { Supabase } from "./doorway-password";
 import { openWithLanding } from "./link-seal";
 import {
   advanceLoginLinkEpoch,

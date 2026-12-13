@@ -4,12 +4,6 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   SEED,
   REVIEW_RUNS,
-  type World,
-  type GiftCase,
-  type Staged,
-  type ReviewCase,
-  type GiftState,
-  type ReviewSeen,
   total,
   planAllocations,
   rawReview,
@@ -21,6 +15,14 @@ import {
   refusalOf,
   sortedKeys,
   show,
+} from "./money-rules-cases";
+import type {
+  World,
+  GiftCase,
+  Staged,
+  ReviewCase,
+  GiftState,
+  ReviewSeen,
 } from "./money-rules-cases";
 import { moneyFixture } from "./money-rules-fixture";
 import {

@@ -12,16 +12,18 @@ import {
   REFUND_ID,
   listedRefund,
   refundReadClaim,
-  type ListedRefund,
-  type RefundReadResult,
-  type RefundRequest,
   REPORT_RESERVE_MS,
   claimedSchema,
   retryDelaySeconds,
-  type CancelRequest,
-  type ClaimedOperation,
-  type ProviderRequest,
-  type ProviderResult,
+} from "./contract";
+import type {
+  ListedRefund,
+  RefundReadResult,
+  RefundRequest,
+  CancelRequest,
+  ClaimedOperation,
+  ProviderRequest,
+  ProviderResult,
 } from "./contract";
 
 export type RpcError = { code?: string; message: string };

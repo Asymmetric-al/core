@@ -10,8 +10,8 @@ import {
   asHumanCommitted,
   asHumanInTx,
   humanContext,
-  type Caller,
 } from "../issue-2681/eve-human-commands-harness";
+import type { Caller } from "../issue-2681/eve-human-commands-harness";
 
 const MIGRATION = readFileSync(
   new URL(

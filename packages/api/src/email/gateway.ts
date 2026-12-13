@@ -7,8 +7,8 @@ import { isBareMailbox, withoutAddress } from "./address";
 import {
   EMAIL_CONSENT_RULE_VERSION,
   evaluateEmailConsentRecord,
-  type EmailConsentRecord,
 } from "./consent";
+import type { EmailConsentRecord } from "./consent";
 import { decryptResendApiKey } from "./crypto";
 import { readSystemTenantSender } from "./sender-secrets";
 import { asString, isRecord } from "../shared/json-coerce";

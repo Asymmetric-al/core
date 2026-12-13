@@ -14,10 +14,8 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // nuqs is installed in the admin workspace, not hoisted to the repo root.
-import {
-  NuqsTestingAdapter,
-  type OnUrlUpdateFunction,
-} from "../../../../../apps/admin/node_modules/nuqs/dist/adapters/testing.js";
+import { NuqsTestingAdapter } from "../../../../../apps/admin/node_modules/nuqs/dist/adapters/testing.js";
+import type { OnUrlUpdateFunction } from "../../../../../apps/admin/node_modules/nuqs/dist/adapters/testing.js";
 
 import type { ReactElement, ReactNode } from "react";
 

@@ -9,10 +9,8 @@ import { getSupabasePublicConfig } from "@asym/database/supabase/config";
 import { createServerClient } from "@supabase/ssr";
 import { z } from "zod";
 
-import {
-  createBearerSessionClient,
-  type RequestSessionClient,
-} from "../../shared/request-session-client";
+import { createBearerSessionClient } from "../../shared/request-session-client";
+import type { RequestSessionClient } from "../../shared/request-session-client";
 
 import type {
   EveAdminIdentityResolution,

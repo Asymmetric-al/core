@@ -19,9 +19,8 @@ import {
   humanContext,
   inTx,
   onOperatorList,
-  type Answer,
-  type Caller,
 } from "../issue-2681/eve-human-commands-harness";
+import type { Answer, Caller } from "../issue-2681/eve-human-commands-harness";
 
 type Aal = "aal1" | "aal2";
 

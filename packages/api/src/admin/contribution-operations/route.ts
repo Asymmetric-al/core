@@ -1,13 +1,15 @@
-import { requestScopeOf, type AuthenticatedContext } from "@asym/auth/context";
-import { NextResponse, type NextRequest } from "next/server";
+import { requestScopeOf } from "@asym/auth/context";
+import type { AuthenticatedContext } from "@asym/auth/context";
+import { NextResponse } from "next/server";
+import type { NextRequest } from "next/server";
 import { z } from "zod";
 
 import { RETIRED_CRM_POSTING_REASON } from "./action-availability";
 import { executeContributionAction } from "./actions";
-import {
-  type ContributionActionAnswer,
-  type ContributionDetailAnswer,
-  type CorrectionDecisionAnswer,
+import type {
+  ContributionActionAnswer,
+  ContributionDetailAnswer,
+  CorrectionDecisionAnswer,
 } from "./answers";
 import { recordCorrectionApprovalOutcome } from "./approval-notifications";
 import { parseContributionCommand } from "./command";
@@ -32,8 +34,8 @@ import { loadContributionDetailFromSupabase } from "./store";
 import {
   CONTRIBUTION_ACTION_TYPES,
   CONTRIBUTION_SOURCE_SURFACES,
-  type ContributionPermission,
 } from "./types";
+import type { ContributionPermission } from "./types";
 import {
   projectContributionActionResultForViewer,
   projectContributionDetailForViewer,
@@ -43,11 +45,8 @@ import {
   isLinkedReceiptReplay,
   readGiftReceiptAttempt,
 } from "../../giving/receipt-attempt";
-import {
-  receiptWithheld,
-  sendStagedGiftReceipt,
-  type LinkedReceiptAuthorization,
-} from "../../giving/receipts";
+import { receiptWithheld, sendStagedGiftReceipt } from "../../giving/receipts";
+import type { LinkedReceiptAuthorization } from "../../giving/receipts";
 import { staffRefusalError } from "../../identity/staff-refusal";
 import { needsCorrectedReceiptFile } from "../../receipt-files/mail-attachment";
 import { revalidateAdminContributionsCache } from "../../shared/cache-tags";
@@ -61,12 +60,10 @@ import { isRecord } from "../../shared/json-coerce";
 import {
   createRequestSessionClient,
   requestCarriesSupabaseSession,
-  type RequestSessionClient,
 } from "../../shared/request-session-client";
-import {
-  withPlatformOperation,
-  type OperationRouteContext,
-} from "../../shared/with-operation";
+import type { RequestSessionClient } from "../../shared/request-session-client";
+import { withPlatformOperation } from "../../shared/with-operation";
+import type { OperationRouteContext } from "../../shared/with-operation";
 
 export { projectContributionActionResultForViewer } from "./viewer-projection";
 

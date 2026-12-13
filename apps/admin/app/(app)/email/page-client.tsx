@@ -10,8 +10,10 @@ import {
 import {
   EMPTY_REACT_EMAIL_DESIGN,
   isRecord,
-  type EmailStudioEditorHandle,
-  type EmailStudioExportOptions,
+} from "@asym/email/email-builder-types";
+import type {
+  EmailStudioEditorHandle,
+  EmailStudioExportOptions,
 } from "@asym/email/email-builder-types";
 import { useShortcut } from "@asym/ui/components/primitives/shortcut";
 import {
@@ -62,10 +64,8 @@ import type {
 import { useStudioFullscreen } from "@/components/studio/shell-navigation-guard";
 import { isUnknownOutcome } from "@/features/mission-control/route-answer";
 import { UnconfirmedWriteAlert } from "@/features/mission-control/unconfirmed-write-alert";
-import {
-  useRereadAfterUnknown,
-  type ReadSource,
-} from "@/features/mission-control/use-reread-after-unknown";
+import { useRereadAfterUnknown } from "@/features/mission-control/use-reread-after-unknown";
+import type { ReadSource } from "@/features/mission-control/use-reread-after-unknown";
 
 const DEFAULT_METADATA: EmailMetadata = {
   id: null,

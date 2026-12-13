@@ -6,10 +6,8 @@ import {
   definePrimitive,
   idPart,
   labelOf,
-  type ChangeDetails,
-  type ReorderDraft,
-  type ReorderReason,
 } from "@ui-sdk/core";
+import type { ChangeDetails, ReorderDraft, ReorderReason } from "@ui-sdk/core";
 import { createParts, usePart, usePrimitive } from "@ui-sdk/react/primitive";
 import { GripVerticalIcon } from "lucide-react";
 

@@ -39,10 +39,8 @@ import {
   tryClaim,
   tryReport,
   windowEndsIn,
-  type Attempt,
-  type Fixture,
-  type Intake,
 } from "./wp8a-p2r1a-harness";
+import type { Attempt, Fixture, Intake } from "./wp8a-p2r1a-harness";
 import {
   createStripeProviderFake,
   failBeforeSending,
@@ -54,8 +52,8 @@ import {
   refuse,
   succeed,
   unanswered,
-  type StripeProviderFake,
 } from "../../../fixtures/stripe-provider-fake";
+import type { StripeProviderFake } from "../../../fixtures/stripe-provider-fake";
 
 import type {
   ProviderOperationRpc,

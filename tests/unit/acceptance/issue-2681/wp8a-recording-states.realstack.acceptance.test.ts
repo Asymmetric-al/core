@@ -29,10 +29,8 @@ import {
   storeEvent,
   twoSessions,
   work,
-  type GiftRequest,
-  type Outcome,
-  type Side,
 } from "./wp8a-rest2a-harness";
+import type { GiftRequest, Outcome, Side } from "./wp8a-rest2a-harness";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies the recording states database",

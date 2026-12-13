@@ -31,13 +31,8 @@ import {
   When,
   useConsole,
 } from "./shared";
-import {
-  deriveLanes,
-  parkedText,
-  type Lane,
-  type RoundStep,
-  type StepRole,
-} from "../lib/round";
+import { deriveLanes, parkedText } from "../lib/round";
+import type { Lane, RoundStep, StepRole } from "../lib/round";
 
 import type { EngineState, Run } from "../lib/contracts";
 import type {

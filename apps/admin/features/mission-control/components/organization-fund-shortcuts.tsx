@@ -2,14 +2,12 @@
 
 import { formatMoney } from "@asym/api/money";
 import { TenantLink as Link } from "@asym/auth/tenant-navigation";
-import {
-  useOrganizationFundsSummary,
-  type CrmReportPeriod,
-} from "@asym/database/hooks";
-import {
-  ORGANIZATION_FUND_SHORTCUT_LIMIT,
-  type OrganizationFundRestrictionClass,
-  type OrganizationFundSummary,
+import { useOrganizationFundsSummary } from "@asym/database/hooks";
+import type { CrmReportPeriod } from "@asym/database/hooks";
+import { ORGANIZATION_FUND_SHORTCUT_LIMIT } from "@asym/database/types";
+import type {
+  OrganizationFundRestrictionClass,
+  OrganizationFundSummary,
 } from "@asym/database/types";
 import {
   MetricCard,

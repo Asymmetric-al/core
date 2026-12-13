@@ -6,7 +6,8 @@ import { execFileSync } from "node:child_process";
 
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { act } from "react";
-import { hydrateRoot, type Root } from "react-dom/client";
+import { hydrateRoot } from "react-dom/client";
+import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { Rating } from "../../../../../../packages/ui/components/primitives/rating";

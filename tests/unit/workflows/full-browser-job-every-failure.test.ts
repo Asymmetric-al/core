@@ -1,11 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import { runJobSteps } from "../helpers/step-outcomes";
-import {
-  allSteps,
-  loadWorkflowJobs,
-  type WorkflowStep,
-} from "../helpers/workflow-yaml";
+import { allSteps, loadWorkflowJobs } from "../helpers/workflow-yaml";
+import type { WorkflowStep } from "../helpers/workflow-yaml";
 
 const steps = allSteps(
   loadWorkflowJobs(".github/workflows/ci-integration.yml")["test-e2e"]!,

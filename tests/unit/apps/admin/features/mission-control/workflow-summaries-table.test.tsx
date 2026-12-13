@@ -22,8 +22,8 @@ import {
   workflowStateRank,
   workflowRecordHref,
   WorkflowSummariesTable,
-  type WorkflowSummaryRow,
 } from "../../../../../../apps/admin/features/mission-control/components/WorkflowSummariesTable";
+import type { WorkflowSummaryRow } from "../../../../../../apps/admin/features/mission-control/components/WorkflowSummariesTable";
 
 beforeEach(() => {
   vi.stubGlobal("matchMedia", (media: string) => ({

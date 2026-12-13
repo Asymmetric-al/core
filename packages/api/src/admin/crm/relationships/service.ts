@@ -1,7 +1,5 @@
-import {
-  encodeCrmRelationshipCursor,
-  type AdminCrmRelationshipsParams,
-} from "./query";
+import { encodeCrmRelationshipCursor } from "./query";
+import type { AdminCrmRelationshipsParams } from "./query";
 import { assertCrmTenantAccess } from "../../../crm/auth/access";
 import { ApiHttpError } from "../../../shared/api-http-error";
 

@@ -17,8 +17,8 @@ import {
   parseWorkflowSource,
   resolveRunSettings,
   workflowJobs,
-  type WorkflowStep,
 } from "../helpers/workflow-yaml";
+import type { WorkflowStep } from "../helpers/workflow-yaml";
 import {
   aptFixture,
   endLockHolder,

@@ -6,10 +6,8 @@ import * as React from "react";
 
 import { supportApiGet, supportApiQueryDefaults } from "../lib/api-client";
 import { supportHubQueryKeys } from "../lib/query-keys";
-import {
-  NO_SUPPORT_SETTINGS_ACCESS,
-  type SupportSettingsAccess,
-} from "../lib/settings-access";
+import { NO_SUPPORT_SETTINGS_ACCESS } from "../lib/settings-access";
+import type { SupportSettingsAccess } from "../lib/settings-access";
 
 import type { SupportNotificationPreferences } from "../types";
 

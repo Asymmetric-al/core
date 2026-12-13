@@ -9,8 +9,8 @@ import {
   ensureConnectedAccountForIntent,
   issueConnectedAccountLink,
   verifyConnectedAccountForIntent,
-  type StripeConnectClient,
 } from "../../src/stripe/connect";
+import type { StripeConnectClient } from "../../src/stripe/connect";
 import { closeStripeTestAccount } from "../fixtures/stripe-test-account-close";
 
 const secret = process.env.STRIPE_LIVE_TEST_SECRET_KEY ?? "";

@@ -1,12 +1,8 @@
 "use client";
 
 import { useLiveQuery } from "@tanstack/react-db";
-import {
-  useMutation,
-  useQuery,
-  useQueryClient,
-  type QueryClient,
-} from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { QueryClient } from "@tanstack/react-query";
 import { useSyncExternalStore } from "react";
 
 import { ownApiFetch } from "@asym/database/own-api";

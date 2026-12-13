@@ -4,11 +4,11 @@ import { serverEnv } from "@asym/env";
 import { isProtectedDeployment } from "@asym/env/target-env";
 
 import { isGuestGivingOpen } from "./giving-open";
-import {
-  createGuestIntakeHandler,
-  type GuestActor,
-  type GuestIntakeCommand,
-  type GuestIntakeRpc,
+import { createGuestIntakeHandler } from "./intake-handler";
+import type {
+  GuestActor,
+  GuestIntakeCommand,
+  GuestIntakeRpc,
 } from "./intake-handler";
 import { providerUnavailable } from "../../auth/sign-in-answers";
 import {

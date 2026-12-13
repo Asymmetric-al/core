@@ -9,8 +9,8 @@ import {
   isProfileImageType,
   matchesImageSignature,
   parseUploadPurpose,
-  type ProfileImageType,
 } from "../../../../../packages/api/src/upload/image";
+import type { ProfileImageType } from "../../../../../packages/api/src/upload/image";
 
 const bytes = (...values: Array<number | string>) =>
   new Uint8Array(

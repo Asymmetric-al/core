@@ -17,8 +17,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   AgentBridge,
   getAgentBridge,
-  type AgentBridgeHandle,
-  type AgentPermission,
+} from "../../../../../../packages/ui/components/primitives/agent-bridge";
+import type {
+  AgentBridgeHandle,
+  AgentPermission,
 } from "../../../../../../packages/ui/components/primitives/agent-bridge";
 import { Rating } from "../../../../../../packages/ui/components/primitives/rating";
 import {

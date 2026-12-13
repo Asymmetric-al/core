@@ -1,10 +1,7 @@
 import { donorIdsLinkedToMatchingLogins } from "./linked-login-search";
 import { buildContributionGridRow } from "./model";
-import {
-  encodeContributionCursor,
-  type AdminContributionsParams,
-  type ContributionSortField,
-} from "./query";
+import { encodeContributionCursor } from "./query";
+import type { AdminContributionsParams, ContributionSortField } from "./query";
 import { SETTLED_DONATION_STATUSES } from "../../reads/settled-donation-statuses";
 import { ApiHttpError } from "../../shared/http-errors";
 import { COUNTED_INTAKE_FILTER } from "../../shared/line-based-gifts";

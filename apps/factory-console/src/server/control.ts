@@ -5,17 +5,13 @@ import {
   timingSafeEqual,
 } from "node:crypto";
 
-import {
-  factoryEnvironment,
-  type FactoryConfiguration,
-} from "./factory-config";
-import { argvText, runProcess, type ProcessRunner } from "./process";
+import { factoryEnvironment } from "./factory-config";
+import type { FactoryConfiguration } from "./factory-config";
+import { argvText, runProcess } from "./process";
+import type { ProcessRunner } from "./process";
 import { scrub } from "../lib/contracts";
-import {
-  REFUSAL_MESSAGES,
-  type ControlAction,
-  type ControlOutcome,
-} from "../lib/factory";
+import { REFUSAL_MESSAGES } from "../lib/factory";
+import type { ControlAction, ControlOutcome } from "../lib/factory";
 
 export type ControlRun = {
   exit: number | null;

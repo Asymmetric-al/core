@@ -2,12 +2,8 @@ import { randomBytes } from "node:crypto";
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
-import {
-  codeOf,
-  createDomainWorld,
-  FAIL_REFUSALS,
-  type Org,
-} from "./domain-world";
+import { codeOf, createDomainWorld, FAIL_REFUSALS } from "./domain-world";
+import type { Org } from "./domain-world";
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2675/harness";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>

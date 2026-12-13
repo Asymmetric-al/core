@@ -34,10 +34,12 @@ import {
   dataTableFeatures,
   flexRender,
   useTable,
-  type ColumnDef,
-  type HeaderGroup,
-  type Row,
-  type SortingState,
+} from "../data-table/tanstack";
+import type {
+  ColumnDef,
+  HeaderGroup,
+  Row,
+  SortingState,
 } from "../data-table/tanstack";
 
 import type {

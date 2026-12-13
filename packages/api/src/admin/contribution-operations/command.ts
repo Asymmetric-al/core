@@ -1,7 +1,5 @@
-import {
-  CONTRIBUTION_ACTION_TYPES,
-  type ContributionActionType,
-} from "./types";
+import { CONTRIBUTION_ACTION_TYPES } from "./types";
+import type { ContributionActionType } from "./types";
 import { ApiHttpError } from "../../shared/http-errors";
 import { isRecord } from "../../shared/json-coerce";
 

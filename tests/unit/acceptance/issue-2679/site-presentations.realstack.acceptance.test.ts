@@ -4,13 +4,8 @@ import { randomBytes, randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-import {
-  ADMIN_URL,
-  IN_MIGRATE_JOB,
-  bootCmsStack,
-  type CmsStack,
-  type Doc,
-} from "./cms-harness";
+import { ADMIN_URL, IN_MIGRATE_JOB, bootCmsStack } from "./cms-harness";
+import type { CmsStack, Doc } from "./cms-harness";
 import {
   requireDisposableAdmin,
   setDisposableRolePassword,

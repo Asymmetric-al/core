@@ -1,9 +1,5 @@
-import {
-  getAuthContext,
-  hasContextCapability,
-  type AuthContext,
-  type AuthenticatedContext,
-} from "@asym/auth/context";
+import { getAuthContext, hasContextCapability } from "@asym/auth/context";
+import type { AuthContext, AuthenticatedContext } from "@asym/auth/context";
 import { PageShell } from "@asym/ui/components/primitives/page-shell";
 import { Suspense } from "react";
 

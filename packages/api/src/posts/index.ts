@@ -1,7 +1,5 @@
-import {
-  hasContextRoleClass,
-  type AuthenticatedContext,
-} from "@asym/auth/context";
+import { hasContextRoleClass } from "@asym/auth/context";
+import type { AuthenticatedContext } from "@asym/auth/context";
 import { custodyImagePath } from "@asym/database/media-address";
 import {
   fetchUserPostInteractions,
@@ -11,7 +9,8 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { createMissionaryPost } from "./create";
-import { FEED_POST_SELECT, forReader, type FeedPostRow } from "./select";
+import { FEED_POST_SELECT, forReader } from "./select";
+import type { FeedPostRow } from "./select";
 import { postsQuerySchema, postWriteSchema } from "../schemas/posts";
 import { logApiError, readJsonBodyOrNull } from "../shared/http-errors";
 import {

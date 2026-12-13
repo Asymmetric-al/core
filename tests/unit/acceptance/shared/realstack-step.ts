@@ -9,9 +9,8 @@ import { MIGRATION_JOBS, SEED_READY } from "../../helpers/migrate-jobs";
 import {
   loadWorkflowDocument,
   workflowJobs,
-  type WorkflowJob,
-  type WorkflowStep,
 } from "../../helpers/workflow-yaml";
+import type { WorkflowJob, WorkflowStep } from "../../helpers/workflow-yaml";
 
 export const CII = ".github/workflows/ci-integration.yml";
 

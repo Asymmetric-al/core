@@ -1,13 +1,13 @@
 import {
   ensureRoutingReview,
   resolveInboundRouteDecision,
-  type InboundRouteDecision,
 } from "./inbound-routing";
+import type { InboundRouteDecision } from "./inbound-routing";
 import {
   routeInboundToSupportHub,
   runWithInboundWorkerClient,
-  type InboundRouterResult,
 } from "../../admin/support-hub/inbound-router";
+import type { InboundRouterResult } from "../../admin/support-hub/inbound-router";
 import { isInboundTenantActive } from "../../email/inbound-tenant";
 import { getHeaderValue } from "../../email/webhooks/resend";
 import { isInboundResumeKey, isInitialInboundKey } from "../ledger";

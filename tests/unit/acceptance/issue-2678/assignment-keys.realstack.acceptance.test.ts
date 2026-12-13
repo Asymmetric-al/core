@@ -13,8 +13,8 @@ import {
   REPAIR_REFUSAL,
   REPORT_REFUSAL,
   TABLES,
-  type Table,
 } from "./assignment-keys.helpers";
+import type { Table } from "./assignment-keys.helpers";
 import { ADMIN_URL, IN_MIGRATE_JOB, fixtureIds, fixtureSql } from "./harness";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>

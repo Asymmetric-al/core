@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
-import { STAFF_SUBROLES, type MemberRoleChangeAnswer } from "./command-answers";
+import { STAFF_SUBROLES } from "./command-answers";
+import type { MemberRoleChangeAnswer } from "./command-answers";
 import { databaseStaffRefusal } from "../../identity/staff-refusal";
 import {
   ApiHttpError,

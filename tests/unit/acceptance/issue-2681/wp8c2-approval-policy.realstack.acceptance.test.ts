@@ -14,11 +14,8 @@ import {
   seedTwoTenants,
   staff,
   GUARD_TEST_REVOKES,
-  type Attempt,
-  type Fixture,
-  type Side,
-  type Staff,
 } from "./wp8a-rest1-harness";
+import type { Attempt, Fixture, Side, Staff } from "./wp8a-rest1-harness";
 
 import { blockedBy, pidOf } from "./wp8a-rest2a-harness";
 

@@ -23,8 +23,8 @@ import {
   syncLease,
   tryApply,
   work,
-  type Outcome,
 } from "./wp8a-p2r2a-harness";
+import type { Outcome } from "./wp8a-p2r2a-harness";
 import { runTenantRlsCatalogGate } from "../../../../scripts/verify/tenant-rls-catalog.mjs";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(

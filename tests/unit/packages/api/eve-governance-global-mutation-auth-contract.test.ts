@@ -3,10 +3,8 @@ import { readFileSync } from "node:fs";
 import { NextRequest, NextResponse } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import {
-  withPlatformOperation,
-  type OperationOptions,
-} from "../../../../packages/api/src/shared/with-operation";
+import { withPlatformOperation } from "../../../../packages/api/src/shared/with-operation";
+import type { OperationOptions } from "../../../../packages/api/src/shared/with-operation";
 
 import type { AuthContext } from "@asym/auth/context";
 

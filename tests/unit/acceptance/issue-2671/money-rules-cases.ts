@@ -4,7 +4,7 @@ import {
   quoteGiftProcessingFee,
   USD_GIFT_BOUNDS_CENTS,
 } from "../../../../packages/api/src/donate/fee-policy";
-import { type Side, type Staff } from "../issue-2681/wp8a-rest2a-harness";
+import type { Side, Staff } from "../issue-2681/wp8a-rest2a-harness";
 
 import type {
   Footprint,

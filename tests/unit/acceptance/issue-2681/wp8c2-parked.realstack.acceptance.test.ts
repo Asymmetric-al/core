@@ -31,9 +31,8 @@ import {
   staff,
   storeEvent,
   windowEndsIn,
-  type Side,
-  type Staff,
 } from "./wp8a-rest2a-harness";
+import type { Side, Staff } from "./wp8a-rest2a-harness";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires migrated PostgreSQL", () =>
   expect(ADMIN_URL).toBeTruthy(),

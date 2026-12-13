@@ -10,12 +10,8 @@ import {
 } from "@asym/api/admin/moderation-answers";
 import { ownApiFetch } from "@asym/database/own-api";
 import { useMC } from "@asym/lib/mission-control/context";
-import {
-  queryOptions,
-  useQuery,
-  useQueryClient,
-  type QueryClient,
-} from "@tanstack/react-query";
+import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { QueryClient } from "@tanstack/react-query";
 import { createContext, useContext } from "react";
 
 import type { ReadResult } from "@/features/mission-control/use-reread-after-unknown";

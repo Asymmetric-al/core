@@ -1,11 +1,10 @@
 import { z } from "zod";
 
-import {
-  runEveRetentionSteps,
-  type EveRetentionRemoveStorageObject,
-} from "./expiry";
+import { runEveRetentionSteps } from "./expiry";
+import type { EveRetentionRemoveStorageObject } from "./expiry";
 import { staffRefusalError } from "../../identity/staff-refusal";
-import { commandClient, type CommandRefusal } from "../../posts/command-client";
+import { commandClient } from "../../posts/command-client";
+import type { CommandRefusal } from "../../posts/command-client";
 import { ApiHttpError } from "../../shared/api-http-error";
 import {
   redactEveArtifactText,

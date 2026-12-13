@@ -13,8 +13,10 @@ import {
   GIFT_KEY_PREFIX,
   rememberedPayment,
   rememberPayment,
-  type GiftKeyInputs,
-  type GiftLocks,
+} from "../../../../apps/donor/app/(public)/(solid)/checkout/checkout-gift-key";
+import type {
+  GiftKeyInputs,
+  GiftLocks,
 } from "../../../../apps/donor/app/(public)/(solid)/checkout/checkout-gift-key";
 import { USD_GIFT_BOUNDS_CENTS } from "../../../../packages/api/src/donate/fee-policy";
 import {

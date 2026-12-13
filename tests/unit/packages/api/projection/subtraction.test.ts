@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 
 import { fixture } from "./fixtures";
-import {
-  resolveProjection,
-  type ProjectionPredicate,
-  type RowScope,
+import { resolveProjection } from "../../../../../packages/api/src/projection/index";
+import type {
+  ProjectionPredicate,
+  RowScope,
 } from "../../../../../packages/api/src/projection/index";
 
 function scoped(patch: Partial<RowScope>) {

@@ -44,10 +44,8 @@ import {
 import { GET as getDonations } from "../../../../packages/api/src/donations";
 import { GET as getDonorPortal } from "../../../../packages/api/src/donor-portal";
 import * as partners from "../../../../packages/api/src/missionary-portal/donors";
-import {
-  GET as getComments,
-  type PostCommentView,
-} from "../../../../packages/api/src/posts/comments";
+import { GET as getComments } from "../../../../packages/api/src/posts/comments";
+import type { PostCommentView } from "../../../../packages/api/src/posts/comments";
 import { GET as getFeed } from "../../../../packages/api/src/posts/index";
 import { postAuthorName } from "../../../../packages/database/hooks/donor-feed-posts";
 

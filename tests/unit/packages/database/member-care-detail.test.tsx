@@ -8,8 +8,10 @@ import {
   useLogCareActivity,
   useMemberCareDashboardQuery,
   useMemberCareDetailQuery,
-  type MemberCareActivity,
-  type MemberCarePersonnel,
+} from "../../../../packages/database/hooks/member-care";
+import type {
+  MemberCareActivity,
+  MemberCarePersonnel,
 } from "../../../../packages/database/hooks/member-care";
 import { getQueryClient } from "../../../../packages/database/providers/query-client";
 import { QueryProvider } from "../../../../packages/database/providers/query-provider";

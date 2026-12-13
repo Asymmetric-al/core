@@ -12,8 +12,8 @@ import {
   laneRecord,
   laneRow,
   removeLaneOrgs,
-  type LaneOrg,
 } from "./notification-lane-harness";
+import type { LaneOrg } from "./notification-lane-harness";
 
 const GUARD = {
   claim: "tenant_guard.claim_eve_notification_record(uuid,uuid,integer)",

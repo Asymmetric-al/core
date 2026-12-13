@@ -23,9 +23,8 @@ import {
   report,
   role,
   seedTwoTenants,
-  type Fixture,
-  type Intake,
 } from "./wp8a-p2r1a-harness";
+import type { Fixture, Intake } from "./wp8a-p2r1a-harness";
 import { summarizeWorkflowRuns } from "../../../../packages/api/src/workflows/summaries";
 import { runTenantRlsCatalogGate } from "../../../../scripts/verify/tenant-rls-catalog.mjs";
 

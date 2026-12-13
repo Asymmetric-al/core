@@ -15,8 +15,8 @@ import {
   fixtureSql,
   migration,
   who,
-  type Ids,
 } from "./harness";
+import type { Ids } from "./harness";
 import { insertRelease } from "./public-admission-fixture";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>

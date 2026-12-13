@@ -27,10 +27,12 @@ import {
   workerError,
   workersFailure,
   workersOutcomeUnknown,
-  type RpcError,
-  type WorkerRow,
-  type WorkersOperation,
-  type WorkersRpcClient,
+} from "./contract";
+import type {
+  RpcError,
+  WorkerRow,
+  WorkersOperation,
+  WorkersRpcClient,
 } from "./contract";
 import { normalizesToNothing } from "./safety-text";
 import {

@@ -3,11 +3,8 @@
 // The fake mirrors the documented control.mjs contract (one JSON result with
 // `ok`, request-id idempotency, refusal codes); it is not the pack and makes
 // no claim about the real VM.
-import {
-  StateUnavailable,
-  type StateDocument,
-  type StateReader,
-} from "../../src/server/state";
+import { StateUnavailable } from "../../src/server/state";
+import type { StateDocument, StateReader } from "../../src/server/state";
 
 import type { ControlRun, ControlRunner } from "../../src/server/control";
 

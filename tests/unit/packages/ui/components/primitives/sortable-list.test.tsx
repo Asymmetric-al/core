@@ -12,15 +12,16 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { act, useState } from "react";
-import { hydrateRoot, type Root } from "react-dom/client";
+import { hydrateRoot } from "react-dom/client";
+import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   SortableList,
   SortableListHandle,
   SortableListItem,
-  type SortableListProps,
 } from "../../../../../../packages/ui/components/primitives/sortable-list";
+import type { SortableListProps } from "../../../../../../packages/ui/components/primitives/sortable-list";
 import {
   Dialog,
   DialogContent,

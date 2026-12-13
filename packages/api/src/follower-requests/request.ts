@@ -1,11 +1,9 @@
-import { type NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
+import type { NextRequest } from "next/server";
 import { z } from "zod";
 
-import {
-  donorOfRequest,
-  requesterOf,
-  type FollowerRequestRow,
-} from "./requester";
+import { donorOfRequest, requesterOf } from "./requester";
+import type { FollowerRequestRow } from "./requester";
 import { ANONYMOUS_DONOR_LABEL } from "../missionary-portal/redaction";
 import {
   ApiHttpError,

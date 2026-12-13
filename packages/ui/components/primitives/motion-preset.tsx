@@ -7,10 +7,12 @@ import {
   motion as m,
   useInView,
   useReducedMotion,
-  type HTMLMotionProps,
-  type UseInViewOptions,
-  type Transition,
-  type Variant,
+} from "@asym/lib/motion";
+import type {
+  HTMLMotionProps,
+  UseInViewOptions,
+  Transition,
+  Variant,
 } from "@asym/lib/motion";
 import { transitionStandard } from "@asym/lib/motion-presets";
 import * as React from "react";

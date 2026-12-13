@@ -64,9 +64,11 @@ import {
   setOrganizationFundShortcuts,
   setOrganizationFundVisibility,
   updateOrganizationFund,
-  type FundRestrictionClass,
-  type FundVisibility,
-  type OrganizationFund,
+} from "./funds-api";
+import type {
+  FundRestrictionClass,
+  FundVisibility,
+  OrganizationFund,
 } from "./funds-api";
 
 import { RESTRICTION_CLASS_LABELS } from "@/features/mission-control/components/organization-fund-shortcuts";

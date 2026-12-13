@@ -11,8 +11,8 @@ import {
   blockedBy,
   pidOf,
   worker,
-  type Side,
 } from "./wp8a-rest2a-harness";
+import type { Side } from "./wp8a-rest2a-harness";
 import { sendLegacySnapshotReceiptFixture } from "./wp8b-3-legacy-receipt-fixture";
 import { receiptFiles, sha } from "./wp8b-3-mail-file-fixture";
 import { openMailReplay } from "./wp8b-mail-migration-replay";

@@ -2,16 +2,16 @@ import { createHash } from "node:crypto";
 
 import { getAdminClient } from "@asym/database/supabase/admin";
 import { serverEnv } from "@asym/env";
-import { type NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
+import type { NextRequest } from "next/server";
 
 import { createStripeClient } from "./client";
 import {
   StripeLiveModeRefusedError,
   assertStripeTestModeKey,
   fetchConnectedAccountSnapshot,
-  type ConnectedAccountSnapshot,
-  type StripeConnectClient,
 } from "./connect";
+import type { ConnectedAccountSnapshot, StripeConnectClient } from "./connect";
 
 type AdminClientResult = ReturnType<typeof getAdminClient>;
 

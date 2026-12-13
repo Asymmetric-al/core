@@ -7,10 +7,6 @@ import {
   SEED,
   GIFT_RUNS,
   CONSTRUCTED_GIFTS,
-  type World,
-  type Owed,
-  type GiftCase,
-  type GiftSeen,
   largestFee,
   total,
   planGift,
@@ -23,6 +19,7 @@ import {
   only,
   within,
 } from "./money-rules-cases";
+import type { World, Owed, GiftCase, GiftSeen } from "./money-rules-cases";
 import { moneyFixture } from "./money-rules-fixture";
 import { createdGift, storedDonation, storedLines } from "./money-rules-rows";
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2681/wp8a-rest2a-harness";

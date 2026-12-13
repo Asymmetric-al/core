@@ -3,13 +3,8 @@ import { randomUUID } from "node:crypto";
 import { NON_PAGE_FIRST_SEGMENTS } from "@asym/lib/payments/checkout-designations";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-import {
-  ADMIN_URL,
-  IN_MIGRATE_JOB,
-  bootCmsStack,
-  type CmsStack,
-  type Person,
-} from "./cms-harness";
+import { ADMIN_URL, IN_MIGRATE_JOB, bootCmsStack } from "./cms-harness";
+import type { CmsStack, Person } from "./cms-harness";
 
 vi.mock(
   "@payload-config",

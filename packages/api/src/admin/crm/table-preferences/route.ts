@@ -12,8 +12,8 @@ import {
   getCrmTablePreferences,
   saveCrmTenantTableDefault,
   saveCrmUserTablePreference,
-  type CrmViewSettingsPatch,
 } from "./service";
+import type { CrmViewSettingsPatch } from "./service";
 import { resolveCanManageCrmTenantDefaults } from "./view-settings";
 import { requireCrmAccess } from "../../../crm/auth/access";
 import {
@@ -21,10 +21,8 @@ import {
   ensureJsonBody,
   toErrorResponse,
 } from "../../../shared/http-errors";
-import {
-  withOperation,
-  type OperationRouteContext,
-} from "../../../shared/with-operation";
+import { withOperation } from "../../../shared/with-operation";
+import type { OperationRouteContext } from "../../../shared/with-operation";
 import { resolveContributionCapabilities } from "../../contribution-operations/permissions";
 
 const KNOWN_TABLE_IDS = [CRM_GIFT_HISTORY_TABLE_ID] as const;

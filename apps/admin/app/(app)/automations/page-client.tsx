@@ -1,10 +1,10 @@
 "use client";
 
 import { TenantLink as Link } from "@asym/auth/tenant-navigation";
-import {
-  useMissionControlAutomations,
-  type MissionControlAutomationRuleDto,
-  type MissionControlAutomationSummary,
+import { useMissionControlAutomations } from "@asym/database/hooks";
+import type {
+  MissionControlAutomationRuleDto,
+  MissionControlAutomationSummary,
 } from "@asym/database/hooks";
 import {
   MetricCard,

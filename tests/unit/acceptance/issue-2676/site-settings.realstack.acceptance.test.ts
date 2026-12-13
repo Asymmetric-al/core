@@ -7,10 +7,10 @@ import { caller } from "./site-fixture";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
-  type Caller,
   fixtureIds,
   fixtureSql,
 } from "../issue-2675/harness";
+import type { Caller } from "../issue-2675/harness";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),

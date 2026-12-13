@@ -26,9 +26,8 @@ import {
   rowOf,
   seedTwoTenants,
   windowEndsIn,
-  type Fixture,
-  type Intake,
 } from "./wp8a-p2r1a-harness";
+import type { Fixture, Intake } from "./wp8a-p2r1a-harness";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",

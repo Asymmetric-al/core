@@ -5,8 +5,8 @@ import {
   givingYear,
   monthlyYearOverYear,
   partnerRetention,
-  type AnalyticsGift,
 } from "../../../../apps/missionary/app/analytics/analytics-model";
+import type { AnalyticsGift } from "../../../../apps/missionary/app/analytics/analytics-model";
 
 const NOW = new Date(2026, 10, 10, 12); // 10 Nov 2026, local time
 

@@ -94,13 +94,10 @@ import {
   removeMailSides,
   serviceClient,
   sessionClient,
-  type MailSide,
 } from "./wp8b-3-p3-harness";
-import {
-  caller,
-  humanContext,
-  type Caller,
-} from "./eve-human-commands-harness";
+import type { MailSide } from "./wp8b-3-p3-harness";
+import { caller, humanContext } from "./eve-human-commands-harness";
+import type { Caller } from "./eve-human-commands-harness";
 import { recoveryMail } from "../../../../packages/api/src/auth/auth-mail";
 import { openMailReplay } from "./wp8b-mail-migration-replay";
 import { inboundMailboxSpellings } from "../../../fixtures/email-mailboxes";

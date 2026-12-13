@@ -1,7 +1,8 @@
 import { isOrganizationNameRequest } from "@asym/auth/organization-name";
 import { z } from "zod";
 
-import { noDonorAccount, type GuestActor } from "./intake-handler";
+import { noDonorAccount } from "./intake-handler";
+import type { GuestActor } from "./intake-handler";
 
 export type GivingConfigCommand =
   | "checkout_giving_config"

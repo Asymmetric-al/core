@@ -27,15 +27,10 @@ import { useQueryClient } from "@tanstack/react-query";
 import { MessageSquarePlus, RefreshCw, Send } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 
-import { ReceiptView, type ReceiptSource } from "./controls";
-import {
-  ApiError,
-  api,
-  keys,
-  useChat,
-  useConversation,
-  type ControlState,
-} from "./data";
+import { ReceiptView } from "./controls";
+import type { ReceiptSource } from "./controls";
+import { ApiError, api, keys, useChat, useConversation } from "./data";
+import type { ControlState } from "./data";
 import {
   Ago,
   EmptyNote,
@@ -51,12 +46,12 @@ import {
   When,
   useConsole,
 } from "./shared";
-import {
-  describeAction,
-  type ChatView,
-  type ControlOutcome,
-  type ControlReceipt,
-  type ProposedOperation,
+import { describeAction } from "../lib/factory";
+import type {
+  ChatView,
+  ControlOutcome,
+  ControlReceipt,
+  ProposedOperation,
 } from "../lib/factory";
 
 type Conversation = ChatView["conversations"][number];

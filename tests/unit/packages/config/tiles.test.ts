@@ -1,9 +1,5 @@
-import {
-  insideForRole,
-  quickActionsForRole,
-  tiles,
-  type Tile,
-} from "@asym/config/tiles";
+import { insideForRole, quickActionsForRole, tiles } from "@asym/config/tiles";
+import type { Tile } from "@asym/config/tiles";
 import { mapRoleToMCRole } from "@asym/lib/mission-control/bootstrap";
 import { describe, expect, it } from "vitest";
 

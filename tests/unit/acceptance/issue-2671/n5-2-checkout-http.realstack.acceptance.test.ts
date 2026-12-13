@@ -4,10 +4,8 @@ import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { createGivingConfigHandler } from "../../../../packages/api/src/donate/guest/config-handler";
-import {
-  createGuestIntakeHandler,
-  type GuestActor,
-} from "../../../../packages/api/src/donate/guest/intake-handler";
+import { createGuestIntakeHandler } from "../../../../packages/api/src/donate/guest/intake-handler";
+import type { GuestActor } from "../../../../packages/api/src/donate/guest/intake-handler";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,

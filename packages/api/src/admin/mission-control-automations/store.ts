@@ -1,9 +1,7 @@
 import { resolveMissionControlAutomationLifecycle } from "@asym/database/mission-control-automations";
 
-import {
-  getActivationReadinessFailure,
-  type AutomationActivationReadiness,
-} from "./preview";
+import { getActivationReadinessFailure } from "./preview";
+import type { AutomationActivationReadiness } from "./preview";
 import { automationRuleSchema } from "./schemas";
 import { commandHttpError } from "../../shared/command-rpc";
 import { ApiHttpError } from "../../shared/http-errors";

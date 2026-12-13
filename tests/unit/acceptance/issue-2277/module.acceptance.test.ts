@@ -30,8 +30,8 @@ import {
   THROWS,
   timedOut,
   VERIFY_FAILED_RE,
-  type QueryResult,
 } from "./harness";
+import type { QueryResult } from "./harness";
 
 const lines = (...items: string[]) => `${items.join("\n")}\n`;
 

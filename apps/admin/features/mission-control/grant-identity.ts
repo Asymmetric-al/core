@@ -4,10 +4,8 @@ import {
   registerSessionChangeCleanup,
   registerSessionEndCleanup,
 } from "@asym/auth/client-session";
-import {
-  useFixedDocumentScope,
-  type DocumentScope,
-} from "@asym/database/document-scope";
+import { useFixedDocumentScope } from "@asym/database/document-scope";
+import type { DocumentScope } from "@asym/database/document-scope";
 import { documentStorageKey } from "@asym/database/document-storage";
 import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { z } from "zod";

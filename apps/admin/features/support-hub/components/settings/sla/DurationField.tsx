@@ -10,7 +10,8 @@ import {
   SelectValue,
 } from "@asym/ui/components/shadcn/select";
 
-import { DURATION_ERROR, type DurationParts } from "../../../lib/duration";
+import { DURATION_ERROR } from "../../../lib/duration";
+import type { DurationParts } from "../../../lib/duration";
 
 export function DurationField({
   id,

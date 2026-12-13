@@ -16,15 +16,14 @@ import {
   report,
   result,
   run,
-  type Run,
   spec,
   SPEC_FILE,
   SPEC_LINE,
-  type Step,
   test,
   titlePath,
   WRAPPER,
 } from "./harness";
+import type { Run, Step } from "./harness";
 
 type Entry = {
   test: string;

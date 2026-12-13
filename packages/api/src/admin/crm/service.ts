@@ -3,11 +3,8 @@ import { z } from "zod";
 import { expandStoredValueSpellings } from "./filter-variants";
 import { loadCrmMissionaryLabels } from "./member-labels";
 import { buildCrmGridRow } from "./model";
-import {
-  encodeCrmCursor,
-  type AdminCrmParams,
-  type CrmSortField,
-} from "./query";
+import { encodeCrmCursor } from "./query";
+import type { AdminCrmParams, CrmSortField } from "./query";
 import { ApiHttpError } from "../../shared/http-errors";
 import { linkedLoginsByParty } from "../../shared/queries";
 

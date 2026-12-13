@@ -3,13 +3,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
-  type AdvancedFilterState,
-  type FilterCondition,
-  type FilterFieldDefinition,
-  type FilterValue,
   createEmptyFilterState,
   serializeFilter,
   deserializeFilter,
+} from "./types";
+import type {
+  AdvancedFilterState,
+  FilterCondition,
+  FilterFieldDefinition,
+  FilterValue,
 } from "./types";
 
 import type { ColumnFiltersState } from "../tanstack";

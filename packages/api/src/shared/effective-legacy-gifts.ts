@@ -6,8 +6,8 @@ import { readAllPages } from "./read-all-pages";
 import {
   deriveEffectiveContribution,
   mapContributionAdjustmentRow,
-  type ContributionAdjustmentRecord,
 } from "../admin/contribution-shared/effective-values";
+import type { ContributionAdjustmentRecord } from "../admin/contribution-shared/effective-values";
 import { normalizeSharedPaymentStatus } from "../admin/contribution-shared/row-contract";
 import { toContributionCents } from "../admin/contribution-shared/row-inputs";
 

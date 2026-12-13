@@ -14,8 +14,8 @@ import {
   sessionCookieClears,
   sessionCookieClient,
   sessionCookiePolicyForRequest,
-  type SessionCookiePolicy,
 } from "@asym/database/session-cookie";
+import type { SessionCookiePolicy } from "@asym/database/session-cookie";
 import { getSupabasePublicConfig } from "@asym/database/supabase/config";
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse } from "next/server";

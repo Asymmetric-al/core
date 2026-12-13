@@ -2,16 +2,14 @@ import { createServerClient } from "@supabase/ssr";
 import { createClient as createSessionlessClient } from "@supabase/supabase-js";
 import { cookies, headers } from "next/headers";
 
-import {
-  requestScopeHeaders,
-  type RequestScope,
-} from "../request-scope-headers";
+import { requestScopeHeaders } from "../request-scope-headers";
+import type { RequestScope } from "../request-scope-headers";
 import {
   sessionCookieClient,
   sessionCookiePolicyForHeaders,
   sessionSignalOfCookies,
-  type SessionCookiePolicy,
 } from "../session-cookie";
+import type { SessionCookiePolicy } from "../session-cookie";
 import { getSupabasePublicConfig } from "./config";
 
 export type { RequestScope } from "../request-scope-headers";

@@ -6,10 +6,8 @@ import { useRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { InboxShortcutHints } from "../../../../../../apps/admin/features/support-hub/components/command/InboxShortcutHints";
-import {
-  useInboxShortcuts,
-  type SupportShortcutHandlers,
-} from "../../../../../../apps/admin/features/support-hub/components/command/use-inbox-shortcuts";
+import { useInboxShortcuts } from "../../../../../../apps/admin/features/support-hub/components/command/use-inbox-shortcuts";
+import type { SupportShortcutHandlers } from "../../../../../../apps/admin/features/support-hub/components/command/use-inbox-shortcuts";
 import { SUPPORT_INBOX_KEYMAP } from "../../../../../../apps/admin/features/support-hub/lib/keymap";
 import { useShortcut } from "../../../../../../packages/ui/components/primitives/shortcut";
 

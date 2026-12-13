@@ -2,29 +2,30 @@ import { getAdminClient } from "@asym/database/supabase/admin";
 import { sendEmail } from "@asym/email";
 import { z } from "zod";
 
-import { readAuthSender, type AuthMail } from "../auth/auth-mail";
+import { readAuthSender } from "../auth/auth-mail";
+import type { AuthMail } from "../auth/auth-mail";
 import { isBareMailbox } from "../email/address";
-import {
-  evaluateEmailConsentRecord,
-  type EmailConsentRecord,
-} from "../email/consent";
+import { evaluateEmailConsentRecord } from "../email/consent";
+import type { EmailConsentRecord } from "../email/consent";
 import {
   deliverMail,
   mailClient,
   refuseMail,
   unaddressableMail,
-  type MailDependencies,
-  type MailOutcome,
-  type MailRefusal,
-  type MailSender,
+} from "../email/gateway";
+import type {
+  MailDependencies,
+  MailOutcome,
+  MailRefusal,
+  MailSender,
 } from "../email/gateway";
 import { findProfileByUserId } from "../shared/queries";
 import { MEMBER_INVITATION_EVENT } from "../workflows/events";
 import {
   dispatchWithWorkClaim,
   mapWorkflowDispatchRequestRow,
-  type WorkflowDispatchRequestRow,
 } from "../workflows/ledger";
+import type { WorkflowDispatchRequestRow } from "../workflows/ledger";
 
 export type AuthMailPurpose =
   | "auth_recovery"

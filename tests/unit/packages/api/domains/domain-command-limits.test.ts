@@ -52,10 +52,8 @@ vi.mock("../../../../../packages/api/src/identity/domains", () => ({
 }));
 
 import { createAdminDomainRouteHandlers } from "../../../../../packages/api/src/domains/admin-routes";
-import {
-  decorateDomainView,
-  type DomainRecord,
-} from "../../../../../packages/api/src/domains/contract";
+import { decorateDomainView } from "../../../../../packages/api/src/domains/contract";
+import type { DomainRecord } from "../../../../../packages/api/src/domains/contract";
 import { createOperatorDomainRouteHandlers } from "../../../../../packages/api/src/domains/operator-routes";
 
 import type { DomainOnboardingPorts } from "../../../../../packages/api/src/domains/ports";

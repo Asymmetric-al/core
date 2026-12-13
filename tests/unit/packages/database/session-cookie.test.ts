@@ -52,8 +52,8 @@ import {
   sessionCookieClient,
   sessionCookiePolicy,
   sessionCookiePolicyForRequest,
-  type SessionCookieWrite,
 } from "../../../../packages/database/session-cookie";
+import type { SessionCookieWrite } from "../../../../packages/database/session-cookie";
 import {
   createClient as createRequestClient,
   readSessionSignal,

@@ -8,8 +8,8 @@ import {
   isPublicBlockType,
   publicBlockRegistry,
   renderPublicBlocks,
-  type PublicBlockSurface,
 } from "../../../../packages/ui/components/public/blocks";
+import type { PublicBlockSurface } from "../../../../packages/ui/components/public/blocks";
 
 afterEach(cleanup);
 

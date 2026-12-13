@@ -6,7 +6,8 @@ import {
   render,
   screen,
 } from "@testing-library/react";
-import React, { type ComponentType } from "react";
+import React from "react";
+import type { ComponentType } from "react";
 import { afterEach, beforeAll, expect, it, vi } from "vitest";
 
 const loaded = { recurringGifts: [], recurringGiftsComplete: true };

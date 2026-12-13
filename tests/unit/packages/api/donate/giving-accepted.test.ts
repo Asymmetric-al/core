@@ -1,10 +1,10 @@
 import { VERIFIED_NAME_TIMEOUT_MS } from "@asym/auth/verified-name";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import {
-  createGivingConfigHandler,
-  type GivingConfigDeps,
-  type GivingConfigRpc,
+import { createGivingConfigHandler } from "../../../../../packages/api/src/donate/guest/config-handler";
+import type {
+  GivingConfigDeps,
+  GivingConfigRpc,
 } from "../../../../../packages/api/src/donate/guest/config-handler";
 import {
   acceptedGivingTargets,

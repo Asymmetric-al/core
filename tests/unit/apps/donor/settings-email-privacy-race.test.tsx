@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
-import { act, type ComponentType } from "react";
+import { act } from "react";
+import type { ComponentType } from "react";
 import { afterEach, beforeAll, expect, it, vi } from "vitest";
 
 import { renderWithDrafts as render } from "../../fixtures/retained-drafts";

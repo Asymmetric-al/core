@@ -1,10 +1,8 @@
 import { withAppBasePath } from "@asym/database/document-reload";
 import { CircleAlert } from "lucide-react";
 
-import {
-  OrganizationChoiceForm,
-  type OrganizationChoiceLoad,
-} from "./organization-choice-form";
+import { OrganizationChoiceForm } from "./organization-choice-form";
+import type { OrganizationChoiceLoad } from "./organization-choice-form";
 import { OrganizationChoiceSubmit } from "./organization-choice-submit";
 import { Alert, AlertDescription, AlertTitle } from "../shadcn/alert";
 import { ButtonLink } from "../shadcn/button";

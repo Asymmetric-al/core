@@ -1,9 +1,5 @@
-import {
-  expect,
-  type Locator,
-  type Page,
-  type TestInfo,
-} from "@playwright/test";
+import { expect } from "@playwright/test";
+import type { Locator, Page, TestInfo } from "@playwright/test";
 
 /**
  * A positive authenticated-state marker. Each surface passes one of these in

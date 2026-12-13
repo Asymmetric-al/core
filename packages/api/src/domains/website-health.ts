@@ -12,9 +12,8 @@ import {
   createNodeDnsPort,
   isPublicIpAddress,
   PROBE_TIMEOUT_MS,
-  type DomainDnsPort,
-  type RefusalProbeAnswer,
 } from "./ports";
+import type { DomainDnsPort, RefusalProbeAnswer } from "./ports";
 import { isRefused, REFUSAL_PROBES } from "./website-refusals";
 
 interface Control {

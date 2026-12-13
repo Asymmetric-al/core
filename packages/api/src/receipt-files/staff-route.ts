@@ -7,10 +7,10 @@ import { resolveContributionCapabilities } from "../admin/contribution-operation
 import { assertReceiptSnapshotPdfCapability } from "../admin/contribution-operations/receipt-delivery";
 import { ApiHttpError, toErrorResponse } from "../shared/http-errors";
 import { asString, isRecord } from "../shared/json-coerce";
-import {
-  withPlatformOperation,
-  type OperationRouteContext,
-  type PlatformOperationContext,
+import { withPlatformOperation } from "../shared/with-operation";
+import type {
+  OperationRouteContext,
+  PlatformOperationContext,
 } from "../shared/with-operation";
 import { openReceiptFileStream } from "../storage/receipt-file-store";
 

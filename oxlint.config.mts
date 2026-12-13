@@ -1,10 +1,6 @@
 import playwright from "eslint-plugin-playwright";
-import {
-  defineConfig,
-  type DummyRule,
-  type DummyRuleMap,
-  type OxlintOverride,
-} from "oxlint";
+import { defineConfig } from "oxlint";
+import type { DummyRule, DummyRuleMap, OxlintOverride } from "oxlint";
 import antiSlop from "ultracite/oxlint/anti-slop";
 import core from "ultracite/oxlint/core";
 import next from "ultracite/oxlint/next";

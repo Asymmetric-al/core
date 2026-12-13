@@ -33,9 +33,8 @@ import {
   website,
   world,
   writes,
-  type Anchor,
-  type Side,
 } from "./n5-2-signed-in-checkout-harness";
+import type { Anchor, Side } from "./n5-2-signed-in-checkout-harness";
 import {
   BEGIN_SQL,
   beginArgs,

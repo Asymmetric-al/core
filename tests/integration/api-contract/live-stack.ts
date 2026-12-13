@@ -11,17 +11,14 @@
  * Without them the live suites skip, unless API_CONTRACT_REQUIRE_STACK=1
  * (set by `stack.mjs test`), which turns a missing stack into a failure.
  */
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { createClient } from "@supabase/supabase-js";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import pg from "pg";
 import { describe } from "vitest";
 import { createProviderSession } from "../../unit/acceptance/shared/provider-session";
 
-import {
-  claimsForAuthUser,
-  mintToken,
-  type AuthUserRow,
-  type JwtClaims,
-} from "./tokens";
+import { claimsForAuthUser, mintToken } from "./tokens";
+import type { AuthUserRow, JwtClaims } from "./tokens";
 
 export type LiveStack = {
   postgrestUrl: string;

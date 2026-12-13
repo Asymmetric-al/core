@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
-import { hasValidStampKey, type VerifyStampKeys } from "./front-stamp";
+import { hasValidStampKey } from "./front-stamp";
+import type { VerifyStampKeys } from "./front-stamp";
 
 export const DOMAIN_PROBE_PATH = "/_asym/domain-probe";
 export const DOMAIN_PROBE_HEADER = "x-asym-domain-probe";

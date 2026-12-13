@@ -4,10 +4,8 @@ import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import {
-  LegacyRichTextEditor,
-  type EditorImagePurpose,
-} from "../../../../../../../packages/ui/components/shadcn/rich-text-editor/legacy-rich-text-editor";
+import { LegacyRichTextEditor } from "../../../../../../../packages/ui/components/shadcn/rich-text-editor/legacy-rich-text-editor";
+import type { EditorImagePurpose } from "../../../../../../../packages/ui/components/shadcn/rich-text-editor/legacy-rich-text-editor";
 
 import type * as Sonner from "sonner";
 

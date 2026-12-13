@@ -5,14 +5,12 @@
 //   tests/fixtures/control-cli.mjs -> POST /fixture/control (control.mjs commands)
 // Nothing here is used by the production build.
 import { randomUUID } from "node:crypto";
-import { createServer, type ServerResponse } from "node:http";
+import { createServer } from "node:http";
+import type { ServerResponse } from "node:http";
 
 import { createEngine } from "./fixtures/engine-fixture";
-import {
-  FixtureControl,
-  createFixtureState,
-  type FireHook,
-} from "./fixtures/factory-fixture";
+import { FixtureControl, createFixtureState } from "./fixtures/factory-fixture";
+import type { FireHook } from "./fixtures/factory-fixture";
 import { seedScale } from "./fixtures/scale-fixture";
 
 const PORT = 39994;

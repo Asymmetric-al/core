@@ -5,9 +5,8 @@ import {
   domAnimation,
   motion as m,
   useReducedMotion,
-  type HTMLMotionProps,
-  type Transition,
 } from "@asym/lib/motion";
+import type { HTMLMotionProps, Transition } from "@asym/lib/motion";
 import { EASE_OUT_SOFT } from "@asym/lib/motion-presets";
 import * as React from "react";
 

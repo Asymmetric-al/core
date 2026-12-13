@@ -8,8 +8,8 @@ import {
   FAIL_REFUSALS,
   PASS_REFUSALS,
   THROUGH_HTTPS,
-  type Org,
 } from "./domain-world";
+import type { Org } from "./domain-world";
 import { domainRecordSchema } from "../../../../packages/api/src/domains/contract";
 import {
   CHECK_DEADLINE_MS,
@@ -17,10 +17,10 @@ import {
   RECORD_DEADLINE_MS,
   verifyAndRecordLiveProofs,
 } from "../../../../packages/api/src/domains/onboarding-service";
-import {
-  createManualAttachmentReadbackPort,
-  type DomainOnboardingPorts,
-  type RefusalProbeAnswer,
+import { createManualAttachmentReadbackPort } from "../../../../packages/api/src/domains/ports";
+import type {
+  DomainOnboardingPorts,
+  RefusalProbeAnswer,
 } from "../../../../packages/api/src/domains/ports";
 import { verifyDomainProbe } from "../../../../packages/auth/domain-probe";
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2675/harness";

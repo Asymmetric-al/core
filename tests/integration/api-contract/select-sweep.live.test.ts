@@ -22,9 +22,10 @@ import {
   compactSelect as compact,
   triageFailures,
   verifySessionSelects,
-  type SelectFailure as Failure,
 } from "./select-failures";
-import { inventorySelects, type SelectSite } from "./select-inventory";
+import type { SelectFailure as Failure } from "./select-failures";
+import { inventorySelects } from "./select-inventory";
+import type { SelectSite } from "./select-inventory";
 import { SESSION_READ_SELECTS } from "./session-read-selects";
 
 const repoRoot = path.resolve(import.meta.dirname, "../../..");

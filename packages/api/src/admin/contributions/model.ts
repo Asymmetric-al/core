@@ -4,12 +4,14 @@ import {
   buildSharedContributionRowFields,
   canonicalizeSharedPaymentStatusInput,
   normalizeSharedPaymentStatus,
-  type BuildSharedContributionRowFieldsInput,
-  type SharedContributionCorrectionInput,
-  type SharedContributionCrmPostStatus,
-  type SharedContributionPaymentStatus,
-  type SharedContributionReceiptStatus,
-  type SharedContributionRowFields,
+} from "../contribution-shared/row-contract";
+import type {
+  BuildSharedContributionRowFieldsInput,
+  SharedContributionCorrectionInput,
+  SharedContributionCrmPostStatus,
+  SharedContributionPaymentStatus,
+  SharedContributionReceiptStatus,
+  SharedContributionRowFields,
 } from "../contribution-shared/row-contract";
 
 import type { ContributionDesignationSet } from "@asym/database/types";

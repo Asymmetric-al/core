@@ -8,10 +8,8 @@ import {
   encryptResendApiKey,
   isUnderCurrentResendKey,
 } from "../../../../../packages/api/src/email/crypto";
-import {
-  reencryptStoredTenantEmailKeys,
-  type StoredTenantEmailKeys,
-} from "../../../../../packages/api/src/email/key-rotation";
+import { reencryptStoredTenantEmailKeys } from "../../../../../packages/api/src/email/key-rotation";
+import type { StoredTenantEmailKeys } from "../../../../../packages/api/src/email/key-rotation";
 import { runReencryption } from "../../../../../scripts/email/reencrypt-tenant-email-keys";
 
 type Config = { current: string; previous?: string };

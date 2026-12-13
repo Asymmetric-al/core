@@ -1,4 +1,4 @@
-import { type ResendValidationSnapshot } from "@asym/email/types";
+import type { ResendValidationSnapshot } from "@asym/email/types";
 
 import { commandHttpError } from "../shared/command-rpc";
 import { ApiHttpError } from "../shared/http-errors";

@@ -1,28 +1,26 @@
 import { createHash } from "node:crypto";
 
-import {
-  buildContributionActionAvailability,
-  type ContributionActionAvailability,
-  type LineBasedRefundApprovalBlock,
+import { buildContributionActionAvailability } from "./action-availability";
+import type {
+  ContributionActionAvailability,
+  LineBasedRefundApprovalBlock,
 } from "./action-availability";
-import {
-  buildContributionCrmPostState,
-  type ContributionCrmPostState,
-  type CrmPostLinkInput,
+import { buildContributionCrmPostState } from "./crm-post-state";
+import type {
+  ContributionCrmPostState,
+  CrmPostLinkInput,
 } from "./crm-post-state";
-import {
-  buildContributionDesignationSet,
-  type DesignationAllocationInput,
-  type DesignationFundInput,
+import { buildContributionDesignationSet } from "../contribution-shared/designation-set";
+import type {
+  DesignationAllocationInput,
+  DesignationFundInput,
 } from "../contribution-shared/designation-set";
-import {
-  deriveEffectiveContribution,
-  type ContributionAdjustmentRecord,
-} from "../contribution-shared/effective-values";
-import {
-  buildSharedContributionRowFields,
-  type SharedContributionCorrectionState,
-  type SharedContributionRowFields,
+import { deriveEffectiveContribution } from "../contribution-shared/effective-values";
+import type { ContributionAdjustmentRecord } from "../contribution-shared/effective-values";
+import { buildSharedContributionRowFields } from "../contribution-shared/row-contract";
+import type {
+  SharedContributionCorrectionState,
+  SharedContributionRowFields,
 } from "../contribution-shared/row-contract";
 
 import type { CorrectionChangeLine } from "./correction-request-change";

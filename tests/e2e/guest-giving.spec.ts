@@ -3,13 +3,8 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import AxeBuilder from "@axe-core/playwright";
-import {
-  expect,
-  type Locator,
-  type Page,
-  type Request,
-  type Response,
-} from "@playwright/test";
+import { expect } from "@playwright/test";
+import type { Locator, Page, Request, Response } from "@playwright/test";
 import pg from "pg";
 
 import { pressCoreLink } from "./helpers/auth-mail-core";
@@ -33,10 +28,10 @@ import {
   removeLeftWorlds,
   signInOnCore,
   stubStripeAtTheNetwork,
-  type GivingAccounts,
-  type GivingWorld,
 } from "./helpers/guest-giving";
-import { mailStub, sealSenderKey, type MailStub } from "./helpers/n2-on-mail";
+import type { GivingAccounts, GivingWorld } from "./helpers/guest-giving";
+import { mailStub, sealSenderKey } from "./helpers/n2-on-mail";
+import type { MailStub } from "./helpers/n2-on-mail";
 
 const DB_URL = process.env.GUEST_GIVING_E2E_DB_URL ?? "";
 const LEVEL_2 = process.env.GIVING_STRIPE_TEST_PROOF === "1";

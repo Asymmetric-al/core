@@ -4,14 +4,14 @@ import {
   LEASE_SECONDS,
   retryDelaySeconds,
 } from "../../../../../packages/api/src/donate/provider-operations/contract";
-import {
-  runProviderOperation,
-  type PaymentProviderAdapter,
-  type PaymentProviderAnswer,
-  type ProviderOperationRpc,
-  type ProviderOperationRpcArgs,
-  type ProviderOperationRpcName,
-  type RpcResponse,
+import { runProviderOperation } from "../../../../../packages/api/src/donate/provider-operations/run";
+import type {
+  PaymentProviderAdapter,
+  PaymentProviderAnswer,
+  ProviderOperationRpc,
+  ProviderOperationRpcArgs,
+  ProviderOperationRpcName,
+  RpcResponse,
 } from "../../../../../packages/api/src/donate/provider-operations/run";
 import { createStripePaymentAdapter } from "../../../../../packages/api/src/donate/provider-operations/stripe-adapter";
 import {
@@ -20,8 +20,8 @@ import {
   rateLimited,
   refuse,
   succeed,
-  type FakeBehaviour,
 } from "../../../../fixtures/stripe-provider-fake";
+import type { FakeBehaviour } from "../../../../fixtures/stripe-provider-fake";
 
 const TEST_KEY = "sk_test_provider_fake";
 const OPERATION = "6f1c2c1e-6a43-4c8e-9a51-0d8f2d6c1a10";

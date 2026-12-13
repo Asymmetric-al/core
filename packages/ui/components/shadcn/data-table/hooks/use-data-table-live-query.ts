@@ -9,18 +9,17 @@ import * as React from "react";
 import { useNotifyingState } from "./use-notifying-state";
 import { createEmptyFilterState } from "../filters/types";
 import { createAdvancedFilterFn } from "../filters/use-advanced-filter";
-import {
-  type ColumnFiltersState,
-  type SortingState,
-  type PaginationState,
-  type RowData,
-  type RowSelectionState,
-  type Table,
-  type VisibilityState,
-  dataTableFeatures,
-  useTable,
-  type ColumnDef,
-  type TableOptions,
+import { dataTableFeatures, useTable } from "../tanstack";
+import type {
+  ColumnFiltersState,
+  SortingState,
+  PaginationState,
+  RowData,
+  RowSelectionState,
+  Table,
+  VisibilityState,
+  ColumnDef,
+  TableOptions,
 } from "../tanstack";
 
 import type {

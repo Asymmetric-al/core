@@ -1,4 +1,5 @@
-import { requestScopeOf, type AuthenticatedContext } from "@asym/auth/context";
+import { requestScopeOf } from "@asym/auth/context";
+import type { AuthenticatedContext } from "@asym/auth/context";
 import { custodyImagePath } from "@asym/database/media-address";
 
 import { commandClient } from "../posts/command-client";

@@ -3,7 +3,8 @@ import path from "node:path";
 
 import parser from "@typescript-eslint/parser";
 import { ESLint } from "eslint";
-import { createElement, type ReactNode } from "react";
+import { createElement } from "react";
+import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { compile } from "tailwindcss";
 import { describe, expect, it, vi } from "vitest";

@@ -5,8 +5,10 @@ import {
   DataGridPanel,
   dataGridFeatures,
   useTable,
-  type DataGridColumnDef,
-  type SortingState,
+} from "@asym/ui/components/data-grid-panel";
+import type {
+  DataGridColumnDef,
+  SortingState,
 } from "@asym/ui/components/data-grid-panel";
 import { DataGridColumnHeader } from "@asym/ui/components/reui/data-grid/data-grid-column-header";
 import { Label } from "@asym/ui/components/shadcn/label";

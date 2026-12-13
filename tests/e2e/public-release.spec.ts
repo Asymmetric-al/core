@@ -2,7 +2,8 @@ import { createHash, randomUUID } from "node:crypto";
 
 import AxeBuilder from "@axe-core/playwright";
 import { instant } from "@next/playwright";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import pg from "pg";
 import sharp from "sharp";
 
@@ -12,8 +13,8 @@ import {
   createGivingWorld,
   journeyAccounts,
   removeGivingWorld,
-  type GivingWorld,
 } from "./helpers/guest-giving";
+import type { GivingWorld } from "./helpers/guest-giving";
 import {
   aboutBody,
   breakAdmission,
@@ -34,8 +35,8 @@ import {
   withFailingReleaseRead,
   withNoReleaseRow,
   WORDS,
-  type ReleaseWorld,
 } from "./helpers/public-release";
+import type { ReleaseWorld } from "./helpers/public-release";
 
 const RESTRICTION_BOUND_MS = 2_000;
 const DB_URL = process.env.PUBLIC_RELEASE_E2E_DB_URL ?? "";

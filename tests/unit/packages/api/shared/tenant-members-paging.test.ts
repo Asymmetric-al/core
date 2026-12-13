@@ -9,9 +9,9 @@ import {
 } from "../../../../../packages/api/src/shared/tenant-members";
 import {
   DATA_API_MAX_ROWS,
-  type FakeMembership,
   fakeServiceClient,
 } from "../../../../fixtures/fake-service-client";
+import type { FakeMembership } from "../../../../fixtures/fake-service-client";
 
 /**
  * Council round 1 on WP2a, F7: a tenant's people are read in bounded pages,

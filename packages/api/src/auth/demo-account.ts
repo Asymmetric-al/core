@@ -8,7 +8,8 @@ import {
 } from "@asym/auth";
 import { markSharedOriginSessionChange } from "@asym/auth/clipboard-reset";
 import { DEMO_PROFILE_ID } from "@asym/auth/constants";
-import { APP_ROLES, type AppRole } from "@asym/auth/roles";
+import { APP_ROLES } from "@asym/auth/roles";
+import type { AppRole } from "@asym/auth/roles";
 import {
   sessionCookieClient,
   sessionCookiePolicyForRequest,

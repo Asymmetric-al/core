@@ -11,8 +11,8 @@ import {
   SAME_REPO_GUARD,
   stripExpressionWrapper,
   workflowTriggerEvents,
-  type WorkflowJob,
 } from "../helpers/workflow-yaml";
+import type { WorkflowJob } from "../helpers/workflow-yaml";
 
 const WORKFLOW = ".github/workflows/oracles.yml";
 const source = readFileSync(WORKFLOW, "utf-8");

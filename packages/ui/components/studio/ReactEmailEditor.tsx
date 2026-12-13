@@ -1,11 +1,11 @@
 "use client";
 
 import { ownApiFetch } from "@asym/database/own-api";
-import {
-  EMPTY_REACT_EMAIL_DESIGN,
-  type EmailStudioEditorHandle,
-  type EmailStudioExportOptions,
-  type EmailStudioExportResult,
+import { EMPTY_REACT_EMAIL_DESIGN } from "@asym/email/email-builder-types";
+import type {
+  EmailStudioEditorHandle,
+  EmailStudioExportOptions,
+  EmailStudioExportResult,
 } from "@asym/email/email-builder-types";
 import { readJsonBody } from "@asym/lib/http/fetch-result";
 import { composeReactEmail } from "@react-email/editor/core";

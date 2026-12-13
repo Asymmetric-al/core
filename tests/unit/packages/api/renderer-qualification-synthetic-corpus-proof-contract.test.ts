@@ -11,9 +11,11 @@ import {
   loadCandidateWorkPacket,
   validateRendererQualificationCharterInput,
   verifyRendererQualificationCharter,
-  type FrozenRendererQualificationCharter,
-  type RendererQualificationCharterInput,
-  type SyntheticCorpusProof,
+} from "../../../../packages/api/src/generated-documents/renderer-qualification";
+import type {
+  FrozenRendererQualificationCharter,
+  RendererQualificationCharterInput,
+  SyntheticCorpusProof,
 } from "../../../../packages/api/src/generated-documents/renderer-qualification";
 
 function issueCodes(input: RendererQualificationCharterInput): string[] {

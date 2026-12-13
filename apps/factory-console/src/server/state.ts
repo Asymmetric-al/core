@@ -1,8 +1,7 @@
-import {
-  factoryEnvironment,
-  type FactoryConfiguration,
-} from "./factory-config";
-import { runProcess, type ProcessRunner } from "./process";
+import { factoryEnvironment } from "./factory-config";
+import type { FactoryConfiguration } from "./factory-config";
+import { runProcess } from "./process";
+import type { ProcessRunner } from "./process";
 
 export type StateDocument = {
   name: string;

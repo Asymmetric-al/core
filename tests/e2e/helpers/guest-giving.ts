@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
-import { expect, type Page, type Route } from "@playwright/test";
+import { expect } from "@playwright/test";
+import type { Page, Route } from "@playwright/test";
 
 import { STRIPE_API_VERSION } from "../../../packages/api/src/stripe/api-version";
 import { assertStripeTestModeKey } from "../../../packages/api/src/stripe/test-mode-key";

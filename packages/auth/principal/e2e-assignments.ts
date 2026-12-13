@@ -1,4 +1,5 @@
-import { listE2EAuthMemberships, type E2EAuthSession } from "../e2e-auth";
+import { listE2EAuthMemberships } from "../e2e-auth";
+import type { E2EAuthSession } from "../e2e-auth";
 
 import type { ActiveAssignment } from "./types";
 

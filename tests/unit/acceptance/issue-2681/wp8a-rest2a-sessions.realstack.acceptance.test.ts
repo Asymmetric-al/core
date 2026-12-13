@@ -24,10 +24,8 @@ import {
   storeEvent,
   verifiedActor,
   work,
-  type Fixture,
-  type GiftRequest,
-  type Hosts,
 } from "./wp8a-rest2a-harness";
+import type { Fixture, GiftRequest, Hosts } from "./wp8a-rest2a-harness";
 
 const outcomeOf = (a: Awaited<ReturnType<typeof launch>>) =>
   a.ok ? (a.rows[0]!.r as { outcome: string }).outcome : said(a);

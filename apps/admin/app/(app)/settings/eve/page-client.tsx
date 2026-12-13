@@ -3,13 +3,15 @@
 import {
   eveGovernanceAnswerSchema,
   eveKillSwitchReceiptSchema,
-  type EveGovernanceAnswer,
-  type EveKillSwitchAnswer,
 } from "@asym/api/eve/governance/answer";
-import {
-  EVE_KILL_SWITCH_KEYS,
-  type EveGovernanceAdminView,
-  type EveKillSwitchKey,
+import type {
+  EveGovernanceAnswer,
+  EveKillSwitchAnswer,
+} from "@asym/api/eve/governance/answer";
+import { EVE_KILL_SWITCH_KEYS } from "@asym/api/eve/governance/types";
+import type {
+  EveGovernanceAdminView,
+  EveKillSwitchKey,
 } from "@asym/api/eve/governance/types";
 import { ownApiFetch } from "@asym/database/own-api";
 import { useLocaleFormat } from "@asym/lib/hooks/use-locale-format";
@@ -85,10 +87,8 @@ import {
   NOT_CONFIRMED,
   UnconfirmedWriteAlert,
 } from "@/features/mission-control/unconfirmed-write-alert";
-import {
-  useRereadAfterUnknown,
-  type UnconfirmedWrite,
-} from "@/features/mission-control/use-reread-after-unknown";
+import { useRereadAfterUnknown } from "@/features/mission-control/use-reread-after-unknown";
+import type { UnconfirmedWrite } from "@/features/mission-control/use-reread-after-unknown";
 
 export interface EveGovernancePageData extends EveGovernanceAdminView {
   auditHistory: EveAuditEventRecord[];

@@ -20,7 +20,8 @@ import {
   APP_BASE_PATHS,
   isServeUnderPathsEnabled,
 } from "@asym/database/document-reload";
-import { type NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
+import type { NextRequest } from "next/server";
 
 import { MISSIONARY_ALLOWED_ROLES } from "./app/access";
 import { legacyRedirects } from "./lib/legacy-redirects";

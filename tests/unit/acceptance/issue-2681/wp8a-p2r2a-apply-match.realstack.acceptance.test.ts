@@ -32,9 +32,8 @@ import {
   syncLease,
   tryClaim,
   work,
-  type Outcome,
-  type Side,
 } from "./wp8a-p2r2a-harness";
+import type { Outcome, Side } from "./wp8a-p2r2a-harness";
 import { runWorker } from "./wp8a-p2r2a-worker";
 import {
   createStripeProviderFake,

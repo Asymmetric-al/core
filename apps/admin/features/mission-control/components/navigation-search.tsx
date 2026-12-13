@@ -1,11 +1,7 @@
 "use client";
 
-import {
-  getNavItemsByRole,
-  type NavItem,
-  type NavSubItem,
-  type Role,
-} from "@asym/config/navigation";
+import { getNavItemsByRole } from "@asym/config/navigation";
+import type { NavItem, NavSubItem, Role } from "@asym/config/navigation";
 import { useOrganizationFundsSummary } from "@asym/database/hooks";
 import {
   useShortcut,

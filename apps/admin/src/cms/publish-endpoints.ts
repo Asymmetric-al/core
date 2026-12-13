@@ -1,9 +1,7 @@
 import { normalizesToNothing } from "@asym/api/admin/workers/safety-text";
 import { fulfilSitePublish } from "@asym/api/cms/publish/fulfil";
-import {
-  readWebStudioReleaseHead,
-  type PublishReadClient,
-} from "@asym/api/cms/publish/reads";
+import { readWebStudioReleaseHead } from "@asym/api/cms/publish/reads";
+import type { PublishReadClient } from "@asym/api/cms/publish/reads";
 import { databaseStaffRefusal } from "@asym/api/identity/staff-refusal";
 import { ApiHttpError, ensureJsonBody } from "@asym/api/shared/http-errors";
 import { Forbidden } from "payload";
@@ -20,8 +18,10 @@ import {
   computePublishDigest,
   serializeNavigationForPublish,
   serializePageForPublish,
-  type ReferenceSourceMap,
-  type SerializedNavigationPublish,
+} from "./publish-serializer";
+import type {
+  ReferenceSourceMap,
+  SerializedNavigationPublish,
 } from "./publish-serializer";
 import {
   openCoreSession,

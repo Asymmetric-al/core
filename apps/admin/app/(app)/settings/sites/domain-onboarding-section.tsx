@@ -34,10 +34,12 @@ import {
   checkDomainVerification,
   isWebsiteName,
   loadDomainOnboarding,
-  type AttemptView,
-  type DomainSurface,
-  type DomainView,
-  type HostingProviderVerification,
+} from "./domain-onboarding-api";
+import type {
+  AttemptView,
+  DomainSurface,
+  DomainView,
+  HostingProviderVerification,
 } from "./domain-onboarding-api";
 
 import type { SiteSummary } from "./site-settings-api";

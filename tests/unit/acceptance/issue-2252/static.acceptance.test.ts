@@ -31,8 +31,8 @@ import {
   code,
   evaluate,
   read,
-  type FkRow,
 } from "./harness";
+import type { FkRow } from "./harness";
 import { expectRealstackStep } from "../shared/realstack-step";
 
 const MIG = "supabase/migrations";

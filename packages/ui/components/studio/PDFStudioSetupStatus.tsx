@@ -4,8 +4,8 @@ import {
   getPDFStudioSetupStatus,
   getUnlayerAccountConfig,
   PDF_STUDIO_SETUP_INSTRUCTIONS,
-  type UnlayerAccountConfig,
 } from "@asym/config/pdf-studio";
+import type { UnlayerAccountConfig } from "@asym/config/pdf-studio";
 import {
   AlertCircle,
   CheckCircle2,

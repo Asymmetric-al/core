@@ -10,12 +10,8 @@ import {
   role,
   storeEvent,
   work,
-  type Attempt,
-  type Line,
-  type Outcome,
-  type Row,
-  type Side,
 } from "./wp8a-p2r2a-harness";
+import type { Attempt, Line, Outcome, Row, Side } from "./wp8a-p2r2a-harness";
 import { fixtureSessionId } from "../shared/provider-session";
 
 import type pg from "pg";

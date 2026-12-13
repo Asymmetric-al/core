@@ -1,9 +1,9 @@
 import { z } from "zod";
 
-import {
-  EVE_ENGINEERING_MONITOR_TYPES,
-  type EveEngineeringMonitorConfig,
-  type EveEngineeringMonitorType,
+import { EVE_ENGINEERING_MONITOR_TYPES } from "./types";
+import type {
+  EveEngineeringMonitorConfig,
+  EveEngineeringMonitorType,
 } from "./types";
 
 export const EVE_ENGINEERING_MONITOR_SCHEDULE = "*/5 * * * *";

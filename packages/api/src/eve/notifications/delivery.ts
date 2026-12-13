@@ -2,12 +2,8 @@ import { sendEmail } from "@asym/email";
 
 import { evaluateEmailConsentRecord } from "../../email/consent";
 import { decryptResendApiKey } from "../../email/crypto";
-import {
-  deliverMail,
-  mailClient,
-  type MailOutcome,
-  type MailSender,
-} from "../../email/gateway";
+import { deliverMail, mailClient } from "../../email/gateway";
+import type { MailOutcome, MailSender } from "../../email/gateway";
 import {
   createEveAuditStore,
   createServiceEveAuditIdentity,

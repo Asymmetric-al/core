@@ -8,8 +8,8 @@ import { NextResponse } from "next/server";
 import {
   createRequestSessionClient,
   requestCarriesSupabaseSession,
-  type RequestSessionClient,
 } from "./request-session-client";
+import type { RequestSessionClient } from "./request-session-client";
 
 import type { NextRequest } from "next/server";
 

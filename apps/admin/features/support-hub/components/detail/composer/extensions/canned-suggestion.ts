@@ -1,14 +1,12 @@
 import {
   Extension,
   Suggestion,
-  type SuggestionOptions,
 } from "@asym/ui/components/shadcn/rich-text-editor";
+import type { SuggestionOptions } from "@asym/ui/components/shadcn/rich-text-editor";
 
 import { buildSuggestionRenderer } from "./use-suggestion-renderer";
-import {
-  applyMergeVariables,
-  type MergeVariableContext,
-} from "../../../../lib/merge-variables";
+import { applyMergeVariables } from "../../../../lib/merge-variables";
+import type { MergeVariableContext } from "../../../../lib/merge-variables";
 
 import type { SuggestionItem } from "./SuggestionList";
 import type { SupportCannedResponse } from "../../../../types";

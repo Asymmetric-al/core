@@ -38,10 +38,10 @@ import { Input } from "../input";
 import { Separator } from "../separator";
 import { DataTableFacetedFilter } from "./data-table-faceted-filter";
 import { FilterBuilder, ActiveFilters } from "./filters/filter-builder";
-import {
-  createEmptyFilterState,
-  type AdvancedFilterState,
-  type FilterFieldDefinition,
+import { createEmptyFilterState } from "./filters/types";
+import type {
+  AdvancedFilterState,
+  FilterFieldDefinition,
 } from "./filters/types";
 
 import type { RowData, Table } from "./tanstack";

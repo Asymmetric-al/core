@@ -12,8 +12,8 @@ import {
   getSupportTicket,
   listSupportTickets,
   listSupportContacts,
-  type SupportSupabaseClient,
 } from "./service";
+import type { SupportSupabaseClient } from "./service";
 
 import type {
   SupportContact,

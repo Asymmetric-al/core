@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import {
-  evaluateEligibility,
-  type EligibilityInput,
-  type WorkItem,
+import { evaluateEligibility } from "../../../scripts/archon-factory/pack/.shared/eligibility";
+import type {
+  EligibilityInput,
+  WorkItem,
 } from "../../../scripts/archon-factory/pack/.shared/eligibility";
 import { validateSamsonSelection } from "../../../scripts/archon-factory/pack/.shared/selection";
 

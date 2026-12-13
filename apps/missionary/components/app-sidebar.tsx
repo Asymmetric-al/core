@@ -32,7 +32,8 @@ import {
   useSidebar,
 } from "@asym/ui/components/shadcn/sidebar";
 
-import { getNavGroups, type UserRole } from "./navigation-items";
+import { getNavGroups } from "./navigation-items";
+import type { UserRole } from "./navigation-items";
 import { SidebarAccountMenu } from "./sidebar-account-menu";
 
 interface AppSidebarProps {

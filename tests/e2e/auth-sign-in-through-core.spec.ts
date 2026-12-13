@@ -1,4 +1,5 @@
-import { expect, test, type Page, type Request } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import type { Page, Request } from "@playwright/test";
 
 import {
   AUTH_MAIL_TENANT_ID,
@@ -9,8 +10,8 @@ import {
   uniqueTestEmail,
   waitForHydratedForm,
   warmUpRoutes,
-  type AuthMailMembership,
 } from "./helpers/auth-mail";
+import type { AuthMailMembership } from "./helpers/auth-mail";
 import { buildTenantPrefix } from "../../packages/auth/tenant-address";
 
 const TENANT_HOME = buildTenantPrefix(AUTH_MAIL_TENANT_ID, null);

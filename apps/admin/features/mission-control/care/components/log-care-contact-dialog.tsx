@@ -25,8 +25,8 @@ import { useLogCareActivity } from "../hooks/use-care";
 import {
   CONTACT_ACTIVITY_TYPES,
   logCareActivityFormSchema,
-  type LogCareActivityForm,
 } from "../member-care.schemas";
+import type { LogCareActivityForm } from "../member-care.schemas";
 import { ACTIVITY_TYPE_LABELS } from "./care-display";
 
 import type { CarePersonnel } from "../types";

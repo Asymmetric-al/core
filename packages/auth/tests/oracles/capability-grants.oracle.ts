@@ -1,24 +1,21 @@
-import {
-  differs,
-  oracleProperty,
-  pass,
-  violation,
-  type Observation,
-} from "@tanstack/oracles";
+import { differs, oracleProperty, pass, violation } from "@tanstack/oracles";
+import type { Observation } from "@tanstack/oracles";
 import fc from "fast-check";
 
 import {
   CAPABILITY_BUNDLES,
   ROLE_DEFAULT_BUNDLES,
-  type GrantSubjectKey,
 } from "../../capabilities/bundles";
+import type { GrantSubjectKey } from "../../capabilities/bundles";
 import {
   resolveAssignmentCapabilities,
   resolveEffectiveCapabilities,
-  type DormantTenantOverrides,
-  type GrantSource,
-  type SelectedAssignment,
-  type SelectedGrantContext,
+} from "../../capabilities/effective-capabilities";
+import type {
+  DormantTenantOverrides,
+  GrantSource,
+  SelectedAssignment,
+  SelectedGrantContext,
 } from "../../capabilities/effective-capabilities";
 import { CapabilityResolutionError } from "../../capabilities/errors";
 import { CAPABILITY_REGISTRY } from "../../capabilities/registry";

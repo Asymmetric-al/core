@@ -20,7 +20,8 @@ import {
   runDisposableMediaPurgeAndSweep,
 } from "@asym/api/storage/media-store";
 import { createServerClient } from "@supabase/ssr";
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { createClient } from "@supabase/supabase-js";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { NextRequest } from "next/server";
 import pg from "pg";
 import sharp from "sharp";

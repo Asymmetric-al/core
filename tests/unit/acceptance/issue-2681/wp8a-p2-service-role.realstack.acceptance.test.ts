@@ -17,8 +17,8 @@ import {
   seedTwoTenants,
   storeEvent,
   work,
-  type Fixture,
 } from "./wp8a-p2r2a-harness";
+import type { Fixture } from "./wp8a-p2r2a-harness";
 import {
   ANON_DEFINER_ALLOWLIST_PATH,
   TENANT_POLICY_EXCEPTIONS_PATH,

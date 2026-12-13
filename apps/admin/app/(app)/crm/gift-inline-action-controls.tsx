@@ -3,8 +3,10 @@
 import {
   OPERATION_CATEGORY_LABELS,
   OPERATION_DEFINITIONS,
-  type OperationCategory,
-  type OperationDefinition,
+} from "@asym/api/admin/contribution-operations/catalog";
+import type {
+  OperationCategory,
+  OperationDefinition,
 } from "@asym/api/admin/contribution-operations/catalog";
 import { resolveCrmRowAction } from "@asym/api/admin/crm/table-preferences";
 import { Button } from "@asym/ui/components/shadcn/button";

@@ -1,19 +1,17 @@
 import { isTenantAdministrator } from "@asym/auth/context";
-import {
-  resolvePDFStudioNativeFeatureFlagContract,
-  type PDFStudioNativeBuilderEnv,
-} from "@asym/config/pdf-studio-native";
+import { resolvePDFStudioNativeFeatureFlagContract } from "@asym/config/pdf-studio-native";
+import type { PDFStudioNativeBuilderEnv } from "@asym/config/pdf-studio-native";
 import {
   composePdfDocumentHtml,
   composePrintDocumentHtml,
   createBrowserPdfPreview,
   preflightPdfTemplate,
 } from "@asym/pdf-renderer";
-import {
-  createPdfStudioAdapter,
-  type PdfStudioAdapter,
-  type PdfStudioBatchAdapter,
-  type PdfStudioTemplateRecord,
+import { createPdfStudioAdapter } from "@asym/pdf-studio-adapter";
+import type {
+  PdfStudioAdapter,
+  PdfStudioBatchAdapter,
+  PdfStudioTemplateRecord,
 } from "@asym/pdf-studio-adapter";
 import {
   authorizePdfSecurityAction,
@@ -21,29 +19,26 @@ import {
   DocumentTemplateV1Schema,
   LegacyPdfTemplateReferenceSchema,
   RenderResultSchema,
-  type LegacyPdfTemplateReference,
-  type LegacyPdfTemplateReferenceInput,
-  type PdfAuthorizationDecision,
-  type PdfPermissionAdapter,
-  type PdfSecurityContextInput,
-  type PdfSecurityPermission,
-  type RenderWarning,
-  type TemplateCategory,
-  type UnlayerMigrationReportV1,
-  type UnlayerUnsupportedFeatureInput,
+} from "@asym/pdf-template-schema";
+import type {
+  LegacyPdfTemplateReference,
+  LegacyPdfTemplateReferenceInput,
+  PdfAuthorizationDecision,
+  PdfPermissionAdapter,
+  PdfSecurityContextInput,
+  PdfSecurityPermission,
+  RenderWarning,
+  TemplateCategory,
+  UnlayerMigrationReportV1,
+  UnlayerUnsupportedFeatureInput,
 } from "@asym/pdf-template-schema";
 
 import {
   getPdfStudioDocRaptorClient,
   resolvePdfStudioDocRaptorRuntime,
 } from "./docraptor";
-import {
-  createPdfTemplate,
-  readPdfTemplate,
-  updatePdfTemplate,
-  type PdfTemplateCategory,
-  type PdfTemplateRow,
-} from "./store";
+import { createPdfTemplate, readPdfTemplate, updatePdfTemplate } from "./store";
+import type { PdfTemplateCategory, PdfTemplateRow } from "./store";
 
 import type { RequestSessionClient } from "../shared/request-session-client";
 import type { AuthenticatedContext } from "@asym/auth/context";

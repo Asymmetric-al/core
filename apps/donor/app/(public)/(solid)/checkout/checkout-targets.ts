@@ -1,8 +1,10 @@
 import {
   parseCheckoutAmountCents,
   readCheckoutTarget,
-  type CheckoutSearchParams,
-  type CheckoutTarget,
+} from "@asym/lib/payments/checkout-designations";
+import type {
+  CheckoutSearchParams,
+  CheckoutTarget,
 } from "@asym/lib/payments/checkout-designations";
 
 export type {

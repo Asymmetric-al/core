@@ -3,9 +3,9 @@ import { describe, expect, it } from "vitest";
 import { listEveNotificationRecipients } from "../../../../packages/api/src/eve/notifications/store";
 import {
   DATA_API_MAX_ROWS,
-  type FakeMembership,
   fakeServiceClient,
 } from "../../../fixtures/fake-service-client";
+import type { FakeMembership } from "../../../fixtures/fake-service-client";
 
 /**
  * AL-2675 (WP2c, part 1): the Eve notification recipient PATCH opens to

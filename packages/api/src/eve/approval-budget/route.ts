@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 
-import { type EveApprovalBudgetAnswer } from "./answer";
+import type { EveApprovalBudgetAnswer } from "./answer";
 import {
   createEveBudgetEmergencyOverride,
   decideEvePolicyApproval,

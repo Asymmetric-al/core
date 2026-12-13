@@ -9,10 +9,8 @@ import {
   beginArgs,
   removeTwoTenants,
   rest2aWorld,
-  type Fixture,
-  type Hosts,
-  type Side,
 } from "../issue-2681/wp8a-rest2a-harness";
+import type { Fixture, Hosts, Side } from "../issue-2681/wp8a-rest2a-harness";
 import { createProviderSession } from "../shared/provider-session";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";

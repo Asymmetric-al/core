@@ -1,7 +1,8 @@
 import { z } from "zod";
 
 import { mapCrmNoteRow } from "./model";
-import { encodeCrmNoteCursor, type AdminCrmNotesParams } from "./query";
+import { encodeCrmNoteCursor } from "./query";
+import type { AdminCrmNotesParams } from "./query";
 import { assertCrmTenantAccess } from "../../../crm/auth/access";
 import { ApiHttpError } from "../../../shared/api-http-error";
 

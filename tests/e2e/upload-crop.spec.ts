@@ -1,12 +1,8 @@
 import fs from "fs";
 import path from "path";
 
-import {
-  test,
-  expect,
-  type APIRequestContext,
-  type Page,
-} from "@playwright/test";
+import { test, expect } from "@playwright/test";
+import type { APIRequestContext, Page } from "@playwright/test";
 
 import { getDemoRoleMap } from "./helpers/demo-auth";
 import { installDonorPhotoFixture } from "./helpers/donor-photo";

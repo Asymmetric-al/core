@@ -9,8 +9,8 @@ import {
   supportPageLabel,
   SupportSettingsSideNav,
   SupportSubNav,
-  type SupportSection,
 } from "./SupportSubNav";
+import type { SupportSection } from "./SupportSubNav";
 import { SupportNowProvider } from "../../lib/now";
 
 interface SupportWorkspaceShellProps {

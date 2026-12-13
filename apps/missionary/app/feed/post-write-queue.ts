@@ -1,6 +1,7 @@
 import { fetchJsonResult } from "@asym/lib/http/fetch-result";
 
-import { answeredWithRow, type Post, type SavedWords } from "./feed-model";
+import { answeredWithRow } from "./feed-model";
+import type { Post, SavedWords } from "./feed-model";
 
 import type { FetchFailure } from "@asym/lib/http/fetch-result";
 

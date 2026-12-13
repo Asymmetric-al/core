@@ -3,11 +3,8 @@
 import path from "node:path";
 
 import { createEngine } from "./engine-fixture";
-import {
-  FixtureControl,
-  createFixtureState,
-  type FireHook,
-} from "./factory-fixture";
+import { FixtureControl, createFixtureState } from "./factory-fixture";
+import type { FireHook } from "./factory-fixture";
 import { Archon } from "../../src/server/archon";
 import { requestIds } from "../../src/server/control";
 import { Factory } from "../../src/server/factory";

@@ -18,8 +18,8 @@ import {
   readReceiptFile,
   receiptFileSha256,
   storeReceiptFileIfAbsent,
-  type ReceiptFileStoreClient,
 } from "../storage/receipt-file-store";
+import type { ReceiptFileStoreClient } from "../storage/receipt-file-store";
 
 import type { requireWorkflowAdminClient } from "../workflows/admin-client";
 import type { DocRaptorClient } from "@asym/docraptor-client";

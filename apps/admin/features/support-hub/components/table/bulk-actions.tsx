@@ -30,11 +30,8 @@ import {
   useToggleSupportLabel,
 } from "../../hooks/use-support-mutations";
 import { SUPPORT_AGENT_SETUP_MESSAGE } from "../../lib/agent-setup";
-import {
-  describeBulkReport,
-  runBulkMutations,
-  type BulkMutationReport,
-} from "../../lib/bulk-mutations";
+import { describeBulkReport, runBulkMutations } from "../../lib/bulk-mutations";
+import type { BulkMutationReport } from "../../lib/bulk-mutations";
 import { useCurrentSupportAgentId } from "../../lib/current-agent";
 import { LABEL_BADGE_VARIANTS } from "../labels/label-badge-variants";
 

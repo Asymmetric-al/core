@@ -4,14 +4,15 @@ import "./ui-sdk-strict";
 
 import { setPlatform } from "@ui-sdk/core/testing";
 import { cleanup, render, screen } from "@testing-library/react";
-import { useRef, type ReactNode, type RefObject } from "react";
+import { useRef } from "react";
+import type { ReactNode, RefObject } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   listShortcuts,
   useShortcut,
-  type ShortcutOptions,
 } from "../../../../../../packages/ui/components/primitives/shortcut";
+import type { ShortcutOptions } from "../../../../../../packages/ui/components/primitives/shortcut";
 import {
   Dialog,
   DialogContent,

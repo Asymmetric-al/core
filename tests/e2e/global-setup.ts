@@ -1,4 +1,5 @@
-import { chromium, type FullConfig } from "@playwright/test";
+import { chromium } from "@playwright/test";
+import type { FullConfig } from "@playwright/test";
 import fs from "fs";
 import path from "path";
 import { adminBaseURL, donorBaseURL } from "./base-urls";

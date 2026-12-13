@@ -22,8 +22,8 @@ import {
   storeEvent,
   claimEvent,
   outcomeOf,
-  type Side,
 } from "./wp8a-rest2a-harness";
+import type { Side } from "./wp8a-rest2a-harness";
 
 import {
   accepted,

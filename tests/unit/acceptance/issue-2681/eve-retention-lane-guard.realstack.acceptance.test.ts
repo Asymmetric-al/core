@@ -30,8 +30,8 @@ import {
   runSummary,
   unownedLifecycleCount,
   untilLockWait,
-  type LaneOrg,
 } from "./eve-retention-lane-harness";
+import type { LaneOrg } from "./eve-retention-lane-harness";
 
 const GUARD = {
   auditEvent: "tenant_guard.expire_eve_audit_event(uuid,uuid)",

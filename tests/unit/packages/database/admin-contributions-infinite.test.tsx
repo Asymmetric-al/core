@@ -7,8 +7,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   parseAdminContributionsListResponse,
   useAdminContributionsInfiniteGrid,
-  type ContributionGridRow,
 } from "../../../../packages/database/hooks/admin-contributions-infinite";
+import type { ContributionGridRow } from "../../../../packages/database/hooks/admin-contributions-infinite";
 import { getQueryClient } from "../../../../packages/database/providers/query-client";
 import { QueryProvider } from "../../../../packages/database/providers/query-provider";
 

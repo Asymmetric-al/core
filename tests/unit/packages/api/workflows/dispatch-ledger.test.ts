@@ -14,8 +14,10 @@ import {
   dispatchWithWorkClaim,
   mapWorkflowDispatchRequestRow,
   requestWorkflowDispatch,
-  type WorkflowDispatchRequest,
-  type WorkflowDispatchRequestRow,
+} from "../../../../../packages/api/src/workflows/ledger";
+import type {
+  WorkflowDispatchRequest,
+  WorkflowDispatchRequestRow,
 } from "../../../../../packages/api/src/workflows/ledger";
 import { runDispatchRecoveryScan } from "../../../../../packages/api/src/workflows/recovery";
 import { WorkflowLedgerTable } from "../../../../../packages/api/tests/oracles/workflow-ledger-table";

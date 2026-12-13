@@ -8,9 +8,11 @@ import {
   doorwayRefused,
   doorwayResponse,
   doorwayUnavailable,
-  type DoorwayContext,
-  type DoorwayProducer,
-  type DoorwayView,
+} from "./doorway-page";
+import type {
+  DoorwayContext,
+  DoorwayProducer,
+  DoorwayView,
 } from "./doorway-page";
 import { defaultHome, landingKey, signInPath } from "./doorway-password";
 import { providerUnavailable } from "./sign-in-answers";
@@ -19,8 +21,10 @@ import {
   advanceLoginLinkEpoch,
   finishAddressChange,
   recordAddressChange,
-  type AddressChangeKind,
-  type LandingKey,
+} from "../identity/protected-links";
+import type {
+  AddressChangeKind,
+  LandingKey,
 } from "../identity/protected-links";
 
 const ATTEMPTS = 3;

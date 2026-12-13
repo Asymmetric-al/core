@@ -6,8 +6,8 @@ import {
   freezeRendererQualificationCharter,
   loadCandidateWorkPacket,
   validateRendererQualificationCharterInput,
-  type RendererQualificationCharterInput,
 } from "../../../../packages/api/src/generated-documents/renderer-qualification";
+import type { RendererQualificationCharterInput } from "../../../../packages/api/src/generated-documents/renderer-qualification";
 
 const CANDIDATE_SAFE_HELD_BACK_BOUNDS =
   "Shared input schema and frozen charter-wide admission, page/content, and resource bounds; exact fixture identity and variation withheld until candidate outputs and sources are sealed.";

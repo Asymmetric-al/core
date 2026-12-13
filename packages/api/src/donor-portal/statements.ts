@@ -4,7 +4,8 @@ import {
   hasContextRoleClass,
   requestScopeOf,
 } from "@asym/auth/context";
-import { NextResponse, type NextRequest } from "next/server";
+import { NextResponse } from "next/server";
+import type { NextRequest } from "next/server";
 
 import { incompleteActivity, loadAnnualActivity } from "./annual-activity";
 import { formatMoney } from "../money";

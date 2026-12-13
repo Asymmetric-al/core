@@ -8,7 +8,8 @@ import {
   service,
   url,
 } from "./identity-keys.postgrest-fixture";
-import { workspaceFixture, type Person } from "./workspace.postgrest-fixture";
+import { workspaceFixture } from "./workspace.postgrest-fixture";
+import type { Person } from "./workspace.postgrest-fixture";
 import * as followers from "../../../../packages/api/src/follower-requests";
 import * as follower from "../../../../packages/api/src/follower-requests/request";
 import * as metrics from "../../../../packages/api/src/missionaries/metrics";

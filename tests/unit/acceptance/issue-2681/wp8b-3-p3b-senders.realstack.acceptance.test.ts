@@ -19,14 +19,14 @@ import {
   releaseMailPart,
   removeMailSides,
   serviceClient,
-  type MailSide,
 } from "./wp8b-3-p3-harness";
+import type { MailSide } from "./wp8b-3-p3-harness";
 import { evaluateEmailConsentRecord } from "../../../../packages/api/src/email/consent";
 import {
   deliverMail,
   mailClient,
-  type MailSubmission,
 } from "../../../../packages/api/src/email/gateway";
+import type { MailSubmission } from "../../../../packages/api/src/email/gateway";
 import { sendEveNotificationEmail } from "../../../../packages/api/src/eve/notifications/delivery";
 import {
   claimEveNotificationRecord,

@@ -35,16 +35,15 @@ import {
   When,
   useConsole,
 } from "./shared";
-import {
-  EVIDENCE_CATEGORIES,
-  HISTORY_KINDS,
-  type Currency,
-  type EvidenceCategory,
-  type EvidenceRow,
-  type HistoryEvent,
-  type HistoryKind,
-  type LedgerPage,
-  type LedgerQuery,
+import { EVIDENCE_CATEGORIES, HISTORY_KINDS } from "../lib/ledger";
+import type {
+  Currency,
+  EvidenceCategory,
+  EvidenceRow,
+  HistoryEvent,
+  HistoryKind,
+  LedgerPage,
+  LedgerQuery,
 } from "../lib/ledger";
 
 export const LEDGER_PAGE_SIZE = 25;

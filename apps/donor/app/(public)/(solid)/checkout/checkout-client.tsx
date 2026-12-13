@@ -27,7 +27,8 @@ import {
   useElements,
   useStripe,
 } from "@stripe/react-stripe-js";
-import { loadStripe, type Stripe } from "@stripe/stripe-js";
+import { loadStripe } from "@stripe/stripe-js";
+import type { Stripe } from "@stripe/stripe-js";
 import {
   useEffect,
   useMemo,
@@ -45,9 +46,8 @@ import {
   rememberPayment,
   safeStorage,
   takeSecretFromAddress,
-  type GiftKeyInputs,
-  type StoredPayment,
 } from "./checkout-gift-key";
+import type { GiftKeyInputs, StoredPayment } from "./checkout-gift-key";
 import { CheckoutRepeatPrompt } from "./checkout-repeat-prompt";
 import {
   checkoutPath,
@@ -55,9 +55,8 @@ import {
   handOffReturn,
   parseTypedAmount,
   wayBackHref,
-  type CheckoutLink,
-  type CheckoutTarget,
 } from "./checkout-targets";
+import type { CheckoutLink, CheckoutTarget } from "./checkout-targets";
 import { CheckoutTurnstile } from "./checkout-turnstile";
 import {
   amountBounds,
@@ -71,9 +70,11 @@ import {
   recipientLine,
   repeatPromptWords,
   repeatRecipient,
-  type CheckoutNotice,
-  type HeldPayment,
-  type RepeatPrompt,
+} from "./checkout-words";
+import type {
+  CheckoutNotice,
+  HeldPayment,
+  RepeatPrompt,
 } from "./checkout-words";
 
 export type CheckoutSurface = "website" | "donor_account";

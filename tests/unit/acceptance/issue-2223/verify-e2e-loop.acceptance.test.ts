@@ -14,10 +14,10 @@ import {
   report,
   result,
   run,
-  type Step,
   spec,
   test,
 } from "./harness";
+import type { Step } from "./harness";
 
 const line = (ok: unknown, failed: unknown[] = []) =>
   json({ ok, failed, artifacts: { reportPath: "/r/results.json" } });

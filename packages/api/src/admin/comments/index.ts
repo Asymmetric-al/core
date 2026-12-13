@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
-import { readCommentAuthors, type CommentAuthor } from "./authors";
+import { readCommentAuthors } from "./authors";
+import type { CommentAuthor } from "./authors";
 import { logApiError, toErrorResponse } from "../../shared/http-errors";
 import { withOperation } from "../../shared/with-operation";
 

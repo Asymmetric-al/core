@@ -4,10 +4,8 @@ import { existsSync, readFileSync } from "node:fs";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import {
-  readFund,
-  type CoreSession,
-} from "../../../../apps/admin/src/cms/tenancy/core-session";
+import { readFund } from "../../../../apps/admin/src/cms/tenancy/core-session";
+import type { CoreSession } from "../../../../apps/admin/src/cms/tenancy/core-session";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,

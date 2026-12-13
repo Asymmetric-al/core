@@ -11,9 +11,8 @@ import {
   fixtureIds,
   fixtureSql,
   who,
-  type Ids,
-  type Who,
 } from "./harness";
+import type { Ids, Who } from "./harness";
 import {
   createProviderSession,
   fixtureSessionId,

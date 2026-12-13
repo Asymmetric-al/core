@@ -1,6 +1,7 @@
 import { Forbidden } from "payload";
 
-import { readEditingActor, type CmsActor } from "../access/tenant-context";
+import { readEditingActor } from "../access/tenant-context";
+import type { CmsActor } from "../access/tenant-context";
 
 import type { CollectionSlug, PayloadRequest, Where } from "payload";
 

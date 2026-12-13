@@ -15,9 +15,8 @@ import {
   uniqueEmail,
   work,
   worker,
-  type Attempt,
-  type Side,
 } from "../issue-2681/wp8a-rest2a-harness";
+import type { Attempt, Side } from "../issue-2681/wp8a-rest2a-harness";
 
 export {
   ADMIN_URL,

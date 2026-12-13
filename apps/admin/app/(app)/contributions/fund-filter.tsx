@@ -1,10 +1,8 @@
 "use client";
 
 import { formatMoney } from "@asym/api/money";
-import {
-  useOrganizationFundGifts,
-  type OrganizationFundGiftsSelection,
-} from "@asym/database/hooks";
+import { useOrganizationFundGifts } from "@asym/database/hooks";
+import type { OrganizationFundGiftsSelection } from "@asym/database/hooks";
 import { Button } from "@asym/ui/components/shadcn/button";
 
 import type { Contribution } from "./types";

@@ -10,7 +10,8 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { createElement, type ComponentType } from "react";
+import { createElement } from "react";
+import type { ComponentType } from "react";
 import ts from "typescript";
 import { afterEach, describe, expect, it, vi } from "vitest";
 

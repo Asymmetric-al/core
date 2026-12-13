@@ -7,7 +7,8 @@ import {
 import { getSupabasePublicConfig } from "@asym/database/supabase/config";
 import { parseOperationsNames } from "@asym/env/operations-names";
 import { createServerClient } from "@supabase/ssr";
-import { NextResponse, type NextRequest } from "next/server";
+import { NextResponse } from "next/server";
+import type { NextRequest } from "next/server";
 
 import {
   FRONT_HEADER_PREFIX,

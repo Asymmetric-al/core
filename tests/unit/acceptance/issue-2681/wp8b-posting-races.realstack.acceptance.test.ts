@@ -21,9 +21,8 @@ import {
   staff,
   storeEvent,
   uniqueEmail,
-  type Fixture,
-  type Staff,
 } from "./wp8a-rest1-harness";
+import type { Fixture, Staff } from "./wp8a-rest1-harness";
 import { blockedBy, launch, pidOf } from "./wp8a-rest2a-harness";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(

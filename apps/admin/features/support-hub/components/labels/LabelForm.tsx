@@ -19,11 +19,8 @@ import { toast } from "sonner";
 
 import { LABEL_BADGE_VARIANTS } from "./label-badge-variants";
 import { useSaveSupportLabel } from "../../hooks/use-support-mutations";
-import {
-  SUPPORT_LABEL_TONES,
-  type SupportLabel,
-  type SupportLabelTone,
-} from "../../types/label";
+import { SUPPORT_LABEL_TONES } from "../../types/label";
+import type { SupportLabel, SupportLabelTone } from "../../types/label";
 
 interface LabelFormProps {
   /** When set, the form edits an existing label; otherwise it creates one. */

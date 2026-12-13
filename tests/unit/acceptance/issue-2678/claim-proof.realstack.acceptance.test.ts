@@ -22,8 +22,10 @@ import {
   stepRequest,
   uniqueEmail,
   world,
-  type Giver,
-  type World,
+} from "../issue-2671/n5-2-signed-in-checkout-harness";
+import type {
+  Giver,
+  World,
 } from "../issue-2671/n5-2-signed-in-checkout-harness";
 import { removeRest2aTenants } from "../issue-2681/wp8a-rest2a-harness";
 import { fixtureSessionId } from "../shared/provider-session";

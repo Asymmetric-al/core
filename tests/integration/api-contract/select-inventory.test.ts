@@ -8,11 +8,8 @@ import path from "node:path";
 
 import { afterAll, describe, expect, it } from "vitest";
 
-import {
-  inventorySelects,
-  inventorySelectsInSource,
-  type SelectSite,
-} from "./select-inventory";
+import { inventorySelects, inventorySelectsInSource } from "./select-inventory";
+import type { SelectSite } from "./select-inventory";
 
 const one = (source: string): SelectSite[] =>
   inventorySelectsInSource("pkg/file.ts", source);

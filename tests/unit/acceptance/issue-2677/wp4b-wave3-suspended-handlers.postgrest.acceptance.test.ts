@@ -21,8 +21,8 @@ import {
   SummariesAnswer,
   suspendedHandlersFixture,
   url,
-  type Org,
 } from "./wp4b-wave3-suspended-handlers.postgrest-fixture";
+import type { Org } from "./wp4b-wave3-suspended-handlers.postgrest-fixture";
 import { GET as listComments } from "../../../../packages/api/src/admin/comments";
 import {
   DELETE as deleteComment,

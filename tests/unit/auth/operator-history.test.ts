@@ -3,8 +3,10 @@ import { describe, expect, it, vi } from "vitest";
 import {
   PLATFORM_HISTORY_COLUMNS,
   readPlatformHistory,
-  type OperatorMfaClient,
-  type PlatformHistoryRow,
+} from "../../../packages/auth/operator-mfa";
+import type {
+  OperatorMfaClient,
+  PlatformHistoryRow,
 } from "../../../packages/auth/operator-mfa";
 
 const ROW = {

@@ -2,22 +2,24 @@ import { RESEND_ERROR_CODES } from "@asym/email";
 import { NextResponse } from "next/server";
 
 import { isBareMailbox } from "./address";
-import {
-  consentDecisionOf,
-  type EmailConsentDecision,
-  type EvaluateEmailConsentInput,
+import { consentDecisionOf } from "./consent";
+import type {
+  EmailConsentDecision,
+  EvaluateEmailConsentInput,
 } from "./consent";
 import {
   defaultMailDependencies,
   deliverMail,
   mailClient,
   unaddressableMail,
-  type MailContent,
-  type MailOutcome,
-  type MailSender,
-  type MailSubmission,
 } from "./gateway";
-import { type ResendTestSendAnswer } from "./resend-answers";
+import type {
+  MailContent,
+  MailOutcome,
+  MailSender,
+  MailSubmission,
+} from "./gateway";
+import type { ResendTestSendAnswer } from "./resend-answers";
 import { reportOperationFailure } from "../shared/http-errors";
 import { isRecord } from "../shared/json-coerce";
 import { listTenantMembers } from "../shared/tenant-members";

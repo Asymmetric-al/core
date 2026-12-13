@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
-import { type MembershipRevokeAnswer } from "./command-answers";
+import type { MembershipRevokeAnswer } from "./command-answers";
 import { databaseStaffRefusal } from "../../identity/staff-refusal";
 import {
   ApiHttpError,

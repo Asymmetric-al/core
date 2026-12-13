@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
-import { type EveAdminMemoryAnswer } from "./answer";
+import type { EveAdminMemoryAnswer } from "./answer";
 import {
   createEveAdminMemory,
   deleteEveAdminMemory,

@@ -13,8 +13,8 @@ import {
   inTx,
   blockedBy,
   pidOf,
-  type Staff,
 } from "./wp8a-rest2a-harness";
+import type { Staff } from "./wp8a-rest2a-harness";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires a migrated database", () =>
   expect(ADMIN_URL).toBeTruthy(),

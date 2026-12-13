@@ -8,8 +8,8 @@ import {
   getDefaultPostLoginPathForApp,
   getDemoRoleForApp,
   safeNextParam,
-  type AppId,
 } from "@asym/auth/demo-login";
+import type { AppId } from "@asym/auth/demo-login";
 import { useTenantRouter } from "@asym/auth/tenant-navigation";
 import { ownApiFetch } from "@asym/database/own-api";
 import { fetchJsonResult, readJsonBody } from "@asym/lib/http/fetch-result";

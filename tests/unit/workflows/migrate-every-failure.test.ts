@@ -5,10 +5,10 @@ import {
   gateEnforcementProblems,
   loadWorkflowDocument,
   workflowJobs,
-  type WorkflowStep,
   loadWorkflowJobs,
   needsList,
 } from "../helpers/workflow-yaml";
+import type { WorkflowStep } from "../helpers/workflow-yaml";
 
 const jobs = loadWorkflowJobs(".github/workflows/ci-integration.yml");
 

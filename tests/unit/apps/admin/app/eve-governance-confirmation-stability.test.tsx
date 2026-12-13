@@ -4,10 +4,10 @@ import { cleanup, fireEvent, render } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import type { EveAuditEventRecord } from "@asym/api/eve/audit/types";
-import {
-  createClearedEveKillSwitchState,
-  type EveGovernanceAdminView,
-  type EveKillSwitchKey,
+import { createClearedEveKillSwitchState } from "@asym/api/eve/governance/types";
+import type {
+  EveGovernanceAdminView,
+  EveKillSwitchKey,
 } from "@asym/api/eve/governance/types";
 import type { ComponentType } from "react";
 

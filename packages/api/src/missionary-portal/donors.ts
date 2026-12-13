@@ -1,14 +1,12 @@
-import { type AuthenticatedContext } from "@asym/auth/context";
+import type { AuthenticatedContext } from "@asym/auth/context";
 import { custodyImagePath } from "@asym/database/media-address";
 import { NextResponse } from "next/server";
 
 import { knownCurrency } from "./currency";
-import { isAnonymousToRecipient, type GivingPreferences } from "./redaction";
-import {
-  loadPortalFieldPolicy,
-  projectPortalRow,
-  type PortalAssignment,
-} from "../projection/portal";
+import { isAnonymousToRecipient } from "./redaction";
+import type { GivingPreferences } from "./redaction";
+import { loadPortalFieldPolicy, projectPortalRow } from "../projection/portal";
+import type { PortalAssignment } from "../projection/portal";
 import { toApiHttpError } from "../shared/http-errors";
 import { loadPostedEffectiveLinesForMissionary } from "../shared/line-based-gifts";
 import {

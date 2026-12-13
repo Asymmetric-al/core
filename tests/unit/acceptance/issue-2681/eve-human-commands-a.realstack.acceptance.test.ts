@@ -16,10 +16,9 @@ import {
   retentionState,
   revoke,
   suspend,
-  type Answer,
-  type Caller,
   verifiedOperator,
 } from "./eve-human-commands-harness";
+import type { Answer, Caller } from "./eve-human-commands-harness";
 import {
   auditEvent,
   hold,

@@ -11,16 +11,16 @@ import {
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import {
-  createDraftRows,
-  type DraftRow,
-} from "../../../../../../../apps/admin/features/support-hub/components/settings/draft-rows";
+import { createDraftRows } from "../../../../../../../apps/admin/features/support-hub/components/settings/draft-rows";
+import type { DraftRow } from "../../../../../../../apps/admin/features/support-hub/components/settings/draft-rows";
 import { MacroActionEditor } from "../../../../../../../apps/admin/features/support-hub/components/settings/macros/MacroActionEditor";
 import {
   AgentBridge,
   getAgentBridge,
-  type AgentBridgeHandle,
-  type AgentPermission,
+} from "../../../../../../../packages/ui/components/primitives/agent-bridge";
+import type {
+  AgentBridgeHandle,
+  AgentPermission,
 } from "../../../../../../../packages/ui/components/primitives/agent-bridge";
 
 import type { SupportMacroAction } from "../../../../../../../apps/admin/features/support-hub/types";

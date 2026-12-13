@@ -4,9 +4,11 @@ import {
   paymentAccountsAnswerSchema,
   paymentOnboardingReceiptSchema,
   paymentTaxIdAnswerSchema,
-  type PaymentAccountsAnswer,
-  type PaymentBindingStatus,
-  type PaymentLegalEntity,
+} from "@asym/api/admin/payment-accounts/answer";
+import type {
+  PaymentAccountsAnswer,
+  PaymentBindingStatus,
+  PaymentLegalEntity,
 } from "@asym/api/admin/payment-accounts/answer";
 import { loadDocument } from "@asym/database/document-reload";
 import { ownApiFetch } from "@asym/database/own-api";
@@ -48,8 +50,8 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
-  type FormEvent,
 } from "react";
+import type { FormEvent } from "react";
 import { toast } from "sonner";
 
 import {

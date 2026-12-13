@@ -9,8 +9,10 @@ import {
   createRpcAssignmentReader,
   listE2EAuthAssignments,
   resolveActiveAssignment,
-  type ActiveAssignment,
-  type AssignmentRpcClient,
+} from "@asym/auth/principal";
+import type {
+  ActiveAssignment,
+  AssignmentRpcClient,
 } from "@asym/auth/principal";
 import {
   ASSIGNMENT_HEADER,
@@ -21,14 +23,14 @@ import {
   readNameTenantState,
   SCOPE_GENERATION_HEADER,
   TENANT_HEADER,
-  type NameGenerationState,
 } from "@asym/auth/request-headers";
+import type { NameGenerationState } from "@asym/auth/request-headers";
 import {
   decideWebStudioAccess,
   WEB_STUDIO_TENANT_COOKIE,
   webStudioResolveInput,
-  type WebStudioCookieState,
 } from "@asym/auth/web-studio";
+import type { WebStudioCookieState } from "@asym/auth/web-studio";
 import {
   sessionCookieClient,
   sessionCookiePolicyForHeaders,
@@ -39,16 +41,12 @@ import {
   canPublishWebStudio,
   PRINCIPAL_LINKS_SLUG,
 } from "../access/tenant-context";
-import {
-  ensurePrincipalLink,
-  type PrincipalLinkRow,
-} from "../ports/service-port";
+import { ensurePrincipalLink } from "../ports/service-port";
+import type { PrincipalLinkRow } from "../ports/service-port";
 import { CANONICAL_UUID } from "../tenancy/reference-guard";
 import { readWebStudioTenantCookie } from "../web-studio-tenant-cookie";
-import {
-  markWebStudioRefusal,
-  type WebStudioRefusal,
-} from "./web-studio-refusal";
+import { markWebStudioRefusal } from "./web-studio-refusal";
+import type { WebStudioRefusal } from "./web-studio-refusal";
 
 import type { StaffSubrole } from "@asym/database/types";
 import type { AuthStrategy, BasePayload } from "payload";

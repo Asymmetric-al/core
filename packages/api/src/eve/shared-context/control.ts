@@ -1,8 +1,5 @@
-import {
-  createSessionEveAuditIdentity,
-  traceEveAuditEvent,
-  type EveAuditStore,
-} from "../audit";
+import { createSessionEveAuditIdentity, traceEveAuditEvent } from "../audit";
+import type { EveAuditStore } from "../audit";
 import { eveSharedContextResolutionSchema } from "./schema";
 import {
   EveSharedContextValidationError,

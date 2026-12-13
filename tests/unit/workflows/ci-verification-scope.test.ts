@@ -16,8 +16,8 @@ import {
   loadWorkflowJobs,
   needsList,
   scenarioContext,
-  type WorkflowJob,
 } from "../helpers/workflow-yaml";
+import type { WorkflowJob } from "../helpers/workflow-yaml";
 
 type Step = Record<string, unknown> & {
   name?: string;

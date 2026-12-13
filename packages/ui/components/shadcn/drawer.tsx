@@ -6,10 +6,8 @@ import * as React from "react";
 import { cn } from "@asym/ui/lib/utils";
 
 import { mergeBaseUIClassName } from "../../lib/base-ui";
-import {
-  resolveDrawerSwipeDirection,
-  type LegacyDrawerDirection,
-} from "../../lib/drawer-swipe-direction";
+import { resolveDrawerSwipeDirection } from "../../lib/drawer-swipe-direction";
+import type { LegacyDrawerDirection } from "../../lib/drawer-swipe-direction";
 
 function Drawer({
   direction,

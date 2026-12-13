@@ -27,8 +27,10 @@ import {
   succeed,
   unanswered,
   unauthenticated,
-  type FakeBehaviour,
-  type FakeHeaders,
+} from "../../../../fixtures/stripe-provider-fake";
+import type {
+  FakeBehaviour,
+  FakeHeaders,
 } from "../../../../fixtures/stripe-provider-fake";
 
 import type { ProviderRequest } from "../../../../../packages/api/src/donate/provider-operations/contract";

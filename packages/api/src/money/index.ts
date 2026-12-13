@@ -1,4 +1,5 @@
-import { CURRENCY_METADATA, type CurrencyMetadata } from "./metadata";
+import { CURRENCY_METADATA } from "./metadata";
+import type { CurrencyMetadata } from "./metadata";
 
 export { CURRENCY_METADATA, type CurrencyMetadata } from "./metadata";
 

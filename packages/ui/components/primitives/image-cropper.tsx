@@ -1,6 +1,7 @@
 "use client";
 
-import { getCroppedImg, type CropArea } from "@asym/lib/image-utils";
+import { getCroppedImg } from "@asym/lib/image-utils";
+import type { CropArea } from "@asym/lib/image-utils";
 import {
   AlertCircle,
   Loader2,
@@ -10,7 +11,8 @@ import {
   ZoomOut,
 } from "lucide-react";
 import { useCallback, useEffect, useId, useReducer, useRef } from "react";
-import Cropper, { type Area, type Point } from "react-easy-crop";
+import Cropper from "react-easy-crop";
+import type { Area, Point } from "react-easy-crop";
 import { toast } from "sonner";
 
 import {

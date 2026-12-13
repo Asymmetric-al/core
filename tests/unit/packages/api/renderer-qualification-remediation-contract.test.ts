@@ -11,8 +11,10 @@ import {
   recordRemediationCycle,
   sealCandidateSubmission,
   validateRendererQualificationCharterInput,
-  type FrozenRendererQualificationCharter,
-  type RecordRemediationCycleInput,
+} from "../../../../packages/api/src/generated-documents/renderer-qualification";
+import type {
+  FrozenRendererQualificationCharter,
+  RecordRemediationCycleInput,
 } from "../../../../packages/api/src/generated-documents/renderer-qualification";
 
 type IdempotentRemediationInput = RecordRemediationCycleInput & {

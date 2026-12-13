@@ -2,12 +2,8 @@ import { randomBytes, randomUUID } from "node:crypto";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import {
-  digest,
-  protectedLinkFixtures,
-  type Link,
-  type Login,
-} from "./protected-links-fixtures";
+import { digest, protectedLinkFixtures } from "./protected-links-fixtures";
+import type { Link, Login } from "./protected-links-fixtures";
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(

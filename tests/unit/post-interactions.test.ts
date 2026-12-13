@@ -4,8 +4,8 @@ import {
   fetchUserPostInteractions,
   fetchUserPostInteractionSets,
   toUserPostInteractionSets,
-  type UserPostInteractionRow,
 } from "../../packages/database/supabase/post-interactions";
+import type { UserPostInteractionRow } from "../../packages/database/supabase/post-interactions";
 
 describe("post interaction helpers", () => {
   it("normalizes post IDs before calling the RPC", async () => {

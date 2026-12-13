@@ -6,8 +6,8 @@ import { EMAIL_INBOUND_PROCESS_EVENT } from "../../../../../packages/api/src/wor
 import {
   HandoffAndReleaseError,
   mapWorkflowDispatchRequestRow,
-  type WorkflowDispatchRequestRow,
 } from "../../../../../packages/api/src/workflows/ledger";
+import type { WorkflowDispatchRequestRow } from "../../../../../packages/api/src/workflows/ledger";
 import { runDispatchRecoveryScan } from "../../../../../packages/api/src/workflows/recovery";
 
 const CLAIM_ID = "55555555-5555-4555-8555-555555555555";

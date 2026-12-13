@@ -8,10 +8,8 @@ import {
   digest,
   newSelector,
   protectedLinkFixtures,
-  type Answer,
-  type Link,
-  type Login,
 } from "./protected-links-fixtures";
+import type { Answer, Link, Login } from "./protected-links-fixtures";
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(

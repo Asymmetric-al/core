@@ -15,17 +15,14 @@ import {
   role,
   seedTwoTenants,
   staff,
-  type Contact,
-  type Fixture,
-  type Side,
-  type Staff,
 } from "./wp8a-rest1-harness";
+import type { Contact, Fixture, Side, Staff } from "./wp8a-rest1-harness";
 import { serviceClient } from "./wp8b-3-p3-harness";
 import { GET_DONOR_RECEIPT_FILE } from "../../../../packages/api/src/receipt-files/donor-route";
-import {
-  runReceiptFileJob,
-  type ReceiptFileJobClient,
-  type ReceiptRenderer,
+import { runReceiptFileJob } from "../../../../packages/api/src/receipt-files/render-job";
+import type {
+  ReceiptFileJobClient,
+  ReceiptRenderer,
 } from "../../../../packages/api/src/receipt-files/render-job";
 
 const h = vi.hoisted(() => ({

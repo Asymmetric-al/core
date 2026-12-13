@@ -1,7 +1,5 @@
-import {
-  readHasLiveSiteHead,
-  type PublishReadClient,
-} from "@asym/api/cms/publish/reads";
+import { readHasLiveSiteHead } from "@asym/api/cms/publish/reads";
+import type { PublishReadClient } from "@asym/api/cms/publish/reads";
 import { requestScopeHeaders } from "@asym/database/request-scope-headers";
 import {
   sessionCookieClient,

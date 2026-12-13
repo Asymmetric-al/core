@@ -8,11 +8,11 @@
  *
  * Pure + client-safe: no Stripe SDK, no network, no server-only imports.
  */
-import {
-  describeDonationPaymentStatus,
-  type DonationPaymentState,
-  type PaymentRail,
-  type PaymentStatusDescription,
+import { describeDonationPaymentStatus } from "./payment-status-language";
+import type {
+  DonationPaymentState,
+  PaymentRail,
+  PaymentStatusDescription,
 } from "./payment-status-language";
 
 /**

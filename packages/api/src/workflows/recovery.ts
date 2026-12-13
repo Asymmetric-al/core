@@ -1,15 +1,12 @@
-import {
-  dispatchWorkflowEvent,
-  type WorkflowDispatchInput,
-  type WorkflowDispatchResult,
-} from "./dispatch";
+import { dispatchWorkflowEvent } from "./dispatch";
+import type { WorkflowDispatchInput, WorkflowDispatchResult } from "./dispatch";
 import { EMAIL_INBOUND_PROCESS_EVENT } from "./events";
 import {
   HandoffAndReleaseError,
   dispatchWithWorkClaim,
   mapWorkflowDispatchRequestRow,
-  type WorkflowDispatchRequestRow,
 } from "./ledger";
+import type { WorkflowDispatchRequestRow } from "./ledger";
 import {
   dispatchInboundMessage,
   findInboundMessagesWithoutDispatch,
@@ -18,8 +15,8 @@ import {
   DeferredRecoveryError,
   releaseFailure,
   resumeDeferredInboundRecovery,
-  type DeferredRecoveryFailure,
 } from "../email/inbound-recovery";
+import type { DeferredRecoveryFailure } from "../email/inbound-recovery";
 
 import type { getAdminClient } from "@asym/database/supabase/admin";
 

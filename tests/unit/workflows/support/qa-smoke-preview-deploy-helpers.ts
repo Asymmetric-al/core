@@ -14,14 +14,14 @@ import { expect } from "vitest";
 import {
   evaluateExpression,
   parseExpression,
-  type EvalContext,
 } from "../../helpers/github-expression";
+import type { EvalContext } from "../../helpers/github-expression";
 import {
   allSteps,
   loadWorkflowDocument,
   workflowJobs,
-  type WorkflowStep,
 } from "../../helpers/workflow-yaml";
+import type { WorkflowStep } from "../../helpers/workflow-yaml";
 
 export const WORKFLOW_PATH = ".github/workflows/qa-smoke-preview-deploy.yml";
 export const VERCEL_READY_VAR = "PREVIEW_DATABASE_VERCEL_ENVIRONMENT_READY";

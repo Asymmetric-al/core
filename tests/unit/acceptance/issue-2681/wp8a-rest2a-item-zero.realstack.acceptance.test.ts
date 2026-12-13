@@ -24,9 +24,8 @@ import {
   seedTwoTenants,
   storeEvent,
   work,
-  type Outcome,
-  type Side,
 } from "./wp8a-rest1-harness";
+import type { Outcome, Side } from "./wp8a-rest1-harness";
 import { TABLE_RULES } from "../../packages/api/admin/contribution-receipt-stub";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(

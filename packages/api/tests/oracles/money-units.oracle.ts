@@ -1,10 +1,5 @@
-import {
-  differs,
-  oracleProperty,
-  pass,
-  violation,
-  type Observation,
-} from "@tanstack/oracles";
+import { differs, oracleProperty, pass, violation } from "@tanstack/oracles";
+import type { Observation } from "@tanstack/oracles";
 import fc from "fast-check";
 
 import {
@@ -13,8 +8,8 @@ import {
   fromStripeMinorUnits,
   parseMoneyToMinorUnits,
   toStripeMinorUnits,
-  type StripeMoneyOperation,
 } from "../../src/money";
+import type { StripeMoneyOperation } from "../../src/money";
 
 type Outcome = { units: number } | { refused: true };
 

@@ -1,15 +1,8 @@
-import {
-  test as base,
-  expect,
-  type BrowserContext,
-  type Request,
-} from "@playwright/test";
+import { test as base, expect } from "@playwright/test";
+import type { BrowserContext, Request } from "@playwright/test";
 
-import {
-  redactAddress,
-  violationLog,
-  type PolicyViolation,
-} from "./policy-violation";
+import { redactAddress, violationLog } from "./policy-violation";
+import type { PolicyViolation } from "./policy-violation";
 
 export { describeViolation, type PolicyViolation } from "./policy-violation";
 

@@ -25,8 +25,8 @@ import {
   staff,
   uniqueEmail,
   worker,
-  type GiftIntake,
 } from "./wp8a-rest1-harness";
+import type { GiftIntake } from "./wp8a-rest1-harness";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",

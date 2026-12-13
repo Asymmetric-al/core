@@ -2,8 +2,8 @@ import { CLIPBOARD_RESET_COOKIE } from "@asym/auth/clipboard-reset";
 import {
   keySetWatch,
   readRecoveryWindow,
-  type KeySetWatch,
 } from "@asym/auth/password-recovery-session";
+import type { KeySetWatch } from "@asym/auth/password-recovery-session";
 import { appBasePath } from "@asym/database/app-base-path";
 import { sessionCookieClears } from "@asym/database/session-cookie";
 import {
@@ -14,27 +14,22 @@ import {
 import { cookies } from "next/headers";
 import { z } from "zod";
 
-import {
-  redeemProviderToken,
-  visitorForwardingFetch,
-  type ProviderTokenKind,
-} from "./auth-links";
+import { redeemProviderToken, visitorForwardingFetch } from "./auth-links";
+import type { ProviderTokenKind } from "./auth-links";
 import {
   clearLanding,
   doorwayRedirect,
   doorwayRefused,
   doorwayResponse,
   doorwayUnavailable,
-  type DoorwayContext,
-  type DoorwayProducer,
-  type DoorwayView,
 } from "./doorway-page";
-import {
-  landingDigest,
-  openWithLanding,
-  sealWithLanding,
-  type LinkContext,
-} from "./link-seal";
+import type {
+  DoorwayContext,
+  DoorwayProducer,
+  DoorwayView,
+} from "./doorway-page";
+import { landingDigest, openWithLanding, sealWithLanding } from "./link-seal";
+import type { LinkContext } from "./link-seal";
 import { PASSWORD_MIN_LENGTH } from "./password";
 import {
   providerUnavailable,
@@ -49,8 +44,8 @@ import {
   consumeProtectedLanding,
   openProtectedLanding,
   stashProtectedLandingSession,
-  type LandingKey,
 } from "../identity/protected-links";
+import type { LandingKey } from "../identity/protected-links";
 import { clearSignInAccount } from "../identity/sign-in-limits";
 
 export type Supabase = Awaited<ReturnType<typeof createClient>>;

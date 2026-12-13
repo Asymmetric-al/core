@@ -10,10 +10,8 @@ import { useWithinViewTransitionRouteLayer } from "@asym/lib/view-transitions";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { Card, CardContent } from "@asym/ui/components/shadcn/card";
 import { DataTableResponsive } from "@asym/ui/components/shadcn/data-table";
-import {
-  flexRender,
-  type Row,
-} from "@asym/ui/components/shadcn/data-table/tanstack";
+import { flexRender } from "@asym/ui/components/shadcn/data-table/tanstack";
+import type { Row } from "@asym/ui/components/shadcn/data-table/tanstack";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -52,7 +50,8 @@ import {
 } from "./history-skeleton";
 import { mergeHistoryYearOptions } from "./history-year-options";
 import { MonthlyGivingTable } from "./monthly-giving-table";
-import { GIFT_TYPE_LABELS, type Transaction } from "./types";
+import { GIFT_TYPE_LABELS } from "./types";
+import type { Transaction } from "./types";
 
 import type { MonthlyGivingPoint } from "./monthly-giving-chart";
 

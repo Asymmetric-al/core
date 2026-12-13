@@ -67,13 +67,14 @@ import {
   ContributionReceiptStatus,
   ContributionStatusBadge,
 } from "./contribution-status";
-import {
-  CorrectionApprovalPanel,
-  type ContributionCorrectionRequestView,
-  type GiftWriteHold,
+import { CorrectionApprovalPanel } from "./correction-approval-panel";
+import type {
+  ContributionCorrectionRequestView,
+  GiftWriteHold,
 } from "./correction-approval-panel";
 import { formatPaymentMethod } from "./data";
-import { GiftHoldsPanel, type GiftHoldView } from "./gift-holds-panel";
+import { GiftHoldsPanel } from "./gift-holds-panel";
+import type { GiftHoldView } from "./gift-holds-panel";
 import { effectiveContributionStatus } from "./hub-model";
 import {
   ReceiptFileField,

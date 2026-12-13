@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
 
 import { waitForOverlayOpen } from "./helpers/overlay";
 
@@ -23,8 +24,8 @@ import {
   SEEDED_PASSWORD,
   signIn,
   withOwner,
-  type Person,
 } from "./helpers/request-scope-reads";
+import type { Person } from "./helpers/request-scope-reads";
 import { proveStaffPassword } from "./helpers/staff-proof";
 
 const env = readAuthMailEnv();

@@ -12,8 +12,8 @@ import {
   laneRow,
   pauseLaneOrgs,
   removeLaneOrgs,
-  type LaneOrg,
 } from "./notification-lane-harness";
+import type { LaneOrg } from "./notification-lane-harness";
 import { runEveNotificationSweep } from "../../../../packages/eve-runtime/src/notifications/sweep";
 
 const WEBHOOK = "https://discord.com/api/webhooks/2681/lane-budget-token";

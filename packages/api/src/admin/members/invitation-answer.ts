@@ -1,10 +1,8 @@
 import { coreHostText, isCoreDevelopmentHost } from "@asym/auth/core-names";
 import { z } from "zod";
 
-import {
-  INVITATION_MAIL_REASONS,
-  type InvitationMailReason,
-} from "../../auth/invitation-delivery";
+import { INVITATION_MAIL_REASONS } from "../../auth/invitation-delivery";
+import type { InvitationMailReason } from "../../auth/invitation-delivery";
 
 export const membershipInvitationSummarySchema = z.object({
   id: z.string(),

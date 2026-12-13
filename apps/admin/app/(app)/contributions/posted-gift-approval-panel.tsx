@@ -3,9 +3,11 @@ import {
   postedChangesViewSchema,
   postedDecisionResult,
   postedExecutionResult,
-  type PostedChangeAction,
-  type PostedChangesView,
-  type PostedChangeView,
+} from "@asym/api/admin/contribution-operations/types";
+import type {
+  PostedChangeAction,
+  PostedChangesView,
+  PostedChangeView,
 } from "@asym/api/admin/contribution-operations/types";
 import { useDocumentScope } from "@asym/database/document-scope";
 import { ownApiFetch } from "@asym/database/own-api";

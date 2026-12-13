@@ -19,11 +19,8 @@ import {
 import { useId, useState } from "react";
 
 import { invalidateContributionOperationQueries } from "./contribution-detail-query";
-import {
-  newAllocation,
-  ParkedAllocations,
-  type AllocationDraft,
-} from "./parked-allocations";
+import { newAllocation, ParkedAllocations } from "./parked-allocations";
+import type { AllocationDraft } from "./parked-allocations";
 
 import type {
   ParkedProviderWorkItem,

@@ -3,8 +3,8 @@ import { describe, expect, it, vi } from "vitest";
 import {
   DOCUMENTED_CLOSE_REFUSAL,
   closeStripeTestAccount,
-  type TestAccountCloseClient,
 } from "../fixtures/stripe-test-account-close";
+import type { TestAccountCloseClient } from "../fixtures/stripe-test-account-close";
 
 type Accounts = TestAccountCloseClient["v2"]["core"]["accounts"];
 

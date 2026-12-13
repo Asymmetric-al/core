@@ -7,16 +7,15 @@ import {
   authorizeEveGithubReviewTrigger,
   EVE_GITHUB_REVIEW_OUTPUT_INSTRUCTIONS,
   publishEveGithubReview,
-  type EveGithubPreparedReview,
 } from "@asym/api/eve/github-review";
+import type { EveGithubPreparedReview } from "@asym/api/eve/github-review";
 import { createWorkerEveGovernanceStore } from "@asym/api/eve/governance";
 import { authorizeEveStrictAutoMergeTrigger } from "@asym/api/eve/strict-auto-merge";
-import {
-  defaultGitHubAuth,
-  githubChannel,
-  type GitHubCheckSuiteEvent,
-  type GitHubEventContext,
-  type GitHubInboundContext,
+import { defaultGitHubAuth, githubChannel } from "eve/channels/github";
+import type {
+  GitHubCheckSuiteEvent,
+  GitHubEventContext,
+  GitHubInboundContext,
 } from "eve/channels/github";
 
 import {

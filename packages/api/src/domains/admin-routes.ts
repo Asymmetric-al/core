@@ -11,8 +11,8 @@ import {
   parseJsonBody,
   parseTenantOnboardingPayload,
   withDomainNoStore,
-  type DomainRpcClient,
 } from "./contract";
+import type { DomainRpcClient } from "./contract";
 import {
   normalizeDomainHost,
   validateDomainHostForOnboarding,
@@ -21,19 +21,15 @@ import {
   verifyAndClaimAttempt,
   verifyAndRecordLiveProofs,
 } from "./onboarding-service";
-import {
-  createDefaultDomainOnboardingPorts,
-  type DomainOnboardingPorts,
-} from "./ports";
+import { createDefaultDomainOnboardingPorts } from "./ports";
+import type { DomainOnboardingPorts } from "./ports";
 import {
   databaseStaffRefusal,
   isStaffRefusal,
   staffRefusalResponse,
 } from "../identity/staff-refusal";
-import {
-  withOperation,
-  type OperationRouteContext,
-} from "../shared/with-operation";
+import { withOperation } from "../shared/with-operation";
+import type { OperationRouteContext } from "../shared/with-operation";
 
 import type { DomainWorkerRpcClient } from "../identity/domains";
 import type { NextRequest } from "next/server";

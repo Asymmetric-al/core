@@ -5,8 +5,8 @@ import {
   isValidOptionalNote,
   noStoreJson,
   rpcErrorResponse,
-  type OrganizationFundSessionClient,
 } from "./contract";
+import type { OrganizationFundSessionClient } from "./contract";
 import { ensureJsonBody, toErrorResponse } from "../../shared/http-errors";
 import { withOperation } from "../../shared/with-operation";
 

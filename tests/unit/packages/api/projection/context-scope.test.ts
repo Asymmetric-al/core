@@ -1,10 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import { fixture } from "./fixtures";
-import {
-  resolveProjection,
-  type ProjectionInput,
-} from "../../../../../packages/api/src/projection/index";
+import { resolveProjection } from "../../../../../packages/api/src/projection/index";
+import type { ProjectionInput } from "../../../../../packages/api/src/projection/index";
 
 function poison(input: ProjectionInput, patch: unknown): ProjectionInput {
   return { ...input, ...(patch as object) };

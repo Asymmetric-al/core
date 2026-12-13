@@ -16,14 +16,16 @@ import {
   FilterDateInput,
 } from "./filter-value-inputs";
 import {
-  type FilterCondition,
-  type FilterFieldDefinition,
-  type FilterOperator,
-  type FilterValue,
   OPERATOR_LABELS,
   OPERATORS_BY_TYPE,
   VALUE_LESS_OPERATORS,
   getDefaultValue,
+} from "./types";
+import type {
+  FilterCondition,
+  FilterFieldDefinition,
+  FilterOperator,
+  FilterValue,
 } from "./types";
 import { Button } from "../../button";
 import {

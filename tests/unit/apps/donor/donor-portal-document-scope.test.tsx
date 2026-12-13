@@ -1,11 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from "@testing-library/react";
-import {
-  isValidElement,
-  Suspense,
-  type ReactElement,
-  type ReactNode,
-} from "react";
+import { isValidElement, Suspense } from "react";
+import type { ReactElement, ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as AuthContextModule from "../../../../packages/auth/context";

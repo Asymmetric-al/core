@@ -7,9 +7,11 @@ import {
   expect,
   POLICY_REPORT_ROUTE,
   test,
-  type ContentPolicyRecorder,
-  type PolicyViolation,
-  type ReportEvidence,
+} from "./helpers/content-policy";
+import type {
+  ContentPolicyRecorder,
+  PolicyViolation,
+  ReportEvidence,
 } from "./helpers/content-policy";
 import { sortViolations } from "./helpers/policy-violation";
 import {

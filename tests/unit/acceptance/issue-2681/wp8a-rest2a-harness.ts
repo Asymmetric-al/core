@@ -9,10 +9,8 @@ import {
   role,
   seedTwoTenants,
   uniqueEmail,
-  type Attempt,
-  type Fixture,
-  type Side,
 } from "./wp8a-rest1-harness";
+import type { Attempt, Fixture, Side } from "./wp8a-rest1-harness";
 
 export * from "./wp8a-rest1-harness";
 

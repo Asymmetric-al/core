@@ -26,10 +26,8 @@ import {
   stepTestPaths,
 } from "./realstack-step";
 import { SETUP_READY } from "../../helpers/local-supabase-steps";
-import {
-  loadWorkflowJobs,
-  type WorkflowStep,
-} from "../../helpers/workflow-yaml";
+import { loadWorkflowJobs } from "../../helpers/workflow-yaml";
+import type { WorkflowStep } from "../../helpers/workflow-yaml";
 
 const A = "tests/unit/acceptance";
 const F2250 = `${A}/issue-2250/tenant-guard.realstack.acceptance.test.ts`;

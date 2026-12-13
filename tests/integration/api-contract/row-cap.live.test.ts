@@ -10,11 +10,8 @@ import path from "node:path";
 
 import { afterAll, beforeAll, expect, it } from "vitest";
 
-import {
-  createTenantFixture,
-  removeTenantFixture,
-  type TenantFixture,
-} from "./fixtures";
+import { createTenantFixture, removeTenantFixture } from "./fixtures";
+import type { TenantFixture } from "./fixtures";
 import { adminDatabase, describeLive, serviceClient } from "./live-stack";
 import { readApiSettings } from "../../../scripts/api-contract/stack.mjs";
 

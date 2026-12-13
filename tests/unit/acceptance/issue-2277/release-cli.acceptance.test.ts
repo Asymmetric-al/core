@@ -19,8 +19,8 @@ import {
   PRODUCTION_PATH,
   read,
   refusedFirstLine,
-  type GhScenario,
 } from "./harness";
+import type { GhScenario } from "./harness";
 
 const LABEL = { status: 0, stdout: '{"name":"release-blocker"}' };
 const NONE = { status: 0, stdout: "" };

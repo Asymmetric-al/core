@@ -16,12 +16,12 @@ import {
   GATE,
   KEY_RE,
   KINDS,
-  type Entry,
   gate,
   names,
   read,
   removeTempDirs,
 } from "./harness";
+import type { Entry } from "./harness";
 import { CEILING } from "../../../../scripts/verify/service-role-client-gate.mjs";
 
 afterAll(removeTempDirs);

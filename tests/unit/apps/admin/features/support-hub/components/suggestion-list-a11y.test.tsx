@@ -4,8 +4,8 @@ import {
   EditorContent,
   EditorRoot,
   useEditorContext,
-  type Editor,
 } from "@asym/ui/components/shadcn/rich-text-editor";
+import type { Editor } from "@asym/ui/components/shadcn/rich-text-editor";
 import {
   act,
   cleanup,

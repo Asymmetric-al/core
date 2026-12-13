@@ -11,8 +11,8 @@ import {
   loadWorkflows,
   reachableWorkflows,
   selfHostedRunnerProblems,
-  type Workflows,
 } from "../helpers/self-hosted-runner-guard";
+import type { Workflows } from "../helpers/self-hosted-runner-guard";
 
 const PROXMOX = "[self-hosted, linux, x64, proxmox]";
 

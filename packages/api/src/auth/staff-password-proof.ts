@@ -1,7 +1,7 @@
 import { getAuthContext, requestScopeOf } from "@asym/auth/context";
 import { admitApiMutation } from "@asym/auth/mutation-admission";
 import { isCoreSessionHost, readStaffSession } from "@asym/auth/staff-session";
-import { type NextRequest } from "next/server";
+import type { NextRequest } from "next/server";
 
 import { checkCurrentPassword } from "./password";
 import { noStoreJson, SIGN_IN_PASSWORD_MAX_LENGTH } from "./sign-in-answers";

@@ -1,13 +1,13 @@
 import { DEMO_PROFILE_ID } from "@asym/auth/constants";
 
-import {
-  buildDonorPortalSnapshot,
-  type DonorPortalDonationRow,
-  type DonorPortalDonorRow,
-  type DonorPortalFeedPreferencesRow,
-  type DonorPortalPledgeRow,
-  type DonorPortalProfileRow,
-  type DonorPortalSnapshot,
+import { buildDonorPortalSnapshot } from "./model";
+import type {
+  DonorPortalDonationRow,
+  DonorPortalDonorRow,
+  DonorPortalFeedPreferencesRow,
+  DonorPortalPledgeRow,
+  DonorPortalProfileRow,
+  DonorPortalSnapshot,
 } from "./model";
 
 const DEMO_DONOR_ID = "30000000-0000-0000-0000-000000000001";

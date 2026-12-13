@@ -15,8 +15,8 @@ import {
   seedTwoTenants,
   storeEvent,
   syncLease,
-  type Side,
 } from "./wp8a-p2r2a-harness";
+import type { Side } from "./wp8a-p2r2a-harness";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",

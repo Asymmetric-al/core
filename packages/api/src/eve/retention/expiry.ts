@@ -4,8 +4,8 @@ import { commandClient } from "../../posts/command-client";
 import {
   expireEveNotificationRecords,
   refusesEveRun,
-  type EveNotificationExpiryRun,
 } from "../notifications/store";
+import type { EveNotificationExpiryRun } from "../notifications/store";
 
 import type { RequestSessionClient } from "../../shared/request-session-client";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";

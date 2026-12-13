@@ -7,8 +7,10 @@ import { describe, expect, it } from "vitest";
 import {
   createDefaultProbeTransportPort,
   createNodeProbeLookup,
-  type ProbeHttpsRequestFn,
-  type ProbeLookupFn,
+} from "../../../../../packages/api/src/domains/ports";
+import type {
+  ProbeHttpsRequestFn,
+  ProbeLookupFn,
 } from "../../../../../packages/api/src/domains/ports";
 
 import type { RequestOptions } from "node:https";

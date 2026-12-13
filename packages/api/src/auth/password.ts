@@ -25,8 +25,10 @@ import {
   clearSignInAccount,
   settleSignInAttempt,
   takeSignInAttempt,
-  type SignInOutcome,
-  type SignInReservation,
+} from "../identity/sign-in-limits";
+import type {
+  SignInOutcome,
+  SignInReservation,
 } from "../identity/sign-in-limits";
 import { ApiHttpError, ensureJsonBody } from "../shared/http-errors";
 

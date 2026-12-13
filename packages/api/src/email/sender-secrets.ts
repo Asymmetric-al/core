@@ -8,8 +8,8 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { decryptResendApiKey } from "./crypto";
-import { type ResendTestSendAnswer } from "./resend-answers";
-import { type TenantEmailSettingsRow } from "./settings-store";
+import type { ResendTestSendAnswer } from "./resend-answers";
+import type { TenantEmailSettingsRow } from "./settings-store";
 import { deliverTestSend, statusFromErrorCode } from "./test-send-mail";
 import { ApiHttpError } from "../shared/http-errors";
 

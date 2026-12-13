@@ -6,29 +6,29 @@ import {
   RESEND_ERROR_CODES,
   validateResendApiKey,
 } from "@asym/email";
-import {
-  type ConnectResendRequest,
-  type DeliverabilityWarning,
-  type DomainAuthentication,
-  type ResendInboundProof,
+import type {
+  ConnectResendRequest,
+  DeliverabilityWarning,
+  DomainAuthentication,
+  ResendInboundProof,
 } from "@asym/email/types";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { extractEmailAddress } from "./address";
 import { encryptResendApiKey } from "./crypto";
-import {
-  type ResendConnectAnswer,
-  type ResendConnectionStateAnswer,
+import type {
+  ResendConnectAnswer,
+  ResendConnectionStateAnswer,
 } from "./resend-answers";
 import { recordVerifiedProviderFacts } from "./sender-secrets";
 import {
   disconnectTenantEmailSettings,
   isTenantEmailSettingsStorageUnavailable,
   readTenantEmailSettings,
-  type TenantEmailSettingsRow,
   upsertTenantEmailSettings,
 } from "./settings-store";
+import type { TenantEmailSettingsRow } from "./settings-store";
 import { ApiHttpError, ensureJsonBody } from "../shared/http-errors";
 import { withOperation } from "../shared/with-operation";
 

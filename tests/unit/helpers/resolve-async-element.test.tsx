@@ -1,4 +1,5 @@
-import { Fragment, isValidElement, Suspense, type ReactNode } from "react";
+import { Fragment, isValidElement, Suspense } from "react";
+import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { resolveAsyncElement } from "./resolve-async-element";

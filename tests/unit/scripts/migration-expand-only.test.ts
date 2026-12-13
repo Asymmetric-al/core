@@ -12,7 +12,8 @@ import {
   hasExpandOnlyAnnotation,
   verifyMigrationExpandOnly,
 } from "../../../scripts/verify/migration-expand-only.mjs";
-import { loadWorkflowJobs, type WorkflowStep } from "../helpers/workflow-yaml";
+import { loadWorkflowJobs } from "../helpers/workflow-yaml";
+import type { WorkflowStep } from "../helpers/workflow-yaml";
 
 const repoRoot = fileURLToPath(new URL("../../../", import.meta.url));
 const tempDirs: string[] = [];

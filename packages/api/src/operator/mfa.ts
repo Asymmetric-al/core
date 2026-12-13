@@ -10,8 +10,10 @@ import {
   readFactorState,
   removeFactor,
   judgeCode,
-  type OperatorMfaClient,
-  type OperatorMfaFailure,
+} from "@asym/auth/operator-mfa";
+import type {
+  OperatorMfaClient,
+  OperatorMfaFailure,
 } from "@asym/auth/operator-mfa";
 import {
   providerDidNotAnswer,
@@ -36,8 +38,10 @@ import {
 import {
   settleSignInAttempt,
   takeSignInAttempt,
-  type SignInOutcome,
-  type SignInReservation,
+} from "../identity/sign-in-limits";
+import type {
+  SignInOutcome,
+  SignInReservation,
 } from "../identity/sign-in-limits";
 
 const FACTOR_ID = /^[0-9a-z-]{1,64}$/i;

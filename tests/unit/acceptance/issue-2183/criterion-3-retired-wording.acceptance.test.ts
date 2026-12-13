@@ -40,12 +40,12 @@ import {
   FASTPR,
   IN_FILES,
   PR_LOOP,
-  type Block,
   markdownBlocks,
   readRepoFile,
   saysRetiredWithMonth,
   sentences,
 } from "./repo-scan";
+import type { Block } from "./repo-scan";
 
 const SUPPORT_WORDS =
   /\b(?:supported|support|verified|verify|kept|keep|keeps|preserv\w*|accept\w*|continu\w*)\b/i;

@@ -1,4 +1,5 @@
-import { logSupportActivity, type SupportActivityVerb } from "./activity-log";
+import { logSupportActivity } from "./activity-log";
+import type { SupportActivityVerb } from "./activity-log";
 import {
   applyMergeVariables,
   buildMergeVariableContext,

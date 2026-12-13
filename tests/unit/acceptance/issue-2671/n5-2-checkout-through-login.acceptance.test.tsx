@@ -1,4 +1,5 @@
-import { isValidElement, Suspense, type ReactElement } from "react";
+import { isValidElement, Suspense } from "react";
+import type { ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({

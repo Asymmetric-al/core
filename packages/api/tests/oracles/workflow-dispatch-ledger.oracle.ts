@@ -1,10 +1,5 @@
-import {
-  differs,
-  oracleProperty,
-  pass,
-  violation,
-  type Observation,
-} from "@tanstack/oracles";
+import { differs, oracleProperty, pass, violation } from "@tanstack/oracles";
+import type { Observation } from "@tanstack/oracles";
 import fc from "fast-check";
 import { vi } from "vitest";
 import { ZodError } from "zod";
@@ -12,11 +7,13 @@ import { ZodError } from "zod";
 import {
   UnsupportedLedgerQuery,
   WorkflowLedgerTable,
-  type DeferredInbox,
-  type FixtureInput,
-  type FixtureRow as Row,
-  type InboxFault,
-  type InboxMessage,
+} from "./workflow-ledger-table";
+import type {
+  DeferredInbox,
+  FixtureInput,
+  FixtureRow as Row,
+  InboxFault,
+  InboxMessage,
 } from "./workflow-ledger-table";
 import { envelopeInvalidMessage } from "../../src/workflows/envelope-guard";
 import { workflowEventEnvelopeSchema } from "../../src/workflows/events";
@@ -26,8 +23,10 @@ import {
   dispatchLedgerRequest,
   mapWorkflowDispatchRequestRow,
   requestWorkflowDispatch,
-  type CreateDispatchRequestInput,
-  type WorkflowDispatchRequestRow,
+} from "../../src/workflows/ledger";
+import type {
+  CreateDispatchRequestInput,
+  WorkflowDispatchRequestRow,
 } from "../../src/workflows/ledger";
 import {
   DispatchRecoveryRunError,

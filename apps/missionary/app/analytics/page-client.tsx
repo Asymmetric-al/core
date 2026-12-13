@@ -46,9 +46,8 @@ import {
   partnerRetention,
   YEAR_OVER_YEAR_SERIES,
   yearOverYearTable,
-  type AnalyticsGift,
-  type YearOverYearMonth,
 } from "./analytics-model";
+import type { AnalyticsGift, YearOverYearMonth } from "./analytics-model";
 
 // Recharts loads only on this page, after the numbers have rendered.
 const YearOverYearChart = dynamic(() => import("./analytics-charts"), {

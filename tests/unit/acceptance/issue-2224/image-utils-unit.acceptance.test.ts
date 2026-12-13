@@ -14,11 +14,11 @@ import {
   IMAGE_UTILS,
   IMAGE_UTILS_MUTANTS,
   UNIT_FILE_CANDIDATES,
-  type UnitRun,
   read,
   runUnitFile,
   unitFile,
 } from "./harness";
+import type { UnitRun } from "./harness";
 
 const file = unitFile();
 const runs = new Map<string, UnitRun>();

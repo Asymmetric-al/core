@@ -1,11 +1,5 @@
-import {
-  expect as baseExpect,
-  test,
-  type Page,
-  type Request,
-  type Response,
-  type Route,
-} from "@playwright/test";
+import { expect as baseExpect, test } from "@playwright/test";
+import type { Page, Request, Response, Route } from "@playwright/test";
 
 import {
   documentScope,

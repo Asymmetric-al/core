@@ -14,8 +14,8 @@ import {
   removeFactor,
   enrolFactor,
   verifyCode,
-  type OperatorMfaClient,
 } from "../../../packages/auth/operator-mfa";
+import type { OperatorMfaClient } from "../../../packages/auth/operator-mfa";
 
 const USER = "00000000-0000-4000-8000-0000000000a1";
 

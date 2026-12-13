@@ -1,11 +1,10 @@
-import {
-  expect,
-  test,
-  type Locator,
-  type Page,
-  type PlaywrightWorkerArgs,
-  type Route,
-  type TestInfo,
+import { expect, test } from "@playwright/test";
+import type {
+  Locator,
+  Page,
+  PlaywrightWorkerArgs,
+  Route,
+  TestInfo,
 } from "@playwright/test";
 
 import { adminBaseURL } from "./base-urls";

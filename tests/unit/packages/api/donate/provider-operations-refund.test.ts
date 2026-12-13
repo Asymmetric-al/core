@@ -1,9 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
-import {
-  runProviderOperation,
-  type ProviderOperationRpc,
-} from "../../../../../packages/api/src/donate/provider-operations/run";
+import { runProviderOperation } from "../../../../../packages/api/src/donate/provider-operations/run";
+import type { ProviderOperationRpc } from "../../../../../packages/api/src/donate/provider-operations/run";
 import { createStripePaymentAdapter } from "../../../../../packages/api/src/donate/provider-operations/stripe-adapter";
 import {
   answer,

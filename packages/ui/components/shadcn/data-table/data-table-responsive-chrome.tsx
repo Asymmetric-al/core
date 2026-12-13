@@ -5,12 +5,8 @@ import * as React from "react";
 
 import { cn } from "@asym/ui/lib/utils";
 
-import {
-  type Row,
-  type RowData,
-  type Table as TanStackTable,
-  flexRender,
-} from "./tanstack";
+import { flexRender } from "./tanstack";
+import type { Row, RowData, Table as TanStackTable } from "./tanstack";
 import { Button } from "../button";
 import {
   Table,
@@ -23,9 +19,9 @@ import {
 import { ToggleGroup, ToggleGroupItem } from "../toggle-group";
 import { getDataTableRowActionKey } from "./data-table-row-action-key";
 import { DataTableToolbarResponsive } from "./data-table-toolbar-responsive";
-import {
-  type getKeyboardNavigationStyles,
-  type UseDataTableKeyboardReturn,
+import type {
+  getKeyboardNavigationStyles,
+  UseDataTableKeyboardReturn,
 } from "./hooks/use-data-table-keyboard";
 import { useDataTableVirtualization } from "./hooks/use-data-table-virtualization";
 

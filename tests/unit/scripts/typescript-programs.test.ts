@@ -8,14 +8,16 @@ import {
   checkProgramCoverage,
   classify,
   discoverPrograms,
-  type FileEntry,
   listMembers,
   listRoots,
   noProgramRules,
-  type Program,
   programsScriptConfigs,
   rollUp,
   root,
+} from "../../../scripts/verify/typescript-programs.mts";
+import type {
+  FileEntry,
+  Program,
 } from "../../../scripts/verify/typescript-programs.mts";
 
 const program = (config: string): Program => ({

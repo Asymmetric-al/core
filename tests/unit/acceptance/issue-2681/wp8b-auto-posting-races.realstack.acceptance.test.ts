@@ -25,11 +25,13 @@ import {
   storeEvent,
   uniqueEmail,
   worker,
-  type Fixture,
-  type GiftOptions,
-  type Row,
-  type Side,
-  type Staff,
+} from "./wp8a-rest2a-harness";
+import type {
+  Fixture,
+  GiftOptions,
+  Row,
+  Side,
+  Staff,
 } from "./wp8a-rest2a-harness";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(

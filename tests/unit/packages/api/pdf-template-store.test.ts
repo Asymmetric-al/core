@@ -7,8 +7,8 @@ import {
   readPdfTemplate,
   PdfTemplateStorageUnavailableError,
   updatePdfTemplate,
-  type PdfTemplateRow,
 } from "../../../../packages/api/src/pdf-templates/store";
+import type { PdfTemplateRow } from "../../../../packages/api/src/pdf-templates/store";
 
 type QueryResponse = {
   data?: unknown;

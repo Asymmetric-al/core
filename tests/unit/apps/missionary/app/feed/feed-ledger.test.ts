@@ -5,8 +5,10 @@ import {
   LEDGER_GONE_LIMIT,
   recordDraftMove,
   rememberGone,
-  type DraftMove,
-  type Ledger,
+} from "../../../../../../apps/missionary/app/feed/feed-model";
+import type {
+  DraftMove,
+  Ledger,
 } from "../../../../../../apps/missionary/app/feed/feed-model";
 
 const hold = {

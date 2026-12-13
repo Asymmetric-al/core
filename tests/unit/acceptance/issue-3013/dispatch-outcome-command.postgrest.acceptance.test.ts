@@ -6,15 +6,17 @@ import {
   dispatchLedgerRequest,
   mapWorkflowDispatchRequestRow,
   requestWorkflowDispatch,
-  type RequestWorkflowDispatchDeps,
-  type WorkflowDispatchRequestRow,
+} from "../../../../packages/api/src/workflows/ledger";
+import type {
+  RequestWorkflowDispatchDeps,
+  WorkflowDispatchRequestRow,
 } from "../../../../packages/api/src/workflows/ledger";
 import { WorkflowLedgerTable } from "../../../../packages/api/tests/oracles/workflow-ledger-table";
 import {
   removeTwoTenants,
   seedTwoTenants,
-  type Fixture,
 } from "../issue-2681/wp8a-p2r1a-harness";
+import type { Fixture } from "../issue-2681/wp8a-p2r1a-harness";
 
 const url = process.env.WP8A_REST_IT_URL;
 const database = process.env.WP8A_REST_IT_DATABASE_URL;

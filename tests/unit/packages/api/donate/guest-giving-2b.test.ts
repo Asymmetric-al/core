@@ -1,14 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { verifyGuestChallenge } from "../../../../../packages/api/src/donate/guest/challenge";
-import {
-  createGivingConfigHandler,
-  type GivingConfigDeps,
-} from "../../../../../packages/api/src/donate/guest/config-handler";
-import {
-  createGuestIntakeHandler,
-  type GuestIntakeDeps,
-} from "../../../../../packages/api/src/donate/guest/intake-handler";
+import { createGivingConfigHandler } from "../../../../../packages/api/src/donate/guest/config-handler";
+import type { GivingConfigDeps } from "../../../../../packages/api/src/donate/guest/config-handler";
+import { createGuestIntakeHandler } from "../../../../../packages/api/src/donate/guest/intake-handler";
+import type { GuestIntakeDeps } from "../../../../../packages/api/src/donate/guest/intake-handler";
 
 const FUND = "11111111-1111-4111-8111-111111111111";
 const INTAKE = "33333333-3333-4333-8333-333333333333";

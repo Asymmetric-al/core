@@ -5,9 +5,11 @@ import { DEMO_TENANT_ID } from "../../../packages/auth/constants";
 import {
   createE2EAuthCookieValue,
   E2E_AUTH_COOKIE_NAMES,
-  type E2EAuthAppSurface,
-  type E2EAuthMembership,
-  type E2EAuthSession,
+} from "../../../packages/auth/e2e-auth";
+import type {
+  E2EAuthAppSurface,
+  E2EAuthMembership,
+  E2EAuthSession,
 } from "../../../packages/auth/e2e-auth";
 import {
   stripTenantAddress,

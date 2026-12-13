@@ -20,9 +20,8 @@ import {
   fixtureSql,
   lit,
   who,
-  type Ids,
-  type Who,
 } from "./harness";
+import type { Ids, Who } from "./harness";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),

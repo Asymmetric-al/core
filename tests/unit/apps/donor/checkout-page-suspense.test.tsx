@@ -1,4 +1,5 @@
-import { isValidElement, Suspense, type ReactElement } from "react";
+import { isValidElement, Suspense } from "react";
+import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { resolveAsyncElement } from "../../helpers/resolve-async-element";

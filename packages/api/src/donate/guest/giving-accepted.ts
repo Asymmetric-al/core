@@ -1,17 +1,16 @@
 import { withinPublicReadDeadline } from "@asym/auth/release-admission";
 
-import {
-  listPublicOrganizationFundsForHost,
-  type PublicOrganizationFund,
-  type PublicOrganizationFundsRpc,
+import { listPublicOrganizationFundsForHost } from "../public-organization-funds";
+import type {
+  PublicOrganizationFund,
+  PublicOrganizationFundsRpc,
 } from "../public-organization-funds";
 import { givingConfigDeps } from "./config-deps";
-import {
-  askGivingConfig,
-  openGiving,
-  type GivingConfigDeps,
-  type GivingConfigRpc,
-  type GivingTarget,
+import { askGivingConfig, openGiving } from "./config-handler";
+import type {
+  GivingConfigDeps,
+  GivingConfigRpc,
+  GivingTarget,
 } from "./config-handler";
 
 export const MOST_ASKED = 12;

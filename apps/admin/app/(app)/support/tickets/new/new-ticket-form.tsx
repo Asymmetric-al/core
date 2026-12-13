@@ -3,8 +3,8 @@
 import {
   supportTicketCreatedAnswerSchema,
   supportTicketListAnswerSchema,
-  type SupportTicketListAnswer,
 } from "@asym/api/admin/support/ticket-answers";
+import type { SupportTicketListAnswer } from "@asym/api/admin/support/ticket-answers";
 import { TenantLink as Link } from "@asym/auth/tenant-navigation";
 import { ownApiFetch } from "@asym/database/own-api";
 import {
@@ -49,10 +49,8 @@ import {
   writeRoute,
 } from "@/features/mission-control/route-answer";
 import { READ_FAILED_TOO } from "@/features/mission-control/unconfirmed-write-alert";
-import {
-  useRereadAfterUnknown,
-  type ReadResult,
-} from "@/features/mission-control/use-reread-after-unknown";
+import { useRereadAfterUnknown } from "@/features/mission-control/use-reread-after-unknown";
+import type { ReadResult } from "@/features/mission-control/use-reread-after-unknown";
 
 interface NewTicketFormProps {
   contacts: {

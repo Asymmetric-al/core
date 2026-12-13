@@ -13,8 +13,8 @@ import {
   runsOnJob,
   treeWith,
   workflow,
-  type Workflows,
 } from "./guard-harness";
+import type { Workflows } from "./guard-harness";
 import * as W from "../../helpers/workflow-yaml";
 
 const release = () => realTree()["release-source.yml"]!;

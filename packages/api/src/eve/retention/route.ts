@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
 
-import {
-  type EveRetentionAnswer,
-  type EveRetentionClearAnswer,
-  type EveRetentionExpiryAnswer,
-  type EveRetentionIncompleteRunAnswer,
-  incompleteRunMessage,
+import { incompleteRunMessage } from "./answer";
+import type {
+  EveRetentionAnswer,
+  EveRetentionClearAnswer,
+  EveRetentionExpiryAnswer,
+  EveRetentionIncompleteRunAnswer,
 } from "./answer";
 import {
   clearEveRetentionHold,

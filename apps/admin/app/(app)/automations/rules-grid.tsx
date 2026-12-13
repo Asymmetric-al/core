@@ -8,9 +8,11 @@ import {
   DataGridToolbarSpacer,
   dataGridFeatures,
   useTable,
-  type DataGridColumnDef,
-  type DataGridRow,
-  type SortingState,
+} from "@asym/ui/components/data-grid-panel";
+import type {
+  DataGridColumnDef,
+  DataGridRow,
+  SortingState,
 } from "@asym/ui/components/data-grid-panel";
 import { DataGridColumnHeader } from "@asym/ui/components/reui/data-grid/data-grid-column-header";
 import { Badge } from "@asym/ui/components/shadcn/badge";
@@ -25,7 +27,8 @@ import {
 import { Item, ItemContent } from "@asym/ui/components/shadcn/item";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { AlertTriangle, Search, Zap } from "lucide-react";
-import { type ReactNode, type Ref, useState } from "react";
+import { useState } from "react";
+import type { ReactNode, Ref } from "react";
 
 import {
   automationRecentRuns,

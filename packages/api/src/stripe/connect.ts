@@ -1,7 +1,5 @@
-import {
-  coreSurfaceOrigin,
-  type CoreSurfaceEnvironment,
-} from "../shared/core-surface-origin";
+import { coreSurfaceOrigin } from "../shared/core-surface-origin";
+import type { CoreSurfaceEnvironment } from "../shared/core-surface-origin";
 
 import type Stripe from "stripe";
 

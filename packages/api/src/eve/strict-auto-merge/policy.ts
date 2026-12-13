@@ -1,11 +1,11 @@
-import {
-  EVE_STRICT_AUTO_MERGE_BLOCK_REASONS,
-  type EveGithubObservedCheck,
-  type EveGithubObservedReview,
-  type EveGithubRequiredCheck,
-  type EveStrictAutoMergeBlockReason,
-  type EveStrictAutoMergeDecision,
-  type EveStrictAutoMergeEvidence,
+import { EVE_STRICT_AUTO_MERGE_BLOCK_REASONS } from "./types";
+import type {
+  EveGithubObservedCheck,
+  EveGithubObservedReview,
+  EveGithubRequiredCheck,
+  EveStrictAutoMergeBlockReason,
+  EveStrictAutoMergeDecision,
+  EveStrictAutoMergeEvidence,
 } from "./types";
 
 const SUCCESSFUL_CHECK_CONCLUSIONS = new Set(["neutral", "skipped", "success"]);

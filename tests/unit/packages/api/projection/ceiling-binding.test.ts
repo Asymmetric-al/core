@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 
 import { fixture } from "./fixtures";
-import {
-  resolveProjection,
-  type ProjectionCeiling,
-  type ProjectionOperation,
+import { resolveProjection } from "../../../../../packages/api/src/projection/index";
+import type {
+  ProjectionCeiling,
+  ProjectionOperation,
 } from "../../../../../packages/api/src/projection/index";
 
 /** Qualified-shaped synthetic evidence only; no live producer/capability proof. */

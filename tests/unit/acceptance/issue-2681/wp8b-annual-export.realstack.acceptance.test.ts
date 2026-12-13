@@ -12,8 +12,8 @@ import {
   seedTwoTenants,
   staff,
   worker,
-  type Side,
 } from "./wp8a-rest1-harness";
+import type { Side } from "./wp8a-rest1-harness";
 
 const sql =
   "SELECT * FROM public.donor_annual_activity($1::integer) ORDER BY page_number";

@@ -11,8 +11,8 @@ import {
   STAFF_ACTIVITY_HEADER,
   STAFF_ACTIVITY_PATH,
   staffDeadlinesOf,
-  type StaffDeadlines,
 } from "@asym/database/session-activity";
+import type { StaffDeadlines } from "@asym/database/session-activity";
 import {
   useCallback,
   useEffect,

@@ -3,8 +3,8 @@
 import {
   MetricCard,
   MetricGrid,
-  type MetricTone,
 } from "@asym/ui/components/primitives/metric-card";
+import type { MetricTone } from "@asym/ui/components/primitives/metric-card";
 
 interface SummaryCard {
   label: string;

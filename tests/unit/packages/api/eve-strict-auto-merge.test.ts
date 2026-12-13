@@ -4,8 +4,10 @@ import { createGithubBotEveAuditIdentity } from "@asym/api/eve/audit";
 import {
   evaluateEveStrictAutoMerge,
   executeEveStrictAutoMerge,
-  type EveStrictAutoMergeEvidence,
-  type EveStrictAutoMergeInput,
+} from "@asym/api/eve/strict-auto-merge";
+import type {
+  EveStrictAutoMergeEvidence,
+  EveStrictAutoMergeInput,
 } from "@asym/api/eve/strict-auto-merge";
 
 import type { EveAuditEventRecord } from "@asym/api/eve/audit";

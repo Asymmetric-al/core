@@ -19,8 +19,8 @@ import {
   requestParams,
   role,
   seedTwoTenants,
-  type Intake,
 } from "./wp8a-p2r1a-harness";
+import type { Intake } from "./wp8a-p2r1a-harness";
 
 import type { GiftProcessingFeeStripeMetadata } from "../../../../packages/api/src/donate/fee-policy";
 

@@ -16,8 +16,8 @@ import {
   EditorRoot,
   LegacyRichTextEditor,
   useEditorContext,
-  type Editor,
 } from "@asym/ui/components/shadcn/rich-text-editor";
+import type { Editor } from "@asym/ui/components/shadcn/rich-text-editor";
 import { buildMentionExtension } from "../../../../apps/admin/features/support-hub/components/detail/composer/extensions/mention-suggestion";
 import { SupportTipTapEditor } from "../../../../apps/admin/features/support-hub/components/detail/composer/SupportTipTapEditor";
 

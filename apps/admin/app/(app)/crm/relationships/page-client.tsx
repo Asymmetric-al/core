@@ -18,8 +18,8 @@ import {
 import {
   MetricCard,
   MetricGrid,
-  type MetricState,
 } from "@asym/ui/components/primitives/metric-card";
+import type { MetricState } from "@asym/ui/components/primitives/metric-card";
 import { PageShell } from "@asym/ui/components/primitives/page-shell";
 import {
   Alert,

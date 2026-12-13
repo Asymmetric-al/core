@@ -13,8 +13,8 @@ import {
   removeTenantFixture,
   SEED_USER_A,
   TENANT_A,
-  type TenantFixture,
 } from "./fixtures";
+import type { TenantFixture } from "./fixtures";
 import { adminDatabase, describeLive, userClient } from "./live-stack";
 import {
   getMissionaryPortalSnapshot,

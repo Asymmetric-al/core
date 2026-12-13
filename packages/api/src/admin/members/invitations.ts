@@ -4,7 +4,7 @@ import { crossAppHref } from "@asym/database/app-base-path";
 import { after, NextResponse } from "next/server";
 import { z } from "zod";
 
-import { type MembershipInvitationSummary } from "./invitation-answer";
+import type { MembershipInvitationSummary } from "./invitation-answer";
 import { linkOrigin } from "../../auth/link-request";
 import { handOffMemberInvitation } from "../../identity/auth-mail-store";
 import { databaseStaffRefusal } from "../../identity/staff-refusal";

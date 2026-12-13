@@ -8,8 +8,8 @@ import {
   isWorkerRecordNotSetUp,
   savedUpdate,
   UPDATE_NOT_SAVED,
-  type CommandRefusal,
 } from "./command-client";
+import type { CommandRefusal } from "./command-client";
 import { normalizeStoredPostContent } from "./content";
 import { FEED_POST_SELECT, forReader } from "./select";
 import { logApiError } from "../shared/http-errors";

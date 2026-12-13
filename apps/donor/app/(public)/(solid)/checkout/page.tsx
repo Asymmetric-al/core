@@ -13,11 +13,8 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 
 import { CheckoutPageClient } from "./checkout-client";
-import {
-  checkoutSurface,
-  readCheckoutLink,
-  type CheckoutSearchParams,
-} from "./checkout-targets";
+import { checkoutSurface, readCheckoutLink } from "./checkout-targets";
+import type { CheckoutSearchParams } from "./checkout-targets";
 import CheckoutLoading from "./loading";
 import { publicLeafMetadata, SiteChromeSync } from "../../site-chrome";
 

@@ -18,8 +18,8 @@ import {
   LayoutTemplate,
   Mail,
   Users,
-  type LucideIcon,
 } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 import { useId } from "react";
 
 import type { Role } from "@asym/config/navigation";

@@ -18,8 +18,8 @@ import {
   runSummary,
   serviceClient,
   untilLockWait,
-  type LaneOrg,
 } from "./eve-retention-lane-harness";
+import type { LaneOrg } from "./eve-retention-lane-harness";
 import { asCaller, inTx, verifiedOperator } from "./eve-human-commands-harness";
 import { expireEveReplayArtifacts } from "../../../../packages/api/src/eve/retention/expiry";
 

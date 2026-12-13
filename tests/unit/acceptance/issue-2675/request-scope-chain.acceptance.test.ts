@@ -4,8 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createE2EAuthCookieValue,
   E2E_AUTH_COOKIE_NAME,
-  type E2EAuthMembership,
 } from "../../../../packages/auth/e2e-auth";
+import type { E2EAuthMembership } from "../../../../packages/auth/e2e-auth";
 
 /**
  * WP2b acceptance (plan 12, WP2; AL-2675; council round 1 on slice B, SB9):

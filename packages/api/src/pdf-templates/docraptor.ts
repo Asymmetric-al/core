@@ -1,7 +1,5 @@
-import {
-  resolvePDFStudioNativeBuilderConfig,
-  type PDFStudioNativeBuilderEnv,
-} from "@asym/config/pdf-studio-native";
+import { resolvePDFStudioNativeBuilderConfig } from "@asym/config/pdf-studio-native";
+import type { PDFStudioNativeBuilderEnv } from "@asym/config/pdf-studio-native";
 import { serverEnv } from "@asym/env";
 
 import type {

@@ -2,10 +2,10 @@ import { serverEnv } from "@asym/env";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
-import {
-  type PaymentAccountsAnswer,
-  type PaymentOnboardingAnswer,
-  type PaymentOnboardingIntent,
+import type {
+  PaymentAccountsAnswer,
+  PaymentOnboardingAnswer,
+  PaymentOnboardingIntent,
 } from "./answer";
 import { databaseStaffRefusal } from "../../identity/staff-refusal";
 import {
@@ -25,8 +25,8 @@ import {
   requireConnectOrigin,
   resolveAdminConfiguredOrigin,
   verifyConnectedAccountForIntent,
-  type StripeConnectClient,
 } from "../../stripe/connect";
+import type { StripeConnectClient } from "../../stripe/connect";
 
 type LegalEntityRow = {
   id: string;

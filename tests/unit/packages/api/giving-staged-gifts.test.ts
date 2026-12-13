@@ -4,8 +4,8 @@ import {
   canTransitionStagedGift,
   rejectRetiredCrmPostingRetry,
   stageGiftFromStripeDonation,
-  type StagedGiftRow,
 } from "../../../../packages/api/src/giving/staged-gifts";
+import type { StagedGiftRow } from "../../../../packages/api/src/giving/staged-gifts";
 
 const gift: StagedGiftRow = {
   allocationStatus: "single_allocation",

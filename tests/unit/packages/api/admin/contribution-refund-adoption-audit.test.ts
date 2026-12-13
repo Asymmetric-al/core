@@ -3,8 +3,8 @@ import { describe, expect, it } from "vitest";
 import {
   adoptLegacyRefundForReview,
   listLegacyRefundsForReview,
-  type ContributionRefundAttempt,
 } from "../../../../../packages/api/src/admin/contribution-operations/store";
+import type { ContributionRefundAttempt } from "../../../../../packages/api/src/admin/contribution-operations/store";
 
 type Row = Record<string, unknown>;
 

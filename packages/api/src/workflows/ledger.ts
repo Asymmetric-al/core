@@ -1,16 +1,13 @@
 import { acquireWorkClaim, releaseWorkClaim } from "./claims";
-import {
-  dispatchWorkflowEvent,
-  type WorkflowDispatchInput,
-  type WorkflowDispatchResult,
-} from "./dispatch";
+import { dispatchWorkflowEvent } from "./dispatch";
+import type { WorkflowDispatchInput, WorkflowDispatchResult } from "./dispatch";
 import { envelopeInvalidMessage } from "./envelope-guard";
 import {
   EMAIL_INBOUND_PROCESS_EVENT,
   MEMBER_INVITATION_EVENT,
   workflowEventEnvelopeSchema,
-  type WorkflowEventEnvelope,
 } from "./events";
+import type { WorkflowEventEnvelope } from "./events";
 import { isInboundTenantActive } from "../email/inbound-tenant";
 import { isRecord } from "../shared/json-coerce";
 

@@ -3,8 +3,8 @@ import {
   mapNeedsAttentionRow,
   RETIRED_NEEDS_ATTENTION_ISSUE_TYPES,
   withoutRetiredNeedsAttention,
-  type NeedsAttentionRow,
 } from "./read-model";
+import type { NeedsAttentionRow } from "./read-model";
 import { createMissionControlTask } from "./service";
 import { asString, isRecord } from "../../shared/json-coerce";
 

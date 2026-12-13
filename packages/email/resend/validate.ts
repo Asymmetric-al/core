@@ -20,8 +20,8 @@ import {
   asString,
   extractRows,
   isJsonRecord,
-  type JsonRecord,
 } from "./json";
+import type { JsonRecord } from "./json";
 import { createResendClientInstance } from "./sdk";
 
 import type {

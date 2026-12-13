@@ -1,7 +1,8 @@
 "use client";
 
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
-import { type LucideIcon, type LucideProps, Settings } from "lucide-react";
+import { Settings } from "lucide-react";
+import type { LucideIcon, LucideProps } from "lucide-react";
 import dynamicIconImports from "lucide-react/dynamicIconImports";
 import React, { lazy, Suspense, useMemo } from "react";
 

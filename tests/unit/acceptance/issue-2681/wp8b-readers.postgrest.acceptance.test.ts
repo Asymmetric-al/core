@@ -19,8 +19,8 @@ import {
   storeEvent,
   uniqueEmail,
   worker,
-  type Fixture,
 } from "./wp8a-rest1-harness";
+import type { Fixture } from "./wp8a-rest1-harness";
 import {
   matchesContributionSearch,
   summarizeContributions,

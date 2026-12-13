@@ -7,10 +7,8 @@ import {
   storeInboundMessage,
 } from "./inbound-delivery";
 import { isRecord } from "../shared/json-coerce";
-import {
-  HandoffAndReleaseError,
-  type ClaimReleaseFailure,
-} from "../workflows/ledger";
+import { HandoffAndReleaseError } from "../workflows/ledger";
+import type { ClaimReleaseFailure } from "../workflows/ledger";
 
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 

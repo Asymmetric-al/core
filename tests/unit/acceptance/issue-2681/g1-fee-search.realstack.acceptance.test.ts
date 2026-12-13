@@ -14,9 +14,8 @@ import {
   person,
   seedTwoTenants,
   staff,
-  type Side,
-  type Staff,
 } from "./wp8a-rest1-harness";
+import type { Side, Staff } from "./wp8a-rest1-harness";
 
 const fee = "private.refund_fee_balance(uuid,uuid)";
 const search = "public.search_crm_donors(uuid,text)";

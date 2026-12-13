@@ -4,13 +4,15 @@ import { fileURLToPath } from "node:url";
 
 import {
   expandOpenPolicyConfig,
-  type OpenPolicyConfig,
-  type OutputFormat,
-  type PolicyInput,
-  type ValidationIssue,
   validateCookiePolicy,
   validatePrivacyPolicy,
   validateTermsOfService,
+} from "@openpolicy/core";
+import type {
+  OpenPolicyConfig,
+  OutputFormat,
+  PolicyInput,
+  ValidationIssue,
 } from "@openpolicy/core";
 import { compilePolicy } from "@openpolicy/renderers";
 

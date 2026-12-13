@@ -4,9 +4,10 @@ import { BrowserSessionDocument } from "@asym/database/document-scope";
 import {
   SCOPE_RELOAD_MESSAGES,
   ScopeReloadViewProvider,
-  type ScopeReloadViewProps,
 } from "@asym/database/scope-reload-notice";
-import { useEffect, useRef, type ReactNode } from "react";
+import type { ScopeReloadViewProps } from "@asym/database/scope-reload-notice";
+import { useEffect, useRef } from "react";
+import type { ReactNode } from "react";
 
 import { Button, ButtonLink } from "./shadcn/button";
 

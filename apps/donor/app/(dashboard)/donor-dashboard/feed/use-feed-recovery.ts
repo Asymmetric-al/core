@@ -5,7 +5,8 @@ import {
   focusIsLost,
   useFocusHandoff,
 } from "@asym/ui/hooks";
-import { type RefObject, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import type { RefObject } from "react";
 
 import type { useDonorFeedPostPages } from "@asym/database/hooks";
 

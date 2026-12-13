@@ -8,8 +8,8 @@ import {
   toWorker,
   workerError,
   workersFailure,
-  type RpcError,
 } from "./contract";
+import type { RpcError } from "./contract";
 import { legalEntitySchema } from "./envelopes";
 import { withOperation } from "../../shared/with-operation";
 import { withNoStore } from "../sites/contract";

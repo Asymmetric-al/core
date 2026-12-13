@@ -1,6 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { instant } from "@next/playwright";
-import { expect, test, type Page, type TestInfo } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import type { Page, TestInfo } from "@playwright/test";
 
 import {
   DEMO_TENANT_PREFIX,

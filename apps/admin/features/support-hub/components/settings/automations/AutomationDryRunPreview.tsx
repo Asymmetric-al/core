@@ -11,10 +11,8 @@ import { CircleCheck, CircleX, FlaskConical } from "lucide-react";
 import * as React from "react";
 
 import { useSupportConversations } from "../../../hooks/use-support-conversations";
-import {
-  evaluateSupportAutomationRule,
-  type AutomationEvaluationResult,
-} from "../../../lib/automation-engine";
+import { evaluateSupportAutomationRule } from "../../../lib/automation-engine";
+import type { AutomationEvaluationResult } from "../../../lib/automation-engine";
 import { MacroPreviewLine } from "../../macros/MacroPreviewLine";
 import { SettingsListState } from "../SettingsListState";
 import { labelForKind } from "./AutomationActionRow";

@@ -1,6 +1,7 @@
 "use client";
 
-import { onCLS, onINP, onLCP, onFCP, onTTFB, type Metric } from "web-vitals";
+import { onCLS, onINP, onLCP, onFCP, onTTFB } from "web-vitals";
+import type { Metric } from "web-vitals";
 
 const LCP_THRESHOLD = 2500;
 const FCP_THRESHOLD = 1800;

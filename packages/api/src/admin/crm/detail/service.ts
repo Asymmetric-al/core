@@ -3,10 +3,8 @@ import { custodyImagePath } from "@asym/database/media-address";
 import { buildCrmGiftHistoryRow } from "./gift-history";
 import { SETTLED_DONATION_STATUS_SET } from "../../../reads/settled-donation-statuses";
 import { ApiHttpError, toApiHttpError } from "../../../shared/http-errors";
-import {
-  loadPostedEffectiveLinesForStaff,
-  type PostedEffectiveLineForStaff,
-} from "../../../shared/line-based-gifts";
+import { loadPostedEffectiveLinesForStaff } from "../../../shared/line-based-gifts";
+import type { PostedEffectiveLineForStaff } from "../../../shared/line-based-gifts";
 import { linkedLoginsByParty } from "../../../shared/queries";
 import { loadCorrectionApprovalPolicy } from "../../contribution-operations/correction-requests";
 import { loadSharedContributionRowInputs } from "../../contribution-shared/row-inputs";

@@ -17,8 +17,8 @@ import {
   fixtureSql,
   keepAs,
   migration,
-  type Caller,
 } from "./harness";
+import type { Caller } from "./harness";
 import { normalizesToNothing } from "../../../../packages/api/src/admin/workers/safety-text";
 import { psqlConnection } from "../../../../scripts/lib/psql.mjs";
 import {

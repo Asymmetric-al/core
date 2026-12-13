@@ -5,8 +5,8 @@ import {
   E2E_AUTH_COOKIE_NAMES,
   E2E_BYPASS_ASSIGNMENT_ID,
   listE2EAuthMemberships,
-  type E2EAuthSession,
 } from "../../../packages/auth/e2e-auth";
+import type { E2EAuthSession } from "../../../packages/auth/e2e-auth";
 import { listE2EAuthAssignments } from "../../../packages/auth/principal/e2e-assignments";
 
 const T = "6f1c2a4e-9b3d-4c5e-8f7a-0b1c2d3e4f5a";

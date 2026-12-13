@@ -1,9 +1,7 @@
 import { z } from "zod";
 
-import {
-  EVE_NOTIFICATION_CHANNELS,
-  type EveNotificationChannelConfig,
-} from "./types";
+import { EVE_NOTIFICATION_CHANNELS } from "./types";
+import type { EveNotificationChannelConfig } from "./types";
 
 export function createEveNotificationChannelDefaults(input: {
   policyVersion: number;

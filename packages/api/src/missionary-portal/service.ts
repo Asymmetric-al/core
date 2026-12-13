@@ -1,22 +1,18 @@
-import {
-  buildMissionaryPortalSnapshot,
-  mapMissionaryTask,
-  type MissionaryPortalDonationRow,
-  type MissionaryPortalDonorRow,
-  type MissionaryPortalMissionaryRow,
-  type MissionaryPortalPledgeRow,
-  type MissionaryPortalPostRow,
-  type MissionaryPortalProfileRow,
-  type MissionaryPortalSnapshot,
-  type MissionaryPortalTask,
-  type MissionaryPortalTaskRow,
+import { buildMissionaryPortalSnapshot, mapMissionaryTask } from "./model";
+import type {
+  MissionaryPortalDonationRow,
+  MissionaryPortalDonorRow,
+  MissionaryPortalMissionaryRow,
+  MissionaryPortalPledgeRow,
+  MissionaryPortalPostRow,
+  MissionaryPortalProfileRow,
+  MissionaryPortalSnapshot,
+  MissionaryPortalTask,
+  MissionaryPortalTaskRow,
 } from "./model";
 import { isAnonymousToRecipient } from "./redaction";
-import {
-  loadPortalFieldPolicy,
-  projectPortalRow,
-  type PortalAssignment,
-} from "../projection/portal";
+import { loadPortalFieldPolicy, projectPortalRow } from "../projection/portal";
+import type { PortalAssignment } from "../projection/portal";
 import { ownLegacyGiftNet } from "../shared/effective-legacy-gifts";
 import {
   ApiHttpError,

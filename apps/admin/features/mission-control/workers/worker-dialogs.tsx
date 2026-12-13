@@ -27,7 +27,8 @@ import {
   RadioGroupItem,
 } from "@asym/ui/components/shadcn/radio-group";
 import { Textarea } from "@asym/ui/components/shadcn/textarea";
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import type { ReactNode } from "react";
 
 import {
   notMailedLine,
@@ -40,9 +41,8 @@ import {
   isUnconfirmedWrite,
   useRereadAfterUnknown,
   WHOLE,
-  type AccountsFor,
-  type ReadSource,
 } from "../use-reread-after-unknown";
+import type { AccountsFor, ReadSource } from "../use-reread-after-unknown";
 import {
   DO_NOT_PUBLISH_NOTE,
   REASON_GUIDANCE,
@@ -62,13 +62,15 @@ import {
   useWorkerLegalEntities,
   useWorkerCommand,
   workerQueryKey,
-  type CreateWorkerBody,
-  type RevealedIdentity,
-  type SecurityLevel,
-  type Worker,
-  type WorkerCommand,
-  type WorkerInvitation,
-  type WorkerLegalEntity,
+} from "./workers-api";
+import type {
+  CreateWorkerBody,
+  RevealedIdentity,
+  SecurityLevel,
+  Worker,
+  WorkerCommand,
+  WorkerInvitation,
+  WorkerLegalEntity,
 } from "./workers-api";
 
 import type { MembershipInvitationSummary } from "@asym/api/admin/members/invitation-answer";

@@ -17,10 +17,8 @@ import {
   loadPostedEffectiveLinesForStaff,
   loadPostedGiftAnonymityForStaff,
 } from "../../../shared/line-based-gifts";
-import {
-  mapContributionAdjustmentRow,
-  type ContributionAdjustmentRecord,
-} from "../../contribution-shared/effective-values";
+import { mapContributionAdjustmentRow } from "../../contribution-shared/effective-values";
+import type { ContributionAdjustmentRecord } from "../../contribution-shared/effective-values";
 
 import type { CrmReportAudience } from "./export-projection";
 import type { AdminCrmReportParams } from "./query";

@@ -1,4 +1,5 @@
-import { randomUUID, type UUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
+import type { UUID } from "node:crypto";
 import http from "node:http";
 
 import type pg from "pg";

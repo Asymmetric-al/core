@@ -16,15 +16,11 @@ import { RotateCcw } from "lucide-react";
 import { createContext, useContext, useId, useState } from "react";
 import { createPortal } from "react-dom";
 
-import { useControl, type Control, type ControlState } from "./data";
+import { useControl } from "./data";
+import type { Control, ControlState } from "./data";
 import { Mono, StatusBadge, When, useConsole } from "./shared";
-import {
-  DESTRUCTIVE,
-  actionKey,
-  describeAction,
-  type ControlAction,
-  type ControlReceipt,
-} from "../lib/factory";
+import { DESTRUCTIVE, actionKey, describeAction } from "../lib/factory";
+import type { ControlAction, ControlReceipt } from "../lib/factory";
 
 const OUTCOME_LABEL: Record<ControlReceipt["outcome"], string> = {
   applied: "Applied",

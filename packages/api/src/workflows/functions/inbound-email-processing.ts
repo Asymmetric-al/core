@@ -12,8 +12,8 @@ import {
   recordInboundProcessingFailure,
   retrieveInboundBody,
   routeReadyInboundEmail,
-  type InboundProviderClient,
 } from "../adapters/inbound-email";
+import type { InboundProviderClient } from "../adapters/inbound-email";
 import { requireWorkflowAdminClient } from "../admin-client";
 import { parseWorkflowEnvelopeOrThrow } from "../envelope-guard";
 import { EMAIL_INBOUND_PROCESS_EVENT } from "../events";

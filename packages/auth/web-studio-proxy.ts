@@ -5,15 +5,16 @@ import {
 } from "@asym/database/session-cookie";
 import { getSupabasePublicConfig } from "@asym/database/supabase/config";
 import { createServerClient } from "@supabase/ssr";
-import { NextResponse, type NextRequest } from "next/server";
+import { NextResponse } from "next/server";
+import type { NextRequest } from "next/server";
 
 import {
   PATHNAME_HEADER,
   ROLE_CLASS_HEADER,
   setVerifiedNameHeaders,
   stripTrustedProxyHeaders,
-  type VerifiedNameFacts,
 } from "./request-headers";
+import type { VerifiedNameFacts } from "./request-headers";
 import {
   WEB_STUDIO_CHOOSER_PATH,
   WEB_STUDIO_ENTRY_ASSIGNMENT_PARAM,
@@ -21,8 +22,8 @@ import {
   WEB_STUDIO_ENTRY_TENANT_PARAM,
   WEB_STUDIO_FROM_PARAM,
   WEB_STUDIO_REFUSED_PARAM,
-  type WebStudioDecision,
 } from "./web-studio";
+import type { WebStudioDecision } from "./web-studio";
 
 export async function refreshWebStudioApiSession(
   request: NextRequest,

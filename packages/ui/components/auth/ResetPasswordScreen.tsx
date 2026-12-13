@@ -1,10 +1,8 @@
 "use client";
 
 import { runSessionChangeCleanups } from "@asym/auth/client-session";
-import {
-  getDefaultPostLoginPathForApp,
-  type AppId,
-} from "@asym/auth/demo-login";
+import { getDefaultPostLoginPathForApp } from "@asym/auth/demo-login";
+import type { AppId } from "@asym/auth/demo-login";
 import { PASSWORD_RECOVERY_PATHS } from "@asym/auth/password-recovery";
 import {
   TenantLink as Link,

@@ -14,8 +14,10 @@ import {
   createManualAttachmentReadbackPort,
   createNodeDnsPort,
   isPublicIpAddress,
-  type ProbeHttpsRequestFn,
-  type ProbeLookupFn,
+} from "../../../../../packages/api/src/domains/ports";
+import type {
+  ProbeHttpsRequestFn,
+  ProbeLookupFn,
 } from "../../../../../packages/api/src/domains/ports";
 
 import type { RequestOptions } from "node:https";

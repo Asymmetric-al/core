@@ -2,13 +2,8 @@ import { setCacheBustingSearchParam } from "next/dist/client/components/router-r
 
 import { directoryPath } from "./directory";
 import { directoryLinks } from "./directory-links.mjs";
-import {
-  type Budgets,
-  countResponse,
-  emptyCounts,
-  makeReport,
-  type Samples,
-} from "./report";
+import { countResponse, emptyCounts, makeReport } from "./report";
+import type { Budgets, Samples } from "./report";
 import { publicReadCounts } from "../e2e/helpers/public-release";
 
 import type pg from "pg";

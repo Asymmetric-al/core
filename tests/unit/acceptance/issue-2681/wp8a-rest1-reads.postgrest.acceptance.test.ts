@@ -19,8 +19,8 @@ import {
   storeEvent,
   work,
   worker,
-  type Fixture,
 } from "./wp8a-rest1-harness";
+import type { Fixture } from "./wp8a-rest1-harness";
 import { loadContributionDetailFromSupabase } from "../../../../packages/api/src/admin/contribution-operations/operations";
 import { reviewPOST } from "../../../../packages/api/src/admin/contributions/posting-commands";
 import { parseAdminContributionsParams } from "../../../../packages/api/src/admin/contributions/query";

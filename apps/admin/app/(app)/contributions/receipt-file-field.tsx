@@ -5,10 +5,10 @@ import {
   contributionOperatorRefusalSchema,
 } from "@asym/api/admin/contribution-operations/answers";
 import { isStaleContributionErrorMessage } from "@asym/api/admin/contribution-operations/catalog";
-import {
-  receiptFileStateSchema,
-  type ReceiptFilePendingReason,
-  type ReceiptFileState,
+import { receiptFileStateSchema } from "@asym/api/receipt-files/staff-state";
+import type {
+  ReceiptFilePendingReason,
+  ReceiptFileState,
 } from "@asym/api/receipt-files/staff-state";
 import { ownApiFetch } from "@asym/database/own-api";
 import { Button } from "@asym/ui/components/shadcn/button";

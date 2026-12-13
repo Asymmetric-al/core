@@ -8,9 +8,8 @@ import {
   IN_MIGRATE_JOB,
   bootCmsStack,
   withRole,
-  type CmsStack,
-  type Doc,
 } from "./cms-harness";
+import type { CmsStack, Doc } from "./cms-harness";
 import { psqlConnection } from "../../../../scripts/lib/psql.mjs";
 import { runCatalogGates } from "../../../../scripts/release/catalog-gates.mjs";
 import {

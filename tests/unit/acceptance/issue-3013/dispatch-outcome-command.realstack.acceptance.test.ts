@@ -7,8 +7,10 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import {
   dispatchLedgerRequest,
   mapWorkflowDispatchRequestRow,
-  type RequestWorkflowDispatchDeps,
-  type WorkflowDispatchRequestRow,
+} from "../../../../packages/api/src/workflows/ledger";
+import type {
+  RequestWorkflowDispatchDeps,
+  WorkflowDispatchRequestRow,
 } from "../../../../packages/api/src/workflows/ledger";
 import { WorkflowLedgerTable } from "../../../../packages/api/tests/oracles/workflow-ledger-table";
 import {
@@ -16,8 +18,8 @@ import {
   IN_MIGRATE_JOB,
   removeTwoTenants,
   seedTwoTenants,
-  type Fixture,
 } from "../issue-2681/wp8a-p2r1a-harness";
+import type { Fixture } from "../issue-2681/wp8a-p2r1a-harness";
 
 const COMMAND = "record_workflow_dispatch_outcome";
 const TABLE = "public.workflow_dispatch_requests";

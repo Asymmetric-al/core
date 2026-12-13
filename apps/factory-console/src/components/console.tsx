@@ -39,13 +39,8 @@ import { Overview } from "./overview";
 import { Performance } from "./performance";
 import { RunDialog } from "./run-detail";
 import { Runs } from "./runs";
-import {
-  Ago,
-  ConsoleContext,
-  ErrorNote,
-  When,
-  type ConsoleContextValue,
-} from "./shared";
+import { Ago, ConsoleContext, ErrorNote, When } from "./shared";
+import type { ConsoleContextValue } from "./shared";
 import { WorkMap } from "./work-map";
 import { consoleScope } from "../lib/contracts";
 

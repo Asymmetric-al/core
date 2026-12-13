@@ -4,7 +4,8 @@ import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
 
 // Browser proof for Core's Shift+? help (packages/ui/components/primitives/
 // shortcut-help.tsx): it lists the described shortcuts that would run where

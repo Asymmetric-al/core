@@ -14,8 +14,8 @@ import {
   matchesImageSignature,
   MAX_PROFILE_IMAGE_BYTES,
   readForm,
-  type ProfileImageType,
 } from "./image-format";
+import type { ProfileImageType } from "./image-format";
 import { commandClient } from "../posts/command-client";
 import {
   ApiHttpError,
@@ -25,8 +25,8 @@ import {
 import {
   createRequestSessionClient,
   requestCarriesSupabaseSession,
-  type RequestSessionClient,
 } from "../shared/request-session-client";
+import type { RequestSessionClient } from "../shared/request-session-client";
 import { MEDIA_BUCKET } from "../storage/media-constants";
 import { finalizeMediaUpload, issueSignedUpload } from "../storage/media-store";
 

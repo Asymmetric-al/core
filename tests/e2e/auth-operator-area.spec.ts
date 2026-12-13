@@ -3,14 +3,8 @@ import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
 
 import AxeBuilder from "@axe-core/playwright";
-import {
-  expect,
-  test,
-  type BrowserContext,
-  type Page,
-  type Request,
-  type Response,
-} from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import type { BrowserContext, Page, Request, Response } from "@playwright/test";
 
 import {
   AUTH_MAIL_TENANT_ID,
@@ -21,15 +15,14 @@ import {
   uniqueTestEmail,
   waitForHydratedForm,
   warmUpRoutes,
-  type AuthMailEnv,
 } from "./helpers/auth-mail";
+import type { AuthMailEnv } from "./helpers/auth-mail";
 import { readBrowserStores } from "./helpers/browser-stores";
 import {
   operatorDocumentProblems,
-  type OperatorNavigation,
   readFailedRequest,
-  type Read,
 } from "./helpers/operator-reads";
+import type { OperatorNavigation, Read } from "./helpers/operator-reads";
 import { withOwner } from "./helpers/request-scope-reads";
 import { closePagesAfterFailure } from "./helpers/secret-pages";
 import { totp, totpStep } from "./helpers/totp";

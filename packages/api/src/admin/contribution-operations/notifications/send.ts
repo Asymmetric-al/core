@@ -4,19 +4,21 @@ import {
   renderTemplateForRecipient,
 } from "@asym/email/merge-tag-render";
 
-import {
-  getContributionNotificationPolicy,
-  type ContributionNotificationDecision,
-  type ContributionNotificationMode,
+import { getContributionNotificationPolicy } from "./policy";
+import type {
+  ContributionNotificationDecision,
+  ContributionNotificationMode,
 } from "./policy";
 import { validateContributionCorrectionTemplate } from "./templates";
 import {
   deliverMail,
   suppressionAudit,
   withoutAddress,
-  type MailDependencies,
-  type MailOutcome,
-  type MailRpcClient,
+} from "../../../email/gateway";
+import type {
+  MailDependencies,
+  MailOutcome,
+  MailRpcClient,
 } from "../../../email/gateway";
 import { coreSurfaceOrigin } from "../../../shared/core-surface-origin";
 

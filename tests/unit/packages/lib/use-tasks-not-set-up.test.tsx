@@ -3,7 +3,8 @@ import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { toast } from "sonner";
 import { afterEach, expect, it, vi } from "vitest";
 
-import { useTasks, type Task } from "@asym/lib/hooks/use-tasks";
+import { useTasks } from "@asym/lib/hooks/use-tasks";
+import type { Task } from "@asym/lib/hooks/use-tasks";
 
 vi.mock("../../../../packages/lib/hooks/use-auth", () => ({
   useAuth: () => ({ profile: { id: "missionary-test" } }),

@@ -4,10 +4,8 @@ import {
   evaluateEmailConsent,
   evaluateEmailConsentRecord,
 } from "../../../../../packages/api/src/email/consent";
-import {
-  strictTableClient,
-  type StrictTableQuery,
-} from "../../../../../packages/api/tests/fixtures/strict-table-client";
+import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
+import type { StrictTableQuery } from "../../../../../packages/api/tests/fixtures/strict-table-client";
 
 type Row = Record<string, unknown>;
 

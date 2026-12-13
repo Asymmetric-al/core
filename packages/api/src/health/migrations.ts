@@ -9,8 +9,10 @@ import {
   compareMigrationHeads,
   parseBuildMigrationHeads,
   parseReleaseHealth,
-  type CmsPoolVerdict,
-  type MigrationHeadComparison,
+} from "./release-contract.mjs";
+import type {
+  CmsPoolVerdict,
+  MigrationHeadComparison,
 } from "./release-contract.mjs";
 
 /**

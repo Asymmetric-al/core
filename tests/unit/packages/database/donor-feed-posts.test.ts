@@ -10,9 +10,9 @@ import {
   postInitials,
   postPlainText,
   postReadTime,
-  type DonorFeedPost,
   postTitle,
 } from "../../../../packages/database/hooks/donor-feed-posts";
+import type { DonorFeedPost } from "../../../../packages/database/hooks/donor-feed-posts";
 
 const PHOTO_A = "0b9f8a52-3c1e-4d7a-9e21-5f6a7b8c9d0e";
 const PHOTO_C = "1c0e9b63-4d2f-4e8b-8f32-6a7b8c9d0e1f";

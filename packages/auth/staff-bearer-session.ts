@@ -1,7 +1,8 @@
 import { getSupabasePublicConfig } from "@asym/database/supabase/config";
 import { createClient } from "@supabase/supabase-js";
 
-import { readStaffSession, type StaffSessionState } from "./staff-session";
+import { readStaffSession } from "./staff-session";
+import type { StaffSessionState } from "./staff-session";
 
 export async function readBearerStaffSession(
   token: string,

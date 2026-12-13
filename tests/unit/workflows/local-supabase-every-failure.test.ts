@@ -13,7 +13,8 @@ import {
   stepsWithTheWrongCondition,
 } from "../helpers/local-supabase-steps";
 import { runJobSteps, stepsWithOutcome } from "../helpers/step-outcomes";
-import { loadWorkflowJobs, type WorkflowStep } from "../helpers/workflow-yaml";
+import { loadWorkflowJobs } from "../helpers/workflow-yaml";
+import type { WorkflowStep } from "../helpers/workflow-yaml";
 import mailConfig from "../../../playwright.auth-mail.config";
 
 const coreJourneys = BROWSER_JOURNEYS.filter(

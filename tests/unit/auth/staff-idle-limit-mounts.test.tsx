@@ -1,6 +1,7 @@
 // @vitest-environment node
 
-import { Suspense, type ReactElement, type ReactNode } from "react";
+import { Suspense } from "react";
+import type { ReactElement, ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { resolveAsyncElement } from "../helpers/resolve-async-element";

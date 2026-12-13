@@ -41,9 +41,8 @@ import {
   MEDIA_UPLOAD_TYPES,
   registerUploadedMedia,
   uploadMediaFile,
-  type MediaDetails,
-  type MediaUploadOutcome,
 } from "./media-upload";
+import type { MediaDetails, MediaUploadOutcome } from "./media-upload";
 
 import type { FormEvent } from "react";
 

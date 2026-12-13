@@ -10,8 +10,8 @@ import {
   required,
   service,
   url,
-  type Person,
 } from "./identity-keys.postgrest-fixture";
+import type { Person } from "./identity-keys.postgrest-fixture";
 import {
   listMissionaryTasks,
   writeMissionaryTask,

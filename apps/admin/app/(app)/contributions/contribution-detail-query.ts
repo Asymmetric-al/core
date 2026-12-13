@@ -7,7 +7,8 @@ import {
   MISSION_CONTROL_NEEDS_ATTENTION_QUERY_KEY,
 } from "@asym/database/hooks";
 import { ownApiFetch } from "@asym/database/own-api";
-import { useQuery, type QueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
+import type { QueryClient } from "@tanstack/react-query";
 
 import { ADMIN_CONTRIBUTIONS_QUERY_KEY } from "./use-admin-contributions";
 

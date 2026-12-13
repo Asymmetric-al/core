@@ -10,10 +10,8 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import {
-  NuqsTestingAdapter,
-  type OnUrlUpdateFunction,
-} from "../../../../../apps/admin/node_modules/nuqs/dist/adapters/testing.js";
+import { NuqsTestingAdapter } from "../../../../../apps/admin/node_modules/nuqs/dist/adapters/testing.js";
+import type { OnUrlUpdateFunction } from "../../../../../apps/admin/node_modules/nuqs/dist/adapters/testing.js";
 
 import type {
   AdminCrmReportResponse,

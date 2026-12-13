@@ -43,16 +43,12 @@ import {
   crmUrlStateKey,
   readCrmUrlState,
   writeCrmUrlState,
-  type CrmUrlState,
-  type CrmView,
 } from "./crm-url-state";
+import type { CrmUrlState, CrmView } from "./crm-url-state";
 import { DetailDrawer } from "./detail-drawer";
 import { KanbanView } from "./kanban-view";
-import {
-  gridOwnerRead,
-  resolveCrmOwnerRead,
-  type CrmOwnerRead,
-} from "./record-owner";
+import { gridOwnerRead, resolveCrmOwnerRead } from "./record-owner";
+import type { CrmOwnerRead } from "./record-owner";
 import {
   CrmBoardActions,
   CrmBoardFilters,

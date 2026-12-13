@@ -10,13 +10,11 @@ import {
   siteSettingsRpcSchema,
   sitesFailure,
   withNoStore,
-  type SitesRpcClient,
 } from "./contract";
+import type { SitesRpcClient } from "./contract";
 import { reportOperationFailure } from "../../shared/http-errors";
-import {
-  withOperation,
-  type OperationRouteContext,
-} from "../../shared/with-operation";
+import { withOperation } from "../../shared/with-operation";
+import type { OperationRouteContext } from "../../shared/with-operation";
 
 import type { NextRequest } from "next/server";
 

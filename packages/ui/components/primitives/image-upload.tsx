@@ -15,7 +15,8 @@ import {
   formatFileSize,
 } from "@asym/lib/image-utils";
 import { Loader2, Upload, X } from "lucide-react";
-import Image, { type ImageLoader } from "next/image";
+import Image from "next/image";
+import type { ImageLoader } from "next/image";
 import * as React from "react";
 import { useState, useRef, useCallback } from "react";
 import { toast } from "sonner";
@@ -26,8 +27,8 @@ import { ImageCropper } from "./image-cropper";
 import {
   imageUploadClonedTriggerProps,
   isImageUploadButtonLike,
-  type ImageUploadTriggerProps,
 } from "./image-upload-helpers";
+import type { ImageUploadTriggerProps } from "./image-upload-helpers";
 import { mergeBaseUIClassName } from "../../lib/base-ui";
 import { Button } from "../shadcn/button";
 

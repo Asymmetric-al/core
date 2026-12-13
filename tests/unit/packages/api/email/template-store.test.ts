@@ -5,8 +5,10 @@ import {
   EmailTemplateStorageUnavailableError,
   restoreEmailTemplateVersion,
   updateEmailTemplate,
-  type EmailTemplateRow,
-  type EmailTemplateVersionRow,
+} from "../../../../../packages/api/src/email/template-store";
+import type {
+  EmailTemplateRow,
+  EmailTemplateVersionRow,
 } from "../../../../../packages/api/src/email/template-store";
 
 type QueryResponse = {

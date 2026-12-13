@@ -12,7 +12,8 @@ import {
   DialogTitle,
 } from "@asym/ui/components/shadcn/dialog";
 import { Input } from "@asym/ui/components/shadcn/input";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState } from "react";
+import type { FormEvent } from "react";
 
 import { readRoute } from "@/features/mission-control/route-answer";
 

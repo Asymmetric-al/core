@@ -9,8 +9,8 @@ import {
   parseJsonBody,
   parseOperatorOnboardingPayload,
   uuidSchema,
-  type DomainRpcClient,
 } from "./contract";
+import type { DomainRpcClient } from "./contract";
 import {
   isBlankDomainReason,
   normalizeDomainHost,
@@ -20,10 +20,8 @@ import {
   verifyAndClaimAttempt,
   verifyAndRecordLiveProofs,
 } from "./onboarding-service";
-import {
-  createDefaultDomainOnboardingPorts,
-  type DomainOnboardingPorts,
-} from "./ports";
+import { createDefaultDomainOnboardingPorts } from "./ports";
+import type { DomainOnboardingPorts } from "./ports";
 import { withOperatorOperation } from "../shared/with-operator-operation";
 
 import type {

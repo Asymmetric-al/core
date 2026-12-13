@@ -1,13 +1,11 @@
 "use client";
 
 import * as React from "react";
-import { createRoot, type Root } from "react-dom/client";
+import { createRoot } from "react-dom/client";
+import type { Root } from "react-dom/client";
 
-import {
-  SuggestionList,
-  type SuggestionItem,
-  type SuggestionListHandle,
-} from "./SuggestionList";
+import { SuggestionList } from "./SuggestionList";
+import type { SuggestionItem, SuggestionListHandle } from "./SuggestionList";
 
 import type {
   Editor,

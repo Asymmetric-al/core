@@ -2,7 +2,8 @@
 
 import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
 
-import { useLocaleFormat, type LocaleFormatters } from "./use-locale-format";
+import { useLocaleFormat } from "./use-locale-format";
+import type { LocaleFormatters } from "./use-locale-format";
 
 export interface TimeAgoOptions {
   updateInterval?: number;

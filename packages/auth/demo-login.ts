@@ -3,7 +3,8 @@ import {
   isServeUnderPathsEnabled,
 } from "@asym/database/app-base-path";
 
-import { defaultRouteForRole, type AppRole } from "./roles";
+import { defaultRouteForRole } from "./roles";
+import type { AppRole } from "./roles";
 import { parseSubRoleAddress, parseTenantAddress } from "./tenant-address";
 
 export const APP_IDS = ["admin", "missionary", "donor"] as const;

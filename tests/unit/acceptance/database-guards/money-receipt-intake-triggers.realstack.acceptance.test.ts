@@ -3,12 +3,8 @@ import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import {
-  insertPostedGift,
-  seedTenant,
-  type GiftLine,
-  type Tenant,
-} from "./harness";
+import { insertPostedGift, seedTenant } from "./harness";
+import type { GiftLine, Tenant } from "./harness";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -17,8 +13,8 @@ import {
   inTx,
   refusal,
   role,
-  type Attempt,
 } from "../issue-2681/wp8a-p2r1a-harness";
+import type { Attempt } from "../issue-2681/wp8a-p2r1a-harness";
 import {
   asCaller,
   giftIntake,

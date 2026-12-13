@@ -7,10 +7,8 @@ import {
   contributionActionTitle,
   isStaleContributionErrorMessage,
 } from "@asym/api/admin/contribution-operations/catalog";
-import {
-  CONTRIBUTION_ACTION_TYPES,
-  type ContributionActionType,
-} from "@asym/api/admin/contribution-operations/types";
+import { CONTRIBUTION_ACTION_TYPES } from "@asym/api/admin/contribution-operations/types";
+import type { ContributionActionType } from "@asym/api/admin/contribution-operations/types";
 import { ownApiFetch } from "@asym/database/own-api";
 import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
 import { Badge } from "@asym/ui/components/shadcn/badge";

@@ -12,7 +12,8 @@ import {
 import { createClient } from "@asym/database/supabase/server";
 import { after } from "next/server";
 
-import { accountClaimMail, readAuthSender, type AuthSender } from "./auth-mail";
+import { accountClaimMail, readAuthSender } from "./auth-mail";
+import type { AuthSender } from "./auth-mail";
 import { surfaceOfRequest } from "./doorway-page";
 import { linkOrigin } from "./link-request";
 import {
@@ -37,10 +38,8 @@ import {
   takeLinkIssuanceLease,
 } from "../identity/protected-links";
 import { ensureJsonBody } from "../shared/http-errors";
-import {
-  createRequestSessionClient,
-  type RequestSessionClient,
-} from "../shared/request-session-client";
+import { createRequestSessionClient } from "../shared/request-session-client";
+import type { RequestSessionClient } from "../shared/request-session-client";
 
 const KIND = "account_claim";
 const PURPOSE = "auth_account_claim";

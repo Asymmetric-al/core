@@ -35,9 +35,8 @@ import {
   needsList,
   renderStepText,
   scenarioContext,
-  type EventScenario,
-  type WorkflowJob,
 } from "../helpers/workflow-yaml";
+import type { EventScenario, WorkflowJob } from "../helpers/workflow-yaml";
 
 describe("development compilation policy", () => {
   const development = { event: "pull_request", baseBranch: "develop" };

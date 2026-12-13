@@ -29,9 +29,8 @@ import {
   humanContext,
   inTx,
   suspend,
-  type Answer,
-  type Caller,
 } from "../issue-2681/eve-human-commands-harness";
+import type { Answer, Caller } from "../issue-2681/eve-human-commands-harness";
 
 const MIGRATION =
   "supabase/migrations/20270144010000_wp4b_wave3_settings_ops.sql";

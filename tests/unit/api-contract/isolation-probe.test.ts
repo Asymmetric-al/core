@@ -9,8 +9,8 @@ import { describe, expect, it } from "vitest";
 import {
   isRefusalOf,
   readAllPages,
-  type Page,
 } from "../../integration/api-contract/isolation-probe";
+import type { Page } from "../../integration/api-contract/isolation-probe";
 
 const donors = { schema: "public", table: "donors" };
 const denied = (message: string) => ({ code: "42501", message });

@@ -6,10 +6,8 @@ import { toast } from "sonner";
 import { serializeReplyPayload } from "./serialize-payload";
 import { useSupportAgents } from "../../../hooks/use-support-agents";
 import { useSupportConversation } from "../../../hooks/use-support-conversation";
-import {
-  useSupportFailureRecovery,
-  type SupportFailureKind,
-} from "../../../hooks/use-support-failure-recovery";
+import { useSupportFailureRecovery } from "../../../hooks/use-support-failure-recovery";
+import type { SupportFailureKind } from "../../../hooks/use-support-failure-recovery";
 import {
   useAddSupportPrivateNote,
   useSendSupportReply,

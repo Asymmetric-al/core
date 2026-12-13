@@ -19,8 +19,8 @@ import { Checkbox } from "@asym/ui/components/shadcn/checkbox";
 import {
   FilterBuilder,
   createEmptyFilterState,
-  type AdvancedFilterState,
 } from "@asym/ui/components/shadcn/data-table";
+import type { AdvancedFilterState } from "@asym/ui/components/shadcn/data-table";
 import {
   Empty,
   EmptyContent,
@@ -47,7 +47,8 @@ import Image from "next/image";
 import { useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { DocumentThumbnailSource } from "./document-thumbnail-source";
-import { GridBulkActions, type GridBulkOptions } from "./grid-bulk-actions";
+import { GridBulkActions } from "./grid-bulk-actions";
+import type { GridBulkOptions } from "./grid-bulk-actions";
 import { GridGroupByMenu } from "./grid-group-by-menu";
 import { GridSortMenu } from "./grid-sort-menu";
 import { GridViewMenu } from "./grid-view-menu";
@@ -78,8 +79,8 @@ import {
   payloadFilterFields,
   payloadGroupByFields,
   whereToFilterState,
-  type RelationshipFilterOptions,
 } from "./payload-where-filters";
+import type { RelationshipFilterOptions } from "./payload-where-filters";
 import { ReferenceId } from "./reference-id";
 import {
   isNamedReferenceColumn,

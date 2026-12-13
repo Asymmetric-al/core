@@ -1,4 +1,5 @@
-import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import { EventEmitter } from "node:events";
 import {
   existsSync,
@@ -47,8 +48,8 @@ import {
   stripeGetter,
   verifyTestAccounts,
   waitForQuietOrFail,
-  type ProofDeps,
 } from "../../../scripts/e2e/run-giving-stripe-test-proof.mts";
+import type { ProofDeps } from "../../../scripts/e2e/run-giving-stripe-test-proof.mts";
 
 const TEST_SECRET = ["sk", "test", "proofkey0000000000000000"].join("_");
 const LIVE_SECRET = ["sk", "live", "proofkey0000000000000000"].join("_");

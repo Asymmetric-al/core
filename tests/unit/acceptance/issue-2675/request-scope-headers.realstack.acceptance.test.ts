@@ -46,7 +46,8 @@
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { ADMIN_URL, IN_MIGRATE_JOB, asRole, type Outcome } from "./harness";
+import { ADMIN_URL, IN_MIGRATE_JOB, asRole } from "./harness";
+import type { Outcome } from "./harness";
 
 const DEMO = "00000000-0000-0000-0000-000000000001";
 const SECOND = "00000000-0000-0000-0000-000000000002";

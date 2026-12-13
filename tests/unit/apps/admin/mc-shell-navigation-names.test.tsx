@@ -13,7 +13,8 @@ import { renderToString } from "react-dom/server";
 
 import { MCShell } from "../../../../apps/admin/app/mc-shell";
 
-import { useRef, type PropsWithChildren } from "react";
+import { useRef } from "react";
+import type { PropsWithChildren } from "react";
 import { useStudioFullscreen } from "../../../../apps/admin/components/studio/shell-navigation-guard";
 
 const shellState = vi.hoisted(() => {

@@ -9,12 +9,12 @@ import { migrationBody } from "../issue-2674/harness";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
-  type Outcome,
   fixtureIds,
   fixtureSql,
   migration,
   read,
 } from "../issue-2675/harness";
+import type { Outcome } from "../issue-2675/harness";
 
 const SEED = [
   "00000000-0000-0000-0000-000000000001",

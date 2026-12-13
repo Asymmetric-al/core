@@ -1,4 +1,5 @@
-import { expect, test, type Page, type Request } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import type { Page, Request } from "@playwright/test";
 
 import {
   AUTH_MAIL_TENANT_ID,
@@ -8,8 +9,8 @@ import {
   uniqueTestEmail,
   waitForHydratedForm,
   warmUpRoutes,
-  type AuthMailMembership,
 } from "./helpers/auth-mail";
+import type { AuthMailMembership } from "./helpers/auth-mail";
 import { withOwner } from "./helpers/request-scope-reads";
 import { buildTenantPrefix } from "../../packages/auth/tenant-address";
 

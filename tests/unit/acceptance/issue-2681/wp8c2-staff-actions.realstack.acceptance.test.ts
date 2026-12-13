@@ -28,8 +28,8 @@ import {
   inTx,
   storeEvent,
   claimEvent,
-  type Staff,
 } from "./wp8a-rest2a-harness";
+import type { Staff } from "./wp8a-rest2a-harness";
 import {
   answer,
   createStripeProviderFake,

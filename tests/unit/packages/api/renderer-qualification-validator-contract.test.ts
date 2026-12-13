@@ -8,8 +8,8 @@ import {
   RendererCharterValidationError,
   freezeRendererQualificationCharter,
   validateRendererQualificationCharterInput,
-  type RendererQualificationCharterInput,
 } from "../../../../packages/api/src/generated-documents/renderer-qualification";
+import type { RendererQualificationCharterInput } from "../../../../packages/api/src/generated-documents/renderer-qualification";
 
 type ValidatorTool = RendererQualificationCharterInput["validators"][number] & {
   executable_digest?: string;

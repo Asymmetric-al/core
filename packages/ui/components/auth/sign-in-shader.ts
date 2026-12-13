@@ -11,8 +11,8 @@ import {
   SIGN_IN_UNIFORM_FLOATS,
   parseHex,
   writeFieldUniforms,
-  type ShaderTheme,
 } from "./sign-in-shader-source";
+import type { ShaderTheme } from "./sign-in-shader-source";
 
 export const SIGN_IN_SWAY_SECONDS = 4.5;
 export const SIGN_IN_SWAY_REACH = 0.5;

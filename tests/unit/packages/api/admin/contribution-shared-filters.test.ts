@@ -5,8 +5,8 @@ import {
   hasSharedContributionIssue,
   matchesSharedContributionFilter,
   SHARED_CONTRIBUTION_FILTERS,
-  type SharedContributionFilter,
 } from "../../../../../packages/api/src/admin/contribution-shared/filters";
+import type { SharedContributionFilter } from "../../../../../packages/api/src/admin/contribution-shared/filters";
 import { buildContributionGridRow } from "../../../../../packages/api/src/admin/contributions/model";
 import { buildCrmGiftHistoryRow } from "../../../../../packages/api/src/admin/crm/detail/gift-history";
 

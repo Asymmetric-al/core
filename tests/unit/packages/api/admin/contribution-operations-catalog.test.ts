@@ -10,10 +10,8 @@ import {
   operationDefinitionFor,
   parseAmountToCents,
 } from "../../../../../packages/api/src/admin/contribution-operations/catalog";
-import {
-  CONTRIBUTION_ACTION_TYPES,
-  type ContributionActionType,
-} from "../../../../../packages/api/src/admin/contribution-operations/types";
+import { CONTRIBUTION_ACTION_TYPES } from "../../../../../packages/api/src/admin/contribution-operations/types";
+import type { ContributionActionType } from "../../../../../packages/api/src/admin/contribution-operations/types";
 
 const EMPTY_VALUES = {
   reason: "",

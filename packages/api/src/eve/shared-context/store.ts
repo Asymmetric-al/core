@@ -4,13 +4,13 @@ import {
   eveSharedContextEvidenceSchema,
   eveSharedContextWriteSchema,
 } from "./schema";
-import {
-  EVE_SHARED_CONTEXT_RISKS,
-  type EveSharedContextClaim,
-  type EveSharedContextConflict,
-  type EveSharedContextResolution,
-  type EveSharedContextSnapshot,
-  type EveSharedContextStore,
+import { EVE_SHARED_CONTEXT_RISKS } from "./types";
+import type {
+  EveSharedContextClaim,
+  EveSharedContextConflict,
+  EveSharedContextResolution,
+  EveSharedContextSnapshot,
+  EveSharedContextStore,
 } from "./types";
 import { EVE_SPECIALIST_IDS } from "../subagent-catalog/types";
 import { commandClient } from "../../posts/command-client";

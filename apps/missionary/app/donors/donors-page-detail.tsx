@@ -13,10 +13,8 @@ import { Badge } from "@asym/ui/components/shadcn/badge";
 import { Button, buttonVariants } from "@asym/ui/components/shadcn/button";
 import { Card, CardContent } from "@asym/ui/components/shadcn/card";
 import { DataTableResponsive } from "@asym/ui/components/shadcn/data-table";
-import {
-  flexRender,
-  type Row,
-} from "@asym/ui/components/shadcn/data-table/tanstack";
+import { flexRender } from "@asym/ui/components/shadcn/data-table/tanstack";
+import type { Row } from "@asym/ui/components/shadcn/data-table/tanstack";
 import {
   DropdownMenuContent,
   DropdownMenuGroup,

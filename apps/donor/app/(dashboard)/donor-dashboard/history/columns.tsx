@@ -7,9 +7,9 @@ import {
 } from "@asym/ui/components/shadcn/avatar";
 import { Badge } from "@asym/ui/components/shadcn/badge";
 import { Button } from "@asym/ui/components/shadcn/button";
-import {
-  type Column,
-  type ColumnDef,
+import type {
+  Column,
+  ColumnDef,
 } from "@asym/ui/components/shadcn/data-table/tanstack";
 import { useOwnApiDownload } from "@asym/ui/hooks";
 import { format } from "date-fns";
@@ -22,7 +22,8 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 
-import { GIFT_TYPE_LABELS, STATUS_VARIANTS, type Transaction } from "./types";
+import { GIFT_TYPE_LABELS, STATUS_VARIANTS } from "./types";
+import type { Transaction } from "./types";
 
 import { makeDisplayDate } from "@/lib/dates";
 import {

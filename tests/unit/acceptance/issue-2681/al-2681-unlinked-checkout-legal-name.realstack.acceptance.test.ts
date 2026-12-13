@@ -19,9 +19,8 @@ import {
   role,
   staff,
   uniqueEmail,
-  type Row,
-  type Staff,
 } from "./wp8a-rest2a-harness";
+import type { Row, Staff } from "./wp8a-rest2a-harness";
 import {
   CORE_DONOR_NAME,
   actorOf,
@@ -29,8 +28,10 @@ import {
   giver,
   settledDonor,
   world,
-  type Giver,
-  type Side,
+} from "../issue-2671/n5-2-signed-in-checkout-harness";
+import type {
+  Giver,
+  Side,
 } from "../issue-2671/n5-2-signed-in-checkout-harness";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(

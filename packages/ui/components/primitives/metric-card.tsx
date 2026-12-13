@@ -1,5 +1,7 @@
-import { CircleAlert, type LucideIcon } from "lucide-react";
-import { Children, type ReactNode } from "react";
+import { CircleAlert } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
+import { Children } from "react";
+import type { ReactNode } from "react";
 
 import {
   Card,

@@ -27,8 +27,8 @@ import {
   isInvalidNameError,
   setSiteIdentity,
   stripNameEdges,
-  type SiteSummary,
 } from "./site-settings-api";
+import type { SiteSummary } from "./site-settings-api";
 
 const NAME_DESCRIPTION = "Up to 160 characters.";
 

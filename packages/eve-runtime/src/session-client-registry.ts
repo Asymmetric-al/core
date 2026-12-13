@@ -1,11 +1,9 @@
-import {
-  resolveEveSandboxNetworkDecision,
-  type EveSandboxNetworkDecision,
-} from "@asym/api/eve/sandbox";
-import {
-  identityFromEveSessionAuthSnapshot,
-  type EveSessionAuthSnapshot,
-  type EveSessionIdentity,
+import { resolveEveSandboxNetworkDecision } from "@asym/api/eve/sandbox";
+import type { EveSandboxNetworkDecision } from "@asym/api/eve/sandbox";
+import { identityFromEveSessionAuthSnapshot } from "@asym/api/eve/session-ownership";
+import type {
+  EveSessionAuthSnapshot,
+  EveSessionIdentity,
 } from "@asym/api/eve/session-ownership";
 
 import { resolveEveSpecialistIdentity } from "./specialists/identity";

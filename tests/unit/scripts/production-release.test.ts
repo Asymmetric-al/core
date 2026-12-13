@@ -6,8 +6,8 @@ import { summarizeDeploymentImpact } from "../../../scripts/release/production.m
 import {
   createReleaseSandbox,
   removeReleaseSandboxes,
-  type DuringTheGate,
 } from "../helpers/release-sandbox";
+import type { DuringTheGate } from "../helpers/release-sandbox";
 
 const linux = process.platform !== "win32";
 const DISCIPLINE = ["run", "verify:deployment-discipline"];

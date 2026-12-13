@@ -171,11 +171,8 @@ vi.mock("./principal/e2e-assignments", () => ({
   listE2EAuthAssignments: () => mocks.bypassRows,
 }));
 
-import {
-  getAuthContext,
-  type AuthContext,
-  type AuthContextOptions,
-} from "./context";
+import { getAuthContext } from "./context";
+import type { AuthContext, AuthContextOptions } from "./context";
 import { readDocumentScope, readServerNameGeneration } from "./tenant-server";
 
 type GenerationOptions = AuthContextOptions & {

@@ -7,11 +7,8 @@ import { directoryPath } from "./directory";
 import { runLoad } from "./load";
 import { planBudgets } from "./report";
 import { isLoopbackDatabaseUrl } from "../../packages/env/src/database-url.mjs";
-import {
-  releaseOrigin,
-  withdrawPath,
-  type ReleaseWorld,
-} from "../e2e/helpers/public-release";
+import { releaseOrigin, withdrawPath } from "../e2e/helpers/public-release";
+import type { ReleaseWorld } from "../e2e/helpers/public-release";
 
 async function proveWithdrawal() {
   if (!isLoopbackDatabaseUrl(process.env.PUBLIC_RELEASE_E2E_DB_URL)) {

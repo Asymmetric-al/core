@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { mailRpc } from "./mail-gateway-emulation";
-import {
-  deliverMail,
-  type MailRpcClient,
-  type MailSubmission,
+import { deliverMail } from "../../../../../packages/api/src/email/gateway";
+import type {
+  MailRpcClient,
+  MailSubmission,
 } from "../../../../../packages/api/src/email/gateway";
 
 import type { EmailConsentRecord } from "../../../../../packages/api/src/email/consent";

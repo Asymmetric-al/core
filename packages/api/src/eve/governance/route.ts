@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 
-import { type EveGovernanceAnswer, type EveKillSwitchAnswer } from "./answer";
+import type { EveGovernanceAnswer, EveKillSwitchAnswer } from "./answer";
 import { eveKillSwitchMutationSchema, setEveKillSwitch } from "./control";
 import {
   loadEveGovernanceAdminView,

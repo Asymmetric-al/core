@@ -4,8 +4,8 @@ import { buildMissionaryDonorRows } from "../../../../../packages/api/src/missio
 import {
   buildMissionaryPortalSnapshot,
   monthlyCommittedCents,
-  type MissionaryPortalPledgeRow,
 } from "../../../../../packages/api/src/missionary-portal/model";
+import type { MissionaryPortalPledgeRow } from "../../../../../packages/api/src/missionary-portal/model";
 
 const pledge = (
   currency: string | null,

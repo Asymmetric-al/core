@@ -1,8 +1,5 @@
-import {
-  isSensitivityCategory,
-  type SensitivityCategory,
-  type Surface,
-} from "./taxonomy";
+import { isSensitivityCategory } from "./taxonomy";
+import type { SensitivityCategory, Surface } from "./taxonomy";
 
 import type { RequestSessionClient } from "../shared/request-session-client";
 

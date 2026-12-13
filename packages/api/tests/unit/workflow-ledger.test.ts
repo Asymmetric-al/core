@@ -5,8 +5,10 @@ import {
   dispatchLedgerRequest,
   mapWorkflowDispatchRequestRow,
   requestWorkflowDispatch,
-  type WorkflowDispatchRequest,
-  type WorkflowDispatchRequestRow,
+} from "../../src/workflows/ledger";
+import type {
+  WorkflowDispatchRequest,
+  WorkflowDispatchRequestRow,
 } from "../../src/workflows/ledger";
 
 /**

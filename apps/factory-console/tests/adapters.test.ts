@@ -16,11 +16,8 @@ import {
   factoryEnvironment,
   readFactoryPolicy,
 } from "../src/server/factory-config";
-import {
-  argvText,
-  runProcess,
-  type ProcessRunner,
-} from "../src/server/process";
+import { argvText, runProcess } from "../src/server/process";
+import type { ProcessRunner } from "../src/server/process";
 import { StateUnavailable, cliStateReader } from "../src/server/state";
 
 function recorder(stdout: string, code: number | null = 0) {

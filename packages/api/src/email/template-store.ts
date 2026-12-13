@@ -5,9 +5,9 @@ import {
   isContributionCorrectionTemplateFamily,
   isContributionCorrectionTemplateVariantForFamily,
 } from "./contribution-correction-template-validation";
-import {
-  type EmailTemplateRowAnswer,
-  type EmailTemplateVersionRowAnswer,
+import type {
+  EmailTemplateRowAnswer,
+  EmailTemplateVersionRowAnswer,
 } from "./template-answers";
 import { commandHttpError } from "../shared/command-rpc";
 import { ApiHttpError } from "../shared/http-errors";

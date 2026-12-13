@@ -77,9 +77,8 @@ import {
   setPublicationReachDefault,
   setSiteStatus,
   stripNameEdges,
-  type PublicationReachValue,
-  type SiteSummary,
 } from "./site-settings-api";
+import type { PublicationReachValue, SiteSummary } from "./site-settings-api";
 
 const TITLE = "Sites";
 

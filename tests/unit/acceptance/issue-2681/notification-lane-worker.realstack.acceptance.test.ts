@@ -22,8 +22,8 @@ import {
   removeLaneOrgs,
   serviceClient,
   untilLockWait,
-  type LaneOrg,
 } from "./notification-lane-harness";
+import type { LaneOrg } from "./notification-lane-harness";
 import {
   claimDueEveNotificationRecords,
   claimEveNotificationRecord,

@@ -2,7 +2,8 @@ import { createHash, randomUUID } from "node:crypto";
 
 import type pg from "pg";
 
-import { laneOrg, type LaneOrg } from "./notification-lane-harness";
+import { laneOrg } from "./notification-lane-harness";
+import type { LaneOrg } from "./notification-lane-harness";
 
 export {
   ADMIN_URL,

@@ -23,9 +23,8 @@ import {
   tasksOf,
   tryReport,
   windowEndsIn,
-  type Intake,
-  type ProviderStatus,
 } from "./wp8a-p2r1a-harness";
+import type { Intake, ProviderStatus } from "./wp8a-p2r1a-harness";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",

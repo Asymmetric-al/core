@@ -8,9 +8,11 @@ import {
   domainRecordSchema,
   operatorSiteSummarySchema,
   uuidSchema,
-  type DecoratedDomainView,
-  type DomainRecord,
-  type OmittedRowsCount,
+} from "./records";
+import type {
+  DecoratedDomainView,
+  DomainRecord,
+  OmittedRowsCount,
 } from "./records";
 import { isWebsiteName } from "./website-name";
 

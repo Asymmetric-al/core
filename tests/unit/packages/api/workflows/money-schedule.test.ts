@@ -30,8 +30,8 @@ import {
   runMoneySchedule,
   classifyProviderReadFailure,
   sendOneOperation,
-  type MoneyScheduleDeps,
 } from "../../../../../packages/api/src/donate/money-schedule";
+import type { MoneyScheduleDeps } from "../../../../../packages/api/src/donate/money-schedule";
 import {
   accountReaderFor,
   moneySchedule,

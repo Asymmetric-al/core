@@ -2,13 +2,15 @@ import {
   expect as baseExpect,
   errors as playwrightErrors,
   test,
-  type APIResponse,
-  type BrowserContext,
-  type Locator,
-  type Page,
-  type Request,
-  type Response as PlaywrightResponse,
-  type Route,
+} from "@playwright/test";
+import type {
+  APIResponse,
+  BrowserContext,
+  Locator,
+  Page,
+  Request,
+  Response as PlaywrightResponse,
+  Route,
 } from "@playwright/test";
 import pg from "pg";
 

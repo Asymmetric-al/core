@@ -10,16 +10,18 @@ import {
 import {
   deriveEffectiveContribution,
   mapContributionAdjustmentRow,
-  type ContributionAdjustmentRecord,
 } from "../admin/contribution-shared/effective-values";
+import type { ContributionAdjustmentRecord } from "../admin/contribution-shared/effective-values";
 import {
   defaultMailDependencies,
   deliverMail,
   mailClient,
-  type MailDependencies,
-  type MailOutcome,
-  type MailSubmission,
-  type PostedReceiptFacts,
+} from "../email/gateway";
+import type {
+  MailDependencies,
+  MailOutcome,
+  MailSubmission,
+  PostedReceiptFacts,
 } from "../email/gateway";
 import { formatMoney } from "../money";
 import {

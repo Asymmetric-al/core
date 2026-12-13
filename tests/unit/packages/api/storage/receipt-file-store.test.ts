@@ -8,8 +8,8 @@ import {
   readReceiptFile,
   receiptFileSha256,
   storeReceiptFileIfAbsent,
-  type ReceiptFileStoreClient,
 } from "../../../../../packages/api/src/storage/receipt-file-store";
+import type { ReceiptFileStoreClient } from "../../../../../packages/api/src/storage/receipt-file-store";
 
 const KEY =
   "11111111-1111-4111-8111-111111111111/22222222-2222-4222-8222-222222222222.pdf";

@@ -8,8 +8,8 @@ import {
   siteStatusBodySchema,
   sitesFailure,
   withNoStore,
-  type SitesRpcClient,
 } from "./contract";
+import type { SitesRpcClient } from "./contract";
 import { withOperation } from "../../shared/with-operation";
 
 export const POST = withNoStore(

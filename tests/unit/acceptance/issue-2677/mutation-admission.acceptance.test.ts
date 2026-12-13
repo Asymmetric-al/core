@@ -1,5 +1,6 @@
 import { createServer } from "node:http";
-import { connect, type AddressInfo } from "node:net";
+import { connect } from "node:net";
+import type { AddressInfo } from "node:net";
 
 import { NextRequest } from "next/server";
 import { describe, expect, it } from "vitest";

@@ -2,9 +2,8 @@ import {
   DEFAULT_MERGE_TAG_REGISTRY,
   getMergeTagDefinition,
   getMergeTagDefinitions,
-  type MergeTagDefinition,
-  type MergeTagRegistry,
 } from "./merge-tags";
+import type { MergeTagDefinition, MergeTagRegistry } from "./merge-tags";
 
 import type { EmailMessageType } from "./types";
 

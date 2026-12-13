@@ -1,7 +1,8 @@
 import { createServer } from "node:http";
 import { expect } from "@playwright/test";
 import { memberInvitationEvent } from "../../../packages/api/src/workflows/events";
-import { CORE_SENDER, CORE_SENDER_NAME, type CoreMail } from "./auth-mail-core";
+import { CORE_SENDER, CORE_SENDER_NAME } from "./auth-mail-core";
+import type { CoreMail } from "./auth-mail-core";
 
 export async function invitationRecorder() {
   const events = new Map<

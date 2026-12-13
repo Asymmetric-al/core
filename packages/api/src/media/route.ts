@@ -3,8 +3,8 @@ import {
   getAuthContext,
   requestScopeOf,
   requireCapability,
-  type AuthenticatedContext,
 } from "@asym/auth/context";
+import type { AuthenticatedContext } from "@asym/auth/context";
 import {
   isOrganizationNameRequest,
   requestHost,
@@ -33,15 +33,14 @@ import { createAnonymousClient } from "@asym/database/supabase/server";
 import { captureError } from "@asym/lib/monitoring/sentry";
 import { createServerClient, parseCookieHeader } from "@supabase/ssr";
 import { unstable_rethrow } from "next/navigation";
-import { NextResponse, type NextRequest } from "next/server";
+import { NextResponse } from "next/server";
+import type { NextRequest } from "next/server";
 
 import { commandClient } from "../posts/command-client";
 import { ApiHttpError } from "../shared/api-http-error";
 import { respondToSessionOutage, toErrorResponse } from "../shared/http-errors";
-import {
-  createRequestSessionClient,
-  type RequestSessionClient,
-} from "../shared/request-session-client";
+import { createRequestSessionClient } from "../shared/request-session-client";
+import type { RequestSessionClient } from "../shared/request-session-client";
 import { isMediaVariantName } from "../storage/media-constants";
 import {
   readMediaVariant,

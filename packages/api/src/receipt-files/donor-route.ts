@@ -2,8 +2,8 @@ import {
   getAuthContext,
   hasContextRoleClass,
   requireAuth,
-  type AuthenticatedContext,
 } from "@asym/auth/context";
+import type { AuthenticatedContext } from "@asym/auth/context";
 import { getAdminClient } from "@asym/database/supabase/admin";
 import { NextResponse } from "next/server";
 

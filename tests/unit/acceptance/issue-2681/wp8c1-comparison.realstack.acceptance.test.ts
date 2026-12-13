@@ -21,8 +21,8 @@ import {
   role,
   said,
   twoSessions,
-  type Outcome,
 } from "./wp8a-rest2a-harness";
+import type { Outcome } from "./wp8a-rest2a-harness";
 
 async function moneyOnly(client: pg.Client, tenant: string) {
   const rows = await moneyRows(client, tenant);

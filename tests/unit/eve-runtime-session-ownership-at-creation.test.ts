@@ -406,8 +406,8 @@ vi.mock("@supabase/supabase-js", () => ({
 import {
   claimEveSessionFromAuthSnapshot,
   EveRouteAuthError,
-  type EveSessionAuthSnapshot,
 } from "../../packages/api/src/eve/session-ownership";
+import type { EveSessionAuthSnapshot } from "../../packages/api/src/eve/session-ownership";
 import { ApiHttpError } from "../../packages/api/src/shared/api-http-error";
 import eveChannelDefault from "../../packages/eve-runtime/agent/channels/eve";
 import {

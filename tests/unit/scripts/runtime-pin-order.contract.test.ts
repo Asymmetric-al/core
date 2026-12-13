@@ -7,9 +7,8 @@ import {
   loadWorkflowDocument,
   parseWorkflowSource,
   workflowJobs,
-  type WorkflowJob,
-  type WorkflowStep,
 } from "../helpers/workflow-yaml";
+import type { WorkflowJob, WorkflowStep } from "../helpers/workflow-yaml";
 
 const WORKFLOW_DIR = ".github/workflows";
 const RUNTIME_GUARD = "node scripts/verify/bun-version.mjs --runtime";

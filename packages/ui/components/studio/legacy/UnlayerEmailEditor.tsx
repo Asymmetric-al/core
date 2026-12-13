@@ -5,14 +5,14 @@ import {
   getUnlayerAccountConfig,
   DEFAULT_APPEARANCE,
   DEFAULT_MERGE_TAGS,
-  type EmailStudioFullConfig,
 } from "@asym/config/email-studio";
+import type { EmailStudioFullConfig } from "@asym/config/email-studio";
 import {
   getPDFStudioConfig,
   DEFAULT_PDF_APPEARANCE,
   DEFAULT_PDF_MERGE_TAGS,
-  type PDFStudioFullConfig,
 } from "@asym/config/pdf-studio";
+import type { PDFStudioFullConfig } from "@asym/config/pdf-studio";
 import { Mail, FileText, Loader2 } from "lucide-react";
 import dynamic from "next/dynamic";
 import {

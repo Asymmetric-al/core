@@ -5,18 +5,16 @@ import {
   resendConnectionStateAnswerSchema,
   resendConnectRefusalSchema,
   resendDisconnectAnswerSchema,
-  type ResendConnectionStateAnswer,
 } from "@asym/api/email/resend-answers";
+import type { ResendConnectionStateAnswer } from "@asym/api/email/resend-answers";
 import { ownApiFetch } from "@asym/database/own-api";
 import { PageShell } from "@asym/ui/components/primitives/page-shell";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { toast } from "sonner";
 
-import {
-  toResendConnectPayload,
-  type ResendConnectFormValues,
-} from "./resend-form-schema";
+import { toResendConnectPayload } from "./resend-form-schema";
+import type { ResendConnectFormValues } from "./resend-form-schema";
 import {
   ResendConnectedView,
   ResendDisconnectedView,
@@ -41,10 +39,8 @@ import {
 } from "@/features/mission-control/route-answer";
 import { writeTestSend } from "@/features/mission-control/test-send-answer";
 import { UnconfirmedWriteAlert } from "@/features/mission-control/unconfirmed-write-alert";
-import {
-  useRereadAfterUnknown,
-  type ReadSource,
-} from "@/features/mission-control/use-reread-after-unknown";
+import { useRereadAfterUnknown } from "@/features/mission-control/use-reread-after-unknown";
+import type { ReadSource } from "@/features/mission-control/use-reread-after-unknown";
 
 const CONNECTION_KEY = ["admin", "email", "resend-connection"] as const;
 const TEST_SEND_KEY = ["admin", "email", "resend-test-send"] as const;
