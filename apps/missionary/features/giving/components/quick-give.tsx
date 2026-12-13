@@ -21,6 +21,7 @@ const MotionButton = motion.create(Button);
 function clampCurrencyParts(raw: string) {
   let clean = raw.replace(/[^\d.]/g, "");
   const parts = clean.split(".");
+
   if (parts.length > 2) clean = `${parts[0]}.${parts.slice(1).join("")}`;
 
   const [iRaw, dRaw] = clean.split(".");
@@ -32,12 +33,14 @@ function clampCurrencyParts(raw: string) {
 
 function formatWithCommas(intPart: string) {
   if (!intPart) return "";
+
   return intPart.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
 }
 
 function parseToNumber(intPart: string, decPart: string) {
   const i = intPart ? Number(intPart) : 0;
   const d = decPart ? Number(`0.${decPart}`) : 0;
+
   return Number.isFinite(i + d) ? i + d : 0;
 }
 
@@ -117,8 +120,11 @@ export function QuickGive({
 
   const displayValue = React.useMemo(() => {
     const i = formatWithCommas(intPart);
+
     if (!i && !decPart && !hasDot) return "";
+
     if (hasDot) return `${i || "0"}.${decPart}`;
+
     return i;
   }, [intPart, decPart, hasDot]);
 
@@ -126,6 +132,7 @@ export function QuickGive({
     () => parseToNumber(intPart, decPart),
     [intPart, decPart],
   );
+
   const hasValue = amount >= minAmount;
 
   const config = sizeConfig[size];
@@ -141,6 +148,7 @@ export function QuickGive({
       setIntPart("");
       setDecPart("");
       setHasDot(false);
+
       return;
     }
 
@@ -153,6 +161,7 @@ export function QuickGive({
   function handleGive() {
     if (!hasValue) {
       focusInput();
+
       return;
     }
 

@@ -82,6 +82,7 @@ function EmailStudioSaveDialogFields({
       <form
         onSubmit={(event) => {
           event.preventDefault();
+
           if (!isSaving && !isSaveHeld && draft.name.trim()) {
             onConfirmSave(draft);
           }

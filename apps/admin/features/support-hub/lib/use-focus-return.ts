@@ -31,12 +31,17 @@ export function useFocusReturn(
 
   React.useEffect(() => {
     if (!active) return;
+
     if (typeof document === "undefined") return;
     previouslyFocused.current = document.activeElement as HTMLElement | null;
+
     return () => {
       const target = previouslyFocused.current;
+
       if (!target) return;
+
       if (!document.body.contains(target)) return;
+
       try {
         target.focus({ preventScroll: true });
       } catch {
@@ -55,7 +60,9 @@ export function useFocusReturn(
   React.useEffect(() => {
     if (!active) return;
     const focused = document.activeElement;
+
     if (!(focused instanceof HTMLElement) || focused === document.body) return;
+
     if (container?.current?.contains(focused)) return;
     previouslyFocused.current = focused;
   }, [active, key, container]);

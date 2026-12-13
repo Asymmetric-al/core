@@ -13,6 +13,7 @@ export function withClipboardReset<Args extends unknown[]>(
   return async (...args: Args): Promise<NextResponse> => {
     const response = await handler(...args);
     response.cookies.set(clipboardResetCookie());
+
     return response;
   };
 }

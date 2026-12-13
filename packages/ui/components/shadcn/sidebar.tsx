@@ -31,6 +31,7 @@ const SIDEBAR_WIDTH = "13rem";
 const SIDEBAR_WIDTH_MOBILE = "16rem";
 const SIDEBAR_WIDTH_ICON = "3rem";
 const SIDEBAR_KEYBOARD_SHORTCUT = "mod+b";
+
 const mobileSheet = () =>
   document.querySelector('[data-sidebar="sidebar"][data-mobile="true"]');
 
@@ -48,6 +49,7 @@ const SidebarContext = React.createContext<SidebarContextProps | null>(null);
 
 function useSidebar() {
   const context = React.use(SidebarContext);
+
   if (!context) {
     throw new Error("useSidebar must be used within a SidebarProvider.");
   }
@@ -75,9 +77,11 @@ function SidebarProvider({
   // We use openProp and setOpenProp for control from outside the component.
   const [internalOpen, setInternalOpen] = React.useState(defaultOpen);
   const open = openProp ?? internalOpen;
+
   const setOpen = React.useCallback(
     (value: boolean | ((value: boolean) => boolean)) => {
       const openState = typeof value === "function" ? value(open) : value;
+
       if (setOpenProp) {
         setOpenProp(openState);
       } else {
@@ -578,6 +582,7 @@ function SidebarMenuButton({
   // hidden) otherwise, so a focused menu item's tooltip never opens unseen
   // and swallows the Escape that should close the mobile sidebar sheet.
   const tooltipDisabled = state !== "collapsed" || isMobile;
+
   return (
     <Tooltip disabled={tooltipDisabled}>
       <TooltipTrigger render={button} />
@@ -656,10 +661,12 @@ function SidebarMenuSkeleton({
   showIcon?: boolean;
 }) {
   const id = React.useId();
+
   const width = React.useMemo(() => {
     const hash = id
       .split("")
       .reduce((acc, char) => acc + char.charCodeAt(0), 0);
+
     return `${(hash % 40) + 50}%`;
   }, [id]);
 

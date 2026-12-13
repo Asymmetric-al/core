@@ -10,6 +10,7 @@ import { describe, expect, it } from "vitest";
 // every runtime tree, where `skills:sync` reapplies their Core adapters.
 
 const repoRoot = process.cwd();
+
 const runtimeRoots = [
   ".agents/skills",
   ".cursor/skills",
@@ -31,6 +32,7 @@ function description(source: string) {
 function overlay(source: string) {
   const start = source.indexOf("<!-- CORE-OVERLAY-START -->");
   const end = source.indexOf("<!-- CORE-OVERLAY-END -->");
+
   return start === -1 || end < start ? "" : source.slice(start, end);
 }
 
@@ -45,10 +47,12 @@ const packageScripts = (
 function refreshReplacements(skillName: string) {
   const script = read("scripts/refresh-upstream-skills.mjs");
   const literal = String.raw`"(?:[^"\\]|\\.)*"`;
+
   const entry = new RegExp(
     String.raw`\{\n {4}skillName: "${skillName}",\n {4}relativePath: "SKILL\.md",\n {4}search:\s*(${literal}),\n {4}replace:\s*(${literal}),\n {4}required: true,\n {2}\}`,
     "g",
   );
+
   return [...script.matchAll(entry)].map((match) => ({
     search: JSON.parse(match[1]!) as string,
     replace: JSON.parse(match[2]!) as string,
@@ -62,23 +66,28 @@ function expectRefreshRestores(skillName: string, upstreamPattern: RegExp) {
   expect(replacements.length, skillName).toBeGreaterThan(0);
 
   let upstream = canonical;
+
   for (const { search, replace } of replacements) {
     expect(canonical.split(replace).length - 1, replace).toBe(1);
     expect(canonical, search).not.toContain(search);
     upstream = upstream.replace(replace, search);
   }
+
   expect(upstream).toMatch(upstreamPattern);
 
   let refreshed = upstream;
+
   for (const { search, replace } of replacements) {
     refreshed = refreshed.replace(search, replace);
   }
+
   expect(refreshed).toBe(canonical);
 }
 
 describe("skill-quality repairs", () => {
   it("runs only smoke scripts that exist in the root package", () => {
     const skill = read("docs/ai/skills/run-smoke-tests/SKILL.md");
+
     const named = [...skill.matchAll(/\bbun run ([a-z0-9:-]+)/g)].map(
       (match) => match[1]!,
     );
@@ -86,9 +95,11 @@ describe("skill-quality repairs", () => {
     expect(skill).not.toMatch(/\bnpm run\b/);
     expect(skill).not.toContain("smoketest");
     expect(named).toContain("test:e2e:smoke");
+
     for (const name of named) {
       expect(packageScripts, name).toHaveProperty([name]);
     }
+
     expectRefreshRestores("run-smoke-tests", /npm run smoketest/);
   });
 
@@ -121,6 +132,7 @@ describe("skill-quality repairs", () => {
 
   it("points eve and create-agent at Core's installed eve through bun", () => {
     const docs = "packages/eve-runtime/node_modules/eve/docs/README.md";
+
     const installed = (
       JSON.parse(read("packages/eve-runtime/package.json")) as {
         dependencies: Record<string, string>;
@@ -128,6 +140,7 @@ describe("skill-quality repairs", () => {
     ).dependencies.eve;
 
     expect(installed).toMatch(/^\d+\.\d+\.\d+$/);
+
     for (const skillName of ["eve", "create-agent"]) {
       const skill = read(`docs/ai/skills/${skillName}/SKILL.md`);
       expect(skill, skillName).toContain(docs);
@@ -142,6 +155,7 @@ describe("skill-quality repairs", () => {
     // copy into generated code; Core has no repository-root eve install.
     const reference = read("docs/ai/skills/create-agent/reference.md");
     const rootRelative = /(?<!packages\/eve-runtime\/)node_modules\/eve\//;
+
     for (const relativePath of [
       "docs/ai/skills/eve/SKILL.md",
       "docs/ai/skills/create-agent/SKILL.md",
@@ -149,12 +163,15 @@ describe("skill-quality repairs", () => {
     ]) {
       expect(read(relativePath), relativePath).not.toMatch(rootRelative);
     }
+
     const docPaths = [
       ...reference.matchAll(
         /packages\/eve-runtime\/node_modules\/eve\/docs\/[\w./-]*/g,
       ),
     ].map((match) => match[0]);
+
     expect(docPaths.length).toBeGreaterThanOrEqual(4);
+
     for (const docPath of docPaths) {
       expect(existsSync(path.join(repoRoot, docPath)), docPath).toBe(true);
     }
@@ -251,10 +268,12 @@ describe("skill-quality repairs", () => {
 
       const devLoop = skill("next-dev-loop");
       const browser = skill("agent-browser");
+
       for (const text of [devLoop, browser]) {
         expect(text).not.toMatch(/npm i(?:nstall)? -g agent-browser/);
         expect(text).toContain("bunx agent-browser");
       }
+
       // The body prescribes `bunx agent-browser`; its allow-list must cover it.
       expect(frontmatter(browser)).toMatch(
         /^allowed-tools: .*Bash\(bunx agent-browser:\*\)/m,
@@ -299,6 +318,7 @@ describe("skill-quality repairs", () => {
           "root `AGENTS.md` already carries the Next.js block that `next dev` writes and re-adds; the rest of that file is hand-maintained",
         );
       }
+
       expect(overlay(skill("next-partial-prefetching-adoption"))).toContain(
         "work only on the routes or features the request names, and report the rest as candidates",
       );

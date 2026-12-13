@@ -147,6 +147,7 @@ describe("api/email/templates", () => {
         defaultPreheader: "A short note",
       }),
     );
+
     const body = await response.json();
 
     expect(response.status).toBe(201);
@@ -171,6 +172,7 @@ describe("api/email/templates", () => {
     const response = await GET(
       sessionRequest("https://example.com/api/email/templates"),
     );
+
     const body = await response.json();
 
     expect(response.status).toBe(200);
@@ -191,6 +193,7 @@ describe("api/email/templates", () => {
         textContent: "{{made_up_tag}}",
       }),
     );
+
     const body = await response.json();
 
     expect(response.status).toBe(400);
@@ -209,6 +212,7 @@ describe("api/email/templates", () => {
       sessionRequest("https://example.com/api/email/templates/template_1"),
       templateContext(),
     );
+
     const body = await response.json();
 
     expect(response.status).toBe(200);
@@ -227,6 +231,7 @@ describe("api/email/templates", () => {
       sessionRequest("https://example.com/api/email/templates/template_404"),
       templateContext("template_404"),
     );
+
     const body = await response.json();
 
     expect(response.status).toBe(404);
@@ -263,6 +268,7 @@ describe("api/email/templates", () => {
       ),
       templateContext(),
     );
+
     const body = await response.json();
 
     expect(response.status).toBe(200);
@@ -295,6 +301,7 @@ describe("api/email/templates", () => {
       createJsonRequest({ isActive: true }, "PATCH"),
       templateContext(),
     );
+
     const body = await response.json();
 
     expect(response.status).toBe(400);
@@ -335,6 +342,7 @@ describe("api/email/templates", () => {
       ),
       templateContext(),
     );
+
     const body = await response.json();
 
     expect(response.status).toBe(201);
@@ -368,6 +376,7 @@ describe("api/email/templates", () => {
       ),
       templateContext(),
     );
+
     const body = await response.json();
 
     expect(response.status).toBe(200);
@@ -395,6 +404,7 @@ describe("api/email/templates", () => {
       ),
       templateContext(),
     );
+
     const body = await response.json();
 
     expect(response.status).toBe(409);
@@ -413,6 +423,7 @@ describe("api/email/templates", () => {
       ),
       templateContext(),
     );
+
     const body = await response.json();
 
     expect(response.status).toBe(200);
@@ -442,6 +453,7 @@ describe("api/email/templates", () => {
       ),
       restoreContext("template_1", "2"),
     );
+
     const body = await response.json();
 
     expect(response.status).toBe(200);
@@ -462,6 +474,7 @@ describe("api/email/templates", () => {
       ),
       restoreContext("template_1", "nope"),
     );
+
     const body = await response.json();
 
     expect(response.status).toBe(400);

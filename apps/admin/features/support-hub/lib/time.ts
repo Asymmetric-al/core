@@ -16,6 +16,7 @@ export function isPastDue(
   now: Date | string = new Date(),
 ): boolean {
   if (!dueAt) return false;
+
   return toDate(dueAt).getTime() < toDate(now).getTime();
 }
 
@@ -25,6 +26,7 @@ export function hoursUntil(
 ): number | null {
   if (!target) return null;
   const diffMs = toDate(target).getTime() - toDate(now).getTime();
+
   return diffMs / HOUR_MS;
 }
 
@@ -34,6 +36,7 @@ export function minutesBetween(
 ): number | null {
   if (!from || !to) return null;
   const diffMs = toDate(to).getTime() - toDate(from).getTime();
+
   return diffMs / MINUTE_MS;
 }
 
@@ -47,16 +50,23 @@ export function formatRelative(
 ): string {
   const diffMs = toDate(now).getTime() - toDate(value).getTime();
   const absMinutes = Math.round(Math.abs(diffMs) / MINUTE_MS);
+
   if (absMinutes < 1) return "just now";
+
   if (absMinutes < 60) return `${absMinutes}m`;
   const hours = Math.round(absMinutes / 60);
+
   if (hours < 24) return `${hours}h`;
   const days = Math.round(hours / 24);
+
   if (days < 7) return `${days}d`;
   const weeks = Math.round(days / 7);
+
   if (weeks < 5) return `${weeks}w`;
   const months = Math.round(days / 30);
+
   if (months < 12) return `${months}mo`;
   const years = Math.round(days / 365);
+
   return `${years}y`;
 }

@@ -93,13 +93,16 @@ export async function createMissionControlTaskInSupabase(input: {
           })
           .select("id")
           .single();
+
         if (error || !isRecord(data)) {
           throw new Error(error?.message ?? "Failed to create task.");
         }
+
         return asString(data.id) ?? "";
       },
       insertLinks: async (taskId, records) => {
         if (records.length === 0) return;
+
         const { error } = await input.supabaseAdmin
           .from("mission_control_task_links")
           .insert(
@@ -112,6 +115,7 @@ export async function createMissionControlTaskInSupabase(input: {
               metadata: record.metadata ?? {},
             })),
           );
+
         if (error) throw new Error(error.message);
       },
       appendEvent: async (taskId, event) => {
@@ -124,6 +128,7 @@ export async function createMissionControlTaskInSupabase(input: {
             event_type: String(event.type ?? "created"),
             details: event,
           });
+
         if (error) throw new Error(error.message);
       },
     },

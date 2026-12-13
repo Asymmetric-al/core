@@ -22,18 +22,22 @@ import { checkMigrationOrder } from "../../../../scripts/release/migration-heads
 
 const SEED_PATH = path.resolve(process.cwd(), "supabase/seed.sql");
 const MIG_DIR = path.resolve(process.cwd(), "supabase/migrations");
+
 const M1_PATH = path.resolve(
   MIG_DIR,
   "20261203010000_wp8d_1_org_funds_schema.sql",
 );
+
 const M2_PATH = path.resolve(
   MIG_DIR,
   "20261203010100_wp8d_1_org_funds_commands_and_checkout.sql",
 );
+
 const ROLLBACK_PATH = path.resolve(
   MIG_DIR,
   "rollback_20261203010100_wp8d_1_org_funds.sql",
 );
+
 const CMS_BASELINE_PATH = path.resolve(
   process.cwd(),
   "apps/admin/src/migrations/20261125_120829_clean_baseline.ts",
@@ -46,8 +50,11 @@ function baseDeriveFundType(fund: {
   goal_amount: number | null;
 }): "missionary" | "campaign" | "project" | "general" {
   if (fund.missionary_id) return "missionary";
+
   if (fund.start_date || fund.end_date) return "campaign";
+
   if ((fund.goal_amount ?? 0) > 0) return "project";
+
   return "general";
 }
 
@@ -66,6 +73,7 @@ describe.skipIf(!ADMIN_URL)(
     it("adds the five organization-fund columns, constraints, and column-level privileges on public.funds", () =>
       inTx(db, async () => {
         await role(db, null);
+
         const cols = (
           await db.query(
             `SELECT a.attname AS name,
@@ -90,6 +98,7 @@ describe.skipIf(!ADMIN_URL)(
             ],
           )
         ).rows;
+
         expect(cols).toEqual([
           {
             name: "fund_kind",
@@ -125,6 +134,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const signedInWrites = `SELECT has_any_column_privilege('authenticated', 'public.funds', 'INSERT') AS auth_insert,
                                        has_any_column_privilege('authenticated', 'public.funds', 'UPDATE') AS auth_update`;
+
         await db.query("SAVEPOINT column_only_grant");
         await db.query(
           "GRANT INSERT (name), UPDATE (public_note) ON public.funds TO authenticated",
@@ -149,6 +159,7 @@ describe.skipIf(!ADMIN_URL)(
                     has_column_privilege('tenant_guard', 'public.funds', 'missionary_id', 'UPDATE') AS tg_upd_worker`,
           )
         ).rows[0];
+
         expect(privs).toEqual({
           auth_select: true,
           auth_insert: false,
@@ -172,6 +183,7 @@ describe.skipIf(!ADMIN_URL)(
           `INSERT INTO public.parties (id, tenant_id, display_name) VALUES ($1, $2, 'Worker One')`,
           [workerParty, fx.A.tenant],
         );
+
         const workerId = (
           await db.query(
             `INSERT INTO public.missionaries (tenant_id, legal_entity_id, party_id) VALUES ($1, $2, $3) RETURNING id`,
@@ -257,6 +269,7 @@ describe.skipIf(!ADMIN_URL)(
         for (const [label, sql, params] of invalidStatements) {
           await db.query("SAVEPOINT invalid_check");
           let code = "";
+
           try {
             await db.query(sql, params);
           } catch (error) {
@@ -264,6 +277,7 @@ describe.skipIf(!ADMIN_URL)(
           } finally {
             await db.query("ROLLBACK TO SAVEPOINT invalid_check");
           }
+
           expect(code, label).toBe("23514");
         }
 
@@ -274,6 +288,7 @@ describe.skipIf(!ADMIN_URL)(
             [fx.A.tenant, fx.A.entity, workerId],
           )
         ).rows[0];
+
         expect(derivedWorkerFund.fund_kind).toBe("missionary");
 
         const derivedFeeFund = (
@@ -283,6 +298,7 @@ describe.skipIf(!ADMIN_URL)(
             [fx.A.tenant, fx.A.otherEntity],
           )
         ).rows[0];
+
         expect(derivedFeeFund.fund_kind).toBe("system");
 
         const derivedZeroGoalFund = (
@@ -292,6 +308,7 @@ describe.skipIf(!ADMIN_URL)(
             [fx.A.tenant, fx.A.entity],
           )
         ).rows[0];
+
         expect(derivedZeroGoalFund.fund_kind).toBe("other");
 
         const derivedGoalFund = (
@@ -301,6 +318,7 @@ describe.skipIf(!ADMIN_URL)(
             [fx.A.tenant, fx.A.entity],
           )
         ).rows[0];
+
         expect(derivedGoalFund.fund_kind).toBe("project");
 
         const derivedDatedFund = (
@@ -310,10 +328,12 @@ describe.skipIf(!ADMIN_URL)(
             [fx.A.tenant, fx.A.entity],
           )
         ).rows[0];
+
         expect(derivedDatedFund.fund_kind).toBe("campaign");
 
         await db.query("SAVEPOINT deferrable_dup");
         let dupCode = "";
+
         try {
           await db.query(
             `INSERT INTO public.funds (tenant_id, legal_entity_id, name, fund_kind, is_active, shortcut_rank)
@@ -321,6 +341,7 @@ describe.skipIf(!ADMIN_URL)(
                     ($1, $2, 'Pin B', 'organization', true, 1)`,
             [fx.A.tenant, fx.A.entity],
           );
+
           try {
             await db.query(
               "SET CONSTRAINTS public.funds_tenant_shortcut_rank_key IMMEDIATE",
@@ -331,12 +352,14 @@ describe.skipIf(!ADMIN_URL)(
         } finally {
           await db.query("ROLLBACK TO SAVEPOINT deferrable_dup");
         }
+
         expect(dupCode).toBe("23505");
       }));
 
     it("creates Legal Entity, Fee cover, and hidden unrestricted starter org fund atomically via the single creator and platform.provision_tenant, and rolls back if starter insert fails", () =>
       inTx(db, async () => {
         await role(db, null);
+
         for (const r of [
           "anon",
           "authenticated",
@@ -349,10 +372,12 @@ describe.skipIf(!ADMIN_URL)(
               [r],
             )
           ).rows[0].ok;
+
           expect(can, r).toBe(false);
         }
 
         const fx = await seedTwoTenants(db);
+
         const created = (
           await db.query(
             `SELECT * FROM private.create_legal_entity_with_starter_funds($1, 'Second Branch', 'US', 'usd', 'Second Branch Legal Inc.')`,
@@ -363,6 +388,7 @@ describe.skipIf(!ADMIN_URL)(
           fee_cover_fund_id: string;
           starter_fund_id: string;
         };
+
         expect(created.legal_entity_id).toBeTruthy();
         expect(created.fee_cover_fund_id).toBeTruthy();
         expect(created.starter_fund_id).toBeTruthy();
@@ -377,6 +403,7 @@ describe.skipIf(!ADMIN_URL)(
             [fx.A.tenant, created.legal_entity_id],
           )
         ).rows;
+
         expect(entityFunds).toEqual([
           {
             id: created.starter_fund_id,
@@ -417,6 +444,7 @@ describe.skipIf(!ADMIN_URL)(
           [JSON.stringify({ sub: opUser, aal: "aal2" })],
         );
         await db.query("SET LOCAL ROLE authenticated");
+
         const prov = (
           await db.query(
             "SELECT public.provision_tenant($1, $2, $3, $4, 'development', 'WP8d starter fund check') AS r",
@@ -429,6 +457,7 @@ describe.skipIf(!ADMIN_URL)(
           starter_fund_id: string;
           created: boolean;
         };
+
         await role(db, null);
         expect(prov.created).toBe(true);
         expect(prov.starter_fund_id).toBeTruthy();
@@ -441,6 +470,7 @@ describe.skipIf(!ADMIN_URL)(
             [prov.tenant_id],
           )
         ).rows[0].details as Record<string, unknown>;
+
         expect(auditDetails.starter_fund_id).toBe(prov.starter_fund_id);
         expect(auditDetails.fund_id).toBe(prov.fund_id);
 
@@ -452,6 +482,7 @@ describe.skipIf(!ADMIN_URL)(
             [prov.tenant_id, prov.starter_fund_id],
           )
         ).rows[0];
+
         expect(provStarter).toEqual({
           id: prov.starter_fund_id,
           name: "General Fund",
@@ -482,8 +513,10 @@ describe.skipIf(!ADMIN_URL)(
             [fx.A.tenant],
           )
         ).rows[0].n as number;
+
         await db.query("SAVEPOINT atomic_fail");
         let failedMessage = "";
+
         try {
           await db.query(
             `SELECT * FROM private.create_legal_entity_with_starter_funds($1, 'Should Rollback', 'US', 'usd', 'Should Rollback Inc.')`,
@@ -494,19 +527,23 @@ describe.skipIf(!ADMIN_URL)(
         } finally {
           await db.query("ROLLBACK TO SAVEPOINT atomic_fail");
         }
+
         expect(failedMessage).toContain("planted_starter_failure");
+
         const entitiesAfter = (
           await db.query(
             "SELECT count(*)::int AS n FROM public.legal_entities WHERE tenant_id = $1",
             [fx.A.tenant],
           )
         ).rows[0].n as number;
+
         expect(entitiesAfter).toBe(entitiesBefore);
       }));
 
     it("keeps field_policies consistent: funds.name contact donor/public v--, funds.description care MC-only, public_note public donor/public v--", () =>
       inTx(db, async () => {
         await role(db, null);
+
         const rows = (
           await db.query(
             `SELECT field_key, surface, visible, editable, exportable, sensitivity_category::text AS category
@@ -620,6 +657,7 @@ describe.skipIf(!ADMIN_URL)(
         ).rows as Array<Record<string, unknown>>;
 
         const fx = await seedTwoTenants(db);
+
         const existingProject = (
           await db.query(
             `INSERT INTO public.funds (tenant_id, legal_entity_id, name, fund_kind, public_visibility, restriction_class, is_active)
@@ -651,6 +689,7 @@ describe.skipIf(!ADMIN_URL)(
           );
 
         await runBackfill();
+
         const afterFirst = (
           await db.query(
             `SELECT id, legal_entity_id, name, fund_kind, public_visibility, restriction_class, is_active
@@ -660,7 +699,9 @@ describe.skipIf(!ADMIN_URL)(
             [fx.A.tenant],
           )
         ).rows;
+
         expect(afterFirst).toHaveLength(2);
+
         for (const row of afterFirst) {
           expect(row).toMatchObject({
             name: "General Fund",
@@ -672,6 +713,7 @@ describe.skipIf(!ADMIN_URL)(
         }
 
         await runBackfill();
+
         const afterSecond = (
           await db.query(
             `SELECT count(*)::int AS n FROM public.funds
@@ -679,6 +721,7 @@ describe.skipIf(!ADMIN_URL)(
             [fx.A.tenant],
           )
         ).rows[0].n as number;
+
         expect(afterSecond).toBe(2);
 
         const legacyAfter = (
@@ -687,6 +730,7 @@ describe.skipIf(!ADMIN_URL)(
             [existingProject],
           )
         ).rows[0];
+
         expect(legacyAfter).toEqual({
           fund_kind: "project",
           public_visibility: "direct_link_only",
@@ -697,15 +741,19 @@ describe.skipIf(!ADMIN_URL)(
           const seededStarters = seededRows.filter(
             (r) => r.fund_kind === "organization",
           );
+
           const seededMissionary = seededRows.filter(
             (r) => r.missionary_id !== null,
           );
+
           const seededFee = seededRows.filter(
             (r) => r.system_purpose === "fee_cover",
           );
+
           expect(seededStarters).toHaveLength(2);
           expect(seededMissionary).toHaveLength(8);
           expect(seededFee).toHaveLength(2);
+
           for (const s of seededStarters) {
             expect(s).toMatchObject({
               name: "General Fund",
@@ -717,6 +765,7 @@ describe.skipIf(!ADMIN_URL)(
               public_note: null,
             });
           }
+
           for (const m of seededMissionary) {
             expect(m).toMatchObject({
               fund_kind: "missionary",
@@ -724,6 +773,7 @@ describe.skipIf(!ADMIN_URL)(
               restriction_class: "unrestricted",
             });
           }
+
           for (const f of seededFee) {
             expect(f).toMatchObject({
               fund_kind: "system",
@@ -744,16 +794,21 @@ describe.skipIf(!ADMIN_URL)(
     const seededDbName = `wp8d_seed_${suffix}`;
     const admin = new pg.Client({ connectionString: ADMIN_URL });
     const migDir = path.resolve(process.cwd(), "supabase/migrations");
+
     const bootstrapFile = path.resolve(
       process.cwd(),
       "scripts/sql/supabase-compat-bootstrap.sql",
     );
+
     const psqlBin = process.env.PSQL_BIN?.trim() || "psql";
+
     const dbUrlFor = (name: string) => {
       const parsed = new URL(ADMIN_URL);
       parsed.pathname = `/${name}`;
+
       return parsed.href;
     };
+
     const runBatch = (
       targetUrl: string,
       files: string[],
@@ -761,6 +816,7 @@ describe.skipIf(!ADMIN_URL)(
     ) => {
       if (files.length === 0) return;
       const { connection, env } = psqlConnection(targetUrl);
+
       const args = [
         connection,
         "-X",
@@ -769,14 +825,17 @@ describe.skipIf(!ADMIN_URL)(
         "ON_ERROR_STOP=1",
         ...(singleTransaction ? ["--single-transaction"] : []),
       ];
+
       for (const filePath of files) {
         args.push("-f", filePath);
       }
+
       const res = spawnSync(psqlBin, args, {
         encoding: "utf8",
         env,
         timeout: 180_000,
       });
+
       if (res.status !== 0) {
         throw new Error(
           `psql batch failed (${files.length} files, first=${path.basename(files[0]!)}): ${res.stderr || res.stdout}`,
@@ -788,10 +847,13 @@ describe.skipIf(!ADMIN_URL)(
       const foundationIdx = files.findIndex((f) =>
         f.endsWith("/20260214090000_foundation_1_schema.sql"),
       );
+
       if (foundationIdx < 0) {
         runBatch(targetUrl, files);
+
         return;
       }
+
       runBatch(targetUrl, files.slice(0, foundationIdx));
       runBatch(targetUrl, [files[foundationIdx]!], true);
       runBatch(targetUrl, files.slice(foundationIdx + 1));
@@ -800,6 +862,7 @@ describe.skipIf(!ADMIN_URL)(
     beforeAll(() => admin.connect());
     afterAll(async () => {
       const cleanupErrors: Error[] = [];
+
       try {
         for (const name of [upgradeDbName, seededDbName]) {
           try {
@@ -813,6 +876,7 @@ describe.skipIf(!ADMIN_URL)(
       } finally {
         await admin.end();
       }
+
       if (cleanupErrors.length > 0) {
         throw new Error(
           `Cleanup failed: ${cleanupErrors.map((e) => e.message).join("; ")}`,
@@ -824,12 +888,15 @@ describe.skipIf(!ADMIN_URL)(
       const allMigrations = readdirSync(migDir)
         .filter((f) => /^\d{14}_.+\.sql$/.test(f))
         .sort();
+
       const wp8dIndex = allMigrations.findIndex((f) =>
         f.startsWith("20261203010000_"),
       );
+
       const wp8dEndIndex = allMigrations.findIndex((f) =>
         f.startsWith("20261203010100_"),
       );
+
       expect(wp8dIndex).toBeGreaterThan(0);
       expect(wp8dEndIndex).toBe(wp8dIndex + 1);
       const beforeWp8d = allMigrations.slice(0, wp8dIndex);
@@ -848,6 +915,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const upgClient = new pg.Client({ connectionString: upgUrl });
       await upgClient.connect();
+
       try {
         const demoTenant = "00000000-0000-0000-0000-000000000001";
         const secondTenant = "00000000-0000-0000-0000-000000000002";
@@ -875,12 +943,14 @@ describe.skipIf(!ADMIN_URL)(
              FROM generate_series(1, 6) AS gs`,
           [demoTenant],
         );
+
         const demoLegal = (
           await upgClient.query(
             "SELECT md5($1::text || ':legal')::uuid AS id",
             [demoTenant],
           )
         ).rows[0].id as string;
+
         await upgClient.query(
           `INSERT INTO public.missionaries (id, tenant_id, legal_entity_id, party_id)
            SELECT ('20000000-0000-0000-0000-' || lpad(gs::text, 12, '0'))::uuid,
@@ -942,6 +1012,7 @@ describe.skipIf(!ADMIN_URL)(
           end_date: string | null;
           system_purpose: string | null;
         }>;
+
         const baseLabels = Object.fromEntries(
           baseRows.map((row) => [row.id, baseDeriveFundType(row)]),
         );
@@ -953,6 +1024,7 @@ describe.skipIf(!ADMIN_URL)(
             [demoTenant],
           )
         ).rows[0].id as string;
+
         await upgClient.query(
           `INSERT INTO public.site_domains (host, tenant_id, site_id, surfaces, expected_project,
              control_proved_at, attached_at, routing_proved_at, https_proved_at, sign_in_ready_at, activation_proved_at)
@@ -990,6 +1062,7 @@ describe.skipIf(!ADMIN_URL)(
         ).rows.map((r: { id: string }) => r.id);
 
         const acceptedBefore: string[] = [];
+
         for (const fundId of preIds) {
           const rows = (
             await upgClient.query(
@@ -1002,8 +1075,10 @@ describe.skipIf(!ADMIN_URL)(
               [fundId],
             )
           ).rows;
+
           if (rows.length === 1) acceptedBefore.push(fundId);
         }
+
         expect(acceptedBefore).toHaveLength(10);
 
         runMigrations(upgUrl, [M1_PATH]);
@@ -1015,6 +1090,7 @@ describe.skipIf(!ADMIN_URL)(
                FROM public.funds`,
           )
         ).rows[0] as { org_funds: number; hidden_non_fee: number };
+
         expect(
           betweenM1AndM2,
           "A2: after M1 alone, zero starter org funds and zero hidden non-fee funds exist",
@@ -1025,6 +1101,7 @@ describe.skipIf(!ADMIN_URL)(
             "SELECT pg_get_functiondef('platform.provision_tenant(text,text,text,text,text,text)'::regprocedure) AS def",
           )
         ).rows[0].def as string;
+
         expect(
           provDefAfterM1,
           "A2: platform.provision_tenant does not create starter org funds until M2 installs visibility checks",
@@ -1038,6 +1115,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         const acceptedAfter: string[] = [];
+
         for (const fundId of preIds) {
           const rows = (
             await upgClient.query(
@@ -1050,8 +1128,10 @@ describe.skipIf(!ADMIN_URL)(
               [fundId],
             )
           ).rows;
+
           if (rows.length === 1) acceptedAfter.push(fundId);
         }
+
         expect(acceptedAfter).toEqual(acceptedBefore);
 
         const afterRows = (
@@ -1076,6 +1156,7 @@ describe.skipIf(!ADMIN_URL)(
           public_visibility: string;
           restriction_class: string;
         }>;
+
         for (const row of afterRows) {
           expect(row.fund_kind, row.name).not.toBe("organization");
           expect(deriveFundType(row), row.name).toBe(baseLabels[row.id]);
@@ -1084,6 +1165,7 @@ describe.skipIf(!ADMIN_URL)(
         const legacyZeroGoalRow = afterRows.find(
           (r) => r.id === legacyZeroGoalId,
         );
+
         expect(legacyZeroGoalRow).toMatchObject({
           fund_kind: "other",
           public_visibility: "direct_link_only",
@@ -1094,6 +1176,7 @@ describe.skipIf(!ADMIN_URL)(
         const legacyProjectRow = afterRows.find(
           (r) => r.id === legacyProjectId,
         );
+
         expect(legacyProjectRow).toMatchObject({
           fund_kind: "project",
           public_visibility: "direct_link_only",
@@ -1104,6 +1187,7 @@ describe.skipIf(!ADMIN_URL)(
         const legacyCampaignRow = afterRows.find(
           (r) => r.id === legacyCampaignId,
         );
+
         expect(legacyCampaignRow).toMatchObject({
           fund_kind: "campaign",
           public_visibility: "direct_link_only",
@@ -1134,6 +1218,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const seedClient = new pg.Client({ connectionString: seedUrl });
         await seedClient.connect();
+
         try {
           const freshlySeededRows = (
             await seedClient.query(
@@ -1144,6 +1229,7 @@ describe.skipIf(!ADMIN_URL)(
                 ORDER BY tenant_id, id`,
             )
           ).rows;
+
           expect(freshlySeededRows).toEqual(backfilledRows);
           expect(freshlySeededRows).toHaveLength(12);
         } finally {
@@ -1172,15 +1258,19 @@ describe("AL-2681 WP8d PR 1 (A7 + A5 + D1 + D2 + D3): standalone rollback script
     expect(rollbackSql).toContain("schema_migrations");
 
     const cmsSql = readFileSync(CMS_BASELINE_PATH, "utf8");
+
     const extractCmsTableCols = (table: string) => {
       const m = new RegExp(
         `CREATE TABLE "cms"\\."${table}" \\(([\\s\\S]*?)\\);`,
       ).exec(cmsSql);
+
       expect(m, `cms.${table} DDL found`).toBeTruthy();
+
       return new Set(
         [...m![1]!.matchAll(/^\s+"([a-z0-9_]+)"\s+/gm)].map((c) => c[1]!),
       );
     };
+
     const cmsPagesCols = extractCmsTableCols("pages");
     const cmsPagesVCols = extractCmsTableCols("_pages_v");
 
@@ -1188,9 +1278,11 @@ describe("AL-2681 WP8d PR 1 (A7 + A5 + D1 + D2 + D3): standalone rollback script
       const pCols = [...text.matchAll(/\bp\.([a-z0-9_]+)\b/g)].map(
         (m) => m[1]!,
       );
+
       const vCols = [...text.matchAll(/\bv\.([a-z0-9_]+)\b/g)].map(
         (m) => m[1]!,
       );
+
       expect(
         pCols.length,
         `${label} references cms.pages columns`,
@@ -1199,12 +1291,14 @@ describe("AL-2681 WP8d PR 1 (A7 + A5 + D1 + D2 + D3): standalone rollback script
         vCols.length,
         `${label} references cms._pages_v columns`,
       ).toBeGreaterThan(0);
+
       for (const col of pCols) {
         expect(
           cmsPagesCols.has(col),
           `${label}: cms.pages.${col} exists in clean baseline`,
         ).toBe(true);
       }
+
       for (const col of vCols) {
         expect(
           cmsPagesVCols.has(col),
@@ -1215,11 +1309,14 @@ describe("AL-2681 WP8d PR 1 (A7 + A5 + D1 + D2 + D3): standalone rollback script
 
     const m1Sql = readFileSync(M1_PATH, "utf8");
     const m2Sql = readFileSync(M2_PATH, "utf8");
+
     const cmsSectionOf = (src: string) => {
       const idx = src.indexOf("SELECT 'cms.pages'");
       expect(idx).toBeGreaterThan(-1);
+
       return src.slice(idx, src.indexOf(";", idx));
     };
+
     checkCmsQueryColumns("M1", cmsSectionOf(m1Sql));
     checkCmsQueryColumns("rollback", cmsSectionOf(rollbackSql));
 
@@ -1238,6 +1335,7 @@ describe("AL-2681 WP8d PR 1 (A7 + A5 + D1 + D2 + D3): standalone rollback script
       expect(text, `${name} reports 55P03 when busy`).toContain("55P03");
       expect(text, `${name} emits retry notice`).toContain("wp8d_1_lock_retry");
     }
+
     expect(rollbackSql).toContain("lock_not_available");
     expect(rollbackSql).toContain("55P03");
     expect(rollbackSql).toContain("wp8d_1_lock_retry");
@@ -1251,6 +1349,7 @@ describe("AL-2681 WP8d PR 1 (A7 + A5 + D1 + D2 + D3): standalone rollback script
     expect(m2Sql, "H4(c): M2 locks missionaries ROW SHARE NOWAIT").toMatch(
       /LOCK\s+TABLE\s+public\.missionaries\s+IN\s+ROW\s+SHARE\s+MODE\s+NOWAIT/i,
     );
+
     for (const tbl of [
       "public.site_domains",
       "public.sites",
@@ -1261,12 +1360,14 @@ describe("AL-2681 WP8d PR 1 (A7 + A5 + D1 + D2 + D3): standalone rollback script
         `LOCK\\s+TABLE\\s+${tbl.replace(".", "\\.")}\\s+IN\\s+ACCESS\\s+SHARE\\s+MODE\\s+NOWAIT`,
         "i",
       );
+
       expect(m2Sql, `H4(c): M2 locks ${tbl} ACCESS SHARE NOWAIT`).toMatch(re);
       expect(
         rollbackSql,
         `H4(c): Down locks ${tbl} ACCESS SHARE NOWAIT`,
       ).toMatch(re);
     }
+
     expect(
       rollbackSql,
       "H4(c): Down locks missionaries ACCESS SHARE NOWAIT",
@@ -1285,10 +1386,12 @@ describe("AL-2681 WP8d PR 1 (A7 + A5 + D1 + D2 + D3): standalone rollback script
     ).toMatch(
       /LOCK\s+TABLE\s+public\.contribution_adjustments\s+IN\s+ACCESS\s+EXCLUSIVE\s+MODE\s+NOWAIT/i,
     );
+
     const downLockBlock = rollbackSql.slice(
       rollbackSql.indexOf("DO $locks$"),
       rollbackSql.indexOf("$locks$;"),
     );
+
     for (const tbl of ["public.publish_intents", "public.site_releases"]) {
       expect(
         downLockBlock,
@@ -1309,16 +1412,21 @@ describe.skipIf(!ADMIN_URL)(
     const suffix = randomUUID().replaceAll("-", "").slice(0, 12);
     const downDbName = `wp8d_down_${suffix}`;
     const admin = new pg.Client({ connectionString: ADMIN_URL });
+
     const bootstrapFile = path.resolve(
       process.cwd(),
       "scripts/sql/supabase-compat-bootstrap.sql",
     );
+
     const psqlBin = process.env.PSQL_BIN?.trim() || "psql";
+
     const dbUrlFor = (name: string) => {
       const parsed = new URL(ADMIN_URL);
       parsed.pathname = `/${name}`;
+
       return parsed.href;
     };
+
     const runBatch = (
       targetUrl: string,
       files: string[],
@@ -1326,6 +1434,7 @@ describe.skipIf(!ADMIN_URL)(
     ) => {
       if (files.length === 0) return;
       const { connection, env } = psqlConnection(targetUrl);
+
       const args = [
         connection,
         "-X",
@@ -1334,14 +1443,17 @@ describe.skipIf(!ADMIN_URL)(
         "ON_ERROR_STOP=1",
         ...(singleTransaction ? ["--single-transaction"] : []),
       ];
+
       for (const filePath of files) {
         args.push("-f", filePath);
       }
+
       const res = spawnSync(psqlBin, args, {
         encoding: "utf8",
         env,
         timeout: 180_000,
       });
+
       if (res.status !== 0) {
         throw new Error(
           `psql batch failed (${files.length} files, first=${path.basename(files[0]!)}): ${res.stderr || res.stdout}`,
@@ -1353,10 +1465,13 @@ describe.skipIf(!ADMIN_URL)(
       const foundationIdx = files.findIndex((f) =>
         f.endsWith("/20260214090000_foundation_1_schema.sql"),
       );
+
       if (foundationIdx < 0) {
         runBatch(targetUrl, files);
+
         return;
       }
+
       runBatch(targetUrl, files.slice(0, foundationIdx));
       runBatch(targetUrl, [files[foundationIdx]!], true);
       runBatch(targetUrl, files.slice(foundationIdx + 1));
@@ -1365,6 +1480,7 @@ describe.skipIf(!ADMIN_URL)(
     beforeAll(() => admin.connect());
     afterAll(async () => {
       let cleanupError: Error | null = null;
+
       try {
         await admin.query(`DROP DATABASE IF EXISTS ${downDbName} WITH (FORCE)`);
       } catch (error) {
@@ -1373,6 +1489,7 @@ describe.skipIf(!ADMIN_URL)(
       } finally {
         await admin.end();
       }
+
       if (cleanupError) {
         throw cleanupError;
       }
@@ -1382,12 +1499,15 @@ describe.skipIf(!ADMIN_URL)(
       const allMigrations = readdirSync(MIG_DIR)
         .filter((f) => /^\d{14}_.+\.sql$/.test(f))
         .sort();
+
       const wp8dIdx = allMigrations.findIndex((f) =>
         f.startsWith("20261203010000_"),
       );
+
       const wp8dEndIdx = allMigrations.findIndex((f) =>
         f.startsWith("20261203010100_"),
       );
+
       expect(wp8dIdx).toBeGreaterThan(0);
       expect(wp8dEndIdx).toBe(wp8dIdx + 1);
       const beforeWp8d = allMigrations.slice(0, wp8dIdx);
@@ -1412,12 +1532,14 @@ describe.skipIf(!ADMIN_URL)(
 
       const client = new pg.Client({ connectionString: downUrl });
       await client.connect();
+
       try {
         const snapshotFunctions = async () => {
           const out: Record<
             string,
             { definition: string; owner: string; acl: string[] }
           > = {};
+
           for (const sig of replacedSigs) {
             const row = (
               await client.query(
@@ -1438,9 +1560,11 @@ describe.skipIf(!ADMIN_URL)(
               owner: string;
               acl: string[];
             };
+
             expect(row, `function exists: ${sig}`).toBeTruthy();
             out[sig] = row;
           }
+
           return out;
         };
 
@@ -1457,6 +1581,7 @@ describe.skipIf(!ADMIN_URL)(
                 WHERE c.oid = 'public.funds'::regclass`,
             )
           ).rows[0].acl as string[];
+
           const colAcls = (
             await client.query(
               `SELECT a.attname,
@@ -1472,6 +1597,7 @@ describe.skipIf(!ADMIN_URL)(
                 ORDER BY a.attname`,
             )
           ).rows as Array<{ attname: string; acl: string[] }>;
+
           return { tableAcl, colAcls };
         };
 
@@ -1486,6 +1612,7 @@ describe.skipIf(!ADMIN_URL)(
         const versionsThroughWp8d = migrationsThroughWp8d.map((f) =>
           f.slice(0, 14),
         );
+
         for (const v of versionsThroughWp8d) {
           await client.query(
             "INSERT INTO supabase_migrations.schema_migrations (version) VALUES ($1) ON CONFLICT DO NOTHING",
@@ -1496,6 +1623,7 @@ describe.skipIf(!ADMIN_URL)(
         const fx = await seedTwoTenants(client);
         const hosts = await admitHosts(client, fx.A);
         await feeFund(client, fx.A);
+
         const starterId = (
           await client.query(
             `INSERT INTO public.funds (id, tenant_id, legal_entity_id, name, currency, fund_kind, public_visibility, restriction_class, is_active)
@@ -1519,8 +1647,10 @@ describe.skipIf(!ADMIN_URL)(
           afterRefusal?: () => Promise<void>,
         ) => {
           await setupSql();
+
           try {
             const { connection, env } = psqlConnection(downUrl);
+
             const res = spawnSync(
               psqlBin,
               [
@@ -1536,17 +1666,20 @@ describe.skipIf(!ADMIN_URL)(
               ],
               { encoding: "utf8", env, timeout: 120_000 },
             );
+
             const output = res.stderr || res.stdout;
             expect(res.status, label).not.toBe(0);
             expect(output, `${label} SQLSTATE 55000`).toMatch(
               /ERROR:\s+55000:/,
             );
             expect(output, label).toMatch(pattern);
+
             const stillPresent = (
               await client.query(
                 "SELECT to_regclass('private.wp8d_1_org_funds_down') AS t",
               )
             ).rows[0].t;
+
             expect(stillPresent, `${label} left DB untouched`).not.toBeNull();
             await afterRefusal?.();
           } finally {
@@ -1670,6 +1803,7 @@ describe.skipIf(!ADMIN_URL)(
                    gen_random_uuid(), gen_random_uuid(), '/about', '${subjectKind}', 0,
                    now() + interval '1 hour'${fundValues})
            RETURNING id`;
+
         const navigationIntentSql = (fundColumns: string, fundValues: string) =>
           `INSERT INTO public.publish_intents
              (tenant_id, site_id, requested_by, assignment_id, resolved_reach,
@@ -1679,6 +1813,7 @@ describe.skipIf(!ADMIN_URL)(
                    gen_random_uuid(), now(), 0,
                    now() + interval '1 hour'${fundValues})
            RETURNING id`;
+
         const navigationReleaseSql = (
           fundColumns: string,
           fundValues: string,
@@ -1689,6 +1824,7 @@ describe.skipIf(!ADMIN_URL)(
            VALUES ($1, $2, $3, 'navigation', gen_random_uuid(), now(), 'listed',
                    repeat('a', 64), gen_random_uuid(), gen_random_uuid(), ${fundValues})
            RETURNING id`;
+
         const publishProbes: Array<{
           label: string;
           intentSql: string;
@@ -1741,6 +1877,7 @@ describe.skipIf(!ADMIN_URL)(
             intentNamesStarter: true,
           },
         ];
+
         for (const probe of publishProbes) {
           let probeIntentId = "";
           let probeReleaseId = "";
@@ -1755,6 +1892,7 @@ describe.skipIf(!ADMIN_URL)(
                     : [fx.A.tenant, hosts.siteId],
                 )
               ).rows[0].id as string;
+
               if (probe.releaseSql) {
                 probeReleaseId = (
                   await client.query(probe.releaseSql, [
@@ -1773,6 +1911,7 @@ describe.skipIf(!ADMIN_URL)(
                   [probeReleaseId],
                 );
               }
+
               if (probeIntentId) {
                 await client.query(
                   "DELETE FROM public.publish_intents WHERE id = $1",
@@ -1790,6 +1929,7 @@ describe.skipIf(!ADMIN_URL)(
                   [starterId, probeIntentId, probeReleaseId || null],
                 )
               ).rows[0] as { funds: number; intents: number; releases: number };
+
               expect(kept, `${probe.label}: fund and Publish row kept`).toEqual(
                 {
                   funds: 1,
@@ -1901,11 +2041,13 @@ describe.skipIf(!ADMIN_URL)(
             "SELECT version FROM supabase_migrations.schema_migrations ORDER BY version",
           )
         ).rows.map((r: { version: string }) => r.version);
+
         const orderAfterDown = checkMigrationOrder({
           ledger: "supabase",
           source: versionsThroughWp8d,
           applied: appliedAfterDown,
         });
+
         expect(orderAfterDown.ok).toBe(true);
         expect(orderAfterDown.pending).toEqual([
           "20261203010000",
@@ -1917,6 +2059,7 @@ describe.skipIf(!ADMIN_URL)(
             "SELECT to_regclass('private.wp8d_1_org_funds_down') AS t",
           )
         ).rows[0].t;
+
         expect(downTableGone).toBeNull();
 
         const remainingCols = (
@@ -1936,14 +2079,17 @@ describe.skipIf(!ADMIN_URL)(
             ],
           )
         ).rows;
+
         expect(remainingCols).toEqual([]);
 
         const afterFns = await snapshotFunctions();
+
         for (const sig of replacedSigs) {
           expect(afterFns[sig], `restored identically: ${sig}`).toEqual(
             beforeFns[sig],
           );
         }
+
         expect(await snapshotFundsAcl()).toEqual(beforeFundsAcl);
 
         const correctionFundLock = async () =>
@@ -1958,6 +2104,7 @@ describe.skipIf(!ADMIN_URL)(
                       ) AS trg`,
             )
           ).rows[0] as { fn: boolean; trg: boolean };
+
         expect(
           await correctionFundLock(),
           "the Down drops the correction's fund lock trigger and its function",
@@ -1966,8 +2113,10 @@ describe.skipIf(!ADMIN_URL)(
         const actorId = randomUUID();
         const clientKey = randomUUID();
         await client.query("BEGIN");
+
         try {
           await client.query("SET LOCAL ROLE service_role");
+
           const repeat = (
             await client.query(
               "SELECT public.check_signed_in_repeat_gift($1, 'donor_account', $2, $3::jsonb, 0, $4::uuid, NULL) AS r",
@@ -1979,6 +2128,7 @@ describe.skipIf(!ADMIN_URL)(
               ],
             )
           ).rows[0].r;
+
           expect(repeat).toEqual({ state: "clear" });
 
           const begun = (
@@ -1997,6 +2147,7 @@ describe.skipIf(!ADMIN_URL)(
               }),
             )
           ).rows[0].r;
+
           expect(begun).toMatchObject({ outcome: "created" });
         } finally {
           await client.query("ROLLBACK");
@@ -2006,6 +2157,7 @@ describe.skipIf(!ADMIN_URL)(
           downUrl,
           wp8dPair.map((f) => path.join(MIG_DIR, f)),
         );
+
         const reappliedStarter = (
           await client.query(
             `SELECT count(*)::int AS n FROM public.funds
@@ -2013,6 +2165,7 @@ describe.skipIf(!ADMIN_URL)(
             [fx.A.tenant],
           )
         ).rows[0].n as number;
+
         expect(reappliedStarter).toBe(2);
         expect(
           await correctionFundLock(),
@@ -2031,16 +2184,21 @@ describe.skipIf(!ADMIN_URL)(
     const suffix = randomUUID().replaceAll("-", "").slice(0, 12);
     const d1DbName = `wp8d_d1_${suffix}`;
     const admin = new pg.Client({ connectionString: ADMIN_URL });
+
     const bootstrapFile = path.resolve(
       process.cwd(),
       "scripts/sql/supabase-compat-bootstrap.sql",
     );
+
     const psqlBin = process.env.PSQL_BIN?.trim() || "psql";
+
     const dbUrlFor = (name: string) => {
       const parsed = new URL(ADMIN_URL);
       parsed.pathname = `/${name}`;
+
       return parsed.href;
     };
+
     const runBatch = (
       targetUrl: string,
       files: string[],
@@ -2048,6 +2206,7 @@ describe.skipIf(!ADMIN_URL)(
     ) => {
       if (files.length === 0) return;
       const { connection, env } = psqlConnection(targetUrl);
+
       const args = [
         connection,
         "-X",
@@ -2056,32 +2215,40 @@ describe.skipIf(!ADMIN_URL)(
         "ON_ERROR_STOP=1",
         ...(singleTransaction ? ["--single-transaction"] : []),
       ];
+
       for (const filePath of files) {
         args.push("-f", filePath);
       }
+
       const res = spawnSync(psqlBin, args, {
         encoding: "utf8",
         env,
         timeout: 180_000,
       });
+
       if (res.status !== 0) {
         throw new Error(
           `psql batch failed (${files.length} files, first=${path.basename(files[0]!)}): ${res.stderr || res.stdout}`,
         );
       }
     };
+
     const runMigrations = (targetUrl: string, files: string[]) => {
       const foundationIdx = files.findIndex((f) =>
         f.endsWith("/20260214090000_foundation_1_schema.sql"),
       );
+
       if (foundationIdx < 0) {
         runBatch(targetUrl, files);
+
         return;
       }
+
       runBatch(targetUrl, files.slice(0, foundationIdx));
       runBatch(targetUrl, [files[foundationIdx]!], true);
       runBatch(targetUrl, files.slice(foundationIdx + 1));
     };
+
     const spawnPsqlFile = (
       targetUrl: string,
       filePath: string,
@@ -2090,6 +2257,7 @@ describe.skipIf(!ADMIN_URL)(
       bin = psqlBin,
     ) => {
       const { connection, env } = psqlConnection(targetUrl);
+
       const child = spawn(
         bin,
         [
@@ -2108,13 +2276,16 @@ describe.skipIf(!ADMIN_URL)(
           env: { ...env, PGAPPNAME: appName },
         },
       );
+
       let stdout = "";
       let stderr = "";
       let closed = false;
       let startError: Error | null = null;
+
       const killByPid = () => {
         if (closed) return;
         const pid = child.pid;
+
         if (pid) {
           try {
             process.kill(pid, "SIGKILL");
@@ -2125,12 +2296,14 @@ describe.skipIf(!ADMIN_URL)(
           }
         }
       };
+
       child.stdout.on("data", (d: Buffer) => {
         stdout += d.toString("utf8");
       });
       child.stderr.on("data", (d: Buffer) => {
         stderr += d.toString("utf8");
       });
+
       const done = new Promise<{
         code: number | null;
         stdout: string;
@@ -2144,6 +2317,7 @@ describe.skipIf(!ADMIN_URL)(
             ),
           );
         }, timeoutMs);
+
         child.on("error", (err) => {
           closed = true;
           startError = err;
@@ -2156,7 +2330,9 @@ describe.skipIf(!ADMIN_URL)(
           resolve({ code, stdout, stderr });
         });
       });
+
       done.catch(() => {});
+
       return {
         child,
         done,
@@ -2180,16 +2356,20 @@ describe.skipIf(!ADMIN_URL)(
       deadlineMs = 15_000,
     ) => {
       const start = Date.now();
+
       while (Date.now() - start < deadlineMs) {
         if (proc.isClosed()) {
           const startError = proc.getStartError();
+
           if (startError) {
             throw startError;
           }
+
           throw new Error(
             `${label}: psql child (${appName}) exited before contention was observed; stderr=${proc.getStderr()}`,
           );
         }
+
         const activeRows = (
           await observer.query(
             `SELECT pid, state, wait_event_type
@@ -2202,14 +2382,17 @@ describe.skipIf(!ADMIN_URL)(
           state: string;
           wait_event_type: string | null;
         }>;
+
         if (
           activeRows.length > 0 &&
           proc.getStderr().includes("wp8d_1_lock_retry")
         ) {
           return;
         }
+
         await new Promise<void>((resolve) => setTimeout(resolve, 25));
       }
+
       throw new Error(
         `${label}: timed out after ${deadlineMs}ms waiting for ${appName} contention (retry notice + pg_stat_activity); stderr=${proc.getStderr()}`,
       );
@@ -2218,6 +2401,7 @@ describe.skipIf(!ADMIN_URL)(
     beforeAll(() => admin.connect());
     afterAll(async () => {
       let cleanupError: Error | null = null;
+
       try {
         await admin.query(`DROP DATABASE IF EXISTS ${d1DbName} WITH (FORCE)`);
       } catch (error) {
@@ -2226,6 +2410,7 @@ describe.skipIf(!ADMIN_URL)(
       } finally {
         await admin.end();
       }
+
       if (cleanupError) {
         throw cleanupError;
       }
@@ -2233,6 +2418,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("T8: a psql child that fails to start reaches the contention wait as its own start error, never as an unhandled rejection", async () => {
       const app = `wp8d_t8_${suffix}`;
+
       const proc = spawnPsqlFile(
         dbUrlFor(d1DbName),
         M2_PATH,
@@ -2240,6 +2426,7 @@ describe.skipIf(!ADMIN_URL)(
         30_000,
         `wp8d-no-such-psql-${suffix}`,
       );
+
       try {
         await expect(
           waitForContention(admin, d1DbName, app, proc, "T8 psql", 5_000),
@@ -2254,9 +2441,11 @@ describe.skipIf(!ADMIN_URL)(
       const allMigrations = readdirSync(MIG_DIR)
         .filter((f) => /^\d{14}_.+\.sql$/.test(f))
         .sort();
+
       const wp8dIdx = allMigrations.findIndex((f) =>
         f.startsWith("20261203010000_"),
       );
+
       const beforeWp8d = allMigrations.slice(0, wp8dIdx);
 
       await admin.query(`CREATE DATABASE ${d1DbName}`);
@@ -2270,6 +2459,7 @@ describe.skipIf(!ADMIN_URL)(
       const live = new pg.Client({ connectionString: d1Url });
       await live.connect();
       const activeProcs: Array<ReturnType<typeof spawnPsqlFile>> = [];
+
       try {
         const tenantId = randomUUID();
         const entityId = randomUUID();
@@ -2314,6 +2504,7 @@ describe.skipIf(!ADMIN_URL)(
             [entityId],
           )
         ).rows[0] as { tax_id: string; starters: number };
+
         expect(entityAfterM2).toEqual({ tax_id: "12-3456789", starters: 1 });
 
         await live.query("BEGIN");
@@ -2345,11 +2536,13 @@ describe.skipIf(!ADMIN_URL)(
             "SELECT to_regclass('private.wp8d_1_org_funds_down') AS t",
           )
         ).rows[0].t;
+
         expect(downTableGone).toBeNull();
       } finally {
         for (const proc of activeProcs) {
           await proc.terminate();
         }
+
         await live.query("ROLLBACK").catch(() => {});
         await live.end();
       }

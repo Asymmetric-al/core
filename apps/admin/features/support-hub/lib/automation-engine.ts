@@ -62,9 +62,11 @@ export function evaluateSupportAutomationRule(
 
   const reasons: string[] = [];
   let matches = true;
+
   for (const condition of rule.conditions) {
     const result = evaluateCondition(condition, context);
     reasons.push(result.reason);
+
     if (!result.passed) matches = false;
   }
 
@@ -80,8 +82,10 @@ export function evaluateSupportAutomationRule(
 
   const plannedActions: SupportMacroAction[] = [];
   const unsupportedActions: SupportAutomationAction[] = [];
+
   for (const action of rule.actions) {
     const mapped = mapActionToMacroAction(action);
+
     if (mapped) {
       plannedActions.push(mapped);
     } else {
@@ -110,15 +114,18 @@ function evaluateCondition(
   switch (condition.kind) {
     case "inbox_is": {
       const passed = conversation.inboxId === condition.inboxId;
+
       return {
         passed,
         reason: `Inbox ${passed ? "matches" : "does not match"} ${condition.inboxId}.`,
       };
     }
+
     case "label_includes": {
       const passed = conversation.labels.some(
         (label) => label.id === condition.labelId,
       );
+
       return {
         passed,
         reason: passed
@@ -126,11 +133,13 @@ function evaluateCondition(
           : `Conversation is missing label ${condition.labelId}.`,
       };
     }
+
     case "from_domain_equals": {
       const expected = condition.domain.toLowerCase();
       const email = conversation.externalContactEmail?.toLowerCase() ?? "";
       const domain = email.split("@")[1] ?? "";
       const passed = domain === expected;
+
       return {
         passed,
         reason: passed
@@ -138,9 +147,11 @@ function evaluateCondition(
           : `Donor email domain is ${domain || "<unknown>"}, not ${expected}.`,
       };
     }
+
     case "assignee_is_present": {
       const isPresent = conversation.assignee !== null;
       const passed = isPresent === condition.value;
+
       return {
         passed,
         reason: isPresent
@@ -148,12 +159,15 @@ function evaluateCondition(
           : "Conversation is unassigned.",
       };
     }
+
     case "is_overdue": {
       const overdue = conversation.firstResponseDueAt
         ? new Date(conversation.firstResponseDueAt).getTime() < Date.now() &&
           conversation.firstRespondedAt === null
         : false;
+
       const passed = overdue === condition.value;
+
       return {
         passed,
         reason: overdue
@@ -161,9 +175,11 @@ function evaluateCondition(
           : "Conversation is inside the first-response window.",
       };
     }
+
     case "is_escalated": {
       const escalated = conversation.escalatedAt !== null;
       const passed = escalated === condition.value;
+
       return {
         passed,
         reason: escalated
@@ -171,10 +187,12 @@ function evaluateCondition(
           : "Conversation is not escalated.",
       };
     }
+
     case "subject_contains": {
       const haystack = conversation.subject?.toLowerCase() ?? "";
       const needle = condition.value.toLowerCase();
       const passed = haystack.includes(needle);
+
       return {
         passed,
         reason: passed
@@ -182,10 +200,12 @@ function evaluateCondition(
           : `Subject does not contain "${condition.value}".`,
       };
     }
+
     case "body_contains": {
       const haystack = message?.body?.text?.toLowerCase() ?? "";
       const needle = condition.value.toLowerCase();
       const passed = haystack.includes(needle);
+
       return {
         passed,
         reason: passed
@@ -193,8 +213,10 @@ function evaluateCondition(
           : `Message body does not contain "${condition.value}".`,
       };
     }
+
     default: {
       const _exhaustive: never = condition;
+
       return { passed: false, reason: "Unknown condition." };
     }
   }
@@ -225,6 +247,7 @@ function mapActionToMacroAction(
       return null;
     default: {
       const _exhaustive: never = action;
+
       return null;
     }
   }

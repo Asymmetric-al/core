@@ -100,8 +100,10 @@ function runOfflineFixture(scenario: string) {
       timeout: 15_000,
     },
   );
+
   if (result.error) throw result.error;
   expect(result.status, result.stderr).toBe(0);
+
   return JSON.parse(result.stdout);
 }
 

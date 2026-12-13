@@ -28,6 +28,7 @@ export function renderDraftHook<Result, Props>(
   options?: RenderHookOptions<Props>,
 ) {
   const Wrapper = options?.wrapper ?? Fragment;
+
   return renderHook(callback, {
     ...options,
     wrapper: ({ children }) => (

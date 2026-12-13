@@ -17,8 +17,10 @@ function Popover({ onOpenChange, ...props }: PopoverPrimitive.Root.Props) {
         // press inside the help must not close the popover beneath it.
         if (!open && isPressInShortcutHelp(details)) {
           details.cancel();
+
           return;
         }
+
         onOpenChange?.(open, details);
       }}
       {...props}

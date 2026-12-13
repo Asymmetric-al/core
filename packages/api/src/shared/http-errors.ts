@@ -49,6 +49,7 @@ const STATUS_BY_ERROR_CODE: Record<string, number> = {
  */
 export async function ensureJsonBody(request: Request): Promise<unknown> {
   let text = "";
+
   if (mutationMediaType(request) === "application/json") {
     // No size limit for an accepted JSON body here: the platform's own
     // request limit bounds it, and a product limit is a decision of its own
@@ -62,10 +63,13 @@ export async function ensureJsonBody(request: Request): Promise<unknown> {
     // A body that is not JSON is refused on its first non-empty chunk, and
     // the rest of the stream is never read (re-check H3).
     const reader = request.body.getReader();
+
     try {
       for (;;) {
         const { done, value } = await reader.read();
+
         if (done) break;
+
         if (value.byteLength > 0) {
           await reader.cancel().catch(() => undefined);
           throw new ApiHttpError(415, UNSUPPORTED_MUTATION_TYPE);
@@ -78,6 +82,7 @@ export async function ensureJsonBody(request: Request): Promise<unknown> {
       reader.releaseLock();
     }
   }
+
   try {
     return JSON.parse(text);
   } catch {
@@ -95,6 +100,7 @@ export async function readJsonBodyOrNull(request: Request): Promise<unknown> {
     return await ensureJsonBody(request);
   } catch (error) {
     if (error instanceof ApiHttpError && error.status === 415) throw error;
+
     return null;
   }
 }
@@ -133,12 +139,15 @@ function getStatusFromUnknown(error: unknown): number | undefined {
 
   if ("cause" in error && error.cause !== error) {
     const causeStatus = getStatusFromUnknown(error.cause);
+
     if (causeStatus !== undefined) return causeStatus;
   }
 
   if (error instanceof Error && error.message) {
     const msg = error.message;
+
     if (msg.includes("Unauthorized")) return 401;
+
     if (msg.includes("Forbidden")) return 403;
   }
 
@@ -147,15 +156,18 @@ function getStatusFromUnknown(error: unknown): number | undefined {
 
 function getZodErrorMessage(error: ZodError): string {
   const firstIssue = error.issues[0];
+
   if (!firstIssue) {
     return "Invalid request";
   }
 
   if (firstIssue.code === "invalid_union" && "errors" in firstIssue) {
     const branchErrors = firstIssue.errors;
+
     if (Array.isArray(branchErrors)) {
       for (const branch of branchErrors) {
         if (!Array.isArray(branch)) continue;
+
         for (const nestedIssue of branch) {
           if (
             typeof nestedIssue === "object" &&
@@ -197,6 +209,7 @@ export function toApiHttpError(
   // the browser can tell it from any other (AL-2675, JB1).
   if (error instanceof Error && error.name === "ScopeRefusedError") {
     const reason = (error as Error & { reason?: unknown }).reason;
+
     return new ApiHttpError(401, error.message, {
       [SCOPE_REFUSED_HEADER]: typeof reason === "string" ? reason : "refused",
     });
@@ -212,6 +225,7 @@ export function toApiHttpError(
   }
 
   const workspace = workspaceRefusal(error);
+
   if (workspace) return workspace;
 
   const message = error instanceof Error ? error.message : fallbackMessage;
@@ -223,6 +237,7 @@ export function toApiHttpError(
 function workspaceRefusal(error: unknown): ApiHttpError | null {
   if (typeof error !== "object" || error === null || !("hint" in error))
     return null;
+
   if (error.hint === WORKER_RECORD_NOT_SET_UP_HINT)
     return new ApiHttpError(
       409,
@@ -230,6 +245,7 @@ function workspaceRefusal(error: unknown): ApiHttpError | null {
       undefined,
       WORKER_RECORD_NOT_SET_UP,
     );
+
   if (error.hint === WORKER_RECORD_CHANGED_HINT)
     return new ApiHttpError(
       409,
@@ -237,6 +253,7 @@ function workspaceRefusal(error: unknown): ApiHttpError | null {
       undefined,
       WORKER_RECORD_CHANGED,
     );
+
   return null;
 }
 
@@ -246,8 +263,10 @@ export function errorResponseHeaders(
 ) {
   if (status !== 401 && status !== 403) return headers;
   const result = new Headers(headers);
+
   for (const [name, value] of Object.entries(SESSION_CACHE_HEADERS)) {
     const supplied = result.get(name);
+
     if (
       supplied === null ||
       (name === "Cache-Control" &&
@@ -259,6 +278,7 @@ export function errorResponseHeaders(
       result.set(name, value);
     }
   }
+
   return result;
 }
 
@@ -269,6 +289,7 @@ export function toErrorResponse(
 ) {
   const normalized = toApiHttpError(error, fallbackMessage);
   const sessionUnavailable = normalized.code === SESSION_UNAVAILABLE;
+
   const message =
     normalized.status >= 500 &&
     !sessionUnavailable &&
@@ -276,6 +297,7 @@ export function toErrorResponse(
     !(error instanceof ApiOperatorRefusal)
       ? "Internal error"
       : normalized.message;
+
   return NextResponse.json(
     {
       error: message,
@@ -293,6 +315,7 @@ export function toErrorResponse(
 
 export function respondToSessionOutage(error: unknown) {
   if (!isSessionUnavailable(error)) throw error;
+
   return toErrorResponse(error);
 }
 
@@ -307,8 +330,10 @@ export async function reportOperationFailure(
     /^(?:Type|Range|Reference|Syntax|Aggregate|ApiHttp)?Error$/.test(error.name)
       ? error.name
       : "Error";
+
   const rawCode =
     error && typeof error === "object" && "code" in error ? error.code : null;
+
   const code =
     typeof rawCode === "string" &&
     /^(?:[0-9A-Z]{5}|PGRST\d{3}|E(?:CONNRESET|CONNREFUSED|TIMEDOUT))$/.test(
@@ -316,23 +341,29 @@ export async function reportOperationFailure(
     )
       ? rawCode
       : null;
+
   const sanitized = new Error("Request failed");
   sanitized.name = name;
+
   // Node heads a stack with "Name: message", or "Name" alone when the message
   // is empty (fix check M1).
   const header =
     error instanceof Error
       ? `${error.message ? `${error.name}: ${error.message}` : error.name}\n`
       : null;
+
   if (header && error instanceof Error && error.stack?.startsWith(header)) {
     const frames = error.stack
       .slice(header.length)
       .split("\n")
       .filter((line) => /^\s+at /.test(line));
+
     sanitized.stack = [`${name}: Request failed`, ...frames].join("\n");
   }
+
   const diagnostic = { requestId, status, name, code, stack: sanitized.stack };
   console.error(`[${operation}] Request failed`, diagnostic);
+
   try {
     // The Sentry reporter alone, not the monitoring barrel, which also
     // re-exports a client module and the admin-client audit scanner.

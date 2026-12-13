@@ -14,37 +14,49 @@ const h = vi.hoisted(() => ({
     throw new Error(`redirect:${path}`);
   }),
 }));
+
 vi.mock("@asym/api/auth/account-claim", () => ({
   readClaimPageState: h.state,
 }));
+
 vi.mock("@asym/api/auth/donor-portal-admission", () => ({
   donorPortalLinkRedirect: h.destination,
 }));
+
 vi.mock("@asym/auth/context", () => ({ getAuthContext: h.auth }));
+
 vi.mock("@asym/auth/tenant-server", () => ({
   readPortalDocumentScope: h.scope,
 }));
+
 vi.mock("@asym/auth/tenant-navigation", () => ({
   TenantLink: ({ children, href }: { children: ReactNode; href: string }) => (
     <a href={`/selected${href}`}>{children}</a>
   ),
 }));
+
 vi.mock("@asym/ui/components/auth/SwitchAccountButton", () => ({
   SwitchAccountButton: () => <button>Switch account</button>,
 }));
+
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
+
 vi.mock("next/server", () => ({ connection: async () => undefined }));
+
 vi.mock("next/navigation", () => ({ redirect: h.redirect }));
 
 async function renderPage() {
   const errors: unknown[] = [];
+
   const stream = await renderToReadableStream(<AccountClaimPage />, {
     onError: (error) => {
       errors.push(error);
     },
   });
+
   await stream.allReady;
   const markup = await new Response(stream).text();
+
   return { errors, markup };
 }
 

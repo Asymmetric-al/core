@@ -18,6 +18,7 @@ const tasks = vi.hoisted(() => ({
   data: [] as unknown[],
   loading: false,
 }));
+
 vi.mock("@asym/lib/hooks", () => ({
   useTasks: () => ({
     filteredTasks: tasks.data,
@@ -28,6 +29,7 @@ vi.mock("@asym/lib/hooks", () => ({
     refresh: vi.fn(),
   }),
 }));
+
 // Editing is a separate service-backed flow; retain its actual trigger.
 vi.mock("@asym/missionary/components/task-dialog", () => ({
   TaskDialog: ({ trigger }: { trigger: ReactNode }) => trigger,
@@ -49,6 +51,7 @@ beforeEach(() => {
     },
   ];
 });
+
 afterEach(cleanup);
 
 it("keeps Add Task disabled until the initial list finishes loading", () => {
@@ -64,9 +67,11 @@ it("keeps Add Task disabled until the initial list finishes loading", () => {
 it("keeps confirmation and keyboard focus through a task refresh", async () => {
   const view = render(<DonorTasks donorId="donor-anna" donorName="Anna" />);
   fireEvent.click(screen.getByRole("button", { name: "Delete Call Anna" }));
+
   const dialog = await screen.findByRole("alertdialog", {
     name: "Delete Call Anna?",
   });
+
   const cancel = within(dialog).getByRole("button", { name: "Cancel" });
   await waitFor(() => expect(document.activeElement).toBe(cancel));
 
@@ -86,6 +91,7 @@ it("keeps confirmation and keyboard focus through a task refresh", async () => {
 
 it("retains pending deletion, error and retry through task refreshes", async () => {
   let finish = (_success: boolean) => {};
+
   tasks.deleteTask.mockImplementationOnce(
     () =>
       new Promise<boolean>((resolve) => {
@@ -94,9 +100,11 @@ it("retains pending deletion, error and retry through task refreshes", async () 
   );
   const view = render(<DonorTasks donorId="donor-anna" donorName="Anna" />);
   fireEvent.click(screen.getByRole("button", { name: "Delete Call Anna" }));
+
   const dialog = await screen.findByRole("alertdialog", {
     name: "Delete Call Anna?",
   });
+
   const confirm = within(dialog).getByRole("button", { name: "Delete task" });
   confirm.focus();
   fireEvent.click(confirm);
@@ -138,9 +146,11 @@ it("requires confirmation for the exact task and Cancel preserves it", async () 
   fireEvent.click(trigger);
 
   expect(tasks.deleteTask).not.toHaveBeenCalled();
+
   const dialog = await screen.findByRole("alertdialog", {
     name: "Delete Call Anna?",
   });
+
   expect(dialog.textContent).toContain("Call Anna");
   const cancel = screen.getByRole("button", { name: "Cancel" });
   await waitFor(() => expect(document.activeElement).toBe(cancel));
@@ -173,6 +183,7 @@ it("confirms menu deletion and restores focus to the still-mounted actions trigg
 
 it("performs one explicit deletion, keeps pending feedback and recovers focus after removal", async () => {
   let finish = (_success: boolean) => {};
+
   tasks.deleteTask.mockImplementation(
     () =>
       new Promise<boolean>((resolve) => {
@@ -182,9 +193,11 @@ it("performs one explicit deletion, keeps pending feedback and recovers focus af
   const view = render(<DonorTasks donorId="donor-anna" donorName="Anna" />);
   fireEvent.click(screen.getByRole("button", { name: "Delete Call Anna" }));
   expect(tasks.deleteTask).not.toHaveBeenCalled();
+
   const dialog = await screen.findByRole("alertdialog", {
     name: "Delete Call Anna?",
   });
+
   const confirm = within(dialog).getByRole("button", { name: "Delete task" });
   confirm.focus();
   act(() => {
@@ -226,9 +239,11 @@ it.each(["false", "throw"])(
     render(<DonorTasks donorId="donor-anna" donorName="Anna" />);
     fireEvent.click(screen.getByRole("button", { name: "Delete Call Anna" }));
     expect(tasks.deleteTask).not.toHaveBeenCalled();
+
     const dialog = await screen.findByRole("alertdialog", {
       name: "Delete Call Anna?",
     });
+
     fireEvent.click(
       within(dialog).getByRole("button", { name: "Delete task" }),
     );
@@ -252,9 +267,11 @@ it("Escape cancels an idle confirmation without deletion and restores focus", as
   trigger.focus();
   fireEvent.click(trigger);
   expect(tasks.deleteTask).not.toHaveBeenCalled();
+
   const dialog = await screen.findByRole("alertdialog", {
     name: "Delete Call Anna?",
   });
+
   fireEvent.keyDown(dialog, { key: "Escape", code: "Escape" });
   await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
   expect(tasks.deleteTask).not.toHaveBeenCalled();

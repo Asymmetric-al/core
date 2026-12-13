@@ -36,14 +36,17 @@ function requireExactIds(input: {
   blockers: string[];
 }) {
   const actual = new Set(input.actual);
+
   if (actual.size !== input.actual.length) {
     input.blockers.push(`${input.label}_contains_duplicates`);
   }
+
   for (const required of input.expected) {
     if (!actual.has(required)) {
       input.blockers.push(`${input.label}_missing:${required}`);
     }
   }
+
   for (const value of actual) {
     if (!input.expected.includes(value)) {
       input.blockers.push(`${input.label}_unexpected:${value}`);
@@ -62,23 +65,30 @@ function evaluateEvidence(input: {
   if (input.evidence.result !== "passed") {
     input.blockers.push(`${input.label}_failed`);
   }
+
   if (!sameTarget(input.evidence.target, input.target)) {
     input.blockers.push(`${input.label}_target_mismatch`);
   }
+
   const observedAt = Date.parse(input.evidence.observedAt);
   const expiresAt = Date.parse(input.evidence.expiresAt);
+
   if (!Number.isFinite(observedAt) || observedAt > input.nowMs) {
     input.blockers.push(`${input.label}_invalid_observation_time`);
   }
+
   if (observedAt > input.generatedAt) {
     input.blockers.push(`${input.label}_observed_after_manifest_generation`);
   }
+
   if (observedAt < input.nowMs - MAX_EVIDENCE_LIFETIME_MS) {
     input.blockers.push(`${input.label}_observation_stale`);
   }
+
   if (!Number.isFinite(expiresAt) || expiresAt <= input.nowMs) {
     input.blockers.push(`${input.label}_stale`);
   }
+
   if (expiresAt - observedAt > MAX_EVIDENCE_LIFETIME_MS) {
     input.blockers.push(`${input.label}_freshness_window_too_long`);
   }
@@ -90,6 +100,7 @@ export function evaluateEveLaunchReadiness(input: {
 }): EveLaunchReadinessEvaluation {
   const parsed = eveLaunchManifestDocumentSchema.safeParse(input.document);
   const evaluatedAt = (input.now ?? new Date()).toISOString();
+
   if (!parsed.success) {
     return {
       blockers: ["manifest_schema_invalid"],
@@ -108,9 +119,11 @@ export function evaluateEveLaunchReadiness(input: {
   if (!Number.isFinite(generatedAt) || generatedAt > nowMs) {
     blockers.push("manifest_generated_time_invalid");
   }
+
   if (!Number.isFinite(expiresAt) || expiresAt <= nowMs) {
     blockers.push("manifest_expired");
   }
+
   if (expiresAt - generatedAt > MAX_MANIFEST_LIFETIME_MS) {
     blockers.push("manifest_freshness_window_too_long");
   }
@@ -144,9 +157,11 @@ export function evaluateEveLaunchReadiness(input: {
     if (entry.status !== "implemented") {
       blockers.push(`slice_not_implemented:${entry.sliceId}`);
     }
+
     if (entry.implementationRevision !== document.target.revision) {
       blockers.push(`slice_revision_mismatch:${entry.sliceId}`);
     }
+
     evaluateEvidence({
       blockers,
       evidence: entry.acceptanceEvidence,
@@ -164,6 +179,7 @@ export function evaluateEveLaunchReadiness(input: {
       target: document.target,
     });
   }
+
   for (const entry of document.composition) {
     evaluateEvidence({
       blockers,
@@ -174,6 +190,7 @@ export function evaluateEveLaunchReadiness(input: {
       target: document.target,
     });
   }
+
   for (const entry of document.reversal) {
     evaluateEvidence({
       blockers,
@@ -184,10 +201,12 @@ export function evaluateEveLaunchReadiness(input: {
       target: document.target,
     });
   }
+
   for (const entry of document.runbooks) {
     if (entry.path !== EVE_LAUNCH_RUNBOOKS[entry.runbookId]) {
       blockers.push(`runbook_path_mismatch:${entry.runbookId}`);
     }
+
     evaluateEvidence({
       blockers,
       evidence: entry.evidence,
@@ -203,7 +222,9 @@ export function evaluateEveLaunchReadiness(input: {
     document.composition.length +
     document.reversal.length +
     document.runbooks.length;
+
   const uniqueBlockers = [...new Set(blockers)].sort();
+
   return {
     blockers: uniqueBlockers,
     evaluatedAt,

@@ -37,6 +37,7 @@ import {
 } from "../issue-2680/later-gate-data";
 
 const BUILD_TIMEOUT = 900_000;
+
 const SEALED = [
   "staged_gifts",
   "staged_gift_allocations",
@@ -44,6 +45,7 @@ const SEALED = [
   "donation_intake_lines",
   "payment_observations",
 ] as const;
+
 const WRITERS_ORDER = [
   "donations",
   "donation_intake_lines",
@@ -51,6 +53,7 @@ const WRITERS_ORDER = [
   "staged_gifts",
   "staged_gift_allocations",
 ];
+
 const FOUR = ["TRUNCATE", "REFERENCES", "TRIGGER", "MAINTAIN"] as const;
 const MIGRATION = migrationFile("wp8a2_service_role_privileges");
 const POST_ASSERT_TAG = "service_role privileges and sealed truncate";
@@ -64,7 +67,9 @@ const migrationText = () => readFileSync(MIGRATION, "utf8");
 
 const forwardBody = () => {
   const m = /^BEGIN;$([\s\S]*)^COMMIT;$/m.exec(migrationText());
+
   if (!m) throw new Error(`${MIGRATION} has no BEGIN; ... COMMIT; body`);
+
   return m[1]!;
 };
 
@@ -72,7 +77,9 @@ const downStatements = () => {
   const lines = migrationText().split("\n");
   const start = lines.indexOf("--   BEGIN;");
   const end = lines.indexOf("--   COMMIT;", start);
+
   if (start < 0 || end < 0) throw new Error("the header's Down is missing");
+
   return lines
     .slice(start + 1, end)
     .map((line) => line.replace(/^-- {3}/, ""))
@@ -101,11 +108,13 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe("AL-2681 WP8a part 2, issue 2841: the migration's text (fix round)", () => {
   it("R6: the forward file takes SHARE ROW EXCLUSIVE on the five sealed tables first, in the writers' order (donations, intake lines, observations, staged gifts, allocations), and creates their triggers in that order", () => {
     const body = forwardBody();
+
     const locks = [
       ...body.matchAll(
         /^LOCK TABLE public\.(\w+) IN SHARE ROW EXCLUSIVE MODE;$/gm,
       ),
     ];
+
     expect(locks.map((m) => m[1])).toEqual(WRITERS_ORDER);
     const triggers = [...body.matchAll(/^CREATE TRIGGER (\w+)_no_truncate$/gm)];
     expect(triggers.map((m) => m[1])).toEqual(WRITERS_ORDER);
@@ -127,6 +136,7 @@ describe("AL-2681 WP8a part 2, issue 2841: the migration's text (fix round)", ()
     const check = down.indexOf("DO $$");
     expect(lock!.index).toBeLessThan(check);
     const guard = down.slice(check, down.indexOf("$$;", check));
+
     for (const table of SEALED)
       expect(guard, table).toContain(`FROM public.${table}`);
     expect(down.indexOf("DROP TRIGGER")).toBeGreaterThan(check);
@@ -149,14 +159,17 @@ describe.skipIf(!ADMIN_URL)(
       replica = false,
     ): Promise<Answer> => {
       await db.query("BEGIN");
+
       try {
         if (replica)
           await db.query("SET LOCAL session_replication_role = replica");
         await role(db, who);
         await db.query(sql);
+
         return { code: null };
       } catch (error) {
         const e = error as { code?: string; message?: string; detail?: string };
+
         return {
           code: e.code ?? "error",
           message: e.message,
@@ -186,19 +199,24 @@ describe.skipIf(!ADMIN_URL)(
       await db.query("set lock_timeout = '10s'; set statement_timeout = '60s'");
       await db.query("BEGIN");
       fx = await seedTwoTenants(db);
+
       const intake = await lineIntake(db, fx.A, {
         lines: [{ amount: 7000 }, { amount: 3300 }],
       });
+
       const queued = await enqueue(db, fx.A, intake.donationId);
+
       if (!queued.ok)
         throw new Error(`enqueue refused: ${queued.code} ${queued.message}`);
       const pi = paymentIntent();
       await recordReference(db, intake.donationId, pi);
       const event = await storeEvent(db, fx.A, { pi, amount: intake.amount });
       const applied = await work(db, event.id);
+
       if (applied.outcome !== "applied")
         throw new Error(`apply answered ${JSON.stringify(applied)}`);
       await role(db, null);
+
       for (const revoke of GUARD_TEST_REVOKES) await db.query(revoke);
       await db.query("COMMIT");
     }, BUILD_TIMEOUT);
@@ -223,6 +241,7 @@ describe.skipIf(!ADMIN_URL)(
         "service_role",
         "TRUNCATE public.staged_gift_allocations, public.donation_crm_links",
       );
+
       expect([a.code, a.message]).toEqual([
         "42501",
         "permission denied for table staged_gift_allocations",
@@ -235,6 +254,7 @@ describe.skipIf(!ADMIN_URL)(
         "service_role",
         "TRUNCATE public.staged_gifts CASCADE",
       );
+
       expect([a.code, a.message]).toEqual([
         "42501",
         "permission denied for table staged_gifts",
@@ -249,6 +269,7 @@ describe.skipIf(!ADMIN_URL)(
           "service_role",
           `CREATE TRIGGER acc2841_later BEFORE UPDATE ON public.${table} FOR EACH ROW EXECUTE FUNCTION public.normalize_money_currency()`,
         );
+
         expect([a.code, a.message]).toEqual([
           "42501",
           `permission denied for table ${table}`,
@@ -261,6 +282,7 @@ describe.skipIf(!ADMIN_URL)(
         "service_role",
         "CREATE FUNCTION authz.acc2841_probe() RETURNS integer LANGUAGE sql AS 'SELECT 1'",
       );
+
       expect([a.code, a.message]).toEqual([
         "42501",
         "permission denied for schema authz",
@@ -376,6 +398,7 @@ describe.skipIf(!ADMIN_URL)(
         ),
       ).toEqual([]);
       await db.query("BEGIN");
+
       try {
         await db.query("CREATE TABLE public.acc2841_later (id integer)");
         expect(
@@ -404,6 +427,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(clean.ok).toBe(true);
       const holder = `acc2841_${randomUUID().replaceAll("-", "")}`;
       await db.query("BEGIN");
+
       try {
         await db.query(
           `GRANT TRUNCATE ON public.donations TO service_role;
@@ -413,11 +437,13 @@ describe.skipIf(!ADMIN_URL)(
            GRANT ${holder} TO service_role;
            GRANT CREATE ON SCHEMA platform TO service_role;`,
         );
+
         const snapshot = JSON.parse(
           String(
             (await queryTenantRlsCatalog(db, { rowMode: "array" })).rows[0][0],
           ),
         );
+
         const evaluated = evaluateTenantRlsCatalog(
           snapshot,
           readJson(TENANT_RLS_EXCEPTIONS_PATH),
@@ -429,6 +455,7 @@ describe.skipIf(!ADMIN_URL)(
           undefined,
           readJson(SESSION_CLAIM_REVIEW_PATH),
         );
+
         expect(
           evaluated.failures
             .filter((f: { code: string }) => f.code.startsWith("SERVICE_ROLE"))
@@ -449,18 +476,23 @@ describe.skipIf(!ADMIN_URL)(
 
     it("R2: the gate and the post-assert name a TRIGGER on a sealed table and CREATE on authz that service_role reaches only by SET ROLE (WITH INHERIT FALSE, SET TRUE)", async () => {
       const holder = `acc2841_${randomUUID().replaceAll("-", "")}`;
+
       const plant = `CREATE ROLE ${holder} NOLOGIN;
          GRANT TRIGGER ON public.staged_gifts TO ${holder};
          GRANT USAGE, CREATE ON SCHEMA authz TO ${holder};
          GRANT ${holder} TO service_role WITH INHERIT FALSE, SET TRUE;`;
+
       await db.query("BEGIN");
+
       try {
         await db.query(plant);
+
         const snapshot = JSON.parse(
           String(
             (await queryTenantRlsCatalog(db, { rowMode: "array" })).rows[0][0],
           ),
         );
+
         const evaluated = evaluateTenantRlsCatalog(
           snapshot,
           readJson(TENANT_RLS_EXCEPTIONS_PATH),
@@ -472,6 +504,7 @@ describe.skipIf(!ADMIN_URL)(
           undefined,
           readJson(SESSION_CLAIM_REVIEW_PATH),
         );
+
         expect(
           evaluated.failures
             .filter((f: { code: string }) => f.code.startsWith("SERVICE_ROLE"))
@@ -483,6 +516,7 @@ describe.skipIf(!ADMIN_URL)(
           "SERVICE_ROLE_SCHEMA_CREATE authz",
         ]);
         await db.query("SAVEPOINT acc2841_assert");
+
         const refused = await db
           .query(postAssert(MIGRATION, POST_ASSERT_TAG))
           .then(
@@ -490,6 +524,7 @@ describe.skipIf(!ADMIN_URL)(
             (error: { code?: string; message?: string }) =>
               `${error.code} ${error.message}`,
           );
+
         await db.query("ROLLBACK TO SAVEPOINT acc2841_assert");
         expect(refused).toBe(
           "P0001 AL-2681: service_role still holds in public: staged_gifts TRIGGER",
@@ -497,13 +532,16 @@ describe.skipIf(!ADMIN_URL)(
       } finally {
         await db.query("ROLLBACK");
       }
+
       await db.query("BEGIN");
+
       try {
         await db.query(
           `CREATE ROLE ${holder} NOLOGIN;
            GRANT USAGE, CREATE ON SCHEMA authz TO ${holder};
            GRANT ${holder} TO service_role WITH INHERIT FALSE, SET TRUE;`,
         );
+
         const refused = await db
           .query(postAssert(MIGRATION, POST_ASSERT_TAG))
           .then(
@@ -511,6 +549,7 @@ describe.skipIf(!ADMIN_URL)(
             (error: { code?: string; message?: string }) =>
               `${error.code} ${error.message}`,
           );
+
         expect(refused).toBe(
           "P0001 AL-2681: service_role still holds CREATE on schema: authz",
         );
@@ -525,6 +564,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("R5: that guard turns red on a SECURITY INVOKER trigger function on a table in public that service_role may not execute, with a bare LOCK TABLE, LOCK TABLE ONLY, two tables, a name with digits, and ANALYZE", async () => {
       await db.query("BEGIN");
+
       try {
         const bodies: Record<string, string> = {
           acc2841_bare: "LOCK TABLE public.acc2841_t2;",
@@ -532,7 +572,9 @@ describe.skipIf(!ADMIN_URL)(
           acc2841_two: "LOCK public.funds, public.acc2841_t2 IN SHARE MODE;",
           acc2841_analyze: "ANALYZE public.acc2841_t2;",
         };
+
         await db.query("CREATE TABLE public.acc2841_t2 (id integer)");
+
         for (const [name, statement] of Object.entries(bodies))
           await db.query(
             `CREATE FUNCTION private.${name}() RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path = '' AS $f$ BEGIN ${statement} RETURN NEW; END $f$;
@@ -556,18 +598,21 @@ describe.skipIf(!ADMIN_URL)(
 
     it("R3: the header's Down refuses, 55000, while a line-based row exists, and changes nothing", async () => {
       await db.query("BEGIN");
+
       try {
         const refused = await db.query(downStatements()).then(
           () => null,
           (error: { code?: string; message?: string }) =>
             `${error.code} ${error.message}`,
         );
+
         expect(refused).toBe(
           "55000 Down of 20261126190000 refused: a line-based row exists",
         );
       } finally {
         await db.query("ROLLBACK");
       }
+
       expect(
         await rows(
           "SELECT count(*)::int AS n FROM pg_trigger WHERE tgname LIKE '%\\_no\\_truncate' AND tgrelid IN (SELECT oid FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relname IN ('staged_gifts', 'staged_gift_allocations', 'donations', 'donation_intake_lines', 'payment_observations'))",
@@ -594,6 +639,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("R3: with no line-based row left, the Down drops the five triggers and the function and re-grants nothing (rolled back)", async () => {
       await db.query("BEGIN");
+
       try {
         await db.query(downStatements());
         expect(
@@ -623,8 +669,10 @@ describe.skipIf(!ADMIN_URL)(
   () => {
     let replay: Replay;
     let db: pg.Client;
+
     const rows = async (sql: string, params: unknown[] = []) =>
       (await db.query(sql, params)).rows as Record<string, unknown>[];
+
     let applied: string | null = "not run";
 
     beforeAll(async () => {
@@ -638,11 +686,13 @@ describe.skipIf(!ADMIN_URL)(
          ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA acc2841_platform GRANT ALL ON TABLES TO service_role;
          ALTER DEFAULT PRIVILEGES FOR ROLE postgres GRANT TRUNCATE, TRIGGER ON TABLES TO service_role;`,
       );
+
       const failure = await db.query(migrationText()).then(
         () => null,
         (error: { code?: string; message?: string }) =>
           `${error.code} ${error.message}`,
       );
+
       if (failure !== null) await db.query("ROLLBACK").catch(() => undefined);
       applied = failure;
     }, BUILD_TIMEOUT);
@@ -676,6 +726,7 @@ describe.skipIf(!ADMIN_URL)(
         { scope: "public", privileges: "DELETE,INSERT,SELECT,UPDATE" },
       ]);
       await db.query("BEGIN");
+
       try {
         await db.query(
           "CREATE TABLE public.acc2841_later (id integer); CREATE TABLE acc2841_platform.acc2841_later (id integer)",
@@ -707,10 +758,13 @@ describe.skipIf(!ADMIN_URL)(
           14,
         ),
       });
+
       const wp2cFile = readdirSync("supabase/migrations").find((f) =>
         /^\d{14}_wp2c_rest_no_super_admin\.sql$/.test(f),
       );
+
       expect(wp2cFile).toBeDefined();
+
       const noSuperAdminBody = readFileSync(
         `supabase/migrations/${wp2cFile}`,
         "utf8",
@@ -718,6 +772,7 @@ describe.skipIf(!ADMIN_URL)(
         .split("\n")
         .filter((line) => !/^\s*--/.test(line))
         .join("\n");
+
       const alteredByWp2cB = new Set(
         [
           ...noSuperAdminBody.matchAll(
@@ -725,37 +780,46 @@ describe.skipIf(!ADMIN_URL)(
           ),
         ].map((m) => `${m[2]}|${m[1]}`),
       );
+
       expect(alteredByWp2cB.size).toBe(62);
+
       const isAltered = (f: { table?: string; detail?: string }) => {
         const policy = /^policy "([^"]+)"/.exec(f.detail ?? "")?.[1];
+
         return (
           policy !== undefined && alteredByWp2cB.has(`${f.table}|${policy}`)
         );
       };
+
       const redeemReviewedLater = (f: { code: string; function?: string }) =>
         f.function ===
           "tenant_guard.redeem_account_claim(p_tenant_id uuid, p_token text)" &&
         ["COMMAND_EXCEPTION_UNREVIEWED", "COMMAND_HUMAN_NO_PREAMBLE"].includes(
           f.code,
         );
+
       const startReviewedLater = (f: { code: string; function?: string }) =>
         f.function === "tenant_guard.start_account_claim(p_tenant_id uuid)" &&
         ["COMMAND_EXCEPTION_UNREVIEWED", "COMMAND_HUMAN_NO_PREAMBLE"].includes(
           f.code,
         );
+
       const acceptReviewedLater = (f: { code: string; function?: string }) =>
         f.function ===
           "tenant_guard.accept_membership_invitation(p_selector text, p_verifier text)" &&
         ["COMMAND_EXCEPTION_UNREVIEWED", "COMMAND_HUMAN_NO_PREAMBLE"].includes(
           f.code,
         );
+
       const sessionReaderAddedLater = (f: {
         code: string;
         function?: string;
       }) =>
         f.code === "SESSION_CLAIM_READER_STALE" &&
         f.function === "private.staff_request_session_id()";
+
       expect(gate.failures.filter(sessionReaderAddedLater)).toHaveLength(1);
+
       const staffSessionLeafAddedLater = (f: {
         code: string;
         function?: string;
@@ -763,7 +827,9 @@ describe.skipIf(!ADMIN_URL)(
         f.code === "STAFF_SESSION_LEAF_MISSING" &&
         f.function ===
           "private.staff_session_is_current(p_user_id uuid, p_session_id uuid)";
+
       expect(gate.failures.filter(staffSessionLeafAddedLater)).toHaveLength(1);
+
       const launchPolicyAddedLater = (f: { code: string; table?: string }) =>
         f.code === "NO_POLICY_UNLISTED" &&
         [
@@ -772,11 +838,15 @@ describe.skipIf(!ADMIN_URL)(
           "eve_launch_records",
           "eve_policy_decisions",
         ].includes(f.table ?? "");
+
       expect(gate.failures.filter(launchPolicyAddedLater)).toHaveLength(4);
+
       const attentionPolicyAddedLater = (f: { code: string; table?: string }) =>
         f.code === "NO_POLICY_UNLISTED" &&
         f.table === "mission_control_attention_items";
+
       expect(gate.failures.filter(attentionPolicyAddedLater)).toHaveLength(1);
+
       const supportHubPolicyAddedLater = (f: {
         code: string;
         table?: string;
@@ -788,7 +858,9 @@ describe.skipIf(!ADMIN_URL)(
           "support_inbound_routes",
           "support_inbound_routing_reviews",
         ].includes(f.table ?? "");
+
       expect(gate.failures.filter(supportHubPolicyAddedLater)).toHaveLength(4);
+
       const later = (f: {
         code: string;
         table?: string;
@@ -835,6 +907,7 @@ describe.skipIf(!ADMIN_URL)(
         (f.code === "POLICY_EXCEPTION_CHANGED" &&
           f.table === "field_policies" &&
           /^policy "field_policies_read"/.test(f.detail ?? ""));
+
       expect(
         gate.failures
           .filter((f) => f.code === "NO_POLICY_UNLISTED")

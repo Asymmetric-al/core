@@ -60,6 +60,7 @@ function literalStartSources(): string[] {
 function loopbackBinds(text: string): string[] {
   return [...text.matchAll(BOUND_BY_A_FLAG)].map((match) => {
     const line = text.slice(0, match.index).split("\n").length;
+
     return `${line}: ${match[0].replace(/\s+/g, " ")}`;
   });
 }
@@ -72,18 +73,22 @@ type Start = { where: string; command: string };
 
 async function resolvedPlaywrightStarts(): Promise<Start[]> {
   const starts: Start[] = [];
+
   async function readStarts(file: string) {
     const config = (await import(path.join(ROOT, file))).default as {
       webServer?: { command: string } | Array<{ command: string }>;
     };
+
     const servers = Array.isArray(config.webServer)
       ? config.webServer
       : config.webServer
         ? [config.webServer]
         : [];
+
     for (const server of servers)
       starts.push({ where: file, command: server.command });
   }
+
   for (const file of PLAYWRIGHT_CONFIGS) await readStarts(file);
   vi.stubEnv("CMS_LOCAL_STRICT", "1");
   vi.stubEnv("PLAYWRIGHT_BASE_URL", "http://localhost:3005");
@@ -93,18 +98,21 @@ async function resolvedPlaywrightStarts(): Promise<Start[]> {
   await readStarts("playwright.config.ts");
   await readStarts("playwright.guest-giving.config.ts");
   const shared = await import(path.join(ROOT, "tests/e2e/playwright-shared"));
+
   for (const surface of [
     shared.ADMIN_SURFACE,
     shared.DONOR_SURFACE,
     shared.MISSIONARY_SURFACE,
   ]) {
     const server = shared.defineBoneyardConfig(surface, process.env).webServer;
+
     if (server)
       starts.push({
         where: `tests/e2e/playwright-shared.ts (${surface.app})`,
         command: server.command,
       });
   }
+
   return starts;
 }
 
@@ -137,6 +145,7 @@ describe("no start command binds a product app to a loopback IP literal, where N
           (bind) => `${file}:${bind}`,
         ),
       );
+
     expect(found).toEqual([]);
   });
 

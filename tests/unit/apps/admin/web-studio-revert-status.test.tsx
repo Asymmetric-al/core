@@ -40,9 +40,11 @@ it("withholds unsafe revert until server-side revision fencing is available", ()
   expect(
     screen.queryByRole("button", { name: "Revert to published" }),
   ).toBeNull();
+
   const unavailable = screen.getByRole("button", {
     name: "Revert unavailable",
   });
+
   expect(unavailable.hasAttribute("disabled")).toBe(true);
   expect(unavailable.getAttribute("title")).toContain("newer saves");
   fireEvent.click(unavailable);

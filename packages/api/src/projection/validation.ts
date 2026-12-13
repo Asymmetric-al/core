@@ -2,20 +2,25 @@ import type { ProjectionBinding, ProjectionInput } from "./types";
 
 const wholeKey = /^[a-z_][a-z0-9_]*$/;
 const unsafeKeys = new Set(["__proto__", "constructor", "prototype"]);
+
 export function fieldKey(value: unknown): value is string {
   return (
     typeof value === "string" && wholeKey.test(value) && !unsafeKeys.has(value)
   );
 }
+
 export function reference(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0;
 }
+
 export function fields(value: unknown): value is readonly string[] {
   return Array.isArray(value) && value.every(fieldKey);
 }
+
 export function dataObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
+
 const bindingKeys = [
   "contextRef",
   "contextRevision",
@@ -28,6 +33,7 @@ const bindingKeys = [
   "sourceRef",
   "sourceRevision",
 ] as const;
+
 function validBinding(binding: ProjectionBinding): boolean {
   return (
     dataObject(binding) &&
@@ -37,6 +43,7 @@ function validBinding(binding: ProjectionBinding): boolean {
     (binding.operation === "read" || binding.operation === "bulk_export")
   );
 }
+
 export function sameBinding(
   left: ProjectionBinding,
   right: ProjectionBinding,
@@ -52,6 +59,7 @@ export function sameBinding(
 /** Required facts are checked before any policy field can be emitted. */
 export function qualified(input: ProjectionInput): boolean {
   const { auth, scope, row } = input;
+
   if (
     !fieldKey(input.surface) ||
     !fieldKey(input.recordType) ||
@@ -63,6 +71,7 @@ export function qualified(input: ProjectionInput): boolean {
   )
     return false;
   const { binding, current, assignment, ceiling, legalEntities } = auth;
+
   if (
     binding.surface !== input.surface ||
     binding.recordType !== input.recordType ||
@@ -73,6 +82,7 @@ export function qualified(input: ProjectionInput): boolean {
     current.sourceRevision !== binding.sourceRevision
   )
     return false;
+
   if (
     !assignment ||
     !reference(assignment.id) ||
@@ -82,6 +92,7 @@ export function qualified(input: ProjectionInput): boolean {
     assignment.tenantId !== binding.tenantId
   )
     return false;
+
   if (
     !ceiling ||
     ceiling.contextRef !== binding.contextRef ||
@@ -94,6 +105,7 @@ export function qualified(input: ProjectionInput): boolean {
     !fields(ceiling.exportableFields)
   )
     return false;
+
   if (
     !legalEntities ||
     !reference(legalEntities.revision) ||
@@ -102,11 +114,13 @@ export function qualified(input: ProjectionInput): boolean {
     !legalEntities.ids.every(reference)
   )
     return false;
+
   if (
     !Array.isArray(scope.predicates) ||
     !scope.predicates.every((predicate) => typeof predicate === "function")
   )
     return false;
+
   for (const restriction of [
     scope.legalEntity,
     scope.ownership,
@@ -122,8 +136,10 @@ export function qualified(input: ProjectionInput): boolean {
     )
       return false;
   }
+
   if (scope.legalEntity.kind === "applicable") {
     const entity = scope.legalEntity;
+
     if (
       !reference(entity.entityId) ||
       row.legal_entity_id !== entity.entityId ||
@@ -133,12 +149,14 @@ export function qualified(input: ProjectionInput): boolean {
       return false;
   } else if (row.legal_entity_id !== undefined && row.legal_entity_id !== null)
     return false;
+
   if (
     scope.ownership.kind === "applicable" &&
     (!fieldKey(scope.ownership.ownerField) ||
       row[scope.ownership.ownerField] !== binding.principalId)
   )
     return false;
+
   if (
     scope.relationship.kind === "applicable" &&
     (scope.relationship.viewerId !== binding.principalId ||
@@ -146,6 +164,7 @@ export function qualified(input: ProjectionInput): boolean {
       scope.relationship.related !== true)
   )
     return false;
+
   // Other dispositions are validated by the subtractive enforcement stage.
   return true;
 }
@@ -161,24 +180,31 @@ export function snapshot(
     ["string", "boolean", "undefined"].includes(typeof value)
   )
     return value;
+
   if (typeof value === "number" && Number.isFinite(value)) return value;
+
   if (!dataObject(value) && !Array.isArray(value))
     throw new Error("Non-data fact");
   const object = value as object;
   const prototype = Object.getPrototypeOf(object);
+
   if (
     !allowRootPrototype &&
     prototype !== null &&
     prototype !== (Array.isArray(value) ? Array.prototype : Object.prototype)
   )
     throw new Error("Non-data prototype");
+
   if (ancestors.has(object)) throw new Error("Cyclic fact");
   ancestors.add(object);
+
   const copy: Record<string, unknown> | unknown[] = Array.isArray(value)
     ? []
     : (Object.create(null) as Record<string, unknown>);
+
   for (const key of Reflect.ownKeys(object)) {
     const descriptor = Object.getOwnPropertyDescriptor(object, key);
+
     if (!descriptor || !("value" in descriptor))
       throw new Error("Accessor fact");
     Object.defineProperty(copy, key, {
@@ -188,6 +214,8 @@ export function snapshot(
       writable: false,
     });
   }
+
   ancestors.delete(object);
+
   return Object.freeze(copy);
 }

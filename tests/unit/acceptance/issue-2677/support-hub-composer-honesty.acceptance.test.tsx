@@ -13,18 +13,22 @@ vi.mock(
   "../../../../apps/admin/features/support-hub/hooks/use-support-canned-responses",
   () => ({ useSupportCannedResponses: () => ({ data: [] }) }),
 );
+
 vi.mock(
   "../../../../apps/admin/features/support-hub/hooks/use-support-agents",
   () => ({ useSupportAgents: () => ({ data: [] }) }),
 );
+
 vi.mock(
   "../../../../apps/admin/features/support-hub/hooks/use-support-conversation",
   () => ({ useSupportConversation: () => ({ data: undefined }) }),
 );
+
 vi.mock(
   "../../../../apps/admin/features/support-hub/lib/current-agent",
   () => ({ useCurrentSupportAgentId: () => "agent-1" }),
 );
+
 vi.mock(
   "../../../../apps/admin/features/support-hub/components/macros/MacroLauncher",
   () => ({ MacroLauncher: () => null }),

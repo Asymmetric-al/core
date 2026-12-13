@@ -13,6 +13,7 @@ import type { WebStudioRefusal } from "../../../cms/auth/web-studio-refusal";
  */
 let asked = false;
 let openRefusal: WebStudioRefusal | null = null;
+
 /** The refusal the document met first; it stays after the dialog closes. */
 let staleRefusal: WebStudioRefusal | null = null;
 const listeners = new Set<() => void>();
@@ -31,6 +32,7 @@ export function noticeWebStudioRefusal(header: string | null): boolean {
   openRefusal = header;
   staleRefusal = header;
   publish();
+
   return true;
 }
 
@@ -43,6 +45,7 @@ export function dismissWebStudioRefusal(): void {
 
 function subscribe(listener: () => void) {
   listeners.add(listener);
+
   return () => {
     listeners.delete(listener);
   };

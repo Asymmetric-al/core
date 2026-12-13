@@ -19,6 +19,7 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
   ...(await importOriginal<typeof AuthModule>()),
   getAuthContext: h.auth,
 }));
+
 vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: () => ({
     client: new Proxy(
@@ -32,12 +33,14 @@ vi.mock("@asym/database/supabase/admin", () => ({
     error: null,
   }),
 }));
+
 vi.mock("@asym/env", () => ({
   serverEnv: {
     NEXT_PUBLIC_SUPABASE_URL: "http://127.0.0.1:54321",
     NEXT_PUBLIC_SUPABASE_ANON_KEY: "test-anon-key",
   },
 }));
+
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () =>
     new Proxy(
@@ -49,6 +52,7 @@ vi.mock("@supabase/ssr", () => ({
       },
     ),
 }));
+
 vi.mock("next/cache", () => ({ revalidateTag: vi.fn() }));
 
 const USER = "00000000-0000-4000-9000-0000000000c1";
@@ -66,6 +70,7 @@ const REFUSED: AuthContext = {
   scopeRefused: true,
   profileId: "00000000-0000-4000-8000-0000000000c9",
 };
+
 /** The same person, refused for a reason that is not the page's scope. */
 const OTHERWISE: AuthContext = {
   ...REFUSED,
@@ -84,6 +89,7 @@ const answers: Array<[string, Answer]> = [
     async () => {
       const { GET } =
         await import("../../../../packages/api/src/admin/member-care/dashboard");
+
       return GET(request("/api/admin/member-care/dashboard"));
     },
   ],
@@ -92,10 +98,13 @@ const answers: Array<[string, Answer]> = [
     async () => {
       const { requireSupportHubAccess } =
         await import("../../../../packages/api/src/admin/support-hub/route-helpers");
+
       const result = await requireSupportHubAccess(
         request("/api/admin/support-hub/tickets"),
       );
+
       if (result.ok) throw new Error("expected a refusal");
+
       return result.response;
     },
   ],
@@ -104,8 +113,10 @@ const answers: Array<[string, Answer]> = [
     async () => {
       const { requireCrmAccess } =
         await import("../../../../packages/api/src/crm/auth/access");
+
       const { toErrorResponse } =
         await import("../../../../packages/api/src/shared/http-errors");
+
       try {
         requireCrmAccess(await h.auth(), {
           action: "read",
@@ -114,6 +125,7 @@ const answers: Array<[string, Answer]> = [
       } catch (error) {
         return toErrorResponse(error);
       }
+
       throw new Error("expected a refusal");
     },
   ],
@@ -121,6 +133,7 @@ const answers: Array<[string, Answer]> = [
     "the post like reaction route",
     async () => {
       const { POST } = await import("../../../../packages/api/src/posts/like");
+
       return POST(
         request("/api/posts/11111111-2222-4333-8444-555555555555/like", {
           method: "POST",
@@ -138,6 +151,7 @@ const answers: Array<[string, Answer]> = [
     async () => {
       const { GET } =
         await import("../../../../packages/api/src/missionaries/metrics");
+
       return GET(request("/api/missionaries/m-1/metrics"), {
         params: Promise.resolve({ id: "m-1" }),
       });
@@ -147,6 +161,7 @@ const answers: Array<[string, Answer]> = [
     "the post edit route",
     async () => {
       const { PATCH } = await import("../../../../packages/api/src/posts/post");
+
       return PATCH(
         request("/api/posts/11111111-2222-4333-8444-555555555555", {
           method: "PATCH",
@@ -170,6 +185,7 @@ const answers: Array<[string, Answer]> = [
     async () => {
       const { GET } =
         await import("../../../../packages/api/src/posts/comments");
+
       return GET(
         request("/api/posts/11111111-2222-4333-8444-555555555555/comments"),
         {
@@ -185,6 +201,7 @@ const answers: Array<[string, Answer]> = [
     async () => {
       const { GET } =
         await import("../../../../packages/api/src/feed-preferences");
+
       return GET(request("/api/donor/feed-preferences"));
     },
   ],
@@ -195,6 +212,7 @@ const answers: Array<[string, Answer]> = [
     async () => {
       const { GET } =
         await import("../../../../packages/api/src/admin/posts/post");
+
       return GET(request("/api/admin/posts/p-1"), {
         params: Promise.resolve({ postId: "p-1" }),
       });
@@ -205,6 +223,7 @@ const answers: Array<[string, Answer]> = [
     async () => {
       const { PATCH } =
         await import("../../../../packages/api/src/admin/comments/comment");
+
       return PATCH(
         request("/api/admin/comments/c-1", {
           method: "PATCH",
@@ -220,6 +239,7 @@ const answers: Array<[string, Answer]> = [
     async () => {
       const { PATCH } =
         await import("../../../../packages/api/src/follower-requests/request");
+
       return PATCH(
         request("/api/follower-requests/r-1", {
           method: "PATCH",
@@ -235,6 +255,7 @@ const answers: Array<[string, Answer]> = [
     async () => {
       const { POST } =
         await import("../../../../packages/api/src/feed-preferences");
+
       return POST(
         request("/api/donor/feed-preferences", {
           method: "POST",

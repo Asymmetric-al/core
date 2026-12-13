@@ -9,10 +9,12 @@ import { registrationExpiry } from "../../../../../packages/api/src/domains/regi
 
 const host = "www.missions.org";
 const now = Date.parse("2026-01-01T00:00:00Z");
+
 const control = {
   name: "_asym-verify." + host,
   digest: createHash("sha256").update("control-proof").digest("hex"),
 };
+
 const answer = (status: number) => ({
   kind: "answered" as const,
   status,
@@ -20,6 +22,7 @@ const answer = (status: number) => ({
   setCookieCount: 0,
   cacheControl: "private, no-store",
 });
+
 function ports() {
   return {
     resolveTxt: vi.fn(async () => ["control-proof"]),
@@ -28,6 +31,7 @@ function ports() {
     ),
   };
 }
+
 it("checks the website, its TXT control and the four credential-free refusals", async () => {
   const io = ports();
   expect(await checkWebsite(host, control, io)).toEqual({
@@ -45,6 +49,7 @@ it("checks the website, its TXT control and the four credential-free refusals", 
     ["GET", "/donor-dashboard"],
   ]);
 });
+
 it.each([
   ["https", { control: true, https: false, refusals: true }],
   ["login", { control: true, https: true, refusals: false }],
@@ -53,9 +58,11 @@ it.each([
   ["control", { control: false, https: true, refusals: true }],
 ] as const)("detects a failed %s check", async (failure, expected) => {
   const io = ports();
+
   if (failure === "control") io.resolveTxt.mockResolvedValue([]);
   io.probe.mockImplementation(async ({ url }) => {
     if (url.endsWith("/")) return answer(failure === "https" ? 503 : 200);
+
     return {
       ...answer(failure === "login" && url.endsWith("/login") ? 200 : 404),
       setCookieCount: Number(failure === "cookie"),
@@ -64,6 +71,7 @@ it.each([
   });
   expect(await checkWebsite(host, control, io)).toEqual(expected);
 });
+
 it("checks the proposed IP with the website name as SNI before DNS moves", async () => {
   const io = {
     ...ports(),
@@ -73,11 +81,13 @@ it("checks the proposed IP with the website name as SNI before DNS moves", async
     })),
     resolveAddress: vi.fn(async () => ({ a: [], aaaa: [], cname: [] })),
   };
+
   const result = await inspectCutover(
     { host, address: "76.76.21.21", control },
     io,
     now,
   );
+
   expect(result.ok).toBe(true);
   expect(io.certificate).toHaveBeenCalledWith(host, "76.76.21.21");
   expect(
@@ -94,6 +104,7 @@ it("checks the proposed IP with the website name as SNI before DNS moves", async
       .ok,
   ).toBe(false);
 });
+
 it.each([
   [31, "ok"],
   [30, "warning"],
@@ -101,6 +112,7 @@ it.each([
   [-1, "critical"],
 ] as const)("classifies expiry at %d days", async (days, status) => {
   const expiresAt = new Date(now + days * 86400000).toISOString();
+
   const get = vi.fn(async (url: string) =>
     url.includes("iana.org/rdap")
       ? Response.json({
@@ -112,6 +124,7 @@ it.each([
           events: [{ eventAction: "expiration", eventDate: expiresAt }],
         }),
   );
+
   expect(await registrationExpiry("www.missions.co.uk", now, get)).toEqual({
     status,
     expiresAt,
@@ -121,6 +134,7 @@ it.each([
     expect.objectContaining({ signal: expect.any(AbortSignal) }),
   );
 });
+
 it("returns an unknown registration status on timeout and 404", async () => {
   for (const get of [
     vi.fn().mockRejectedValue(new Error("timeout")),

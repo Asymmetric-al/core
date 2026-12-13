@@ -8,16 +8,21 @@ import {
   fireEvent,
 } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
+
 const ownApiFetch = vi.hoisted(() => vi.fn());
+
 vi.mock("@asym/database/own-api", () => ({
   ownApiFetch,
   STAFF_PROOF_EVENT: "asym-staff-proof-required",
 }));
+
 const credentialsModule = "../../../../apps/admin/app/staff-proof-prompt";
+
 afterEach(() => {
   cleanup();
   ownApiFetch.mockReset();
 });
+
 it("offers proof without resending a refused work request", async () => {
   const { StaffProofPrompt } = await import(credentialsModule);
   ownApiFetch.mockImplementation(async (path: string) =>

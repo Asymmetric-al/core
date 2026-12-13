@@ -25,6 +25,7 @@ describe("donor OpenPolicy scaffold", () => {
 
   it("generates markdown artifacts for all configured policy types", async () => {
     const outDir = await mkdtemp(join(tmpdir(), "openpolicy-donor-"));
+
     const generated = await generateOpenPolicyArtifacts({
       config: openPolicyConfig,
       formats: ["markdown"],
@@ -39,10 +40,12 @@ describe("donor OpenPolicy scaffold", () => {
       generated.find((artifact) => artifact.policyType === "privacy")!.path,
       "utf8",
     );
+
     const termsMarkdown = await readFile(
       generated.find((artifact) => artifact.policyType === "terms")!.path,
       "utf8",
     );
+
     const cookieMarkdown = await readFile(
       generated.find((artifact) => artifact.policyType === "cookie")!.path,
       "utf8",

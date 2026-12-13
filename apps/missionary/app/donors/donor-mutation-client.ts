@@ -4,6 +4,7 @@ import { readRouteRefusal } from "@asym/database/worker-record-state";
 import type { EditDonorPatch } from "./edit-donor-form-model";
 
 export type DonorActivityType = "note" | "call" | "meeting" | "email";
+
 export type DonorMutationResult =
   | { ok: true }
   | { ok: false; error: unknown; status?: number; code?: string };
@@ -34,6 +35,7 @@ async function requestDonorMutation(
 
     if (!response.ok) {
       const { error, code } = await readDonorMutationRefusal(response);
+
       return {
         ok: false,
         error,

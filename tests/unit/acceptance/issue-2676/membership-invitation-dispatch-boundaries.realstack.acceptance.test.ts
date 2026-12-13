@@ -16,7 +16,9 @@ describe.skipIf(!ADMIN_URL)("invitation dispatch database boundaries", () => {
   it("allows the guard to enqueue member invitations only", async () => {
     const tenant = randomUUID(),
       subject = randomUUID();
+
     await db.query("begin");
+
     try {
       await db.query(
         "insert into public.tenants(id,name,slug) values ($1,'Dispatch scope',$2)",
@@ -24,11 +26,13 @@ describe.skipIf(!ADMIN_URL)("invitation dispatch database boundaries", () => {
       );
       await db.query("set local role tenant_guard");
       await db.query("select tenant_guard.enter($1)", [tenant]);
+
       const insert = (workflow: string) =>
         db.query(
           "insert into public.workflow_dispatch_requests(tenant_id,product_area,workflow_name,subject_type,subject_id,idempotency_key) values($1,'identity',$2,'membership_invitation',$3,$4)",
           [tenant, workflow, subject, "membership/invitation/" + subject],
         );
+
       await db.query("savepoint refusal");
       await expect(insert("other/work.requested")).rejects.toMatchObject({
         code: "42501",

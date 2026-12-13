@@ -22,10 +22,12 @@ export function useOptionalEditorContext(): EditorContextValue | null {
 
 export function useEditorContext(): EditorContextValue {
   const context = React.use(EditorContext);
+
   if (!context) {
     throw new Error(
       "Editor components must be used within <EditorRoot> (or <RichTextEditor> alias).",
     );
   }
+
   return context;
 }

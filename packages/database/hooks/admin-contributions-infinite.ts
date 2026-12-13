@@ -163,6 +163,7 @@ interface AdminContributionsSummary {
 }
 
 const CONTRIBUTIONS_QUERY_KEY = ["admin", "contributions", "infinite"] as const;
+
 const CONTRIBUTIONS_SUMMARY_QUERY_KEY = [
   "admin",
   "contributions",
@@ -187,6 +188,7 @@ function useDebouncedValue<T>(value: T, delayMs: number) {
 
 function mapSortField(sorting: SortingState) {
   const primary = sorting[0];
+
   if (!primary) {
     return { dir: "desc" as const, sort: "giftDate" };
   }
@@ -336,6 +338,7 @@ async function fetchContributionPage({
     sorting,
     after,
   });
+
   const response = await ownApiFetch(
     `/api/admin/contributions?${searchParams}`,
     {
@@ -351,6 +354,7 @@ async function fetchContributionPage({
     const payload = (await response.json().catch(() => null)) as {
       error?: string;
     } | null;
+
     throw new Error(
       payload?.error || `Failed to load contributions (${response.status})`,
     );
@@ -371,6 +375,7 @@ async function fetchContributionSummary() {
     const payload = (await response.json().catch(() => null)) as {
       error?: string;
     } | null;
+
     throw new Error(
       payload?.error ||
         `Failed to load contributions summary (${response.status})`,
@@ -382,13 +387,17 @@ async function fetchContributionSummary() {
 
 export function useAdminContributionsInfiniteGrid() {
   const queryClient = useQueryClient();
+
   const [sorting, setSorting] = React.useState<SortingState>([
     { id: "date", desc: true },
   ]);
+
   const [columnFilters, setColumnFilters] = React.useState<ColumnFiltersState>(
     [],
   );
+
   const debouncedFilters = useDebouncedValue(columnFilters, 250);
+
   const collectionFingerprint = React.useMemo(
     () => JSON.stringify({ filters: debouncedFilters, sorting }),
     [debouncedFilters, sorting],
@@ -440,12 +449,15 @@ export function useAdminContributionsInfiniteGrid() {
 
   const flattenedRows = React.useMemo(() => {
     let offset = 0;
+
     return (infiniteQuery.data?.pages ?? []).flatMap((page) => {
       const mappedRows = page.rows.map((row, index) => ({
         ...row,
         sortPosition: offset + index,
       }));
+
       offset += page.rows.length;
+
       return mappedRows;
     });
   }, [infiniteQuery.data?.pages]);
@@ -454,6 +466,7 @@ export function useAdminContributionsInfiniteGrid() {
     // Reconcile against the Collection itself, not a rendered snapshot, so a
     // replayed effect (StrictMode, remount over cached pages) stays harmless.
     const nextIds = new Set(flattenedRows.map((row) => row.id));
+
     const removedIds = [...loadedCollection.keys()].filter(
       (id) => !nextIds.has(id),
     );

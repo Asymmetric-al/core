@@ -22,13 +22,16 @@ function parseContainRpcPayload(data: unknown): {
   if (!data || typeof data !== "object") {
     throw new ApiHttpError(500, "Failed to contain media asset");
   }
+
   const record = data as Record<string, unknown>;
+
   if (
     typeof record.asset_id !== "string" ||
     typeof record.contained_at !== "string"
   ) {
     throw new ApiHttpError(500, "Failed to contain media asset");
   }
+
   return {
     assetId: record.asset_id.toLowerCase(),
     containedAt: record.contained_at,
@@ -39,6 +42,7 @@ export const POST = withOperation(
   async ({ auth, request, sessionClient }) => {
     const rawBody = await ensureJsonBody(request);
     const parsed = containMediaAssetBodySchema.parse(rawBody);
+
     if (normalizesToNothing(parsed.reason)) {
       throw new ApiHttpError(
         400,
@@ -66,22 +70,27 @@ export const POST = withOperation(
       if (error.code === "P0002") {
         throw new ApiHttpError(404, "Media asset not found");
       }
+
       if (error.code === "22004" || error.code === "22023") {
         throw new ApiHttpError(400, error.message || "Invalid request");
       }
+
       if (error.code === "42501") {
         throw new ApiHttpError(403, "Forbidden");
       }
+
       if (!provesRollback(error.code)) {
         throw new ApiHttpError(
           503,
           "Containment could not be confirmed; retry safely.",
         );
       }
+
       throw new ApiHttpError(500, "Failed to contain media asset");
     }
 
     const contained = parseContainRpcPayload(data);
+
     return NextResponse.json(
       {
         assetId: contained.assetId,

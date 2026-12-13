@@ -179,6 +179,7 @@ function PDFStudioSetupPanel({ config, status }: PDFStudioSetupPanelProps) {
   const [isSetupOpen, setIsSetupOpen] = useState(
     status.status === "not_configured",
   );
+
   const [isWhiteLabelOpen, setIsWhiteLabelOpen] = useState(false);
   const [copiedStep, setCopiedStep] = useState<number | null>(null);
   const [copyingStep, setCopyingStep] = useState<number | null>(null);
@@ -194,10 +195,12 @@ function PDFStudioSetupPanel({ config, status }: PDFStudioSetupPanelProps) {
 
   const handleCopy = async (text: string, step: number) => {
     if (copyingStep !== null) return;
+
     if (copiedTimeout.current) clearTimeout(copiedTimeout.current);
     setCopyingStep(step);
     setCopiedStep(null);
     setCopyError(null);
+
     try {
       await navigator.clipboard.writeText(text);
       setCopiedStep(step);

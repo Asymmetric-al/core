@@ -25,10 +25,13 @@ export function ciBaseCommit(
   env: Record<string, string | undefined> = process.env,
 ): string | undefined {
   const file = env.GITHUB_EVENT_PATH;
+
   if (!file || !existsSync(file)) return undefined;
   const event: unknown = JSON.parse(readFileSync(file, "utf8"));
+
   if (!isRecord(event)) return undefined;
   let sha: unknown;
+
   if (env.GITHUB_EVENT_NAME === "pull_request") {
     const pr = event.pull_request;
     const base = isRecord(pr) ? pr.base : undefined;
@@ -37,6 +40,7 @@ export function ciBaseCommit(
     const group = event.merge_group;
     sha = isRecord(group) ? group.base_sha : undefined;
   }
+
   return typeof sha === "string" && sha !== "" ? sha : undefined;
 }
 
@@ -50,11 +54,13 @@ export function migrationsAt(commit: string, cwd?: string): string[] {
     ["ls-tree", "-z", "--name-only", `${commit}:${MIGRATIONS}`],
     { cwd, encoding: "utf8" },
   );
+
   if (r.status !== 0) {
     throw new Error(
       `cannot list ${MIGRATIONS} at base ${commit} (the checkout needs fetch-depth: 0): ${r.stderr.trim()}`,
     );
   }
+
   // -z prints each name verbatim and NUL-terminated; without it git quotes a
   // name with a non-ASCII or special character, which FORWARD then rejects.
   return r.stdout.split("\0").filter(Boolean);
@@ -70,7 +76,9 @@ export function outOfOrderMigrations(
 ): string[] {
   const base = onBase.filter((f) => FORWARD.test(f));
   const newest = base.map(version).sort().at(-1);
+
   if (newest === undefined) return [];
+
   return local
     .filter((f) => FORWARD.test(f) && !base.includes(f))
     .filter((f) => version(f) <= newest)

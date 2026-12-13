@@ -9,13 +9,18 @@ export const POST = createGivingConfigHandler({
   ...givingConfigDeps,
   rpc: () => {
     const anonymous = givingConfigDeps.rpc();
+
     if (!anonymous) return null;
+
     const rpc: GivingConfigRpc = async (fn, args, signal) => {
       if (fn === "checkout_giving_config") return anonymous(fn, args, signal);
       const service = serviceGivingRpc();
+
       if (!service) return { data: null, error: { message: "no_client" } };
+
       return service(fn, args);
     };
+
     return rpc;
   },
   resolveActor: sessionGiver,

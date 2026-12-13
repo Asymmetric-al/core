@@ -31,6 +31,7 @@ function AutomationDryRunResult({
   result: AutomationEvaluationResult;
 }) {
   const unsupportedLabelId = React.useId();
+
   return (
     <Alert role="status" variant={result.matches ? "success" : "default"}>
       {result.matches ? (
@@ -89,17 +90,22 @@ export function AutomationDryRunPreview({
   const conversations = useSupportConversations();
   const rows = conversations.data;
   const firstConversationId = rows[0]?.id ?? null;
+
   const [selectedConversationId, setSelectedConversationId] = React.useState<
     string | null
   >(firstConversationId);
+
   if (selectedConversationId === null && firstConversationId !== null) {
     setSelectedConversationId(firstConversationId);
   }
+
   const conversationId = selectedConversationId ?? "";
 
   const target = rows.find((row) => row.id === conversationId);
+
   const result = React.useMemo(() => {
     if (!target) return null;
+
     return evaluateSupportAutomationRule(rule, { conversation: target });
   }, [rule, target]);
 

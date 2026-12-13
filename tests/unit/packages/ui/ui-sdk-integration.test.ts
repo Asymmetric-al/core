@@ -20,6 +20,7 @@ const sdkPackages = ["@ui-sdk/core", "@ui-sdk/react"] as const;
 
 const readJson = (file: string) =>
   JSON.parse(readFileSync(path.join(repoRoot, file), "utf8"));
+
 // Tracked plus untracked, not ignored: a new file is checked before staging.
 const trackedFiles = (...pathspecs: string[]) =>
   execFileSync(
@@ -37,6 +38,7 @@ const trackedFiles = (...pathspecs: string[]) =>
   )
     .split("\0")
     .filter((file) => file && existsSync(path.join(repoRoot, file)));
+
 const importsSdk = (source: string) =>
   /from\s+["']@ui-sdk\/|import\s*\(\s*["']@ui-sdk\/|require\(\s*["']@ui-sdk\//.test(
     source,
@@ -48,6 +50,7 @@ describe("UI SDK integration in @asym/ui", () => {
     const pins = sdkPackages.map((name) => manifest.dependencies[name]);
     expect(pins[0]).toMatch(/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?$/);
     expect(pins[1]).toBe(pins[0]);
+
     for (const name of sdkPackages) {
       expect(
         JSON.parse(
@@ -63,6 +66,7 @@ describe("UI SDK integration in @asym/ui", () => {
       "tooling/*/package.json",
     ).filter((file) => {
       const workspace = readJson(file);
+
       return sdkPackages.some((name) =>
         [
           "dependencies",
@@ -72,6 +76,7 @@ describe("UI SDK integration in @asym/ui", () => {
         ].some((field) => workspace[field]?.[name] !== undefined),
       );
     });
+
     expect(declaringWorkspaces).toEqual(["packages/ui/package.json"]);
 
     // UI SDK requires React 19; the shared package must not advertise 18.
@@ -81,21 +86,26 @@ describe("UI SDK integration in @asym/ui", () => {
 
   it("shares one physical SDK core and one React with every dashboard", () => {
     const reactAdapter = uiRequire.resolve("@ui-sdk/react/package.json");
+
     const coreFromUi = realpathSync(
       uiRequire.resolve("@ui-sdk/core/package.json"),
     );
+
     const coreFromAdapter = realpathSync(
       createRequire(reactAdapter).resolve("@ui-sdk/core/package.json"),
     );
+
     expect(coreFromAdapter).toBe(coreFromUi);
 
     const reactFromAdapter = realpathSync(
       createRequire(reactAdapter).resolve("react/package.json"),
     );
+
     for (const app of dashboards) {
       const appRequire = createRequire(
         path.join(repoRoot, app, "package.json"),
       );
+
       expect(realpathSync(appRequire.resolve("react/package.json")), app).toBe(
         reactFromAdapter,
       );
@@ -106,10 +116,12 @@ describe("UI SDK integration in @asym/ui", () => {
     const wrapper = realpathSync(
       path.join(repoRoot, "packages/ui/components/primitives/rating.tsx"),
     );
+
     for (const app of dashboards) {
       const appRequire = createRequire(
         path.join(repoRoot, app, "package.json"),
       );
+
       expect(
         realpathSync(
           appRequire.resolve("@asym/ui/components/primitives/rating"),
@@ -125,12 +137,15 @@ describe("UI SDK integration in @asym/ui", () => {
         importsSdk(readFileSync(path.join(repoRoot, file), "utf8")),
       )
       .filter((file) => /\.(?:[cm]?[jt]sx?)$/.test(file));
+
     expect(wrappers).toContain("packages/ui/components/primitives/rating.tsx");
+
     for (const wrapper of wrappers) {
       expect(wrapper).toMatch(
         /^packages\/ui\/components\/primitives\/[^/]+\.tsx$/,
       );
     }
+
     for (const barrel of [
       "packages/ui/index.ts",
       "packages/ui/components/primitives/index.ts",
@@ -140,6 +155,7 @@ describe("UI SDK integration in @asym/ui", () => {
     ]) {
       const source = readFileSync(path.join(repoRoot, barrel), "utf8");
       expect(importsSdk(source), barrel).toBe(false);
+
       for (const wrapper of wrappers) {
         const name = path.basename(wrapper, ".tsx");
         expect(source, `${barrel} re-exports ${name}`).not.toMatch(
@@ -154,12 +170,14 @@ describe("UI SDK integration in @asym/ui", () => {
       path.join(repoRoot, "packages/ui/components/primitives/agent-bridge.tsx"),
       "utf8",
     );
+
     // A static value import would put the agent entry in every shell bundle.
     const staticImports = [
       ...bridge.matchAll(
         /^import\s+(?!type\b)[^;]*?from\s+["'](@ui-sdk\/[^"']+)["']/gms,
       ),
     ].map((match) => match[1]);
+
     expect(staticImports).toEqual([]);
     expect(bridge).toMatch(/import\(\s*["']@ui-sdk\/react\/agent["']\s*\)/);
 
@@ -172,20 +190,24 @@ describe("UI SDK integration in @asym/ui", () => {
       .filter((file) =>
         /<AgentBridge\b/.test(readFileSync(path.join(repoRoot, file), "utf8")),
       );
+
     expect(mounts).toEqual([
       "apps/admin/app/(payload)/layout.tsx",
       "apps/admin/app/mc-shell.tsx",
     ]);
+
     // Web Studio's bridge sits in the layout every Web Studio page renders,
     // not in a branch that depends on its database.
     const payloadLayout = readFileSync(
       path.join(repoRoot, "apps/admin/app/(payload)/layout.tsx"),
       "utf8",
     );
+
     const layoutBody = payloadLayout.slice(
       payloadLayout.indexOf("export default async function PayloadLayout"),
       payloadLayout.indexOf("async function PayloadEmbeddedLayout"),
     );
+
     expect(layoutBody).toContain(
       "<AgentBridge allow={WEB_STUDIO_AGENT_PERMISSIONS} />",
     );
@@ -201,6 +223,7 @@ describe("UI SDK integration in @asym/ui", () => {
         file.startsWith("apps/") &&
         importsSdk(readFileSync(path.join(repoRoot, file), "utf8")),
     );
+
     expect(appImports).toEqual([]);
 
     const optionalStylesheet = sourceFiles.filter((file) =>
@@ -208,6 +231,7 @@ describe("UI SDK integration in @asym/ui", () => {
         readFileSync(path.join(repoRoot, file), "utf8"),
       ),
     );
+
     expect(optionalStylesheet).toEqual([]);
   });
 });
@@ -218,12 +242,15 @@ describe("UI SDK cascade layer", () => {
       path.join(repoRoot, "packages/ui/styles/globals.css"),
       "utf8",
     );
+
     expect(firstNonCommentLine(globals)).toBe("@layer ui-sdk;");
+
     const statements = globals
       .replace(/\/\*[\s\S]*?\*\//g, "")
       .split("\n")
       .map((line) => line.trim())
       .filter(Boolean);
+
     expect(statements.slice(0, 2)).toEqual([
       "@layer ui-sdk;",
       '@import "tailwindcss";',
@@ -235,11 +262,14 @@ describe("UI SDK cascade layer", () => {
       path.join(repoRoot, "apps/admin/app/css-layer-order.css"),
       "utf8",
     );
+
     const names = (order.match(/@layer\s+([^;]+);/)?.[1] ?? "")
       .split(",")
       .map((name) => name.trim());
+
     const rank = (name: string) => names.indexOf(name);
     expect(rank("ui-sdk")).toBeGreaterThan(-1);
+
     for (const later of ["theme", "base", "components", "utilities"]) {
       expect(rank("ui-sdk"), later).toBeLessThan(rank(later));
     }
@@ -248,15 +278,19 @@ describe("UI SDK cascade layer", () => {
   it("compiles to the lowest styled layer of the shared stylesheet", async () => {
     const rootRequire = createRequire(path.join(repoRoot, "package.json"));
     const tailwindPostcss = rootRequire("@tailwindcss/postcss");
+
     const postcss = createRequire(rootRequire.resolve("@tailwindcss/postcss"))(
       "postcss",
     );
+
     const stylesheet = path.join(repoRoot, "packages/ui/styles/globals.css");
+
     const { css } = await postcss([
       tailwindPostcss({ base: repoRoot, optimize: false }),
     ]).process(readFileSync(stylesheet, "utf8"), { from: stylesheet });
 
     const declaredOrder: string[] = [];
+
     for (const match of (css as string).matchAll(
       /@layer\s+([\w-]+(?:\s*,\s*[\w-]+)*)\s*;/g,
     )) {
@@ -264,6 +298,7 @@ describe("UI SDK cascade layer", () => {
         if (!declaredOrder.includes(name)) declaredOrder.push(name);
       }
     }
+
     // Tailwind hoists only its `properties` fallback layer (custom-property
     // initial values) above the first statement.
     expect(declaredOrder.slice(0, 6)).toEqual([

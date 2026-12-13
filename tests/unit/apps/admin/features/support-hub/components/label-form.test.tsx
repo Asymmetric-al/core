@@ -10,7 +10,9 @@ import { afterEach, expect, it, vi } from "vitest";
 
 import { LabelForm } from "../../../../../../../apps/admin/features/support-hub/components/labels/LabelForm";
 import { LabelManagerDialog } from "../../../../../../../apps/admin/features/support-hub/components/labels/LabelManagerDialog";
+
 const { save } = vi.hoisted(() => ({ save: vi.fn().mockResolvedValue({}) }));
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-mutations",
   () => ({
@@ -18,6 +20,7 @@ vi.mock(
     useDeleteSupportLabel: () => ({ mutateAsync: vi.fn() }),
   }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-labels",
   () => ({
@@ -41,14 +44,17 @@ vi.mock(
     }),
   }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/components/workspace/confirm-provider",
   () => ({ useConfirm: () => vi.fn() }),
 );
+
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
 });
+
 it("associates an inline required-name error and uses plain colour names", () => {
   const view = render(<LabelForm onSaved={vi.fn()} onCancel={vi.fn()} />);
   const form = view.container.querySelector("form");
@@ -61,6 +67,7 @@ it("associates an inline required-name error and uses plain colour names", () =>
   expect(screen.getByRole("button", { name: "Use Red tone" })).toBeTruthy();
   expect(save).not.toHaveBeenCalled();
 });
+
 it("resets the editor when switching labels without closing the dialog", async () => {
   render(<LabelManagerDialog open onOpenChange={vi.fn()} />);
   fireEvent.click(screen.getByRole("button", { name: "Edit Receipts" }));
@@ -83,6 +90,7 @@ it("resets the editor when switching labels without closing the dialog", async (
     ),
   );
 });
+
 it("returns focus to the edited label's Edit button, or to New label, when the inline form closes", async () => {
   render(<LabelManagerDialog open onOpenChange={vi.fn()} />);
   // The dialog focuses its first control one animation frame after it opens.

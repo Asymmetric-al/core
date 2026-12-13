@@ -17,6 +17,7 @@ const MESSAGE = "Web Studio only accepts changes made from Web Studio itself.";
 const OVERRIDE_LOCK_MESSAGE = OVERRIDE_LOCK_WRITE_MESSAGE;
 
 type Handler = (request: Request, args: unknown) => Promise<Response>;
+
 let rest: Record<string, Handler>;
 
 beforeAll(async () => {

@@ -51,6 +51,7 @@ const STATUS_BADGE_VARIANTS = {
 
 function RuleStatusBadge({ rule }: { rule: MissionControlAutomationRuleDto }) {
   const status = resolveMissionControlAutomationLifecycle(rule).displayStatus;
+
   return (
     <Badge
       className="shrink-0"
@@ -73,6 +74,7 @@ const STATUS_SORT_RANK: Record<string, number> = {
 
 function statusSortRank(rule: MissionControlAutomationRuleDto): number {
   const status = resolveMissionControlAutomationLifecycle(rule).displayStatus;
+
   return STATUS_SORT_RANK[status] ?? STATUS_SORT_RANK.Disabled! + 1;
 }
 
@@ -84,6 +86,7 @@ function RuleRecentRuns({
   className?: string;
 }) {
   const recent = automationRecentRuns(rule);
+
   return (
     <div className={className ?? "flex min-w-0 flex-col gap-0.5"}>
       <span
@@ -107,6 +110,7 @@ function RuleRecentRuns({
 function RuleIdentity({ rule }: { rule: MissionControlAutomationRuleDto }) {
   const title = automationRuleTitle(rule.name);
   const repair = automationRepairNote(rule);
+
   return (
     <div className="flex min-w-0 flex-col gap-0.5">
       <span className="truncate text-sm font-medium text-foreground">
@@ -306,6 +310,7 @@ function rulesEmptyContent({
   isLoading: boolean;
 }) {
   if (isLoading) return <RulesLoadingState />;
+
   if (isBlocked) {
     return (
       <RulesEmptyState
@@ -315,6 +320,7 @@ function rulesEmptyContent({
       />
     );
   }
+
   if (allRuleCount === 0) {
     return (
       <RulesEmptyState
@@ -324,6 +330,7 @@ function rulesEmptyContent({
       />
     );
   }
+
   return (
     <RulesEmptyState
       description="No rules match this filter."
@@ -358,6 +365,7 @@ export function AutomationRulesGrid({
 }) {
   const [sorting, setSorting] = useState<SortingState>(DEFAULT_RULE_SORT);
   const rows = isBlocked || isLoading ? [] : filteredRules;
+
   const table = useTable({
     features: dataGridFeatures,
     // No pager: every rule renders (the paginated row model would
@@ -369,6 +377,7 @@ export function AutomationRulesGrid({
     state: { sorting },
     onSortingChange: setSorting,
   });
+
   const countLabel =
     rows.length === 0
       ? null

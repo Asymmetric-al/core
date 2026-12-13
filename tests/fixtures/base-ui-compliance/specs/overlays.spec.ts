@@ -58,6 +58,7 @@ test("menu families preserve labelled groups and keyboard navigation", async ({
     name: "Resources",
     exact: true,
   });
+
   await navigation.click();
   await expect(
     page.getByRole("link", { name: "Documentation", exact: true }),
@@ -73,10 +74,12 @@ test("disclosures and manually activated tabs retain state and names", async ({
   await expect(page.locator(".content-open")).toContainText(
     "Accordion details",
   );
+
   const disclosure = page.getByRole("button", {
     name: "Toggle disclosure",
     exact: true,
   });
+
   await disclosure.click();
   await expect(
     page.getByText("Disclosure content", { exact: true }),
@@ -111,6 +114,7 @@ test("modal families expose descriptions and return focus", async ({
       name: triggerName,
       exact: true,
     });
+
     await trigger.click();
     const modal = page.getByRole(role, { name, exact: true });
     await expect(modal).toBeVisible();
@@ -127,17 +131,21 @@ test("nested portals stay above isolated app content and respect reduced motion"
   await page
     .getByRole("button", { name: "Open compact dialog", exact: true })
     .click();
+
   const dialog = page.getByRole("dialog", {
     name: "Compact dialog",
     exact: true,
   });
+
   await expect(dialog).toBeVisible();
   await page.getByTestId("high-z-app-child").evaluate((element) => {
     element.style.display = "block";
   });
+
   const modal = await dialog.evaluate((element) => {
     const css = getComputedStyle(element);
     const root = document.querySelector(".app-root");
+
     return {
       name: css.animationName,
       duration: css.animationDuration,
@@ -145,13 +153,16 @@ test("nested portals stay above isolated app content and respect reduced motion"
       isolation: root && getComputedStyle(root).isolation,
     };
   });
+
   expect(modal).toMatchObject({
     name: "enter",
     outsideRoot: true,
     isolation: "isolate",
   });
+
   const reduced =
     testInfo.project.use.contextOptions?.reducedMotion === "reduce";
+
   expect(Number.parseFloat(modal.duration)).toBeCloseTo(
     reduced ? 0.00001 : 0.22,
     5,
@@ -160,18 +171,22 @@ test("nested portals stay above isolated app content and respect reduced motion"
   await page.getByRole("button", { name: "Open nested popover" }).click();
   const popover = page.getByRole("dialog", { name: "Nested help" });
   await expect(popover).toBeVisible();
+
   const nested = await popover.evaluate((element) => {
     const rect = element.getBoundingClientRect();
+
     const top = document.elementFromPoint(
       rect.x + rect.width / 2,
       rect.y + rect.height / 2,
     );
+
     return {
       aboveApp: element === top || element.contains(top),
       outsideRoot: !element.closest(".app-root"),
       duration: getComputedStyle(element).animationDuration,
     };
   });
+
   expect(nested).toMatchObject({ aboveApp: true, outsideRoot: true });
   expect(Number.parseFloat(nested.duration)).toBeCloseTo(
     reduced ? 0.00001 : 0.22,
@@ -211,6 +226,7 @@ test("drawer snap positioning and touch movement follow Base UI state", async ({
     .poll(() =>
       snap.evaluate((element) => {
         const css = getComputedStyle(element);
+
         return Math.abs(
           new DOMMatrixReadOnly(css.transform).m42 -
             Number.parseFloat(
@@ -225,14 +241,18 @@ test("drawer snap positioning and touch movement follow Base UI state", async ({
   await expect(snap).toBeHidden();
 
   await page.getByRole("button", { name: "Open drawer", exact: true }).click();
+
   const popup = page.getByRole("dialog", {
     name: "Gesture drawer",
     exact: true,
   });
+
   await expect(popup).toBeVisible();
+
   const duration = await popup.evaluate(
     (element) => getComputedStyle(element).transitionDuration,
   );
+
   expect(Number.parseFloat(duration)).toBeCloseTo(
     testInfo.project.use.contextOptions?.reducedMotion === "reduce"
       ? 0.00001
@@ -240,6 +260,7 @@ test("drawer snap positioning and touch movement follow Base UI state", async ({
     5,
   );
   const bounds = await popup.boundingBox();
+
   if (!bounds) throw new Error("Open drawer must have a bounding box");
   const client = await context.newCDPSession(page);
   const x = bounds.x + bounds.width / 2;
@@ -248,6 +269,7 @@ test("drawer snap positioning and touch movement follow Base UI state", async ({
     type: "touchStart",
     touchPoints: [{ x, y }],
   });
+
   // Multiple moves cross the browser's touch slop before the actual swipe distance.
   for (const delta of [15, 30, 60, 100]) {
     await client.send("Input.dispatchTouchEvent", {
@@ -255,6 +277,7 @@ test("drawer snap positioning and touch movement follow Base UI state", async ({
       touchPoints: [{ x, y: y + delta }],
     });
   }
+
   await expect
     .poll(() =>
       popup.evaluate(
@@ -280,9 +303,11 @@ test("short documents still receive a viewport-height backdrop", async ({
   await page.locator("body").evaluate((element) => {
     element.style.height = "100px";
   });
+
   const height = await page
     .locator('[data-slot="drawer-overlay"]')
     .evaluate((element) => element.getBoundingClientRect().height);
+
   expect(height).toBeGreaterThanOrEqual(page.viewportSize()?.height ?? 844);
 });
 
@@ -337,6 +362,7 @@ test("resting fixture has no WCAG A or AA violations", async ({
   const axe = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
     .analyze();
+
   expect(axe.violations).toEqual([]);
   await page.screenshot({
     path: testInfo.outputPath("compliance-fixture.png"),

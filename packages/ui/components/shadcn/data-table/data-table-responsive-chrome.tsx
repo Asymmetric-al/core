@@ -60,6 +60,7 @@ export function DataTableViewModeToggle({
         // Pressing the active view sends an empty list; one view stays on.
         onValueChange={(next: unknown[]) => {
           const [mode] = next;
+
           if (mode === "table" || mode === "card") onViewModeChange(mode);
         }}
       >
@@ -188,10 +189,12 @@ export function DataTableResponsiveTableView<TData extends RowData>({
   const tableContainerRef = React.useRef<HTMLDivElement>(null);
   const lastLoadTriggerRef = React.useRef<string | null>(null);
   const rows = table.getRowModel().rows;
+
   const getVirtualRowKey = React.useCallback(
     (index: number) => rows[index]?.id ?? index,
     [rows],
   );
+
   const tableVirtualizationConfig = React.useMemo(
     () => ({
       ...virtualization,
@@ -199,6 +202,7 @@ export function DataTableResponsiveTableView<TData extends RowData>({
     }),
     [virtualization, getVirtualRowKey],
   );
+
   const {
     config: resolvedVirtualization,
     virtualItems: virtualRows,
@@ -237,11 +241,13 @@ export function DataTableResponsiveTableView<TData extends RowData>({
 
     if (isVirtualized) {
       const lastVisibleIndex = virtualRows[virtualRows.length - 1]?.index ?? -1;
+
       if (lastVisibleIndex < rows.length - 1 - infiniteThreshold) {
         return;
       }
 
       const triggerKey = `${rows.length}:${lastVisibleIndex}`;
+
       if (lastLoadTriggerRef.current === triggerKey) {
         return;
       }
@@ -269,6 +275,7 @@ export function DataTableResponsiveTableView<TData extends RowData>({
     }
 
     const el = tableContainerRef.current;
+
     if (!el) {
       return;
     }
@@ -281,21 +288,27 @@ export function DataTableResponsiveTableView<TData extends RowData>({
       ) {
         return;
       }
+
       const { scrollTop, scrollHeight, clientHeight } = el;
       const nearBottom = scrollHeight - scrollTop - clientHeight < 120;
+
       if (!nearBottom) {
         return;
       }
+
       const triggerKey = `ns:${rows.length}:${Math.round(scrollTop)}`;
+
       if (lastLoadTriggerRef.current === triggerKey) {
         return;
       }
+
       lastLoadTriggerRef.current = triggerKey;
       infiniteScroll.onLoadMore();
     };
 
     onScroll();
     el.addEventListener("scroll", onScroll, { passive: true });
+
     return () => el.removeEventListener("scroll", onScroll);
   }, [infiniteScroll, isVirtualized, rows.length]);
 
@@ -315,12 +328,15 @@ export function DataTableResponsiveTableView<TData extends RowData>({
 
   const renderDataRow = (row: Row<TData>, rowIndex: number) => {
     const keyboardRowProps = keyboard.getRowProps(rowIndex);
+
     const rowProps =
       rowIndex === standInTabStopIndex
         ? { ...keyboardRowProps, tabIndex: 0 }
         : keyboardRowProps;
+
     const isSelected = row.getIsSelected();
     const isRowFocused = Boolean(rowProps["data-focused"]);
+
     return (
       <ResponsiveTableDataRow
         key={row.id}
@@ -377,6 +393,7 @@ export function DataTableResponsiveTableView<TData extends RowData>({
                   )}
                   {virtualRows.map((virtualRow) => {
                     const row = rows[virtualRow.index];
+
                     return renderDataRow(row as Row<TData>, virtualRow.index);
                   })}
                   {virtualPaddingBottom > 0 && (
@@ -439,6 +456,7 @@ function ResponsiveTableDataRow<TData extends RowData>({
   rowActions: DataTableInteractiveRowAction<TData>[] | undefined;
 }) {
   const gridCellRole = keyboard.enabled ? "gridcell" : undefined;
+
   return (
     <TableRow
       key={row.id}
@@ -460,6 +478,7 @@ function ResponsiveTableDataRow<TData extends RowData>({
       {row.getVisibleCells().map((cell, cellIndex) => {
         const meta = cell.column.columnDef.meta;
         const isSticky = meta?.sticky;
+
         const stickyStateClass = isSticky
           ? cn(
               "relative transition-colors",
@@ -474,7 +493,9 @@ function ResponsiveTableDataRow<TData extends RowData>({
                 "sticky right-0 z-10 shadow-[-1px_0_0_0_var(--color-border)]",
             )
           : undefined;
+
         const cellProps = keyboard.getCellProps(rowIndex, cellIndex);
+
         return (
           <TableCell
             key={cell.id}
@@ -545,6 +566,7 @@ function ResponsiveTableHeader<TData extends RowData>({
             const meta = header.column.columnDef.meta;
             const isSticky = meta?.sticky;
             const sortDirection = header.column.getIsSorted();
+
             return (
               <TableHead
                 key={header.id}

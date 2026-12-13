@@ -33,6 +33,7 @@ type Case = {
   fail: string;
   count: number;
   clean: string;
+  also?: readonly string[];
 };
 
 // An import tier's clean twin sits at the same path and imports what the tier permits (VR-3). A framework scope's
@@ -277,6 +278,28 @@ const cases: Case[] = [
     count: 1,
     clean: "packages/config/negated.ts",
   },
+  {
+    scope: "M1 readable spacing before return",
+    rule: "anti-slop/require-readable-spacing",
+    fail: "packages/lib/readable-spacing.ts",
+    count: 1,
+    clean: "packages/lib/readable-spacing.ts",
+  },
+  ...[
+    "apps/admin/lib",
+    "packages/api/src",
+    "packages/auth",
+    "packages/missionary",
+    "packages/ui/lib",
+    "scripts",
+  ].map((directory) => ({
+    scope: `M1 import spacing (${directory})`,
+    rule: "import/newline-after-import",
+    fail: `${directory}/import-spacing.ts`,
+    count: 1,
+    clean: `${directory}/import-spacing.ts`,
+    also: ["anti-slop/require-readable-spacing"],
+  })),
 ];
 
 // Root tests and scripts are outside every tier: they import app code and motion/react directly.
@@ -551,12 +574,13 @@ describe("lint scopes through the real root config", () => {
 
   it.each(cases)(
     "$scope: the failing fixture reports only $rule",
-    ({ rule, fail: file, count }) => {
+    ({ rule, fail: file, count, also = [] }) => {
       const findings = fail.findings.filter((item) => item.file === file);
 
-      expect(findings.map((item) => item.rule)).toEqual(
-        Array.from({ length: count }, () => rule),
-      );
+      expect(findings.map((item) => item.rule)).toEqual([
+        ...Array.from({ length: count }, () => rule),
+        ...also,
+      ]);
 
       if (rule !== imports) {
         return;

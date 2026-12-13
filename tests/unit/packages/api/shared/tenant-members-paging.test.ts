@@ -23,8 +23,10 @@ import {
  */
 const TENANT = "11111111-1111-4111-8111-111111111111";
 const DONORS = 1200;
+
 const uuid = (prefix: string, n: number) =>
   `${prefix}-0000-4000-8000-${String(n).padStart(12, "0")}`;
+
 const ADMIN = {
   membership: "ffffffff-ffff-4fff-8fff-ffffffffffff",
   user: uuid("aaaaaaaa", 9999),
@@ -40,6 +42,7 @@ function largeTenant(
 ) {
   const memberships: FakeMembership[] = [];
   const profiles: Record<string, unknown>[] = [];
+
   for (let n = 1; n <= DONORS; n += 1) {
     memberships.push({
       id: uuid("cccccccc", n),
@@ -58,6 +61,7 @@ function largeTenant(
       full_name: null,
     });
   }
+
   memberships.push({
     id: ADMIN.membership,
     user_id: ADMIN.user,
@@ -74,6 +78,7 @@ function largeTenant(
     display_name: "Administrator",
     full_name: null,
   });
+
   return fakeServiceClient(
     {
       memberships,
@@ -132,10 +137,12 @@ describe("the tenant's people in bounded pages (council round 1 on WP2a, F7)", (
 
   it("asks the database for a class and the administrator flag", async () => {
     const client = largeTenant();
+
     const admins = await listTenantMembers(client, TENANT, {
       role: "staff",
       tenantAdmin: true,
     });
+
     expect(admins.map((m) => m.profileId)).toEqual([ADMIN.profile]);
     // One page of one row, then the empty page.
     expect(client.calls).toEqual([
@@ -164,6 +171,7 @@ describe("the tenant's people in bounded pages (council round 1 on WP2a, F7)", (
       largeTenant() as never,
       TENANT,
     );
+
     expect(approvers.map((a) => a.profileId)).toEqual([ADMIN.profile]);
   });
 
@@ -174,6 +182,7 @@ describe("the tenant's people in bounded pages (council round 1 on WP2a, F7)", (
       largeTenant({ capFromReads: true, preferences: true }) as never,
       TENANT,
     );
+
     expect(approvers).toEqual([
       {
         profileId: ADMIN.profile,
@@ -187,6 +196,7 @@ describe("the tenant's people in bounded pages (council round 1 on WP2a, F7)", (
       supabaseAdmin: largeTenant() as never,
       tenantId: TENANT,
     });
+
     expect(recipients.map((r) => r.profileId)).toEqual([ADMIN.profile]);
   });
 });

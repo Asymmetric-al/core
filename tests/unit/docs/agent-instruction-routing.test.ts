@@ -20,6 +20,7 @@ const REPO_ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 const MAX_ROOT_AGENTS_BYTES = 16_384;
 const MAX_ROOT_AGENTS_LINES = 200;
 const MAX_ROOT_AGENTS_LINE_LENGTH = 500;
+
 const NESTED_AGENTS_PATHS = [
   "apps/admin/AGENTS.md",
   "apps/donor/AGENTS.md",
@@ -65,6 +66,7 @@ const NON_INSTRUCTION_DOT_DIRECTORIES = new Set([
 
 function isNonInstructionPath(relativePath: string): boolean {
   const directories = relativePath.split("/").slice(0, -1);
+
   return (
     relativePath.startsWith("docs/ai/skills/") ||
     directories.some(
@@ -101,6 +103,7 @@ function findScopedAgentsFiles(root: string = REPO_ROOT): string[] {
     ],
     { cwd: root, encoding: "utf8" },
   );
+
   return [...new Set(listed.split("\0").filter(Boolean))].filter(
     (relativePath) =>
       !isNonInstructionPath(relativePath) &&
@@ -118,6 +121,7 @@ function findAgentsFilesWithoutClaudeImport(
       root,
       relativePath.replace(/AGENTS\.md$/, "CLAUDE.md"),
     );
+
     return (
       !existsSync(claudePath) ||
       readFileSync(claudePath, "utf8").replace(/\r\n/g, "\n") !== "@AGENTS.md\n"
@@ -127,11 +131,13 @@ function findAgentsFilesWithoutClaudeImport(
 
 function parseApplyTo(source: string): string | undefined {
   const match = source.match(/^---\r?\n([\s\S]*?)\r?\n---/);
+
   if (!match) {
     return undefined;
   }
 
   const apply = match[1].match(/^applyTo:\s*(.+)$/m);
+
   if (!apply) {
     return undefined;
   }
@@ -158,6 +164,7 @@ const LOCAL_REFERENCE_PREFIXES = [
 
 function extractDirectLocalReferences(source: string): string[] {
   const exactRootPaths = new Set(["AGENTS.md", "package.json", "turbo.json"]);
+
   const references = Array.from(source.matchAll(/`([^`\n]+)`/g), ([, value]) =>
     value.replace(/\/\*\*.*$/, "").replace(/\/$/, ""),
   ).filter(
@@ -174,9 +181,11 @@ describe("agent instruction routing fixtures", () => {
   const uiAgents = readRepoFile("packages/ui/AGENTS.md");
   const frontend = readRepoFile("docs/ai/rules/frontend.md");
   const skillRouting = readRepoFile("docs/ai/rules/agent-skill-routing.md");
+
   const tanstackGuide = readRepoFile(
     "docs/guides/development/tanstack-integration.md",
   );
+
   const packageManifestPaths = [
     "package.json",
     "apps/admin/package.json",
@@ -185,19 +194,24 @@ describe("agent instruction routing fixtures", () => {
     "packages/database/package.json",
     "packages/ui/package.json",
   ];
+
   const packageManifests = packageManifestPaths.map(readRepoFile).join("\n");
   const tddSkill = readRepoFile("docs/ai/skills/tdd/SKILL.md");
   const moaiSkill = readRepoFile("docs/ai/skills/moai-library-shadcn/SKILL.md");
   const copilotRoot = readRepoFile(".github/copilot-instructions.md");
+
   const copilotStudio = readRepoFile(
     ".github/instructions/shadcn-studio-mcp.instructions.md",
   );
+
   const copilotUi = readRepoFile(
     ".github/instructions/packages-ui.instructions.md",
   );
+
   const copilotAppsUi = readRepoFile(
     ".github/instructions/apps-ui.instructions.md",
   );
+
   const componentsJson = readRepoFile("packages/ui/components.json");
 
   it("keeps root AGENTS.md inside the measured Codex instruction budget", () => {
@@ -264,6 +278,7 @@ describe("agent instruction routing fixtures", () => {
       expect(content, relativePath).toMatch(/## Workflow( Steps)?/);
       expect(content, relativePath).toMatch(/## Checklist/);
       expect(content, relativePath).not.toContain("Source-of-truth order");
+
       if (nextjsAppAgents.has(relativePath)) {
         expect(content, relativePath).toContain(
           "<!-- BEGIN:nextjs-agent-rules -->",
@@ -301,9 +316,11 @@ describe("agent instruction routing fixtures", () => {
       const appRequire = createRequire(
         join(REPO_ROOT, directory, "package.json"),
       );
+
       const { hasCurrentAgentRules } = appRequire(
         "next/dist/server/lib/generate-agent-files.js",
       ) as { hasCurrentAgentRules: (dir: string) => boolean };
+
       expect(hasCurrentAgentRules(join(REPO_ROOT, directory))).toBe(true);
     },
   );
@@ -314,9 +331,11 @@ describe("agent instruction routing fixtures", () => {
       const appRequire = createRequire(
         join(REPO_ROOT, directory, "package.json"),
       );
+
       const { hasCurrentAgentUpgrade } = appRequire(
         "next/dist/server/lib/generate-agent-files.js",
       ) as { hasCurrentAgentUpgrade: (dir: string) => boolean };
+
       expect(hasCurrentAgentUpgrade(join(REPO_ROOT, directory))).toBe(true);
     },
   );
@@ -325,10 +344,12 @@ describe("agent instruction routing fixtures", () => {
     "tells %s agents to verify route and UI changes against the running dev server",
     (app) => {
       const content = readRepoFile(`${app}/AGENTS.md`);
+
       const workflow = content.slice(
         content.indexOf("## Workflow"),
         content.indexOf("## Checklist"),
       );
+
       for (const required of [
         "`next-dev-loop`",
         `\`${app}/.next/dev/lock\``,
@@ -355,11 +376,13 @@ describe("agent instruction routing fixtures", () => {
     // A hidden operational tree such as .github can hold repository rules, so
     // only client mirrors, version control and build output are skipped.
     const root = mkdtempSync(join(tmpdir(), "agents-discovery-"));
+
     try {
       const write = (relativePath: string, content: string) => {
         mkdirSync(dirname(join(root, relativePath)), { recursive: true });
         writeFileSync(join(root, relativePath), content);
       };
+
       execFileSync("git", ["init", "-q"], { cwd: root, stdio: "ignore" });
       write("AGENTS.md", "# Root\n");
       write("CLAUDE.md", "@AGENTS.md\n");
@@ -383,11 +406,13 @@ describe("agent instruction routing fixtures", () => {
     // apply.
     const root = mkdtempSync(join(tmpdir(), "agents-user-excludes-"));
     const previous = process.env.GIT_CONFIG_GLOBAL;
+
     try {
       const write = (relativePath: string, content: string) => {
         mkdirSync(dirname(join(root, relativePath)), { recursive: true });
         writeFileSync(join(root, relativePath), content);
       };
+
       execFileSync("git", ["init", "-q"], { cwd: root, stdio: "ignore" });
       write("AGENTS.md", "# Root\n");
       write("apps/example/AGENTS.md", "# New, not yet added\n");
@@ -417,11 +442,13 @@ describe("agent instruction routing fixtures", () => {
     // tests/unit/scripts/factory-hosted-startup.test.ts writes fixtures, each
     // with a workspace/AGENTS.md, inside the checkout while other files run.
     const root = mkdtempSync(join(tmpdir(), "agents-git-view-"));
+
     try {
       const write = (relativePath: string, content: string) => {
         mkdirSync(dirname(join(root, relativePath)), { recursive: true });
         writeFileSync(join(root, relativePath), content);
       };
+
       execFileSync("git", ["init", "-q"], { cwd: root, stdio: "ignore" });
       write(".gitignore", readRepoFile(".gitignore"));
       write("AGENTS.md", "# Root\n");
@@ -447,8 +474,10 @@ describe("agent instruction routing fixtures", () => {
     // session, and falls back to the next skill root when one is ignored. Each
     // root that ships such a file therefore needs its own ignore pattern.
     const ignored = readRepoFile(".cursorignore").split(/\r?\n/);
+
     for (const root of [".cursor", ".claude", ".agents"]) {
       const skillsRoot = join(REPO_ROOT, root, "skills");
+
       const shipsSkillGuide = readdirSync(skillsRoot, {
         withFileTypes: true,
       }).some(
@@ -458,6 +487,7 @@ describe("agent instruction routing fixtures", () => {
             throwIfNoEntry: false,
           }) !== undefined,
       );
+
       if (shipsSkillGuide)
         expect(ignored, root).toContain(`${root}/skills/*/AGENTS.md`);
     }
@@ -496,7 +526,9 @@ describe("agent instruction routing fixtures", () => {
   it("routes UI lint through one scoped Core overlay reference", () => {
     const referencePath =
       "docs/ai/skills/moai-library-shadcn/references/design-system-lint.md";
+
     const reference = readRepoFile(referencePath);
+
     for (const [name, content] of [
       ["shared UI", uiAgents],
       ["frontend rulebook", frontend],
@@ -512,6 +544,7 @@ describe("agent instruction routing fixtures", () => {
     ]) {
       expect(content, name).toContain(referencePath);
     }
+
     expect(moaiSkill).toContain(
       "[Core design-system lint](references/design-system-lint.md)",
     );
@@ -525,6 +558,7 @@ describe("agent instruction routing fixtures", () => {
     expect(reference).toContain("prose-only");
     expect(reference).toContain("hovr:flex");
     expect(reference).toContain("Do not exempt all of");
+
     for (const rule of [
       "no-restyle",
       "no-raw-colors",
@@ -540,6 +574,7 @@ describe("agent instruction routing fixtures", () => {
   it("exposes identical UI lint guidance through generated client mirrors", () => {
     const source =
       "docs/ai/skills/moai-library-shadcn/references/design-system-lint.md";
+
     for (const client of [".agents", ".cursor", ".claude"]) {
       expect(
         readRepoFile(
@@ -547,6 +582,7 @@ describe("agent instruction routing fixtures", () => {
         ),
       ).toBe(readRepoFile(source));
     }
+
     for (const relativePath of [
       "agents/qa-foreman.md",
       "agents/ci-watcher.md",
@@ -593,11 +629,14 @@ describe("agent instruction routing fixtures", () => {
     expect(packageManifests).toContain("@tanstack/db");
     expect(packageManifests).toContain("@tanstack/react-form");
     expect(packageManifests).toContain("@tanstack/react-table");
+
     const uiManifest: { dependencies: Record<string, string> } = JSON.parse(
       readRepoFile("packages/ui/package.json"),
     );
+
     const tableVersion = uiManifest.dependencies["@tanstack/react-table"];
     expect(tableVersion).toMatch(/^\d+\.\d+\.\d+$/);
+
     for (const packageName of [
       "@tanstack/react-table",
       "@tanstack/react-table-devtools",
@@ -605,22 +644,28 @@ describe("agent instruction routing fixtures", () => {
       const documentedRow = tanstackGuide
         .split("\n")
         .find((line) => line.startsWith(`| \`${packageName}\``));
+
       const documentedVersion = documentedRow
         ?.split("|")[2]
         ?.trim()
         .match(/^`([^`]+)`(?: \(exact\))?$/)?.[1];
+
       expect(documentedVersion).toBe(tableVersion);
+
       for (const manifestPath of packageManifestPaths) {
         const manifest: {
           dependencies?: Record<string, string>;
           devDependencies?: Record<string, string>;
         } = JSON.parse(readRepoFile(manifestPath));
+
         const declared =
           manifest.dependencies?.[packageName] ??
           manifest.devDependencies?.[packageName];
+
         if (declared) expect(declared).toBe(tableVersion);
       }
     }
+
     expect(tanstackGuide).toContain(`@tanstack/react-table@${tableVersion}`);
     expect(packageManifests).toContain("@tanstack/react-virtual");
     expect(packageManifests).not.toContain("@tanstack/react-charts");
@@ -691,6 +736,7 @@ describe("agent instruction file inventory", () => {
       ".claude/skills",
       ".cursor/skills",
     ];
+
     for (const root of generatedRoots) {
       expect(readdirSync(join(REPO_ROOT, root)).length).toBeGreaterThan(0);
     }

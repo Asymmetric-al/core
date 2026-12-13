@@ -147,6 +147,7 @@ const jobOf = (w: Workflows, file: string, id: string): WorkflowJob =>
 const problemsAfter = (mutate: (w: Workflows) => void): string[] => {
   const w = fixture();
   mutate(w);
+
   return requiredCheckProblems(w);
 };
 
@@ -168,6 +169,7 @@ describe("requiredCheckProblems (fixtures)", () => {
       const problems = problemsAfter((w) => {
         jobOf(w, file, id)["continue-on-error"] = true;
       });
+
       expect(problems).toEqual([
         expect.stringMatching(new RegExp(`\\b${id}\\b.*continue-on-error`)),
       ]);
@@ -178,6 +180,7 @@ describe("requiredCheckProblems (fixtures)", () => {
         jobOf(w, CII, "test-e2e-smoke")["continue-on-error"] =
           "${{ github.event_name == 'push' }}";
       });
+
       expect(problems).toEqual([
         expect.stringMatching(/test-e2e-smoke.*continue-on-error/),
       ]);
@@ -187,6 +190,7 @@ describe("requiredCheckProblems (fixtures)", () => {
       const problems = problemsAfter((w) => {
         jobOf(w, CI, "test-unit").steps![0]!["continue-on-error"] = true;
       });
+
       expect(problems).toEqual([
         expect.stringMatching(/test-unit.*step.*continue-on-error/),
       ]);
@@ -197,6 +201,7 @@ describe("requiredCheckProblems (fixtures)", () => {
         jobOf(w, CII, "migrate")["continue-on-error"] = false;
         jobOf(w, CII, "migrate").steps![2]!["continue-on-error"] = false;
       });
+
       expect(problems).toEqual([]);
     });
   });
@@ -208,6 +213,7 @@ describe("requiredCheckProblems (fixtures)", () => {
         const problems = problemsAfter((w) => {
           jobOf(w, CII, "smoke").steps![0]!.run = `bun run start ${tail}`;
         });
+
         expect(problems).toEqual([
           expect.stringMatching(/smoke.*swallows failure/),
         ]);
@@ -219,6 +225,7 @@ describe("requiredCheckProblems (fixtures)", () => {
         jobOf(w, CII, "migrate").steps![2]!.run =
           "set -e\nbun x vitest run tests/unit/a.realstack.test.ts || true\necho done";
       });
+
       expect(problems).toEqual([
         expect.stringMatching(/migrate.*swallows failure/),
       ]);
@@ -253,6 +260,7 @@ describe("requiredCheckProblems (fixtures)", () => {
       const problems = problemsAfter((w) => {
         jobOf(w, CII, "smoke").steps![0]!.run = run;
       });
+
       expect(problems).toEqual([
         expect.stringMatching(/smoke.*swallows failure/),
       ]);
@@ -278,6 +286,7 @@ describe("requiredCheckProblems (fixtures)", () => {
       const problems = problemsAfter((w) => {
         jobOf(w, CII, "smoke").steps![0]!.run = run;
       });
+
       expect(problems).toEqual([]);
     });
 
@@ -298,6 +307,7 @@ describe("requiredCheckProblems (fixtures)", () => {
       const problems = problemsAfter((w) => {
         jobOf(w, CII, "migrate").steps![2]!.if = condition;
       });
+
       expect(problems).toEqual([
         expect.stringMatching(/migrate.*Verify tenant isolation.*never runs/),
       ]);
@@ -307,6 +317,7 @@ describe("requiredCheckProblems (fixtures)", () => {
       const problems = problemsAfter((w) => {
         jobOf(w, CI, "test-unit").steps![0]!.if = false;
       });
+
       expect(problems).toEqual([
         expect.stringMatching(/test-unit.*never runs/),
       ]);
@@ -318,6 +329,7 @@ describe("requiredCheckProblems (fixtures)", () => {
       const problems = problemsAfter((w) => {
         jobOf(w, CII, "smoke").steps![0]!.if = "always()";
       });
+
       expect(problems).toEqual([]);
     });
 
@@ -330,6 +342,7 @@ describe("requiredCheckProblems (fixtures)", () => {
       const problems = problemsAfter((w) => {
         jobOf(w, CII, "migrate").if = condition;
       });
+
       expect(problems).toEqual([expect.stringMatching(/migrate.*job if/)]);
     });
 
@@ -338,6 +351,7 @@ describe("requiredCheckProblems (fixtures)", () => {
         jobOf(w, CII, "smoke").if =
           "always() && needs.migrate.result == 'success' && github.event_name != 'push'";
       });
+
       expect(problems).toEqual([expect.stringMatching(/smoke.*job if/)]);
     });
 
@@ -351,6 +365,7 @@ describe("requiredCheckProblems (fixtures)", () => {
         delete job.steps;
         job.uses = `./.github/workflows/${id}.yml`;
       });
+
       expect(problems).toEqual([
         expect.stringMatching(new RegExp(`\\b${id}\\b.*reusable workflow`)),
       ]);
@@ -362,6 +377,7 @@ describe("requiredCheckProblems (fixtures)", () => {
       const problems = problemsAfter((w) => {
         jobOf(w, CI, "ci-gate").needs = ["compilation-plan", "test-unit"];
       });
+
       expect(problems).toContainEqual(
         expect.stringMatching(/ci-gate does not need lint/),
       );
@@ -371,6 +387,7 @@ describe("requiredCheckProblems (fixtures)", () => {
       const problems = problemsAfter((w) => {
         w[CI]!.jobs!["typecheck"] = { steps: [{ run: "bun run typecheck" }] };
       });
+
       expect(problems).toEqual([
         expect.stringMatching(/ci-gate does not need typecheck/),
       ]);
@@ -384,6 +401,7 @@ describe("requiredCheckProblems (fixtures)", () => {
             '{"plan":"${{ needs.compilation-plan.result }}","unit":"${{ needs.test-unit.result }}"}',
         };
       });
+
       expect(problems).toEqual([
         expect.stringMatching(/ci-gate never reads needs\.lint\.result/),
       ]);
@@ -403,11 +421,14 @@ describe("requiredCheckProblems (fixtures)", () => {
     ])("e2e-smoke-gate %s", (_label, run) => {
       const problems = problemsAfter((w) => {
         const step = jobOf(w, CII, "e2e-smoke-gate").steps![0]!;
+
         const shardChecks = step
           .run!.split("\n")
           .filter((line) => line.includes("needs['migrate-"));
+
         step.run = [...shardChecks, run].join("\n");
       });
+
       expect(problems).toContainEqual(
         expect.stringMatching(
           /e2e-smoke-gate: gate passes when test-e2e-smoke failure/,
@@ -422,6 +443,7 @@ describe("requiredCheckProblems (fixtures)", () => {
         const step = jobOf(w, CII, "e2e-smoke-gate").steps![0]!;
         step.run = `${String(step.run)}\nexit 1`;
       });
+
       expect(problems).toEqual([
         expect.stringMatching(
           /e2e-smoke-gate: gate does not pass when every need succeeded/,
@@ -433,6 +455,7 @@ describe("requiredCheckProblems (fixtures)", () => {
       const problems = problemsAfter((w) => {
         jobOf(w, CII, "e2e-smoke-gate").needs = ["migrate", "smoke"];
       });
+
       expect(problems).toContainEqual(
         expect.stringMatching(/e2e-smoke-gate does not need test-e2e-smoke/),
       );
@@ -442,6 +465,7 @@ describe("requiredCheckProblems (fixtures)", () => {
       const problems = problemsAfter((w) => {
         jobOf(w, CII, "e2e-smoke-gate").if = "success()";
       });
+
       expect(problems).toEqual([
         expect.stringMatching(/e2e-smoke-gate.*always\(\)/),
       ]);
@@ -461,6 +485,7 @@ describe("requiredCheckProblems (fixtures)", () => {
         jobs[`${id}-renamed`] = jobs[id]!;
         delete jobs[id];
       });
+
       expect(problems).toContainEqual(
         expect.stringMatching(new RegExp(`required job ${id} is missing`)),
       );
@@ -474,6 +499,7 @@ describe("requiredCheckProblems (fixtures)", () => {
       jobOf(w, CII, "test-e2e")["continue-on-error"] = true;
       jobOf(w, CI, "ci-gate-comment")["continue-on-error"] = true;
     });
+
     expect(problems).toEqual([]);
   });
 });
@@ -485,6 +511,7 @@ describe("the real workflows", () => {
       [CII]: { ...loadWorkflowDocument(CII), jobs: loadWorkflowJobs(CII) },
       [API_CONTRACT]: loadWorkflowDocument(API_CONTRACT),
     };
+
     expect(requiredCheckProblems(workflows)).toEqual([]);
   });
 });

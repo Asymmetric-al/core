@@ -23,6 +23,7 @@ vi.mock(
     createRequestSessionClient: async () => ({
       rpc: async (fn: string, args?: unknown) => {
         state.rpcCalls.push({ fn, args });
+
         return { data: state.rows, error: null };
       },
     }),
@@ -97,6 +98,7 @@ describe("GET /api/missionaries care-excluding projection (W4b-R11)", () => {
   it("reads missionary_tenant_directory and serializes exact keys with no care or extra fields", async () => {
     const { GET } =
       await import("../../../../../packages/api/src/missionaries/index");
+
     const response = await GET(
       new NextRequest("http://localhost/api/missionaries?limit=10&offset=0", {
         headers: { authorization: "Bearer test-token" },
@@ -114,6 +116,7 @@ describe("GET /api/missionaries care-excluding projection (W4b-R11)", () => {
     const body = (await response.json()) as {
       missionaries: Record<string, unknown>[];
     };
+
     expect(body.missionaries).toEqual([
       {
         id: "20000000-0000-4000-8000-000000000001",

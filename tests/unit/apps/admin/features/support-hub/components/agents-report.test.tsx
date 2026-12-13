@@ -22,26 +22,32 @@ vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-reports",
   () => ({ useSupportReport: () => ({ data: series }) }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/lib/report-state",
   () => ({ useSupportReportRouteState: () => ({ request: () => ({}) }) }),
 );
+
 const filterProps = vi.hoisted(() => ({
   last: null as Record<string, unknown> | null,
 }));
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/components/reports/ReportFilters",
   () => ({
     ReportFilters: (props: Record<string, unknown>) => {
       filterProps.last = props;
+
       return null;
     },
   }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/components/reports/ReportExportMenu",
   () => ({ ReportExportMenu: () => null }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/components/reports/ReportBarChart",
   () => ({
@@ -79,6 +85,7 @@ beforeEach(() => {
     },
   );
 });
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -108,21 +115,26 @@ describe("Agents report", () => {
 
   it("states unassigned work in a callout, not as bare text between filters and chart", () => {
     render(<AgentsReport />);
+
     const note = screen.getByRole("status", {
       name: "Unassigned conversations",
     });
+
     expect(note.textContent).toContain("4 conversations have no agent yet");
     expect(note.textContent).toContain("Assign them from the inbox");
   });
 
   it("links the callout to the inbox's unassigned view, where they can be assigned", () => {
     render(<AgentsReport />);
+
     const note = screen.getByRole("status", {
       name: "Unassigned conversations",
     });
+
     const link = within(note).getByRole("link", {
       name: "Assign them from the inbox",
     });
+
     expect(link.getAttribute("href")).toBe("/support?view=unassigned");
   });
 });

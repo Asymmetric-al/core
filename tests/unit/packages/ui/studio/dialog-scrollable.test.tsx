@@ -22,6 +22,7 @@ import {
 
 function DialogExample({ scrollable }: { scrollable?: boolean }) {
   const [open, setOpen] = useState(false);
+
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger render={<Button>Open details</Button>} />

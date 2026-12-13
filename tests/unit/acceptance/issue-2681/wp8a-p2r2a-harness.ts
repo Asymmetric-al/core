@@ -32,8 +32,10 @@ export const R2A_FILES = [
 export function r2aMigration(name: (typeof R2A_FILES)[number]) {
   const pattern = new RegExp(`^\\d{14}_wp8a2_r2a_${name}\\.sql$`);
   const names = readdirSync(MIGRATIONS).filter((n) => pattern.test(n));
+
   if (names.length !== 1)
     throw new Error(`expected one migration matching ${pattern}`);
+
   return {
     name: names[0]!,
     text: readFileSync(join(MIGRATIONS, names[0]!), "utf8"),
@@ -55,6 +57,7 @@ export type LineIntakeOptions = {
 
 export async function feeFund(db: pg.Client, side: Side) {
   await role(db, null);
+
   const existing = (
     await db.query(
       `SELECT id FROM public.funds
@@ -62,7 +65,9 @@ export async function feeFund(db: pg.Client, side: Side) {
       [side.entity],
     )
   ).rows[0] as { id: string } | undefined;
+
   if (existing) return existing.id;
+
   return (
     await db.query(
       `INSERT INTO public.funds (tenant_id, legal_entity_id, name, system_purpose)
@@ -79,6 +84,7 @@ export async function missionary(db: pg.Client, side: Side, entity?: string) {
     "INSERT INTO public.parties (tenant_id, id, display_name) VALUES ($1, $2, 'R2a worker')",
     [side.tenant, party],
   );
+
   return (
     await db.query(
       `INSERT INTO public.missionaries (tenant_id, legal_entity_id, party_id)
@@ -145,11 +151,13 @@ export async function lineIntake(
     [side.tenant, donationId, side.entity, `r2a-${donationId}@example.test`],
   );
   await role(db, null);
+
   if (options.status && options.status !== "pending")
     await db.query(
       "UPDATE public.donations SET status = $3 WHERE tenant_id = $1 AND id = $2",
       [side.tenant, donationId, options.status],
     );
+
   return { side, donationId, amount, lines };
 }
 
@@ -157,12 +165,15 @@ export type LineIntake = Awaited<ReturnType<typeof lineIntake>>;
 
 export async function enqueue(db: pg.Client, side: Side, donationId: string) {
   await enterAs(db, "tenant_guard", side.tenant);
+
   const r = await attempt(
     db,
     "SELECT tenant_guard.money_enqueue_payment_request($1::uuid) AS id",
     [donationId],
   );
+
   await role(db, null);
+
   return r;
 }
 
@@ -186,6 +197,7 @@ let clock = 1_790_000_000;
 export function eventPayload(side: Side, e: PaymentEvent, id: string) {
   const type = e.type ?? "payment_intent.succeeded";
   const amount = e.amount ?? 10300;
+
   const payload: Record<string, unknown> = {
     id,
     object: "event",
@@ -210,6 +222,7 @@ export function eventPayload(side: Side, e: PaymentEvent, id: string) {
       },
     },
   };
+
   return payload;
 }
 
@@ -217,15 +230,18 @@ export async function storeEvent(db: pg.Client, side: Side, e: PaymentEvent) {
   const stripeEventId = `evt_${randomUUID().replaceAll("-", "")}`;
   const base = eventPayload(side, e, stripeEventId);
   const created = base.created as number;
+
   const payload = e.payload
     ? e.payload(JSON.parse(JSON.stringify(base)) as Record<string, unknown>)
     : base;
+
   const text = (e.rawText ?? ((t: string) => t))(JSON.stringify(payload));
   await role(db, null);
   await db.query(
     "SELECT pg_catalog.set_config('app.current_tenant_id', '', true)",
   );
   await role(db, "service_role");
+
   const id = (
     await db.query(
       `INSERT INTO public.stripe_connect_events
@@ -245,8 +261,10 @@ export async function storeEvent(db: pg.Client, side: Side, e: PaymentEvent) {
       ],
     )
   ).rows[0].id as string;
+
   await role(db, null);
   const object = (base.data as { object: { id: string } }).object;
+
   return { id, stripeEventId, pi: object.id, payload };
 }
 
@@ -260,11 +278,13 @@ async function asService(db: pg.Client, sql: string, params: unknown[]) {
   await role(db, "service_role");
   const r = await attempt(db, sql, params);
   await role(db, null);
+
   return r;
 }
 
 function answered(operation: string, r: Attempt) {
   if (!r.ok) throw new Error(`${operation} refused: ${r.code} ${r.message}`);
+
   return r.rows[0]!.r as Outcome;
 }
 
@@ -286,7 +306,9 @@ export const tryApply = (db: pg.Client, eventId: string, attemptNo: number) =>
 
 export async function apply(db: pg.Client, eventId: string, attemptNo = 1) {
   const r = await tryApply(db, eventId, attemptNo);
+
   if (!r.ok) throw new Error(`apply refused: ${r.code} ${r.message}`);
+
   return r.rows[0]!.r as Outcome;
 }
 
@@ -307,24 +329,30 @@ export const failEvent = async (
 
 export async function work(db: pg.Client, eventId: string) {
   const claimed = await claimEvent(db, eventId);
+
   if (claimed.outcome !== "claimed")
     throw new Error(`claim answered ${JSON.stringify(claimed)}`);
+
   return apply(db, eventId, claimed.attempt as number);
 }
 
 export async function core(db: pg.Client, tenant: string, eventId: string) {
   await enterAs(db, "tenant_guard", tenant);
+
   const r = await attempt(
     db,
     "SELECT tenant_guard.money_apply_payment_event($1::uuid) AS r",
     [eventId],
   );
+
   await role(db, null);
+
   return r;
 }
 
 export const coreOutcome = (a: Attempt) => {
   if (!a.ok) throw new Error(`core refused: ${a.code} ${a.message}`);
+
   return a.rows[0]!.r as Outcome;
 };
 
@@ -342,8 +370,10 @@ export async function recordReference(
 
 export async function moneyRows(db: pg.Client, tenant: string) {
   await role(db, null);
+
   const q = async (sql: string) =>
     (await db.query(sql, [tenant])).rows as Row[];
+
   return {
     intakes: await q(
       `SELECT id, status, amount, currency, stripe_payment_intent_id, payment_method
@@ -382,6 +412,7 @@ export const digest = (rows: unknown) =>
 
 export async function eventRow(db: pg.Client, eventId: string) {
   await role(db, null);
+
   return (
     await db.query(
       `SELECT processing_status, process_attempts, lease_expires_at, processing_outcome
@@ -393,6 +424,7 @@ export async function eventRow(db: pg.Client, eventId: string) {
 
 export async function syncLease(db: pg.Client, side: Side) {
   await role(db, null);
+
   return (
     await db.query(
       `SELECT sync_lease_event_id FROM public.payment_provider_accounts

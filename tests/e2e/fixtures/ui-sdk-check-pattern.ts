@@ -16,9 +16,12 @@ type CheckPatternWindow = Window & {
 // `tests/e2e/fixtures/ui-sdk-pattern-conformance.tsx`.
 (window as CheckPatternWindow).__checkPattern = async (selector, pattern) => {
   const root = document.querySelector(selector);
+
   if (!root) return [`No element matches ${selector}`];
+
   try {
     await checkPattern(root, pattern as Parameters<typeof checkPattern>[1]);
+
     return [];
   } catch (error) {
     return String(error instanceof Error ? error.message : error)

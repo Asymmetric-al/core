@@ -33,6 +33,7 @@ export async function seedTenant(
      VALUES ($1, $2, $3, 'Guard fund')`,
     [fund, tenant, entity],
   );
+
   const donor = (
     await db.query(
       `INSERT INTO public.donors (tenant_id, party_id, giving_preferences, total_given)
@@ -41,11 +42,13 @@ export async function seedTenant(
       [tenant],
     )
   ).rows[0].id as string;
+
   return { tenant, entity, fund, donor };
 }
 
 async function feeCoverFund(db: pg.Client, side: Tenant) {
   await role(db, null);
+
   const existing = (
     await db.query(
       `SELECT id FROM public.funds
@@ -53,7 +56,9 @@ async function feeCoverFund(db: pg.Client, side: Tenant) {
       [side.tenant, side.entity],
     )
   ).rows[0] as { id: string } | undefined;
+
   if (existing) return existing.id;
+
   return (
     await db.query(
       `INSERT INTO public.funds (tenant_id, legal_entity_id, name, system_purpose)
@@ -99,9 +104,11 @@ export async function insertPostedGift(
       eligibility === "eligible" ? null : eligibility,
     ],
   );
+
   const feeFund = gift.lines.some((l) => l.feeCover)
     ? await feeCoverFund(db, side)
     : null;
+
   for (const [index, line] of gift.lines.entries()) {
     await db.query(
       `INSERT INTO public.posted_gift_lines
@@ -118,5 +125,6 @@ export async function insertPostedGift(
       ],
     );
   }
+
   return id;
 }

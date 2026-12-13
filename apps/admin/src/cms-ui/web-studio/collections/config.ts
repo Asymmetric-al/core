@@ -84,7 +84,9 @@ export const WEB_STUDIO_COLLECTION_CONFIGS: Record<
       if (data?.family !== undefined && data.family !== "standard") {
         return null;
       }
+
       const slug = typeof data?.slug === "string" ? data.slug : "";
+
       return buildDonorPreviewPathForPageSlug(slug);
     },
     sectionLabel: "Pages",
@@ -126,10 +128,12 @@ export function getGroupedWebStudioCollections(
       config,
     ]),
   );
+
   return WEB_STUDIO_COLLECTION_GROUPS.map((group) => ({
     ...group,
     collections: group.slugs.flatMap((slug) => {
       const config = enabled.get(slug);
+
       return config ? [config] : [];
     }),
   })).filter((group) => group.collections.length > 0);

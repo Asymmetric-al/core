@@ -24,21 +24,25 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
   ...(await importOriginal<typeof AuthModule>()),
   getAuthContext: h.auth,
 }));
+
 vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: () => ({ client: null, error: null }),
 }));
+
 vi.mock("@asym/env", () => ({
   serverEnv: {
     NEXT_PUBLIC_SUPABASE_URL: "http://127.0.0.1:54321",
     NEXT_PUBLIC_SUPABASE_ANON_KEY: "test-anon-key",
   },
 }));
+
 vi.mock("@asym/database/supabase/config", () => ({
   getSupabasePublicConfig: () => ({
     url: "http://127.0.0.1:54321",
     key: "test-anon-key",
   }),
 }));
+
 vi.mock("@supabase/ssr", () => ({
   createServerClient: (
     _url: string,
@@ -46,12 +50,14 @@ vi.mock("@supabase/ssr", () => ({
     options: { global?: { headers?: Record<string, string> } },
   ) => {
     h.clientOptions.push(options);
+
     const chain: Record<string, unknown> = {
       select: () => chain,
       eq: () => chain,
       limit: async () => ({ data: [], error: null }),
       maybeSingle: async () => ({ data: null, error: null }),
     };
+
     return { from: () => chain, rpc: () => chain };
   },
 }));
@@ -104,9 +110,11 @@ describe("the missionary metrics route without a service-key client", () => {
     );
 
     expect(response.status).toBe(404);
+
     const readers = h.clientOptions.filter(
       (options) => options.global?.headers?.["x-asym-tenant"],
     );
+
     expect(readers).toHaveLength(1);
     expect(readers[0]?.global?.headers).toMatchObject({
       "x-asym-tenant": TENANT,

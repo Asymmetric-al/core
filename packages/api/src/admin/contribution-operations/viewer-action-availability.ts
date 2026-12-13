@@ -79,6 +79,7 @@ function correctionAvailabilityEntry(
       riskLevel: getContributionActionRiskLevel(actionType),
     };
   }
+
   if (options?.isLineBasedGift === true) {
     return {
       actionType,
@@ -88,6 +89,7 @@ function correctionAvailabilityEntry(
       riskLevel: getContributionActionRiskLevel(actionType),
     };
   }
+
   return {
     actionType,
     available: true,
@@ -144,10 +146,12 @@ export function viewerCanUseContributionOperation(input: {
     input.actionType,
     input.approvalPolicy,
   );
+
   const approvalRequired = correctionRequiresApproval({
     actionType: input.actionType,
     policy: input.approvalPolicy,
   });
+
   const executesAsApprovalRequest =
     approvalRequired &&
     requiredCapabilities.includes(REQUEST_CORRECTION_CAPABILITY);

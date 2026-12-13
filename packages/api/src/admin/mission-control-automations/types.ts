@@ -5,7 +5,9 @@ import type {
 import type { MissionControlIssueType } from "../mission-control-tasks/types";
 
 export type AutomationMode = "simple" | "advanced";
+
 export type AutomationRunMode = "automatic" | "review_first";
+
 export type AutomationActivationStatus =
   | "draft"
   | "ready"
@@ -23,6 +25,7 @@ export type AutomationCondition =
 
 export type AutomationContributionActionType =
   (typeof AUTOMATION_CONTRIBUTION_ACTION_TYPES)[number];
+
 export type AutomationDonorNotificationActionType =
   (typeof AUTOMATION_DONOR_NOTIFICATION_ACTION_TYPES)[number];
 

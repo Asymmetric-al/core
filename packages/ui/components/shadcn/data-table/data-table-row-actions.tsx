@@ -32,6 +32,7 @@ function getRowActionTriggerLabel<TData extends RowData>(
   getAriaLabel?: (row: Row<TData>) => string,
 ) {
   const customLabel = getAriaLabel?.(row);
+
   return customLabel?.trim() || DEFAULT_ROW_ACTION_ARIA_LABEL;
 }
 

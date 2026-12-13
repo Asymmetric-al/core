@@ -8,9 +8,11 @@ import { SupportFragmentScroll } from "./support-fragment-scroll";
 
 export async function SupportOurMinistry({ host }: { host: string }) {
   const asked = host.trim();
+
   if (!asked) return null;
 
   const funds = await givableOrganizationFunds(asked);
+
   if (funds.length === 0) return null;
 
   return (

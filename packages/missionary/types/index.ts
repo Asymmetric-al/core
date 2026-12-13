@@ -101,12 +101,14 @@ export type TaskType =
   | "follow_up"
   | "thank_you"
   | "meeting";
+
 export type TaskStatus =
   | "not_started"
   | "in_progress"
   | "waiting"
   | "completed"
   | "deferred";
+
 export type TaskPriority = "none" | "low" | "medium" | "high";
 
 export interface Task {

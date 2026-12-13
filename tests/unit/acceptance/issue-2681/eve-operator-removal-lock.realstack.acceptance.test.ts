@@ -21,20 +21,25 @@ type Fixture = { tenant: string; who: Caller; ctx: HumanContext };
 
 const SET_EMAIL =
   "SELECT public.set_eve_notification_channel('email', true, NULL, NULL, NULL, $1::uuid) AS r";
+
 const SET_FORCE_APPROVAL =
   "SELECT public.set_eve_kill_switch_for_operator($1::uuid, 'force_approval', $2::boolean, $3::bigint, $4::uuid, 'AL-2910 operator removal lock') AS r";
+
 const NOT_AN_OPERATOR = "platform: the caller is not a platform operator";
 
 function refusal(error: unknown): Outcome {
   if (!(error instanceof Error)) return { ok: false, message: String(error) };
+
   const code =
     "code" in error && typeof error.code === "string" ? error.code : undefined;
+
   return { ok: false, code, message: error.message };
 }
 
 async function settle(call: Promise<unknown>): Promise<Outcome> {
   try {
     await call;
+
     return { ok: true };
   } catch (error) {
     return refusal(error);
@@ -65,6 +70,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function removeFixture({ tenant, who }: Fixture) {
       await db.query("BEGIN");
+
       try {
         await db.query(
           "DELETE FROM public.eve_audit_events WHERE tenant_id = $1",
@@ -96,6 +102,7 @@ describe.skipIf(!ADMIN_URL)(
 
     afterAll(async () => {
       const failures: unknown[] = [];
+
       try {
         for (const fixture of fixtures) {
           try {
@@ -107,6 +114,7 @@ describe.skipIf(!ADMIN_URL)(
       } finally {
         await db.end();
       }
+
       if (failures.length > 0) {
         throw new AggregateError(
           failures,
@@ -119,16 +127,19 @@ describe.skipIf(!ADMIN_URL)(
       const client = new pg.Client({ connectionString: ADMIN_URL });
       await client.connect();
       sessions.push(client);
+
       return { client, pid: await backendPid(client) };
     }
 
     function inFlight<T>(call: Promise<T>): Promise<T> {
       pending.push(call.catch(() => undefined));
+
       return call;
     }
 
     async function committedOperator(label: string): Promise<Fixture> {
       await db.query("BEGIN");
+
       try {
         const tenant = await eveOrg(db, label);
         const who = await verifiedOperator(db, tenant);
@@ -142,6 +153,7 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("COMMIT");
         const fixture = { tenant, who, ctx };
         fixtures.push(fixture);
+
         return fixture;
       } catch (error) {
         await db.query("ROLLBACK");
@@ -169,6 +181,7 @@ describe.skipIf(!ADMIN_URL)(
       await client.query("BEGIN");
       const outcome = await settle(asHumanInTx(client, ctx, sql, params));
       await client.query(outcome.ok ? "COMMIT" : "ROLLBACK");
+
       return outcome;
     }
 
@@ -187,10 +200,13 @@ describe.skipIf(!ADMIN_URL)(
       }>(
         "SELECT state_version::text AS version, (kill_switch_state ->> 'force_approval')::boolean AS force_approval FROM public.eve_governance_state WHERE id = 'global'",
       );
+
       const [row] = rows;
+
       if (row === undefined) {
         throw new Error("the global Eve governance row is missing");
       }
+
       return row;
     }
 
@@ -199,8 +215,11 @@ describe.skipIf(!ADMIN_URL)(
         "SELECT count(*) AS n FROM public.eve_audit_events WHERE id = $1",
         [audit],
       );
+
       const [row] = rows;
+
       if (row === undefined) throw new Error("count(*) returned no row");
+
       return Number(row.n);
     }
 
@@ -209,6 +228,7 @@ describe.skipIf(!ADMIN_URL)(
         const { tenant, who, ctx } = await committedOperator(
           "removal lock tenant in flight",
         );
+
         const a = await session();
         const b = await session();
         const c = await session();
@@ -221,9 +241,11 @@ describe.skipIf(!ADMIN_URL)(
 
         await a.client.query("BEGIN");
         await a.client.query("SET LOCAL lock_timeout = '15s'");
+
         const command = inFlight(
           settle(asHumanInTx(a.client, ctx, SET_EMAIL, [randomUUID()])),
         );
+
         const heldAtWrite = await waitsOrSettles(db, command, a.pid, c.pid);
 
         await b.client.query("BEGIN");
@@ -244,6 +266,7 @@ describe.skipIf(!ADMIN_URL)(
         const next = await committedAttempt(a.client, ctx, SET_EMAIL, [
           randomUUID(),
         ]);
+
         expect(next).toEqual({
           ok: false,
           code: "42501",
@@ -256,6 +279,7 @@ describe.skipIf(!ADMIN_URL)(
         const { tenant, who, ctx } = await committedOperator(
           "removal lock tenant opening",
         );
+
         const a = await session();
         const b = await session();
 
@@ -265,6 +289,7 @@ describe.skipIf(!ADMIN_URL)(
         const command = inFlight(
           committedAttempt(a.client, ctx, SET_EMAIL, [randomUUID()]),
         );
+
         const seen = await waitsOrSettles(db, command, a.pid, b.pid);
         await b.client.query("COMMIT");
         const outcome = await command;
@@ -284,6 +309,7 @@ describe.skipIf(!ADMIN_URL)(
         const { tenant, who, ctx } = await committedOperator(
           "removal lock platform in flight",
         );
+
         const before = await governance();
         const a = await session();
         const b = await session();
@@ -296,6 +322,7 @@ describe.skipIf(!ADMIN_URL)(
 
         await a.client.query("BEGIN");
         await a.client.query("SET LOCAL lock_timeout = '15s'");
+
         const command = inFlight(
           settle(
             asHumanInTx(a.client, ctx, SET_FORCE_APPROVAL, [
@@ -306,6 +333,7 @@ describe.skipIf(!ADMIN_URL)(
             ]),
           ),
         );
+
         const heldAtWrite = await waitsOrSettles(db, command, a.pid, c.pid);
 
         await b.client.query("BEGIN");
@@ -324,12 +352,14 @@ describe.skipIf(!ADMIN_URL)(
         expect(removed).toEqual({ ok: true });
 
         const audit = randomUUID();
+
         const next = await committedAttempt(a.client, ctx, SET_FORCE_APPROVAL, [
           tenant,
           before.force_approval,
           before.version,
           audit,
         ]);
+
         expect(next).toEqual({
           ok: false,
           code: "42501",
@@ -343,6 +373,7 @@ describe.skipIf(!ADMIN_URL)(
         const { tenant, who, ctx } = await committedOperator(
           "removal lock platform opening",
         );
+
         const before = await governance();
         const a = await session();
         const b = await session();
@@ -351,6 +382,7 @@ describe.skipIf(!ADMIN_URL)(
         await remove(b.client, who);
 
         const audit = randomUUID();
+
         const command = inFlight(
           committedAttempt(a.client, ctx, SET_FORCE_APPROVAL, [
             tenant,
@@ -359,6 +391,7 @@ describe.skipIf(!ADMIN_URL)(
             audit,
           ]),
         );
+
         const seen = await waitsOrSettles(db, command, a.pid, b.pid);
         await b.client.query("COMMIT");
         const outcome = await command;
@@ -389,18 +422,23 @@ describe.skipIf(!ADMIN_URL)(
         await hold(b.client);
         const command = inFlight(attempt(a.client));
         let guard: ReturnType<typeof setTimeout> | undefined;
+
         const first = await Promise.race([
           command,
           new Promise<null>((resolve) => {
             guard = setTimeout(() => resolve(null), GUARD_MS);
           }),
         ]);
+
         clearTimeout(guard);
+
         if (first === null) {
           await db.query("SELECT pg_cancel_backend($1)", [a.pid]);
         }
+
         const outcome = await command;
         await b.client.query("ROLLBACK");
+
         return { endedBeforeTheHolder: first !== null, outcome };
       }
 
@@ -411,6 +449,7 @@ describe.skipIf(!ADMIN_URL)(
         params: unknown[],
       ): Promise<Outcome> {
         await client.query("BEGIN");
+
         try {
           return await settle(asHumanInTx(client, ctx, sql, params));
         } finally {
@@ -430,6 +469,7 @@ describe.skipIf(!ADMIN_URL)(
               'private.lock_platform_operator_row(uuid)'::regprocedure)
             ORDER BY 1`,
         );
+
         expect(
           rows.map(({ fn, config }) => ({
             fn,
@@ -453,6 +493,7 @@ describe.skipIf(!ADMIN_URL)(
         const { tenant, who, ctx } = await committedOperator(
           "lock bound demotion",
         );
+
         const seen = await behindUncommitted(
           (client) =>
             client.query(
@@ -461,6 +502,7 @@ describe.skipIf(!ADMIN_URL)(
             ),
           (client) => rolledBackAttempt(client, ctx, SET_EMAIL, [randomUUID()]),
         );
+
         expect(seen).toMatchObject({
           endedBeforeTheHolder: true,
           outcome: { ok: false, code: "55P03" },
@@ -472,10 +514,12 @@ describe.skipIf(!ADMIN_URL)(
         const { tenant, who, ctx } = await committedOperator(
           "lock bound removal tenant",
         );
+
         const seen = await behindUncommitted(
           (client) => remove(client, who),
           (client) => rolledBackAttempt(client, ctx, SET_EMAIL, [randomUUID()]),
         );
+
         expect(seen).toMatchObject({
           endedBeforeTheHolder: true,
           outcome: { ok: false, code: "55P03" },
@@ -487,8 +531,10 @@ describe.skipIf(!ADMIN_URL)(
         const { tenant, who, ctx } = await committedOperator(
           "lock bound removal platform",
         );
+
         const before = await governance();
         const audit = randomUUID();
+
         const seen = await behindUncommitted(
           (client) => remove(client, who),
           (client) =>
@@ -499,6 +545,7 @@ describe.skipIf(!ADMIN_URL)(
               audit,
             ]),
         );
+
         expect(seen).toMatchObject({
           endedBeforeTheHolder: true,
           outcome: { ok: false, code: "55P03" },

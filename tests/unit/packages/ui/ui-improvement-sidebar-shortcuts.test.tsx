@@ -26,6 +26,7 @@ import {
 
 function SidebarState() {
   const { open } = useSidebar();
+
   return <output aria-label="Sidebar state">{open ? "open" : "closed"}</output>;
 }
 
@@ -85,10 +86,12 @@ describe("sidebar shortcut ownership", () => {
       renderSidebar();
       // A real key press goes to the focused element.
       screen.getByLabelText(name).focus();
+
       const target =
         name === "Editor"
           ? screen.getByText("Editable text")
           : screen.getByLabelText(name);
+
       const event = shortcut();
       fireEvent(target, event);
       expect(sidebarState()).toBe("open");
@@ -100,10 +103,12 @@ describe("sidebar shortcut ownership", () => {
     "ignores a shortcut that is %s",
     (state) => {
       renderSidebar();
+
       const event = shortcut({
         isComposing: state === "isComposing",
         repeat: state === "repeat",
       });
+
       if (state === "defaultPrevented") event.preventDefault();
       fireEvent(document.body, event);
       expect(sidebarState()).toBe("open");
@@ -129,6 +134,7 @@ describe("sidebar shortcut ownership", () => {
         ctrlKey: false,
         [modifier]: true,
       } as KeyboardEventInit);
+
       fireEvent(document.body, event);
       expect(sidebarState()).toBe("closed");
       expect(event.defaultPrevented).toBe(true);

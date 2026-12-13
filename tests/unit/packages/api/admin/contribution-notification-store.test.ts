@@ -20,6 +20,7 @@ class NotificationEventQuery {
 
   insert(payload: Record<string, unknown>) {
     this.payload = payload;
+
     return this;
   }
 
@@ -29,6 +30,7 @@ class NotificationEventQuery {
 
   eq(column: string, value: unknown) {
     this.filters.set(column, value);
+
     return this;
   }
 
@@ -71,6 +73,7 @@ function createSupabaseStub(options: {
   return {
     from(table: string) {
       expect(table).toBe("contribution_notification_events");
+
       return new NotificationEventQuery(options);
     },
   };
@@ -87,6 +90,7 @@ class NotificationSettingsQuery {
 
   eq(column: string, value: unknown) {
     this.filters.set(column, value);
+
     return this;
   }
 
@@ -105,6 +109,7 @@ function createSettingsSupabaseStub(row: Record<string, unknown> | null) {
   return {
     from(table: string) {
       expect(table).toBe("contribution_notification_settings");
+
       return new NotificationSettingsQuery(row);
     },
   };
@@ -224,6 +229,7 @@ describe("buildContributionCorrectionNotificationMergeValues", () => {
     vi.stubEnv("NEXT_PUBLIC_DONOR_URL", raw);
     vi.stubEnv("NEXT_PUBLIC_SITE_URL", "https://org.example");
     vi.stubEnv("NEXT_PUBLIC_APP_URL", "https://admin.asymmetric.al");
+
     const values = buildContributionCorrectionNotificationMergeValues({
       detail: {
         id: "gift",
@@ -234,6 +240,7 @@ describe("buildContributionCorrectionNotificationMergeValues", () => {
         donorVisible: { status: "Corrected" },
       } as never,
     });
+
     expect([
       values.donor_portal_link,
       values.receipt_link,

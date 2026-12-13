@@ -14,10 +14,13 @@ const {
   envState,
 } = vi.hoisted(() => {
   const upload = vi.fn().mockResolvedValue({ data: null, error: null });
+
   const getPublicUrl = vi.fn(() => ({
     data: { publicUrl: "https://storage.example/email-assets/file.png" },
   }));
+
   const storageFrom = vi.fn(() => ({ upload, getPublicUrl }));
+
   return {
     getAuthContextMock: vi.fn(),
     requireRoleMock: vi.fn(),
@@ -88,30 +91,38 @@ const REAL_WEBP = new Uint8Array(await sharp(pixelInput).webp().toBuffer());
 
 function crc32(bytes: Uint8Array): number {
   let crc = 0xffffffff;
+
   for (const byte of bytes) {
     crc ^= byte;
+
     for (let bit = 0; bit < 8; bit += 1) {
       crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
     }
   }
+
   return (crc ^ 0xffffffff) >>> 0;
 }
 
 function pngBytesOfLength(size: number): Uint8Array {
   const iendOffset = REAL_PNG.byteLength - 12;
   const textPayloadSize = size - REAL_PNG.byteLength - 12;
+
   if (textPayloadSize < 0) {
     const padded = new Uint8Array(size);
     padded.set(PNG_TRUNCATED.subarray(0, size));
+
     return padded;
   }
+
   const chunkType = new TextEncoder().encode("tEXt");
   const payload = new Uint8Array(textPayloadSize);
   payload.fill(0x61);
+
   if (textPayloadSize >= 2) {
     payload[0] = 0x6b;
     payload[1] = 0x00;
   }
+
   const chunk = new Uint8Array(12 + textPayloadSize);
   const view = new DataView(chunk.buffer);
   view.setUint32(0, textPayloadSize, false);
@@ -126,6 +137,7 @@ function pngBytesOfLength(size: number): Uint8Array {
   out.set(REAL_PNG.subarray(0, iendOffset), 0);
   out.set(chunk, iendOffset);
   out.set(REAL_PNG.subarray(iendOffset), iendOffset + chunk.byteLength);
+
   return out;
 }
 
@@ -187,11 +199,13 @@ describe("api/email/assets/upload", () => {
       const req = createUploadRequest(
         new File([pngBytesOfLength(size)], "test.png", { type: "image/png" }),
       );
+
       expect((await req.clone().arrayBuffer()).byteLength).toBeLessThan(
         4_500_000,
       );
       const response = await POST(req);
       expect(response.status).toBe(status);
+
       if (status === 413)
         expect(await response.json()).toEqual({
           error: "Image file must be 4 MB or smaller.",
@@ -207,6 +221,7 @@ describe("api/email/assets/upload", () => {
         new File(["x"], "a.png", { type: "image/png" }),
         "x".repeat(4_500_000),
       );
+
       if (kind === "declared") req.headers.set("content-length", "4500000");
       const parse = vi.spyOn(Response.prototype, "formData");
       const originalParse = vi.spyOn(req, "formData");
@@ -227,6 +242,7 @@ describe("api/email/assets/upload", () => {
         new File(["not an image"], "file.svg", { type: "image/svg+xml" }),
       ),
     );
+
     const body = await response.json();
 
     expect(response.status).toBe(415);
@@ -241,6 +257,7 @@ describe("api/email/assets/upload", () => {
         "template_9",
       ),
     );
+
     const body = await response.json();
 
     expect(response.status).toBe(201);
@@ -268,6 +285,7 @@ describe("api/email/assets/upload", () => {
         new File([REAL_PNG], "hero.png", { type: "image/png" }),
       ),
     );
+
     const body = await response.json();
 
     expect(response.status).toBe(503);
@@ -302,11 +320,14 @@ describe("api/email/assets/upload", () => {
       folder: "email-assets/tenant_1/template_1",
       public_id: "uuid-1234",
     });
+
     const liveStringToSign =
       "folder=email-assets/tenant_1/template_1&public_id=uuid-1234&timestamp=1315060510abcd";
+
     const independentLiveDigest = createHash("sha256")
       .update(liveStringToSign)
       .digest("hex");
+
     const sha1OfOfficialString = createHash("sha1")
       .update(liveStringToSign)
       .digest("hex");
@@ -316,6 +337,7 @@ describe("api/email/assets/upload", () => {
         new File([REAL_PNG], "hero.png", { type: "image/png" }),
       ),
     );
+
     const body = await response.json();
 
     expect(response.status).toBe(201);
@@ -416,6 +438,7 @@ describe("api/email/assets/upload", () => {
           "template_2",
         ),
       );
+
       const body = await response.json();
       expect(response.status).toBe(201);
       expect(body.asset.contentType).toBe(expectedMime);
@@ -431,19 +454,23 @@ describe("api/email/assets/upload", () => {
     "rejects malformed or traversal templateId %s with 400 before Storage or Cloudinary",
     async (badTemplateId) => {
       const fetchMock = vi.spyOn(globalThis, "fetch");
+
       for (const useCloudinary of [false, true]) {
         envState.NEXT_PUBLIC_CLOUDINARY_ENABLED = useCloudinary;
         envState.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME = "demo";
         envState.NEXT_PUBLIC_CLOUDINARY_API_KEY = "1234";
         envState.CLOUDINARY_API_SECRET = "abcd";
+
         const response = await POST(
           createUploadRequest(
             new File([REAL_PNG], "hero.png", { type: "image/png" }),
             badTemplateId,
           ),
         );
+
         expect(response.status).toBe(400);
       }
+
       expect(uploadMock).not.toHaveBeenCalled();
       expect(fetchMock).not.toHaveBeenCalled();
     },
@@ -457,14 +484,17 @@ describe("api/email/assets/upload", () => {
       0xbe,
       0xef,
     ]);
+
     for (const payload of [PNG_TRUNCATED, corrupted]) {
       const response = await POST(
         createUploadRequest(
           new File([payload], "broken.png", { type: "image/png" }),
         ),
       );
+
       expect(response.status).toBe(415);
     }
+
     expect(uploadMock).not.toHaveBeenCalled();
   });
 
@@ -480,6 +510,7 @@ describe("api/email/assets/upload", () => {
         "template_2",
       ),
     );
+
     expect(response.status).toBe(201);
     const uploadedFile = uploadMock.mock.calls[0]?.[1] as File;
     const uploadedBytes = new Uint8Array(await uploadedFile.arrayBuffer());

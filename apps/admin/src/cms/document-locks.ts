@@ -54,12 +54,14 @@ import type {
 export const LOCKED_DOCUMENTS_SLUG = "payload-locked-documents";
 
 type Id = number | string;
+
 type Relation = { relationTo?: string; value?: unknown } | null | undefined;
 
 const idOf = (value: unknown): string | null => {
   if (value && typeof value === "object" && "id" in value) {
     return String((value as { id: Id }).id);
   }
+
   return value === null || value === undefined ? null : String(value);
 };
 
@@ -72,11 +74,15 @@ function organizationField(
     string,
     Collection | undefined
   >;
+
   const collection = collections[collectionSlug];
+
   if (!collection) return null;
+
   const names = new Set(
     collection.config.flattenedFields.map((field) => field.name),
   );
+
   return names.has("tenant") ? "tenant" : null;
 }
 
@@ -91,10 +97,13 @@ async function documentsInOrganization(
 ): Promise<Set<string>> {
   const tenantId = getTenantContext(req).tenantId;
   const field = organizationField(req, collectionSlug);
+
   if (!req.user || !tenantId || !field || ids.length === 0) return new Set();
+
   const where: Where = {
     and: [{ id: { in: ids } }, { [field]: { equals: tenantId } }],
   };
+
   const { docs } = (await req.payload.find({
     collection: collectionSlug as never,
     depth: 0,
@@ -104,6 +113,7 @@ async function documentsInOrganization(
     req,
     where,
   })) as { docs: Array<{ id: Id }> };
+
   return new Set(docs.map((doc) => String(doc.id)));
 }
 
@@ -136,6 +146,7 @@ export async function canLockDocument(
  */
 export const lockAccessInOrganization: Access = async ({ req }) => {
   if (!req.user) return false;
+
   const { docs } = await req.payload.db.find({
     collection: LOCKED_DOCUMENTS_SLUG,
     limit: 0,
@@ -143,26 +154,33 @@ export const lockAccessInOrganization: Access = async ({ req }) => {
     req,
     where: {},
   });
+
   const byCollection = new Map<string, Array<{ lock: string; doc: string }>>();
+
   for (const row of docs as Array<{ id: Id; document?: Relation }>) {
     const slug = row.document?.relationTo;
     const doc = idOf(row.document?.value);
+
     if (!slug || !doc) continue;
     const entries = byCollection.get(slug) ?? [];
     entries.push({ lock: String(row.id), doc });
     byCollection.set(slug, entries);
   }
+
   const allowed: string[] = [];
+
   for (const [slug, entries] of byCollection) {
     const readable = await documentsInOrganization(
       req,
       slug,
       entries.map((entry) => entry.doc),
     );
+
     for (const entry of entries) {
       if (readable.has(entry.doc)) allowed.push(entry.lock);
     }
   }
+
   return allowed.length > 0
     ? { id: { in: allowed } }
     : { id: { exists: false } };
@@ -182,15 +200,18 @@ export const lockHeldByCaller: CollectionBeforeChangeHook = ({
   req,
 }) => {
   if (!req.user) return data;
+
   const next: Record<string, unknown> = {
     ...data,
     user: { relationTo: req.user.collection, value: req.user.id },
   };
+
   if (operation === "update") {
     // Payload keeps the stored value of a field the update leaves out.
     delete next.document;
     delete next.globalSlug;
   }
+
   return next;
 };
 
@@ -213,13 +234,16 @@ export function withOrganizationLocks<Args extends object, Result>(
 ): (args: Args) => Promise<Result> {
   return async (args) => {
     const lock = args as FormStateLockArgs;
+
     if (!lock.returnLockStatus && !lock.updateLastEdited) return handler(args);
+
     const inOrganization =
       !lock.globalSlug &&
       Boolean(lock.req && lock.collectionSlug) &&
       lock.id !== undefined &&
       lock.id !== null &&
       (await canLockDocument(lock.req!, lock.collectionSlug!, lock.id));
+
     return handler(
       inOrganization
         ? args
@@ -240,6 +264,7 @@ export function keepDocumentLocksInOrganization(
   const locks = config.collections.find(
     (collection) => collection.slug === LOCKED_DOCUMENTS_SLUG,
   );
+
   if (!locks) return config;
   locks.access = {
     ...locks.access,
@@ -252,5 +277,6 @@ export function keepDocumentLocksInOrganization(
     ...locks.hooks,
     beforeChange: [...(locks.hooks?.beforeChange ?? []), lockHeldByCaller],
   };
+
   return config;
 }

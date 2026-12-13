@@ -78,18 +78,26 @@ async function fetchReceiptFileState(
   const response = await ownApiFetch(receiptFileStateUrl(contributionId), {
     headers: { accept: "application/json" },
   });
+
   if (response.status === 404) return { state: "none" };
+
   if (response.status === 403) return { state: "forbidden" };
+
   if (!response.ok) throw new Error(READ_FAILED_LINE);
   const parsed = receiptFileStateSchema.safeParse(await response.json());
+
   if (!parsed.success) throw new Error(READ_FAILED_LINE);
+
   return parsed.data;
 }
 
 function pendingLine(state: ReceiptFileFieldState): string {
   if (state.state === "none") return NO_RECEIPT_LINE;
+
   if (state.state === "forbidden") return FORBIDDEN_LINE;
+
   if (state.state === "pending") return PENDING_LINES[state.reason];
+
   return READ_FAILED_LINE;
 }
 
@@ -99,6 +107,7 @@ export function ReceiptFileField({
   contributionId: string;
 }) {
   const { download, buttonProps } = useOwnApiDownload();
+
   const query = useQuery({
     queryKey: [
       ...ADMIN_CONTRIBUTION_DETAIL_QUERY_KEY,
@@ -159,6 +168,7 @@ export function ReceiptFileField({
         </span>
       </div>
     );
+
   return (
     <span
       role="status"
@@ -187,14 +197,17 @@ export function LinkedReceiptResendForm({
 }) {
   const prefix = useId();
   const [open, setOpen] = useState(false);
+
   const [kind, setKind] = useState<"provider_case" | "provider_event">(
     "provider_case",
   );
+
   const [reference, setReference] = useState("");
   const [identifier, setIdentifier] = useState("");
   const [key] = useState(() => crypto.randomUUID());
   const [result, setResult] = useState("");
   const queryClient = useQueryClient();
+
   const mutation = useMutation({
     retry: false,
     mutationFn: () =>
@@ -241,6 +254,7 @@ export function LinkedReceiptResendForm({
       const status =
         answer.result.receiptOutcome?.status ??
         answer.result.providerOutcome?.status;
+
       setResult(
         answer.result.receiptOutcome?.reason ??
           (status === "sent" || status === "emailed"
@@ -253,6 +267,7 @@ export function LinkedReceiptResendForm({
       await invalidateContributionOperationQueries(queryClient);
     },
   });
+
   return (
     <>
       <Button
@@ -282,6 +297,7 @@ export function LinkedReceiptResendForm({
             className="grid gap-4"
             onSubmit={(event) => {
               event.preventDefault();
+
               if (!mutation.isPending) mutation.mutate();
             }}
           >

@@ -34,6 +34,7 @@ interface ConversationLabelMenuProps {
 
 function matchesLabel(label: SupportLabel, query: string) {
   const search = query.trim().toLocaleLowerCase();
+
   return (
     label.name.toLocaleLowerCase().includes(search) ||
     label.slug.toLocaleLowerCase().includes(search)
@@ -47,6 +48,7 @@ export function ConversationLabelMenu({
   const { data: labels } = useSupportLabels();
   const toggleLabel = useToggleSupportLabel();
   const [open, setOpen] = React.useState(false);
+
   const items = React.useMemo(
     () =>
       createComboboxItems(labels, {
@@ -64,6 +66,7 @@ export function ConversationLabelMenu({
       ...next.filter((id) => !activeIds.includes(id)),
       ...activeIds.filter((id) => !next.includes(id)),
     ];
+
     for (const labelId of toggled)
       toggleLabel.mutate({ conversationId: conversation.id, labelId });
   };

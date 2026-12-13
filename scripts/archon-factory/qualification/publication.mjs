@@ -29,27 +29,36 @@ import { ensureInstall, runInIssueRepo } from "../pack/.shared/round.mjs";
 
 const posix = path.posix;
 const number = Number(process.argv[2]);
+
 if (!Number.isSafeInteger(number) || number < 900000)
   throw new Error("Use a synthetic workspace number >= 900000");
+
 const config = loadConfig();
 const paths = factoryPaths(config);
+
 const git = createGit({
   executable: config.git.executable,
   author: { name: config.git.authorName, email: config.git.authorEmail },
   issues: paths.issues,
 });
+
 const evidence = posix.join(paths.runs, `qualification-publication-${number}`);
+
 mkdirSync(evidence, { recursive: true });
+
 const log = (entry) => {
   const line = JSON.stringify({ at: new Date().toISOString(), ...entry });
   appendFileSync(posix.join(evidence, "steps.jsonl"), line + "\n");
   console.log(line.slice(0, 600));
 };
+
 const step = async (name, work) => {
   const started = Date.now();
+
   try {
     const result = await work();
     log({ step: name, ok: true, ms: Date.now() - started, ...(result ?? {}) });
+
     return result;
   } catch (error) {
     log({
@@ -65,6 +74,7 @@ const step = async (name, work) => {
 await step("mirror", async () => {
   await ensureMirror({ git, paths, remote: config.repository.remote });
   await fetchMirror({ git, paths });
+
   return {
     develop: await revParse(
       { git, gitDir: paths.mirror },
@@ -72,17 +82,22 @@ await step("mirror", async () => {
     ),
   };
 });
+
 const where = await step("issue-clone", async () =>
   ensureIssueRepo({ git, paths, issue: number }),
 );
+
 const base = await revParse(
   { git, cwd: where.repo },
   "refs/remotes/origin/develop",
 );
+
 const branch = `factory/${number}-publication-qualification`;
+
 await step("branch", async () =>
   prepareBranch({ git, repo: where.repo, branch, head: null, base }),
 );
+
 // The delivery rounds' own step runner and install: trusted Git metadata is
 // restored before every container, the lockfile's cache seed is written only
 // by the no-scripts install, and every other step sees a private view of it.
@@ -99,13 +114,16 @@ const round = {
     read: () => null,
   },
 };
+
 const container = (command, options) =>
   runInIssueRepo(round, { command, ...options });
+
 const record = (name, receipt, hook) => {
   writeFileSync(
     posix.join(evidence, `${name}.json`),
     JSON.stringify(receipt, null, 2),
   );
+
   return {
     status: receipt.status,
     exitCode: receipt.exitCode,
@@ -115,17 +133,21 @@ const record = (name, receipt, hook) => {
     tail: (receipt.stdout + receipt.stderr).slice(-1500),
   };
 };
+
 await step("install", async () => ensureInstall(round, { clean: true }));
+
 const file = posix.join(
   where.repo,
   "docs",
   "ops",
   "archon-factory-publication-qualification.md",
 );
+
 writeFileSync(
   file,
   `# Publication qualification\n\nSynthetic factory workspace ${number}. Not for merge.\n`,
 );
+
 await step("add", async () =>
   record(
     "add",
@@ -140,7 +162,9 @@ await step("add", async () =>
     ),
   ),
 );
+
 restoreHookShims(where.repo);
+
 const commit = await step("commit-with-hooks", async () =>
   record(
     "commit",
@@ -155,8 +179,10 @@ const commit = await step("commit-with-hooks", async () =>
     "pre-commit",
   ),
 );
+
 const candidate = await revParse({ git, cwd: where.repo }, "HEAD");
 const status = await statusPorcelain({ git }, where.repo);
+
 log({
   step: "post-commit",
   candidate,
@@ -166,7 +192,9 @@ log({
   commitStatus: commit.status,
   commitHooksRan: commit.hooks.ran,
 });
+
 restoreHookShims(where.repo);
+
 const push = await step("pre-push-preflight", async () =>
   record(
     "pre-push",
@@ -191,11 +219,13 @@ const push = await step("pre-push-preflight", async () =>
     "pre-push",
   ),
 );
+
 const outboxHead = (
   await git.git(["rev-parse", "--verify", `refs/heads/${branch}`], {
     gitDir: where.outbox,
   })
 ).stdout.trim();
+
 log({
   step: "outbox",
   outboxHead,

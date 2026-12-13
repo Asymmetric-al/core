@@ -10,6 +10,7 @@ const state = vi.hoisted(() => ({
   total: 0,
   change: null as number | null,
 }));
+
 vi.mock("@asym/lib/hooks", () => ({
   useDonationMetrics: () => ({
     currency: state.currency,
@@ -72,8 +73,10 @@ it("shows no comparison instead of an invented percentage", async () => {
       yearToDate: { total: 5000, change: 12.5, trend: "up", data: [] },
     }),
   }));
+
   const { MetricTiles: Tiles } =
     await import("../../../../packages/missionary/components/metric-tiles");
+
   render(<Tiles missionaryId="fixture" />);
   expect(screen.getAllByText("No prior-period comparison")).toHaveLength(1);
   expect(screen.queryByText("+100.0%")).toBeNull();
@@ -87,6 +90,7 @@ it("keeps compact USD while exposing the exact original amount", () => {
   render(<MetricTiles missionaryId="fixture" />);
   const amounts = screen.getAllByRole("heading", { name: "$30,000.00" });
   expect(amounts).toHaveLength(3);
+
   for (const amount of amounts) {
     expect(amount.textContent).toBe("$30k");
     expect(amount.getAttribute("title")).toBe("$30,000.00");

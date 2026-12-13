@@ -19,9 +19,11 @@ test("public editor accepts keyboard input and preserves bold formatting", async
   await page
     .getByRole("button", { name: "Inspect document", exact: true })
     .click();
+
   const before = await page
     .getByLabel("Document JSON", { exact: true })
     .textContent();
+
   expect(JSON.parse(before!)).toMatchObject({ type: "doc" });
   expect(before).toContain('"type":"bold"');
   await expect(page.getByLabel("Document HTML", { exact: true })).toContainText(
@@ -124,6 +126,7 @@ test("custom nodes retain attributes through HTML and ordinary rules remain rule
     ],
   });
   const html = page.getByLabel("Document HTML", { exact: true });
+
   for (const marker of [
     "data-asym-variable-chip",
     "data-asym-repeater",
@@ -179,8 +182,10 @@ test("the public editor and its controls meet accessibility rules", async ({
   await expect(
     page.getByRole("button", { name: "Inspect document", exact: true }),
   ).toBeEnabled();
+
   const report = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
     .analyze();
+
   expect(report.violations).toEqual([]);
 });

@@ -15,14 +15,17 @@ const MISSIONARY_B = "missionary-b";
 
 function createDeferred<T>() {
   let resolve!: (value: T) => void;
+
   const promise = new Promise<T>((res) => {
     resolve = res;
   });
+
   return { promise, resolve };
 }
 
 function midMonthIso() {
   const now = new Date();
+
   return new Date(
     now.getFullYear(),
     now.getMonth(),
@@ -59,6 +62,7 @@ describe("useDonationMetrics", () => {
       ok: true,
       json: async () => ({ currency: "USD", donations: [donation(3000)] }),
     });
+
     vi.stubGlobal("fetch", fetchMock);
     const { result } = renderHook(() => useDonationMetrics(MISSIONARY_A));
     await waitFor(() => expect(result.current.isLoading).toBe(false));
@@ -84,34 +88,41 @@ describe("useDonationMetrics", () => {
           if (renderingMetrics && argumentsList.length === 0) {
             renderClockReads.push("new Date()");
           }
+
           return Reflect.construct(target, argumentsList, newTarget);
         },
         get(target, property, receiver) {
           if (property === "now") {
             return () => {
               if (renderingMetrics) renderClockReads.push("Date.now()");
+
               return target.now();
             };
           }
+
           return Reflect.get(target, property, receiver);
         },
       }),
     );
+
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
       json: async () => ({ currency: "USD", donations: [donation(5000)] }),
     });
+
     vi.stubGlobal("fetch", fetchMock);
 
     function useMetrics() {
       renderingMetrics = true;
       const metrics = useDonationMetrics(MISSIONARY_A, { months: 25 });
       renderingMetrics = false;
+
       return metrics;
     }
 
     function DashboardMetricsProbe() {
       const metrics = useMetrics();
+
       return (
         <output aria-busy={metrics.isLoading}>
           {metrics.isLoading
@@ -151,6 +162,7 @@ describe("useDonationMetrics", () => {
       ok: true,
       json: async () => ({ donations: [], limited: true }),
     });
+
     vi.stubGlobal("fetch", fetchMock);
 
     const { result } = renderHook(() => useDonationMetrics(MISSIONARY_A));
@@ -229,6 +241,7 @@ describe("useDonationMetrics", () => {
   it("does not let a late limited response for A poison B's successful data", async () => {
     const lateLimited = createDeferred<{ donations: []; limited: true }>();
     const readLateLimited = vi.fn(() => lateLimited.promise);
+
     const fetchMock = vi
       .fn()
       .mockResolvedValueOnce({ ok: true, json: readLateLimited })
@@ -236,12 +249,14 @@ describe("useDonationMetrics", () => {
         ok: true,
         json: async () => ({ currency: "USD", donations: [donation(20)] }),
       });
+
     vi.stubGlobal("fetch", fetchMock);
 
     const { result, rerender } = renderHook(
       ({ missionaryId }) => useDonationMetrics(missionaryId),
       { initialProps: { missionaryId: MISSIONARY_A } },
     );
+
     await waitFor(() => expect(readLateLimited).toHaveBeenCalled());
     rerender({ missionaryId: MISSIONARY_B });
     await waitFor(() => {
@@ -283,16 +298,20 @@ describe("useDonationMetrics", () => {
     const fetchMock = vi.fn((input: RequestInfo | URL) => {
       const missionaryId =
         String(input).match(/\/api\/missionaries\/([^/]+)\/metrics/)?.[1] ?? "";
+
       let deferred = jsonById.get(missionaryId);
+
       if (!deferred) {
         deferred = createDeferred();
         jsonById.set(missionaryId, deferred);
       }
+
       return Promise.resolve({
         ok: true,
         json: () => deferred.promise,
       });
     });
+
     vi.stubGlobal("fetch", fetchMock);
 
     const { result, rerender } = renderHook(
@@ -355,6 +374,7 @@ describe("donation metrics request cancellation", () => {
       "fetch",
       vi.fn((_input: RequestInfo | URL, init?: RequestInit) => {
         signals.push(init?.signal);
+
         return new Promise<Response>((_resolve, reject) =>
           init?.signal?.addEventListener("abort", () =>
             reject(new DOMException("Aborted", "AbortError")),
@@ -362,10 +382,12 @@ describe("donation metrics request cancellation", () => {
         );
       }),
     );
+
     const { result, rerender, unmount } = renderHook(
       ({ id }) => useDonationMetrics(id),
       { initialProps: { id: MISSIONARY_A } },
     );
+
     await waitFor(() => expect(signals).toHaveLength(1));
     expect(signals[0]).toBeInstanceOf(AbortSignal);
     rerender({ id: MISSIONARY_B });
@@ -432,6 +454,7 @@ describe("donation metrics period windows", () => {
   it("keeps date-only gifts and all periods on the post-mount calendar until retry", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date(2026, 10, 1, 12));
+
     const donations = [
       {
         ...giftAt("nov-1", new Date(2026, 11, 2, 12), 2000),
@@ -442,10 +465,12 @@ describe("donation metrics period windows", () => {
         gift_date: "2026-10-31",
       },
     ];
+
     const response = createDeferred<{
       currency: string;
       donations: typeof donations;
     }>();
+
     const fetchMock = vi
       .fn()
       .mockResolvedValueOnce({ ok: true, json: () => response.promise })
@@ -453,11 +478,13 @@ describe("donation metrics period windows", () => {
         ok: true,
         json: async () => ({ currency: "USD", donations }),
       });
+
     vi.stubGlobal("fetch", fetchMock);
 
     const { result } = renderHook(() =>
       useDonationMetrics(MISSIONARY_A, { months: 25 }),
     );
+
     expect(result.current.isLoading).toBe(true);
     expect(result.current.thisMonth.total).toBeNull();
     expect(result.current.monthlyBreakdown).toEqual([]);
@@ -531,6 +558,7 @@ describe("donation metrics period windows", () => {
     const { result } = renderHook(() =>
       useDonationMetrics(MISSIONARY_A, { months: 13 }),
     );
+
     await waitFor(() => expect(result.current.isLoading).toBe(false));
 
     expect(result.current.yearToDate.total).toBe(9000);

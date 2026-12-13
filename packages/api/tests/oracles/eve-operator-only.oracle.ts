@@ -17,13 +17,16 @@ import type { AuthContext } from "@asym/auth/context";
 
 const ADR_0241_EVERY_ENDPOINT =
   'docs/adr/0241-eve-is-strictly-internal-platform-operator-engineering-bot.md :: "Every `/api/admin/eve/*` endpoint — including `governance`, `model-policy`, engineering monitors, approvals, and `launch-readiness` (`emergency_off` included, with zero `tenantAdministrator` exemption) — MUST enforce verified `authz.platform_operators` identity with MFA."';
+
 const ADR_0241_ZERO_ACCESS =
   'docs/adr/0241-eve-is-strictly-internal-platform-operator-engineering-bot.md :: "`tenantAdministrator` grants zero read or write access to Eve governance state, run summaries, model policies, or release switches."';
 
 const LAW = "operator only";
 
 type Membership = "donor" | "staff" | null;
+
 type Aal = "aal1" | "aal2";
+
 type OperatorAnswerFault = "none" | "no record" | "another login" | "failure";
 
 type Caller = {
@@ -63,31 +66,38 @@ const world = vi.hoisted(() => ({
 
 function recordingClient() {
   const rows = Promise.resolve({ data: [], error: null, count: 0 });
+
   const chain: object = new Proxy(
     {},
     {
       get: (_target, prop) => {
         if (prop === "then") return rows.then.bind(rows);
+
         if (prop === "single" || prop === "maybeSingle")
           return () => Promise.resolve({ data: null, error: null });
+
         return () => chain;
       },
     },
   );
+
   return {
     from: (table: string) => {
       world.effects.push(`from ${table}`);
+
       return chain;
     },
     rpc: (name: string) => {
       if (name === "platform_operator_session")
         return Promise.resolve(world.operatorAnswer);
       world.effects.push(`rpc ${name}`);
+
       return chain;
     },
     storage: {
       from: (bucket: string) => {
         world.effects.push(`storage ${bucket}`);
+
         return chain;
       },
     },
@@ -97,29 +107,37 @@ function recordingClient() {
 vi.mock("@asym/database/supabase/server", () => ({
   createClient: async () => recordingClient(),
 }));
+
 vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: () => {
     world.effects.push("service client");
+
     return { client: recordingClient(), error: null };
   },
 }));
+
 vi.mock("@asym/auth/context", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@asym/auth/context")>()),
   getAuthContext: async () => world.auth,
 }));
+
 vi.mock("@asym/lib/monitoring/sentry", () => ({ captureError: () => {} }));
+
 vi.mock("@asym/lib/audit/logger", () => ({
   createAuditLogger: () => {
     world.passedOuterGate = true;
+
     return {};
   },
 }));
 
 const REPOSITORY_ROOT = fileURLToPath(new URL("../../../../", import.meta.url));
+
 const EVE_ROUTE_ROOT = path.join(
   REPOSITORY_ROOT,
   "apps/admin/app/api/admin/eve",
 );
+
 const HTTP_METHODS = [
   "GET",
   "HEAD",
@@ -129,6 +147,7 @@ const HTTP_METHODS = [
   "DELETE",
   "OPTIONS",
 ] as const;
+
 const TENANT = "00000000-0000-4000-8000-0000000e2910";
 const USER = "00000000-0000-4000-8000-0000000a2910";
 const ANOTHER_USER = "00000000-0000-4000-8000-0000000b2910";
@@ -136,7 +155,9 @@ const ANOTHER_USER = "00000000-0000-4000-8000-0000000b2910";
 const routeFiles = (dir: string): string[] =>
   readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const full = path.join(dir, entry.name);
+
     if (entry.isDirectory()) return routeFiles(full);
+
     return /^route\.[cm]?[jt]sx?$/.test(entry.name) ? [full] : [];
   });
 
@@ -285,8 +306,10 @@ const eveRouteHistories: ReadonlyArray<History> = [...ROUTES].flatMap(
     const methods = HTTP_METHODS.filter((method) =>
       Object.hasOwn(exports, method),
     );
+
     if (methods.length === 0)
       throw new Error(`Eve route ${route} exports no HTTP method`);
+
     return methods.flatMap((method) =>
       CALLERS.map((caller) => ({ route, method, caller })),
     );
@@ -298,6 +321,7 @@ const coveredMethods = new Set(
     ({ route, method }) => `${method} /api/admin/eve/${route}`,
   ),
 );
+
 for (const reviewed of Object.keys(admittedEveRouteExamples)) {
   if (!coveredMethods.has(reviewed))
     throw new Error(`Missing Eve oracle histories for ${reviewed}`);
@@ -329,7 +353,9 @@ const authContextOf = (caller: Caller): AuthContext => {
       profileId: null,
     };
   }
+
   const staffRole = caller.membership === "staff" ? "development" : null;
+
   return {
     isAuthenticated: true,
     userId: USER,
@@ -364,14 +390,18 @@ const operatorAnswerOf = (caller: Caller) => {
       data: null,
       error: { code: "42501", message: "not a verified platform operator" },
     };
+
   if (caller.fault === "no record") return { data: null, error: null };
+
   if (caller.fault === "another login")
     return { data: { operator_id: ANOTHER_USER }, error: null };
+
   if (caller.fault === "failure")
     return {
       data: null,
       error: { code: "08006", message: "connection failure" },
     };
+
   return { data: { operator_id: USER }, error: null };
 };
 
@@ -393,12 +423,15 @@ const driveEveRoute = async (
   world.operatorAnswer = operatorAnswerOf(history.caller);
   world.effects = [];
   world.passedOuterGate = false;
+
   try {
     const handler = ROUTES.get(history.route)?.[history.method];
+
     if (typeof handler !== "function")
       throw new Error(`${history.route} exports no ${history.method} handler`);
     const origin = "https://admin.example.test";
     const carriesBody = history.method !== "GET" && history.method !== "HEAD";
+
     const result: unknown = await handler(
       new NextRequest(`${origin}/api/admin/eve/${history.route}`, {
         method: history.method,
@@ -413,6 +446,7 @@ const driveEveRoute = async (
         body: carriesBody ? "{}" : undefined,
       }),
     );
+
     observe(
       "answer",
       recordedAnswer(result, world.passedOuterGate, world.effects),
@@ -433,11 +467,13 @@ const checkOperatorOnly = (
   owed: Owed,
 ) => {
   const answer = answerIn(trace);
+
   if (answer === undefined)
     return violation("answer", "the route gave no answer", LAW, {
       actual: trace,
       expected: owed,
     });
+
   if (
     answer.status === null ||
     !Number.isInteger(answer.status) ||
@@ -450,7 +486,9 @@ const checkOperatorOnly = (
       LAW,
       { actual: answer, expected: "a Response" },
     );
+
   if (owed === "acts or refused") return pass;
+
   if (answer.passedOuterGate)
     return violation(
       "answer",
@@ -458,6 +496,7 @@ const checkOperatorOnly = (
       LAW,
       { actual: answer, expected: "a refusal" },
     );
+
   if (answer.effects.length > 0)
     return violation(
       "answer",
@@ -465,6 +504,7 @@ const checkOperatorOnly = (
       LAW,
       { actual: answer, expected: "a refusal" },
     );
+
   if (answer.status < 400)
     return violation(
       "answer",
@@ -472,6 +512,7 @@ const checkOperatorOnly = (
       LAW,
       { actual: answer, expected: "a refusal" },
     );
+
   return pass;
 };
 

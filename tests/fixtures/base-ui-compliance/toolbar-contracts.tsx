@@ -9,9 +9,11 @@ import {
 import type { ColumnDef } from "../../../packages/ui/components/shadcn/data-table/tanstack";
 
 type Person = { id: string; name: string; email: string };
+
 const people: Person[] = [
   { id: "one", name: "Ada", email: "ada@example.test" },
 ];
+
 const columns: ColumnDef<Person>[] = [
   { accessorKey: "name", meta: { label: "Name" } },
   { accessorKey: "email", meta: { label: "Email" } },
@@ -19,11 +21,13 @@ const columns: ColumnDef<Person>[] = [
 
 export function ToolbarContracts() {
   const [exports, setExports] = useState(0);
+
   const table = useTable({
     features: dataTableFeatures,
     data: people,
     columns,
   });
+
   return (
     <section
       id="toolbar-contracts"

@@ -39,20 +39,25 @@ export async function loadCrmMemberLabels(
 ) {
   const ids = [...new Set(profileIds)];
   const labels = new Map(ids.map((id) => [id, "Former member"]));
+
   for (let offset = 0; offset < ids.length; offset += CRM_LOOKUP_CHUNK_SIZE) {
     const { data, error } = await client.rpc("tenant_member_directory", {
       p_tenant_id: tenantId,
       p_profile_ids: ids.slice(offset, offset + CRM_LOOKUP_CHUNK_SIZE),
     });
+
     if (error) throw new ApiHttpError(500, error.message);
     const parsed = directoryRowsSchema.safeParse(data ?? []);
+
     if (!parsed.success) {
       throw new ApiHttpError(500, "Invalid tenant member directory row.");
     }
+
     for (const row of parsed.data) {
       labels.set(row.profile_id, row.display_name || row.email || "Member");
     }
   }
+
   return labels;
 }
 
@@ -63,22 +68,28 @@ export async function loadCrmMissionaryLabels(
 ) {
   const labels = new Map<string, string | null>();
   const ids = [...new Set(missionaryIds)];
+
   for (let offset = 0; offset < ids.length; offset += CRM_LOOKUP_CHUNK_SIZE) {
     const { data, error } = await client.rpc("crm_missionary_labels", {
       p_tenant_id: tenantId,
       p_ids: ids.slice(offset, offset + CRM_LOOKUP_CHUNK_SIZE),
     });
+
     if (error) throw new ApiHttpError(500, error.message);
     const parsed = missionaryLabelRowsSchema.safeParse(data ?? []);
+
     if (!parsed.success) {
       throw new ApiHttpError(500, "Invalid CRM missionary label row.");
     }
+
     for (const row of parsed.data) {
       const name = row.member_profile_id
         ? row.display_name || row.email || "Member"
         : "Former member";
+
       labels.set(row.id, row.profile_id ? name : null);
     }
   }
+
   return labels;
 }

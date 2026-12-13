@@ -46,6 +46,7 @@ describe.skipIf(!ADMIN_URL)(
     const inTransaction = async (body: (tenant: string) => Promise<void>) => {
       const tenant = randomUUID();
       await db.query("begin");
+
       try {
         await db.query(
           `insert into public.tenants (id, name, slug, status)
@@ -64,11 +65,13 @@ describe.skipIf(!ADMIN_URL)(
 
     const asService = async <T>(sql: string, params: unknown[] = []) => {
       await db.query("savepoint service");
+
       try {
         await db.query("set local role service_role");
         const { rows } = await db.query(sql, params);
         await db.query("reset role");
         await db.query("release savepoint service");
+
         return rows[0]!.res as T;
       } catch (error) {
         await db.query("rollback to savepoint service");
@@ -116,6 +119,7 @@ describe.skipIf(!ADMIN_URL)(
           JSON.stringify({ w320: { key: `${stored.masterKey}-w320` } }),
         ],
       );
+
       return id;
     };
 
@@ -131,6 +135,7 @@ describe.skipIf(!ADMIN_URL)(
 
     const stored = (tenant: string, hash = randomHash()): Stored => {
       const generation = randomUUID();
+
       return {
         hash,
         generation,

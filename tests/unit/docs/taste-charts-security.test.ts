@@ -53,16 +53,19 @@ function chart() {
     getComputedStyle: window.getComputedStyle.bind(window),
     Intl,
   });
+
   if (!chartWindow.Charts) throw new Error("Charts public API missing");
   const el = document.createElement("div");
   document.body.appendChild(el);
   Object.defineProperty(el, "clientWidth", { value: 600 });
+
   return { charts: chartWindow.Charts, el };
 }
 
 function expectLiteralText(el: Element, values: string[]) {
   for (const value of values) expect(el.textContent).toContain(value);
   expect(el.querySelector("img, script, iframe, foreignObject, a")).toBeNull();
+
   for (const child of el.querySelectorAll("*")) {
     for (const attribute of child.getAttributeNames())
       expect(attribute.toLowerCase().startsWith("on")).toBe(false);
@@ -93,6 +96,7 @@ describe("Taste chart untrusted text rendering", () => {
     });
     const svg = el.querySelector("svg");
     const hit = el.querySelector("svg > rect[fill=transparent]");
+
     if (!svg || !hit) throw new Error("Line hover target missing");
     vi.spyOn(svg, "getBoundingClientRect").mockReturnValue({
       x: 0,
@@ -107,6 +111,7 @@ describe("Taste chart untrusted text rendering", () => {
     });
     hit.dispatchEvent(new MouseEvent("pointermove", { clientX: 600 }));
     const tip = el.querySelector(".chart-tip");
+
     if (!tip) throw new Error("Line tooltip missing");
     expectLiteralText(tip, [label, value, name]);
     expect(tip.children).toHaveLength(3);

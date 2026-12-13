@@ -6,6 +6,7 @@ const motionPreference = vi.hoisted(() => ({ reduce: false }));
 
 vi.mock("@asym/lib/motion", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@asym/lib/motion")>();
+
   return { ...actual, useReducedMotion: () => motionPreference.reduce };
 });
 
@@ -17,6 +18,7 @@ afterEach(() => {
 
 function html(reduce: boolean) {
   motionPreference.reduce = reduce;
+
   return renderToString(
     <PageShell
       title="Welcome back"

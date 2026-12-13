@@ -31,6 +31,7 @@ describe("WP8b-3 P8b: legacy plain-text donor receipt route retirement", () => {
     const pkg = JSON.parse(
       readFileSync(`${root}packages/api/package.json`, "utf8"),
     ) as { exports?: Record<string, unknown> };
+
     expect(pkg.exports).not.toHaveProperty("./donor-portal/receipts");
   });
 
@@ -39,6 +40,7 @@ describe("WP8b-3 P8b: legacy plain-text donor receipt route retirement", () => {
       `${root}docs/guides/architecture/runtime-map.md`,
       "utf8",
     );
+
     expect(runtimeMap).not.toContain("/api/donor/receipts/");
   });
 

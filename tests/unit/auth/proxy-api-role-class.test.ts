@@ -26,9 +26,11 @@ const supabase = vi.hoisted(() => ({
 vi.mock("@supabase/ssr", () => ({
   createServerClient: supabase.createServerClient,
 }));
+
 vi.mock("@asym/database/supabase/config", () => ({
   getSupabasePublicConfig: supabase.getSupabasePublicConfig,
 }));
+
 vi.mock("@asym/auth/resolve-user-role", () => ({
   resolveUserRoleFromDatabase: supabase.resolveUserRole,
 }));
@@ -96,6 +98,7 @@ beforeEach(() => {
   supabase.getUser.mockResolvedValue({ data: { user: null } });
   supabase.resolveUserRole.mockResolvedValue(null);
 });
+
 afterEach(() => {
   vi.clearAllMocks();
 });
@@ -115,15 +118,18 @@ describe.each(Object.keys(PROXIES) as App[])("the %s proxy", (app) => {
     "passes %s on with its own role class, not the one the client sent",
     async (path) => {
       const { proxy } = await PROXIES[app]();
+
       const headers = new Headers({
         [ROLE_CLASS_HEADER]: FOREIGN_CLASS[app],
       });
+
       const response = await proxy({
         method: "GET",
         headers,
         nextUrl: new URL(`https://app.asymmetric.al${path}`),
         cookies: { getAll: () => [], set: vi.fn(), get: vi.fn() },
       } as never);
+
       // NextResponse.next({ request: { headers } }) hands the request
       // headers on through these response headers.
       expect(

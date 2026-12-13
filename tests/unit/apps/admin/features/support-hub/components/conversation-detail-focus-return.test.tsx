@@ -22,6 +22,7 @@ vi.mock(
     }),
   }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/components/detail/ConversationHeader",
   () => ({
@@ -32,10 +33,12 @@ vi.mock(
     ),
   }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/components/detail/ConversationTimeline",
   () => ({ ConversationTimeline: () => <p>Thread messages</p> }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/components/detail/composer/ConversationComposer",
   () => ({ ConversationComposer: () => null }),

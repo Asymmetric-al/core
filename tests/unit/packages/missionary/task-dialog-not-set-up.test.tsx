@@ -19,10 +19,13 @@ const boundary = vi.hoisted(() => ({
   success: vi.fn(),
   error: vi.fn(),
 }));
+
 vi.mock("@asym/lib/hooks", () => ({
   useAuth: () => ({ profile: { id: "missionary-test" } }),
 }));
+
 vi.mock("@asym/database/own-api", () => ({ ownApiFetch: boundary.fetch }));
+
 vi.mock("sonner", () => ({
   toast: { success: boundary.success, error: boundary.error },
 }));
@@ -54,6 +57,7 @@ const reads = () =>
 function Page({ task: edited }: { task?: Task }) {
   const [open, setOpen] = useState(true);
   const [notSetUp, setNotSetUp] = useState(false);
+
   return (
     <>
       <p data-testid="page-notice">{notSetUp ? "not set up" : ""}</p>
@@ -76,6 +80,7 @@ function Page({ task: edited }: { task?: Task }) {
 beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
+
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();

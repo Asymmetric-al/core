@@ -29,6 +29,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 );
 
 const SIXTH = "20261125_120829_clean_baseline";
+
 const TARGET_TABLES = [
   "_pages_v",
   "_pages_v_rels",
@@ -49,6 +50,7 @@ const TARGET_TABLES = [
   "site_presentations",
   "site_presentations_rels",
 ];
+
 const TARGET_SEQUENCES = [
   "_pages_v_rels_id_seq",
   "media_rels_id_seq",
@@ -58,6 +60,7 @@ const TARGET_SEQUENCES = [
   "payload_preferences_rels_id_seq",
   "site_presentations_rels_id_seq",
 ];
+
 const TARGET_ENUMS = [
   "enum__pages_v_version_family",
   "enum__pages_v_version_status",
@@ -69,13 +72,17 @@ const databases: string[] = [];
 
 function psql(url: string, sql: string, role?: string) {
   const { connection, env } = psqlConnection(url);
+
   if (role) env.PGOPTIONS = `-c role=${role}`;
+
   const result = spawnSync(
     "psql",
     [connection, "-X", "-q", "-A", "-t", "-v", "ON_ERROR_STOP=1", "-f", "-"],
     { input: sql, encoding: "utf8", env, shell: false },
   );
+
   if (result.status !== 0) throw new Error(`psql failed: ${result.stderr}`);
+
   return result.stdout.trim();
 }
 
@@ -83,6 +90,7 @@ function urlFor(name: string) {
   const url = new URL(ADMIN_URL);
   url.pathname = `/${name}`;
   url.search = "";
+
   return url.toString();
 }
 
@@ -93,6 +101,7 @@ function createDatabase(label: string, template?: string) {
     `CREATE DATABASE ${name}${template ? ` TEMPLATE ${template}` : ""};`,
   );
   databases.push(name);
+
   return { name, url: urlFor(name) };
 }
 
@@ -106,6 +115,7 @@ function applySupabaseChain(url: string) {
       env: { ...process.env, DATABASE_URL: url },
     },
   );
+
   if (result.status !== 0) {
     throw new Error(`Supabase replay failed: ${result.stderr.slice(-2000)}`);
   }
@@ -134,8 +144,10 @@ function migratePayload(url: string, count?: number) {
       maxBuffer: 64 * 1024 * 1024,
     },
   );
+
   const output = `${result.stdout}${result.stderr}`;
   const failure = /MIGRATION_ERROR (.*)/.exec(output);
+
   return {
     ok: result.status === 0 && output.includes("MIGRATED"),
     message: failure
@@ -147,6 +159,7 @@ function migratePayload(url: string, count?: number) {
 function catalog(url: string) {
   const list = (sql: string) =>
     psql(url, sql).split("\n").filter(Boolean).sort();
+
   return {
     tables: list(
       "SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'cms' AND c.relkind IN ('r','p') ORDER BY 1",
@@ -172,6 +185,7 @@ const ledger = (url: string) =>
     .filter(Boolean)
     .map((line) => {
       const [name, batch, createdAt, id] = line.split("|");
+
       return { name, batch, createdAt, id };
     });
 
@@ -191,6 +205,7 @@ describe.skipIf(!ADMIN_URL)(
   () => {
     let five = "";
     let fiveUrl = "";
+
     let hand: {
       PROTOTYPE_TABLES: readonly string[];
       PROTOTYPE_VIEWS: readonly string[];
@@ -203,6 +218,7 @@ describe.skipIf(!ADMIN_URL)(
       const base = createDatabase("five");
       applySupabaseChain(base.url);
       const migrated = migratePayload(base.url, 5);
+
       if (!migrated.ok) throw new Error(migrated.message);
       five = base.name;
       fiveUrl = base.url;
@@ -262,6 +278,7 @@ describe.skipIf(!ADMIN_URL)(
       const found = catalog(db.url);
       expect(found.tables).not.toContain("tenants");
       expect(found.tables).not.toContain("cms_users");
+
       for (const table of [
         "payload_preferences",
         "payload_locked_documents",
@@ -365,6 +382,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(after[5]!.name).toBe(SIXTH);
       const ids = after.map((row) => row.id);
       expect(new Set(ids).size).toBe(6);
+
       for (const id of ids) {
         expect(id).toMatch(
           /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
@@ -398,6 +416,7 @@ describe.skipIf(!ADMIN_URL)(
           })
           .catch(() => undefined);
       }
+
       await s?.cleanup();
     }, 120_000);
 
@@ -406,12 +425,15 @@ describe.skipIf(!ADMIN_URL)(
         userId: SEED_LOGIN,
         email: "demo-owner@givehope.test",
       });
+
       const second = await s.service.ensurePrincipalLink(s.payload as never, {
         userId: SEED_LOGIN,
         email: "demo-owner@givehope.test",
       });
+
       expect(first.id).toBe(SEED_LOGIN);
       expect(second.id).toBe(SEED_LOGIN);
+
       const own = await s.payload.findByID({
         collection: "principal-links",
         id: SEED_LOGIN,
@@ -425,6 +447,7 @@ describe.skipIf(!ADMIN_URL)(
           isTenantAdmin: false,
         },
       });
+
       expect(own.id).toBe(SEED_LOGIN);
     });
 
@@ -436,9 +459,11 @@ describe.skipIf(!ADMIN_URL)(
           tenantId: SEED_TENANT,
         },
       );
+
       expect(presentation.id).toBe(SEED_SITE);
       const editor = await s.person(SEED_TENANT);
       const req = await s.reqFor(editor);
+
       const page = (await s.actor.actorCreate(req, {
         collection: "pages",
         data: {
@@ -448,8 +473,10 @@ describe.skipIf(!ADMIN_URL)(
         },
         draft: true,
       })) as Doc;
+
       made.push(["pages", page.id]);
       const other = await s.site(SEED_TENANT);
+
       const otherPage = (await s.actor.actorCreate(req, {
         collection: "pages",
         data: {
@@ -459,7 +486,9 @@ describe.skipIf(!ADMIN_URL)(
         },
         draft: true,
       })) as Doc;
+
       made.push(["pages", otherPage.id]);
+
       const nav = (await s.actor.actorCreate(req, {
         collection: "navigation",
         data: {
@@ -468,14 +497,18 @@ describe.skipIf(!ADMIN_URL)(
           items: [{ label: "Seed page", page: page.id }],
         },
       })) as Doc;
+
       made.push(["navigation", nav.id]);
+
       const read = await s.payload.findByID({
         collection: "site-presentations",
         id: SEED_SITE,
         overrideAccess: false,
         user: editor,
       });
+
       expect(read.id).toBe(SEED_SITE);
+
       const excluded = await s.payload.find({
         collection: "pages",
         draft: true,
@@ -485,6 +518,7 @@ describe.skipIf(!ADMIN_URL)(
         user: editor,
         where: { site: { not_equals: SEED_SITE } },
       });
+
       const ids = excluded.docs.map((doc) => doc.id);
       expect(ids).toContain(otherPage.id);
       expect(ids).not.toContain(page.id);
@@ -498,6 +532,7 @@ describe.skipIf(!ADMIN_URL)(
       });
       const holder = await s.person(SEED_TENANT);
       const other = await s.person(SEED_TENANT);
+
       const lock = (await s.payload.create({
         collection: "payload-locked-documents",
         overrideAccess: true,
@@ -506,6 +541,7 @@ describe.skipIf(!ADMIN_URL)(
           user: { relationTo: "principal-links", value: holder.id },
         },
       })) as Doc;
+
       try {
         await s.payload.delete({
           collection: "media",

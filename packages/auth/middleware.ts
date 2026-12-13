@@ -157,6 +157,7 @@ function forwardedRequestHeaders(
   name: VerifiedNameFacts,
 ) {
   const requestHeaders = new Headers(request.headers);
+
   if (roleClass) requestHeaders.set(ROLE_CLASS_HEADER, roleClass);
   else requestHeaders.delete(ROLE_CLASS_HEADER);
   stripTrustedProxyHeaders(requestHeaders, {
@@ -165,8 +166,10 @@ function forwardedRequestHeaders(
   requestHeaders.set(PATHNAME_HEADER, pathname);
   requestHeaders.delete(STAFF_DEADLINES_HEADER);
   setVerifiedNameHeaders(requestHeaders, name);
+
   if (!name.nameTenantId && !isOrganizationNameRequest(request))
     setCoreNameHeader(requestHeaders);
+
   return requestHeaders;
 }
 
@@ -198,7 +201,9 @@ export async function anonymousPassThrough(
   const refusal = isPolicyReportAddress(request)
     ? admitPolicyReport(request)
     : await admitApiMutation(request, pathname, roleClass);
+
   if (refusal) return refusal;
+
   return NextResponse.next({
     request: {
       headers: forwardedRequestHeaders(
@@ -224,12 +229,15 @@ function rootRedirectResponse(
       "cache-control": "no-store",
     },
   });
+
   carrier.cookies.getAll().forEach((cookie) => response.cookies.set(cookie));
+
   return response;
 }
 
 export function appUrl(request: NextRequest, path: string): URL {
   const base = request.nextUrl.basePath || "";
+
   const full =
     !base || !path.startsWith("/") || path.startsWith("//")
       ? path
@@ -238,6 +246,7 @@ export function appUrl(request: NextRequest, path: string): URL {
         : path.startsWith("/?") || path.startsWith("/#")
           ? `${base}${path.slice(1)}`
           : `${base}${path}`;
+
   return new URL(full, request.nextUrl.origin);
 }
 
@@ -247,9 +256,11 @@ function buildRedirectUrl(
   next?: string | null,
 ) {
   const url = appUrl(request, path);
+
   if (next) {
     url.searchParams.set("next", next);
   }
+
   return url;
 }
 
@@ -268,6 +279,7 @@ function buildUnauthenticatedRedirectUrl(
   const rule = findUnauthenticatedRedirectRule(request.nextUrl.pathname, rules);
   const redirectPath = rule?.redirectTo ?? loginPath;
   const shouldPreserveNext = rule?.preserveNext ?? true;
+
   const next = shouldPreserveNext
     ? safeNextParam(
         `${request.nextUrl.pathname}${request.nextUrl.search || ""}`,
@@ -283,11 +295,14 @@ function withSessionFrom<T extends NextResponse>(
 ): T {
   for (const name of ["Cache-Control", "Expires", "Pragma"]) {
     const value = cookieSource.headers.get(name);
+
     if (value !== null) response.headers.set(name, value);
   }
+
   cookieSource.cookies.getAll().forEach((cookie) => {
     response.cookies.set(cookie);
   });
+
   return response;
 }
 
@@ -300,14 +315,18 @@ function logMissingSupabaseConfig(
   config: SupabasePublicConfig,
 ) {
   const missing: string[] = [];
+
   if (!config.url) missing.push("NEXT_PUBLIC_SUPABASE_URL");
+
   if (!config.key) {
     missing.push(
       "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY|NEXT_PUBLIC_SUPABASE_ANON_KEY",
     );
   }
+
   const missingHint =
     missing.length > 0 ? ` Missing: ${missing.join(", ")}.` : "";
+
   console.error(
     `[auth] Supabase auth config missing in proxy.${missingHint} Failing closed for protected path "${pathname}".`,
   );
@@ -320,7 +339,9 @@ function rewriteLeftServerResponse(pathname: string) {
     "when the server is bound to a loopback IP address such as 127.0.0.1 " +
     "or ::1; " +
     "bind it to localhost (record D-19).";
+
   console.error(`[auth] ${message}`);
+
   return new NextResponse(message, {
     status: 500,
     headers: { "content-type": "text/plain; charset=utf-8" },
@@ -334,6 +355,7 @@ function withSearch(request: NextRequest, pathname: string) {
 export function ownOriginUrl(request: NextRequest, path: string): URL | null {
   if (!path.startsWith("/")) return null;
   const url = appUrl(request, path);
+
   return url.origin === request.nextUrl.origin && !url.pathname.startsWith("//")
     ? url
     : null;
@@ -349,8 +371,10 @@ function chooserUrl(
   next: string,
 ) {
   const url = appUrl(request, CHOOSER_PATH);
+
   if (tenantId) url.searchParams.set("tenant", tenantId);
   url.searchParams.set("next", next);
+
   return url;
 }
 
@@ -361,6 +385,7 @@ function isRoleAllowedForApp(
   if (!allowedRoles || allowedRoles.length === 0) {
     return true;
   }
+
   return allowedRoles.includes(role);
 }
 
@@ -386,9 +411,11 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
         "from every protected route. Pass a `resolveUserRole` implementation.",
     );
   }
+
   const publicInside = tenantAddress
     ? publicRoutes.filter((route) => !isOutsideTenantSegment(route))
     : [];
+
   if (publicInside.length > 0) {
     throw new Error(
       `createAuthMiddleware: public route(s) ${publicInside.join(", ")} lie ` +
@@ -397,12 +424,14 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
         "one list of addresses outside the segment, or drop the route.",
     );
   }
+
   if (tenantAddress && !roleClass) {
     throw new Error(
       "createAuthMiddleware: `tenantAddress` needs the surface's `roleClass`, " +
         "because the membership decision reads only rows of that class.",
     );
   }
+
   if (webStudio && roleClass !== "staff") {
     throw new Error(
       "createAuthMiddleware: `webStudio` needs the staff `roleClass`: Web " +
@@ -416,10 +445,13 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
   ) {
     const { nameTenantId } = name;
     const addressPathname = request.nextUrl.pathname;
+
     if (isPolicyReportAddress(request)) {
       return anonymousPassThrough(request, addressPathname, roleClass, name);
     }
+
     const refusal = await admitApiMutation(request, addressPathname, roleClass);
+
     if (refusal) return refusal;
 
     if (
@@ -430,54 +462,72 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
     }
 
     const onName = tenantAddress && nameTenantId !== undefined;
+
     if (onName && refusesAddressOnName(addressPathname, roleClass)) {
       return frontNotFound();
     }
+
     const address =
       tenantAddress && !onName ? parseTenantAddress(addressPathname) : null;
+
     const nameAddress = onName ? parseSubRoleAddress(addressPathname) : null;
     const pathname = (address ?? nameAddress)?.innerPathname ?? addressPathname;
+
     const inName = <Row extends { tenantId: string }>(rows: readonly Row[]) =>
       nameTenantId ? rows.filter((row) => row.tenantId === nameTenantId) : rows;
 
     const isApi = allowApi && pathname.startsWith("/api/");
     const isStudioApi = webStudio && isWebStudioApiPath(pathname);
     const hasCookies = Boolean(request.headers.get("cookie"));
+
     const gatePolicy = hasCookies
       ? sessionCookiePolicyForRequest(request)
       : null;
+
     const carriesSession =
       gatePolicy !== null &&
       request.cookies
         .getAll()
         .some(({ name }) => isSessionCookieName(gatePolicy, name));
+
     const isEve = pathname.startsWith("/eve/");
+
     const activity =
       nameTenantId === undefined && isActivitySignal(request, addressPathname);
+
     const bearer =
       isApi || isStudioApi || isEve ? getUserBearerToken(request) : null;
+
     const answersApi = isApi || (isEve && bearer !== null);
+
     const refuseBearer = async () => {
       if (!bearer) return null;
       const { state } = await readBearerStaffSession(bearer, null, activity);
+
       if (state === "active" || state === "unrestricted") return null;
       const status = state === "unavailable" ? 503 : 401;
+
       return NextResponse.json(
         { error: "Staff session unavailable." },
         { status, headers: SESSION_CACHE_HEADERS },
       );
     };
+
     if (!carriesSession) {
       const refused = await refuseBearer();
+
       if (refused) return refused;
     }
+
     if (answersApi && !carriesSession) {
       if (address) return new NextResponse(null, { status: 404 });
+
       return withPathHeader(request, pathname, roleClass, name);
     }
 
     if (isStudioApi && !carriesSession) {
       if (address) return refusedAddress();
+
       return refreshWebStudioApiSession(request, pathname, roleClass, name);
     }
 
@@ -486,6 +536,7 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
         request,
         withSearch(request, WEB_STUDIO_CHOOSER_PATH),
       );
+
       return target ? NextResponse.redirect(target) : refusedAddress();
     }
 
@@ -493,20 +544,24 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
 
     const config = getSupabasePublicConfig();
     const { url, key } = config;
+
     const isAuthRoute = authRoutes.some((route) =>
       matchesListedRoute(pathname, route),
     );
+
     const isExplicitlyPublic =
       isAuthRoute || isPublicRoute(pathname, publicRoutes);
 
     if (address && (isExplicitlyPublic || isOutsideTenantSegment(pathname))) {
       const target = ownOriginUrl(request, withSearch(request, pathname));
+
       return target ? NextResponse.redirect(target) : refusedAddress();
     }
 
     const doorway =
       isPublicRoute(pathname, publicRoutes) &&
       isProtectedActionDoorwayPath(pathname);
+
     if (doorway && (!carriesSession || !url || !key)) {
       return applyProtectedActionHeaders(
         withPathHeader(request, pathname, roleClass, name),
@@ -517,7 +572,9 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
       address !== null ||
       nameAddress !== null ||
       isProtectedRoute(pathname, protectedRoutePrefixes);
+
     const requiresAuthentication = !isExplicitlyPublic && isProtectedPath;
+
     const atRoot =
       Boolean(options.rootRedirect) &&
       pathname === "/" &&
@@ -526,7 +583,9 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
 
     if (!url || !key) {
       const refused = await refuseBearer();
+
       if (refused) return refused;
+
       if (options.rootRedirect && atRoot) {
         return rootRedirectResponse(
           request,
@@ -534,18 +593,22 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
           new NextResponse(),
         );
       }
+
       if (requiresAuthentication) {
         logMissingSupabaseConfig(pathname, config);
+
         const redirectUrl = buildUnauthenticatedRedirectUrl(
           request,
           loginPath,
           unauthenticatedRedirects,
         );
+
         if (
           !findUnauthenticatedRedirectRule(pathname, unauthenticatedRedirects)
         ) {
           redirectUrl.searchParams.set("error", "auth_misconfigured");
         }
+
         return NextResponse.redirect(redirectUrl);
       }
 
@@ -559,11 +622,14 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
       Boolean(isApi || isStudioApi),
       name,
     );
+
     let supabaseResponse = NextResponse.next({
       request: { headers: requestHeaders },
     });
+
     const refreshHeaders = new Headers();
     const policy = sessionCookiePolicyForRequest(request, { url });
+
     if (!policy) {
       throw new Error("Supabase URL names no project.");
     }
@@ -577,6 +643,7 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
           request.cookies.set(name, value);
         });
         const cookieHeader = request.headers.get("cookie");
+
         if (cookieHeader === null) requestHeaders.delete("cookie");
         else requestHeaders.set("cookie", cookieHeader);
         const previousCookies = supabaseResponse.cookies.getAll();
@@ -603,6 +670,7 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
         });
       },
     });
+
     const supabase = createServerClient(url, key, session.options);
 
     const {
@@ -611,11 +679,15 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
     } = await supabase.auth
       .getUser()
       .catch((error: unknown) => ({ data: { user: null }, error }));
+
     await session.settle();
+
     if (!user && carriesSession && providerDidNotAnswer(userError))
       return sessionUnavailable();
+
     if (user && carriesSession) {
       const limited: { deadlines?: string } = {};
+
       const refusal = await staffSessionRefusal(request, supabase, {
         api: Boolean(isApi || isWebStudioPath(pathname) || isEve),
         policy,
@@ -625,17 +697,21 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
           if (deadlines) limited.deadlines = JSON.stringify(deadlines);
         },
       });
+
       if (refusal && doorway && isStaffExpiryRedirect(refusal))
         return doorwayWithoutEndedSession(request, refusal, (bare) =>
           withPathHeader(bare, pathname, roleClass, name),
         );
+
       if (refusal) return refusal;
+
       if (limited.deadlines && !isApi && !isStudioApi && !isEve) {
         requestHeaders.set(STAFF_DEADLINES_HEADER, limited.deadlines);
         const carried = supabaseResponse;
         supabaseResponse = NextResponse.next({
           request: { headers: requestHeaders },
         });
+
         for (const kept of carried.cookies.getAll())
           supabaseResponse.cookies.set(kept);
         refreshHeaders.forEach((value, name) => {
@@ -643,11 +719,15 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
         });
       }
     }
+
     if (carriesSession) {
       const refused = await refuseBearer();
+
       if (refused) return refused;
     }
+
     if (doorway) return applyProtectedActionHeaders(supabaseResponse);
+
     if (answersApi || isStudioApi) return supabaseResponse;
     let userId = user?.id ?? null;
     let bypassSession: E2EAuthSession | null = null;
@@ -660,10 +740,13 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
       const e2eCookieName = getE2EAuthCookieNameForProxyHost(
         request.headers.get("host"),
       );
+
       const rawCookie = e2eCookieName
         ? request.cookies.get(e2eCookieName)?.value
         : undefined;
+
       const e2eSession = await parseE2EAuthCookieValue(rawCookie);
+
       if (e2eSession && isRoleAllowedForApp(e2eSession.role, allowedRoles)) {
         userId = e2eSession.userId;
         bypassSession = e2eSession;
@@ -673,6 +756,7 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
         const legacySession = await parseE2EAuthCookieValue(
           request.cookies.get(E2E_AUTH_COOKIE_NAME)?.value,
         );
+
         if (
           legacySession &&
           isRoleAllowedForApp(legacySession.role, allowedRoles)
@@ -695,6 +779,7 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
         (await isUnassignedGiver(supabase))
       )
         return options.unassignedDonorRedirectTo;
+
       return unauthorizedRedirectTo;
     };
 
@@ -708,6 +793,7 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
           supabaseResponse,
         );
       }
+
       const roleSnapshot = resolveUserRole
         ? await resolveUserRole({
             userId: user.id,
@@ -717,10 +803,12 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
             ...(nameTenantId ? { nameTenantId } : {}),
           })
         : null;
+
       const allowed =
         !allowedRoles ||
         allowedRoles.length === 0 ||
         (roleSnapshot !== null && hasAnyRole(roleSnapshot, allowedRoles));
+
       return rootRedirectResponse(
         request,
         allowed ? (redirectAuthenticatedTo ?? "/") : await deniedRolePath(),
@@ -749,6 +837,7 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
             if (roleSnapshot) {
               reportAccessDiagnostic("role_denied");
             }
+
             return redirectWithCookies(
               buildRedirectUrl(request, await deniedRolePath()),
               supabaseResponse,
@@ -759,6 +848,7 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
         const requestedNext = safeNextParam(
           request.nextUrl.searchParams.get("next"),
         );
+
         return redirectWithCookies(
           buildRedirectUrl(request, requestedNext ?? redirectAuthenticatedTo),
           supabaseResponse,
@@ -781,11 +871,13 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
 
     if (webStudio && userId && isProtectedPath && isWebStudioPath(pathname)) {
       if (pathname === WEB_STUDIO_CHOOSER_PATH) return supabaseResponse;
+
       const assignments = await readSurfaceAssignments(
         user?.id ?? null,
         bypassSession,
         supabase,
       );
+
       const decision = assignments
         ? decideWebStudioAccess({
             assignments,
@@ -795,17 +887,22 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
             nameTenantId: nameTenantId ?? null,
           })
         : ({ kind: "refuse" } as const);
+
       const entry = webStudioEntryRedirect(
         request,
         pathname,
         decision,
         nameTenantId,
       );
+
       if (entry) return redirectWithCookies(entry, supabaseResponse);
+
       if (decision.kind === "allow") return supabaseResponse;
+
       if (decision.kind === "refuse" && assignments) {
         reportAccessDiagnostic("no_assignment");
       }
+
       return redirectWithCookies(
         decision.kind === "choose"
           ? webStudioChooserUrl(
@@ -831,6 +928,7 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
         bypassSession,
         supabase,
       );
+
       if (!assignments) {
         return redirectWithCookies(
           buildRedirectUrl(request, unauthorizedRedirectTo),
@@ -845,9 +943,11 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
           nameTenantId,
           subRole: nameAddress?.subRole ?? null,
         });
+
         switch (decision.kind) {
           case "refuse":
             reportAccessDiagnostic("no_assignment");
+
             return redirectWithCookies(
               buildRedirectUrl(request, unauthorizedRedirectTo),
               supabaseResponse,
@@ -857,9 +957,12 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
               buildRedirectUrl(request, withSearch(request, pathname)),
               supabaseResponse,
             );
+
             response.headers.set("Cache-Control", "no-store");
+
             return response;
           }
+
           case "choose":
             return redirectWithCookies(
               chooserUrl(request, null, withSearch(request, pathname)),
@@ -867,6 +970,7 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
             );
           case "allow": {
             const target = ownOriginUrl(request, withSearch(request, pathname));
+
             if (!target) return refusedAddress();
             requestHeaders.set(TENANT_HEADER, decision.assignment.tenantId);
             requestHeaders.set(
@@ -875,6 +979,7 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
             );
             requestHeaders.set(ADDRESS_PREFIX_HEADER, decision.prefix);
             requestHeaders.set(TENANT_REWRITE_HEADER, TENANT_REWRITE_MARKER);
+
             return withSessionFrom(
               NextResponse.rewrite(target, {
                 request: { headers: requestHeaders },
@@ -890,13 +995,16 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
           assignments: inName(assignments),
           roleClass,
         });
+
         if (landing.kind === "refuse") {
           reportAccessDiagnostic("no_assignment");
+
           return redirectWithCookies(
             buildRedirectUrl(request, unauthorizedRedirectTo),
             supabaseResponse,
           );
         }
+
         const target =
           landing.kind === "enter"
             ? ownOriginUrl(
@@ -911,7 +1019,9 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
                 landing.tenantId,
                 withSearch(request, pathname),
               );
+
         if (!target) return refusedAddress();
+
         return redirectWithCookies(target, supabaseResponse);
       }
 
@@ -921,9 +1031,11 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
         tenantId: address.tenantId,
         subRole: address.subRole,
       });
+
       switch (decision.kind) {
         case "refuse":
           reportAccessDiagnostic("no_assignment");
+
           return redirectWithCookies(
             buildRedirectUrl(request, unauthorizedRedirectTo),
             supabaseResponse,
@@ -936,9 +1048,12 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
               `${decision.prefix}${pathname === "/" ? "" : pathname}`,
             ),
           );
+
           if (!target) return refusedAddress();
+
           return redirectWithCookies(target, supabaseResponse);
         }
+
         case "choose":
           return redirectWithCookies(
             chooserUrl(
@@ -950,6 +1065,7 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
           );
         case "allow": {
           const target = ownOriginUrl(request, withSearch(request, pathname));
+
           if (!target) return refusedAddress();
           requestHeaders.set(TENANT_HEADER, decision.assignment.tenantId);
           requestHeaders.set(
@@ -958,6 +1074,7 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
           );
           requestHeaders.set(ADDRESS_PREFIX_HEADER, decision.prefix);
           requestHeaders.set(TENANT_REWRITE_HEADER, TENANT_REWRITE_MARKER);
+
           return withSessionFrom(
             NextResponse.rewrite(target, {
               request: { headers: requestHeaders },
@@ -989,6 +1106,7 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
         if (roleSnapshot) {
           reportAccessDiagnostic("role_denied");
         }
+
         return redirectWithCookies(
           buildRedirectUrl(request, await deniedRolePath()),
           supabaseResponse,
@@ -1008,13 +1126,18 @@ async function readSurfaceAssignments(
   if (!userId) {
     return bypassSession ? listE2EAuthAssignments(bypassSession) : null;
   }
+
   const { reader, readError } = withReadErrorCause(
     createRpcAssignmentReader(supabase as unknown as AssignmentRpcClient),
   );
+
   const read = await readActiveAssignments(userId, reader);
+
   if (!read.ok) {
     reportAccessDiagnostic("membership_query_failed", readError());
+
     return null;
   }
+
   return read.assignments;
 }

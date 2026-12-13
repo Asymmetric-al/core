@@ -83,6 +83,7 @@ function norm(value: string | null | undefined): string {
 function sameName(a: IncomingDonorIdentity, c: DonorMatchCandidate): boolean {
   const firstName = norm(a.firstName);
   const lastName = norm(a.lastName);
+
   return (
     firstName !== "" &&
     lastName !== "" &&
@@ -97,7 +98,9 @@ function addressSimilar(
   b: NormalizedAddress | null | undefined,
 ): boolean {
   if (!a || !b) return false;
+
   if (norm(a.line1) === "" || norm(a.line1) !== norm(b.line1)) return false;
+
   return (
     (norm(a.postalCode) !== "" && norm(a.postalCode) === norm(b.postalCode)) ||
     (norm(a.city) !== "" && norm(a.city) === norm(b.city))
@@ -110,12 +113,14 @@ function phoneExact(
 ): boolean {
   const da = (a ?? "").replace(/\D/g, "");
   const db = (b ?? "").replace(/\D/g, "");
+
   return da.length >= 7 && da === db;
 }
 
 function createdAtTime(candidate: DonorMatchCandidate): number | null {
   if (!candidate.createdAt) return null;
   const time = Date.parse(candidate.createdAt);
+
   return Number.isFinite(time) ? time : null;
 }
 
@@ -127,6 +132,7 @@ function orderByUniqueOldestCreatedAt(
 
   for (const candidate of candidates) {
     const time = createdAtTime(candidate);
+
     if (time === null) return null;
     comparable.push({ candidate, time });
   }
@@ -146,12 +152,16 @@ function pairSignals(
   c: DonorMatchCandidate,
 ): DonorMatchSignal[] {
   const signals: DonorMatchSignal[] = [];
+
   if (sameName(incoming, c)) signals.push("name_exact");
+
   if (addressSimilar(incoming.address, c.address)) {
     signals.push("address_similar");
     signals.push("household_similar");
   }
+
   if (phoneExact(incoming.phone, c.phone)) signals.push("phone_exact");
+
   return signals;
 }
 
@@ -165,11 +175,15 @@ function confidenceFromSignals(
   signals: DonorMatchSignal[],
 ): DonorMatchConfidence {
   const hasName = signals.includes("name_exact");
+
   const hasAddress =
     signals.includes("address_similar") ||
     signals.includes("household_similar");
+
   if (hasName && hasAddress) return "possible";
+
   if (signals.length > 0) return "low";
+
   return "none";
 }
 
@@ -182,6 +196,7 @@ export function resolveDonorMatch(input: {
   const candidates = input.candidates.filter(
     (c) => c.tenantId === input.tenantId,
   );
+
   const email = norm(input.incoming.normalizedEmail);
 
   // §2.1 — exact / high-confidence normalized-email match → attach.
@@ -189,6 +204,7 @@ export function resolveDonorMatch(input: {
     const emailMatches = candidates.filter(
       (c) => norm(c.normalizedEmail) === email,
     );
+
     if (emailMatches.length > 0) {
       if (emailMatches.length === 1) {
         return {
@@ -201,6 +217,7 @@ export function resolveDonorMatch(input: {
       }
 
       const orderedEmailMatches = orderByUniqueOldestCreatedAt(emailMatches);
+
       if (!orderedEmailMatches) {
         return {
           decision: "create_merge_candidate",
@@ -213,6 +230,7 @@ export function resolveDonorMatch(input: {
 
       const canonical = orderedEmailMatches[0]!;
       const rest = orderedEmailMatches.slice(1);
+
       return {
         decision: "attach",
         confidence: "exact",
@@ -244,6 +262,7 @@ export function resolveDonorMatch(input: {
   const anyPossible = scored.some(
     (s) => confidenceFromSignals(s.signals) === "possible",
   );
+
   const confidence: DonorMatchConfidence = anyPossible ? "possible" : "low";
   const unionSignals = Array.from(new Set(scored.flatMap((s) => s.signals)));
 

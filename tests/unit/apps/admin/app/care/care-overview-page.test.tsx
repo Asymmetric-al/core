@@ -5,12 +5,15 @@ import { afterEach, expect, it, vi } from "vitest";
 import MemberCareDashboardPage from "../../../../../../apps/admin/app/(app)/care/page-client";
 
 const { dashboard } = vi.hoisted(() => ({ dashboard: vi.fn() }));
+
 vi.mock("@asym/database/hooks", () => ({
   useCareDashboard: dashboard,
 }));
+
 vi.mock("@asym/lib/mission-control/context", () => ({
   useMC: () => ({ role: "staff", capabilities: ["care.access"] }),
 }));
+
 afterEach(cleanup);
 
 it("offers one retry for the shared overview and chart request", () => {
@@ -44,9 +47,11 @@ it("groups the weekly chart below follow-ups with a consistent card gap", () => 
     data: { personnel: [], activities: [], requirements: [], lastContacts: {} },
   });
   render(<MemberCareDashboardPage />);
+
   const column = screen.getByRole("region", {
     name: "Follow-up due",
   }).parentElement!;
+
   expect(
     column.contains(
       screen.getByRole("heading", { name: "Contacts logged by week" }),

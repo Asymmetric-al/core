@@ -94,6 +94,7 @@ function createRawRequest(body: string): NextRequest {
 async function loadPostRoute() {
   const route =
     await import("../../../../../packages/api/src/admin/mission-control-automations/route");
+
   return route.POST;
 }
 
@@ -206,8 +207,10 @@ describe("mission control automation POST route", () => {
     );
 
     expect(response.status).toBe(201);
+
     const [saveInput] =
       saveMissionControlAutomationRuleMock.mock.calls[0] ?? [];
+
     expect(saveInput).toEqual(
       expect.objectContaining({
         rule: validAutomationRule,

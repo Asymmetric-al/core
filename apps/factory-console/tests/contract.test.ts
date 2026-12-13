@@ -29,11 +29,13 @@ function edit(
 
 async function available(factory: ReturnType<typeof harness>["factory"]) {
   const snapshot = await factory.snapshot();
+
   if (
     snapshot.factory.state !== "available" ||
     snapshot.engine.state !== "available"
   )
     throw new Error("expected both sections available");
+
   return { factory: snapshot.factory.data, engine: snapshot.engine.data };
 }
 
@@ -55,6 +57,7 @@ describe("review-only route (I1)", () => {
 
   it("plans freeze, both reviews, assess, adjudication, final and publish without scope, define or build", () => {
     const planned = plannedSteps("review");
+
     for (const step of [
       "claim",
       "freeze",
@@ -66,8 +69,10 @@ describe("review-only route (I1)", () => {
       "record",
     ] as const)
       expect(planned.has(step)).toBe(true);
+
     for (const step of ["scope", "define", "build", "feedback"] as const)
       expect(planned.has(step)).toBe(false);
+
     const steps = deriveSteps("review", {
       run: {} as never,
       nodes: [
@@ -82,6 +87,7 @@ describe("review-only route (I1)", () => {
       events: [],
       observedAt: new Date().toISOString(),
     });
+
     expect(steps.find((step) => step.id === "build")).toMatchObject({
       planned: false,
       note: "Review only: the frozen candidate is reviewed again without a new build",
@@ -107,11 +113,13 @@ describe("review-only route (I1)", () => {
       ],
     }));
     const { factory: data, engine } = await available(factory);
+
     const lane = deriveLanes(
       data.issues,
       engine.details,
       engine.detailErrors,
     ).find((entry) => entry.issue.issue === 101);
+
     expect(lane?.returnedFrom).toMatchObject({
       round: 1,
       to: "Micaiah and Luke (review only)",
@@ -222,11 +230,13 @@ describe("parked rounds (I4)", () => {
       holders: { "supabase/migrations": 102 },
       at: expect.any(String),
     });
+
     const lane = deriveLanes(
       data.issues,
       engine.details,
       engine.detailErrors,
     ).find((entry) => entry.issue.issue === 107);
+
     expect(lane?.waiting).toBe(
       "Parked: supabase/migrations is reserved by #102. It starts when the area is released.",
     );
@@ -587,6 +597,7 @@ describe("reconcile control", () => {
       issue: 104,
       action: "reconcile",
     });
+
     expect(describeAction(action)).toBe("Reconcile issue #104");
     expect(DESTRUCTIVE.has(actionKey(action))).toBe(false);
     expect(
@@ -614,6 +625,7 @@ describe("reconcile control", () => {
       action: "adopt-policy",
       reason: "release 1e7d fixes final acceptance",
     });
+
     expect(describeAction(action)).toBe(
       "Move issue #104 to the installed release",
     );
@@ -644,6 +656,7 @@ describe("reconcile control", () => {
       action: "recover-native",
       reason: "sign-in renewed",
     });
+
     expect(describeAction(action)).toBe(
       "Clear the provider-fault hold on issue #104",
     );
@@ -687,6 +700,7 @@ describe("reconcile control", () => {
       expect(REFUSAL_MESSAGES[code], code).toBeTruthy();
     // Retry never re-binds: the transition is its own control.
     expect(REFUSAL_MESSAGES["policy-changed"]).not.toMatch(/retry re-binds/);
+
     for (const code of ["policy-changed", "policy-transition-required"])
       expect(REFUSAL_MESSAGES[code], code).toMatch(
         /Move the issue to the installed release/,
@@ -712,17 +726,22 @@ describe("reconcile control", () => {
 
   it("refuses while the round's lease is live and settles a run that ended without recording", async () => {
     const { factory, ids, state } = harness();
+
     const live = await factory.execute(
       { kind: "issue", issue: 101, action: "reconcile" },
       ids.mint(),
     );
+
     expect(live).toMatchObject({ outcome: "refused", code: "lease-live" });
     const stored = state.docs.get("core/issues/101");
+
     if (stored) stored.lease = { runId: RUN.repair, live: false };
+
     const settled = await factory.execute(
       { kind: "issue", issue: 101, action: "reconcile" },
       ids.mint(),
     );
+
     expect(settled).toMatchObject({
       outcome: "applied",
       observed: {
@@ -735,10 +754,12 @@ describe("reconcile control", () => {
       outcome: "reconciled",
       next: "repair",
     });
+
     const terminal = await factory.execute(
       { kind: "issue", issue: 103, action: "reconcile" },
       ids.mint(),
     );
+
     expect(terminal).toMatchObject({ outcome: "refused", code: "not-active" });
   });
 });

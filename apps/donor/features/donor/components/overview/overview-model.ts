@@ -23,6 +23,7 @@ export type OverviewAlert = {
 };
 
 const ACTIVE = new Set(["active", "processing", "trialing"]);
+
 /** A failed gift older than this is history, not a problem to raise. */
 const FAILED_WINDOW_DAYS = 45;
 
@@ -30,6 +31,7 @@ const SHORT_DAY = new Intl.DateTimeFormat("en-US", {
   month: "short",
   day: "numeric",
 });
+
 const MONTH = new Intl.DateTimeFormat("en-US", { month: "long" });
 
 function brandName(brand: string) {
@@ -39,6 +41,7 @@ function brandName(brand: string) {
     amex: "American Express",
     discover: "Discover",
   };
+
   return (
     names[brand.toLowerCase()] ?? brand.charAt(0).toUpperCase() + brand.slice(1)
   );
@@ -66,17 +69,20 @@ export function overviewAlerts({
 }): OverviewAlert[] {
   if (!snapshot) return [];
   const alerts: OverviewAlert[] = [];
+
   const since = new Date(
     now.getFullYear(),
     now.getMonth(),
     now.getDate() - FAILED_WINDOW_DAYS,
   ).getTime();
+
   const donations = [...snapshot.donations].sort((a, b) =>
     b.date.localeCompare(a.date),
   );
 
   for (const gift of donations) {
     if (gift.status !== "Failed") continue;
+
     if (makeDisplayDate(gift.date).getTime() < since) break;
     const name = recipientName(gift);
     // A separate paid gift does not establish that this charge recovered.
@@ -94,22 +100,28 @@ export function overviewAlerts({
 
   if (wallet?.status === "linked") {
     const thisMonth = now.getFullYear() * 12 + now.getMonth();
+
     for (const method of wallet.methods) {
       if (method.kind !== "card" || !method.expMonth || !method.expYear)
         continue;
+
       if (!method.isDefault && method.recurringGiftIds.length === 0) continue;
       const expires = method.expYear * 12 + (method.expMonth - 1);
+
       if (expires > thisMonth + 1) continue;
       const card = `${brandName(method.brand)} ending in ${method.last4}`;
       const gifts = method.recurringGiftIds.length;
       const expired = expires < thisMonth;
+
       const when = expired
         ? `Your ${card} has expired.`
         : `Your ${card} expires at the end of ${MONTH.format(new Date(method.expYear, method.expMonth - 1, 1))}.`;
+
       const uses =
         gifts > 0
           ? `Our records link it to ${gifts} recurring ${gifts === 1 ? "gift" : "gifts"}.`
           : "It’s your default payment method.";
+
       alerts.push({
         id: `expiring-${method.id}`,
         title: expired ? "Your card has expired" : "Your card expires soon",
@@ -129,6 +141,7 @@ export function nextScheduledGift(
   now: Date,
 ) {
   const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+
   const upcoming = (snapshot?.recurringGifts ?? [])
     .filter(
       (gift) =>
@@ -137,7 +150,9 @@ export function nextScheduledGift(
         gift.nextChargeAt.slice(0, 10) >= today,
     )
     .sort((a, b) => a.nextChargeAt!.localeCompare(b.nextChargeAt!));
+
   const next = upcoming[0];
+
   return next
     ? {
         amount: formatGiftMoney(originalGiftUnits(next), next.currency),
@@ -152,10 +167,13 @@ export function noNextGiftNote(snapshot: DonorPortalSnapshot | undefined) {
   const statuses = (snapshot?.recurringGifts ?? []).map((gift) =>
     gift.status.toLowerCase(),
   );
+
   if (statuses.some((status) => ACTIVE.has(status))) {
     return "Your next gift date isn’t set yet.";
   }
+
   if (statuses.includes("paused")) return "Your recurring gifts are paused.";
+
   return "Set up a monthly gift on any missionary’s page.";
 }
 
@@ -170,14 +188,17 @@ export function givenThisYear(
 ) {
   const year = now.getFullYear();
   const donations = snapshot?.donations ?? [];
+
   const inYear = donations.filter(
     (gift) => makeDisplayDate(gift.date).getFullYear() === year,
   );
+
   // The list is newest first by gift date: a gift from an earlier year
   // proves every gift from this year is already in it.
   const complete =
     snapshot?.donationsComplete !== false ||
     donations.some((gift) => makeDisplayDate(gift.date).getFullYear() < year);
+
   // A partly refunded gift stays Paid; count what the donor still gave, and
   // leave out a gift refunded in full.
   return {
@@ -197,6 +218,7 @@ export function statementPromptYear(
   now: Date,
 ): number | null {
   const year = statementSeasonYear(now);
+
   return year !== null && snapshot?.summary.statementYears.includes(year)
     ? year
     : null;
@@ -214,6 +236,7 @@ export function lastSupported(
   const latest = [...(snapshot?.donations ?? [])]
     .filter((gift) => isSettledGift(gift.status) && gift.missionary)
     .sort((a, b) => b.date.localeCompare(a.date))[0];
+
   return latest?.missionary ?? null;
 }
 
@@ -226,12 +249,15 @@ export function supportedMissionaries(
     string,
     { id: string; name: string; avatarUrl: string | null }
   >();
+
   for (const gift of snapshot?.recurringGifts ?? []) {
     if (gift.missionary && gift.status.toLowerCase() === "active") {
       seen.set(gift.missionary.id, gift.missionary);
     }
   }
+
   const year = now.getFullYear();
+
   for (const gift of snapshot?.donations ?? []) {
     if (
       gift.missionary &&
@@ -241,5 +267,6 @@ export function supportedMissionaries(
       seen.set(gift.missionary.id, gift.missionary);
     }
   }
+
   return [...seen.values()];
 }

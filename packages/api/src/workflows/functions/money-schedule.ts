@@ -24,6 +24,7 @@ export function accountReaderFor(secretKey: string): AccountReader {
     timeout: ACCOUNT_READ_DEADLINE_MS,
     maxNetworkRetries: 0,
   }) as unknown as StripeConnectClient;
+
   return {
     retrieve: (accountId: string) =>
       fetchConnectedAccountSnapshot(stripe, accountId),
@@ -47,6 +48,7 @@ type ConnectedPaymentIntents = {
 function chargeTime(charge: unknown): number | null {
   if (typeof charge !== "object" || charge === null) return null;
   const created = (charge as { created?: unknown }).created;
+
   return typeof created === "number" ? created : null;
 }
 
@@ -73,6 +75,7 @@ export function paymentReaderFor(secretKey: string): Required<PaymentReader> {
     timeout: ACCOUNT_READ_DEADLINE_MS,
     maxNetworkRetries: 0,
   }) as unknown as ConnectedPaymentIntents;
+
   return {
     retrieve: async (accountId, intentId) =>
       providerPayment(
@@ -92,6 +95,7 @@ export function paymentReaderFor(secretKey: string): Required<PaymentReader> {
         },
         { stripeAccount: accountId },
       );
+
       return {
         payments: listed.data.map(providerPayment),
         hasMore: listed.has_more === true,
@@ -118,8 +122,10 @@ export function scheduleRpc(): MoneyScheduleRpc {
   const client = requireWorkflowAdminClient(
     "money_schedule",
   ) as unknown as ScheduleClient;
+
   return async (fn, args, options) => {
     const call = client.rpc(fn, args);
+
     return options?.signal ? call.abortSignal(options.signal) : call;
   };
 }
@@ -157,11 +163,13 @@ export async function paymentStateFor(
     timeout: REPEAT_READ_DEADLINE_MS,
     maxNetworkRetries: 0,
   });
+
   const intent = await stripe.paymentIntents.retrieve(
     input.paymentIntentId,
     undefined,
     { stripeAccount: input.account },
   );
+
   return {
     id: intent.id,
     status: intent.status,
@@ -179,11 +187,13 @@ export async function paymentClientSecret(input: {
     timeout: ACCOUNT_READ_DEADLINE_MS,
     maxNetworkRetries: 1,
   });
+
   const intent = await stripe.paymentIntents.retrieve(
     input.paymentIntentId,
     undefined,
     { stripeAccount: input.account },
   );
+
   return typeof intent.client_secret === "string" ? intent.client_secret : null;
 }
 
@@ -192,14 +202,18 @@ export async function moneyScheduleHandler(
   run: () => Promise<unknown> = runWithAdminClient,
 ) {
   const result = await run();
+
   const parts =
     typeof result === "object" && result !== null && "parts" in result
       ? (result as { parts: Array<{ error?: string }> }).parts
       : [];
+
   const refused = parts.find((p) =>
     /^comparison_(refused|unrecorded)/.test(p.error ?? ""),
   );
+
   if (refused?.error) throw new Error(refused.error);
+
   return result;
 }
 

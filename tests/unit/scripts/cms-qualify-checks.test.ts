@@ -42,6 +42,7 @@ describe("cms:qualify's pooling check (plan 6.7 and 9.3; WP6 rest, pull request 
         poolerUrl: `postgresql://cms_runtime.ref:pw@${poolerHost}:25760/postgres`,
         directUrl: `postgresql://cms_runtime:pw@${directHost}:25760/qualify_x`,
       });
+
       expect(plan).toEqual({
         kind: "skipped",
         reason: expect.stringMatching(/pooler was not tested/),

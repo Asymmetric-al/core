@@ -56,6 +56,7 @@ function isRelationshipSortField(
 
 function parseLimit(value: string | null) {
   const parsed = Number.parseInt(value || "", 10);
+
   if (!Number.isFinite(parsed) || parsed <= 0) {
     return DEFAULT_LIMIT;
   }
@@ -93,6 +94,7 @@ const MAX_OFFSET = 2_147_483_647;
 
 function decodeBase64Url(value: string) {
   const normalized = value.replace(/-/g, "+").replace(/_/g, "/");
+
   const padded = normalized.padEnd(
     normalized.length + ((4 - (normalized.length % 4)) % 4),
     "=",
@@ -124,6 +126,7 @@ export function decodeCrmRelationshipCursor(
     const parsed = JSON.parse(
       decodeBase64Url(value),
     ) as Partial<CrmRelationshipCursor>;
+
     if (
       !parsed ||
       typeof parsed.offset !== "number" ||

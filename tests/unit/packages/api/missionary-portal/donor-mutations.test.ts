@@ -20,6 +20,7 @@ function entryClient(answer: unknown) {
     select: vi.fn(() => activity),
     single: vi.fn(() => Promise.resolve({ data: answer, error: null })),
   };
+
   return {
     rpc: vi.fn((name: string) =>
       name === "record_missionary_partner_activity"
@@ -39,6 +40,7 @@ describe("missionary donor mutations", () => {
         ),
       ),
     );
+
     const { z } = requireFromApi("zod") as typeof import("zod");
 
     const schema = z.union([
@@ -136,6 +138,7 @@ describe("missionary donor mutations", () => {
       string,
       { p_patch: Record<string, unknown> },
     ];
+
     expect(args.p_patch).toEqual({
       name: "Ada Lovelace",
       phone: null,
@@ -151,6 +154,7 @@ describe("missionary donor mutations", () => {
     });
     expect(args.p_patch).not.toHaveProperty("email");
     expect(args.p_patch).not.toHaveProperty("updated_at");
+
     for (const field of [
       "type",
       "status",

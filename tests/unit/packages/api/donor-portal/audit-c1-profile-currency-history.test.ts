@@ -44,6 +44,7 @@ vi.mock("@asym/auth/context", () => ({
   requireRoleClass: () => undefined,
   hasContextRoleClass: () => true,
 }));
+
 vi.mock(
   "../../../../../packages/api/src/shared/request-session-client",
   async (importOriginal) => ({
@@ -51,10 +52,12 @@ vi.mock(
     createRequestSessionClient: async () => ({ rpc: seams.sessionRpc }),
   }),
 );
+
 vi.mock(
   "../../../../../packages/api/src/donor-portal/service",
   async (importOriginal) => {
     const actual = await importOriginal<typeof ServiceModule>();
+
     return {
       ...actual,
       resolveDonorPortalContext: async () => ({
@@ -70,6 +73,7 @@ vi.mock(
     };
   },
 );
+
 vi.mock("../../../../../packages/api/src/cms/public/site", () => ({
   readOrganizationGivingHost: async () => null,
 }));
@@ -130,8 +134,10 @@ describe("Audit 3 H3 + M5: donor structured name separation and atomic settings 
     seams.sessionRpc.mockImplementation(async (fn: string) => {
       if (fn === "admit_donor_avatar_finalize")
         return { data: null, error: null };
+
       if (fn === "resolve_signed_in_media_access")
         return { data: true, error: null };
+
       if (fn === "update_donor_portal_profile")
         return {
           data: {
@@ -141,6 +147,7 @@ describe("Audit 3 H3 + M5: donor structured name separation and atomic settings 
           },
           error: null,
         };
+
       return { data: null, error: null };
     });
     vi.mocked(getDonorPortalSnapshot).mockResolvedValue({} as never);
@@ -178,10 +185,12 @@ describe("Audit 3 H3 + M5: donor structured name separation and atomic settings 
       phone: "+1-555-0100",
       avatarUrl: null,
     });
+
     const multiWordResult = buildDonorProfileSettingsPatch(
       { ...multiWordBaseline, phone: "+1-555-0199" },
       multiWordBaseline,
     );
+
     expect(multiWordResult).toEqual({
       ok: true,
       patch: { phone: "+1-555-0199" },
@@ -195,12 +204,15 @@ describe("Audit 3 H3 + M5: donor structured name separation and atomic settings 
       phone: "",
       avatarUrl: null,
     });
+
     expect(mononymBaseline.firstName).toBe("Cher");
     expect(mononymBaseline.lastName).toBe("");
+
     const mononymResult = buildDonorProfileSettingsPatch(
       { ...mononymBaseline, phone: "+1-555-0222" },
       mononymBaseline,
     );
+
     expect(mononymResult).toEqual({
       ok: true,
       patch: { phone: "+1-555-0222" },
@@ -243,8 +255,10 @@ describe("Audit 3 H3 + M5: donor structured name separation and atomic settings 
     seams.sessionRpc.mockImplementation(async (fn: string) => {
       if (fn === "admit_donor_avatar_finalize")
         return { data: null, error: null };
+
       if (fn === "resolve_signed_in_media_access")
         return { data: true, error: null };
+
       if (fn === "update_donor_portal_profile")
         return {
           data: null,
@@ -254,6 +268,7 @@ describe("Audit 3 H3 + M5: donor structured name separation and atomic settings 
             message: "avatar asset is not a ready upload",
           },
         };
+
       return { data: null, error: null };
     });
 
@@ -270,6 +285,7 @@ describe("Audit 3 H3 + M5: donor structured name separation and atomic settings 
         }),
       }),
     );
+
     expect(rolledBack.status).toBe(400);
   });
 
@@ -277,8 +293,10 @@ describe("Audit 3 H3 + M5: donor structured name separation and atomic settings 
     seams.sessionRpc.mockImplementation(async (fn: string) => {
       if (fn === "admit_donor_avatar_finalize")
         return { data: null, error: null };
+
       if (fn === "resolve_signed_in_media_access")
         return { data: true, error: null };
+
       if (fn === "update_donor_portal_profile")
         return {
           data: null,
@@ -289,6 +307,7 @@ describe("Audit 3 H3 + M5: donor structured name separation and atomic settings 
               "update_donor_portal_profile: the photo is not a finished upload of yours",
           },
         };
+
       return { data: null, error: null };
     });
 
@@ -311,9 +330,11 @@ describe("Audit 3 H3 + M5: donor structured name separation and atomic settings 
     expect(await res.json()).toMatchObject({
       error: "Choose a profile photo from your uploads.",
     });
+
     const saves = seams.sessionRpc.mock.calls.filter(
       ([fn]) => fn === "update_donor_portal_profile",
     );
+
     expect(saves).toEqual([
       [
         "update_donor_portal_profile",
@@ -365,6 +386,7 @@ describe("Audit C1 F8.2: a profile with a personal full name but no structured n
       pledges: [],
       feedPreferences: null,
     });
+
     expect(snapshot.profile.firstName).toBeNull();
     expect(snapshot.profile.lastName).toBeNull();
     expect(snapshot.profile.fullName).toBe("Mary Ann Lee");
@@ -395,6 +417,7 @@ describe("Audit C1 F8.2: a profile with a personal full name but no structured n
       pledges: [],
       feedPreferences: null,
     });
+
     expect(labelOnly.profile.displayName).toBe("The Lee Household");
     expect(buildProfileFormState(labelOnly.profile)).toMatchObject({
       firstName: "",
@@ -409,6 +432,7 @@ describe("Audit C1 F8.2: a profile with a personal full name but no structured n
       last_name: null,
       full_name: "Mary Ann Lee",
     });
+
     try {
       const res = await PATCH(
         new NextRequest("https://app.test/api/donor/portal", {
@@ -420,6 +444,7 @@ describe("Audit C1 F8.2: a profile with a personal full name but no structured n
           body: JSON.stringify({ lastName: "Smith" }),
         }),
       );
+
       expect(res.status).toBe(200);
       expect(seams.sessionRpc).toHaveBeenCalledWith(
         "update_donor_portal_profile",
@@ -462,7 +487,9 @@ describe("Audit C1 G3: a display label is never written to the personal full nam
         body: JSON.stringify(body),
       }),
     );
+
     expect(res.status).toBe(200);
+
     return seams.sessionRpc.mock.calls.filter(
       ([fn]) => fn === "update_donor_portal_profile",
     );
@@ -481,6 +508,7 @@ describe("Audit C1 G3: a display label is never written to the personal full nam
         last_name: lastName,
         full_name: fullName,
       });
+
       try {
         expect(await save({ displayName: "The Lee Household" })).toEqual([
           [
@@ -546,8 +574,10 @@ describe("Audit C1 G4: the route sends only the name parts the donor changed", (
         last_name: lastName,
         full_name: fullName,
       });
+
       try {
         const sent: unknown[] = [];
+
         for (const body of [
           { firstName: "Grace" },
           { lastName: "Smith" },
@@ -555,6 +585,7 @@ describe("Audit C1 G4: the route sends only the name parts the donor changed", (
           { firstName: "Grace", lastName: "Smith" },
         ]) {
           seams.sessionRpc.mockClear();
+
           const res = await PATCH(
             new NextRequest("https://app.test/api/donor/portal", {
               method: "PATCH",
@@ -565,6 +596,7 @@ describe("Audit C1 G4: the route sends only the name parts the donor changed", (
               body: JSON.stringify(body),
             }),
           );
+
           expect(res.status).toBe(200);
           sent.push(
             ...seams.sessionRpc.mock.calls
@@ -575,6 +607,7 @@ describe("Audit C1 G4: the route sends only the name parts the donor changed", (
               ),
           );
         }
+
         expect(sent).toEqual([
           { first_name: "Grace" },
           { last_name: "Smith" },
@@ -802,6 +835,7 @@ describe("Audit 3 M7: authorized available giving years outside 250-row recent w
       loadedYears: [2026],
       statementYears: [2026, 2018, 2015],
     });
+
     expect(merged).toEqual([
       "2026",
       "2025",
@@ -823,6 +857,7 @@ describe("Audit 3 M7: authorized available giving years outside 250-row recent w
       donationsComplete: false,
       availableStatementYears: [2026, 2018],
     });
+
     expect(snapshot.summary.statementYears).toEqual([2026, 2018]);
   });
 });

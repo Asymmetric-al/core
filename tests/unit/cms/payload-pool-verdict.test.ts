@@ -69,6 +69,7 @@ describe("the verdict on Payload's database pool, from a live connection (832)",
     const refusal = await requirePayloadRuntimeSession(
       session(answering(OWNER)),
     ).catch((error: unknown) => error);
+
     expect(refusal).toBeInstanceOf(PayloadDatabaseConfigurationError);
     expect(
       await readPayloadPoolVerdict({
@@ -120,6 +121,7 @@ describe("the admin's verdict on Payload's own pool (832)", () => {
       const adapterError = new Error(
         `Error: cannot connect to Postgres: ${await refusalMessage()}`,
       );
+
       getPayloadClient.mockRejectedValue(
         new Error("Payload CMS could not initialize its database client.", {
           cause: adapterError,
@@ -147,9 +149,11 @@ describe("the admin's verdict on Payload's own pool (832)", () => {
   it("is the admin health route's pool check, and only the admin's", () => {
     const route = (app: string) =>
       readFileSync(`apps/${app}/app/api/health/migrations/route.ts`, "utf8");
+
     expect(route("admin")).toContain(
       'createMigrationHealthRoute("admin", {\n  readCmsPool: readAdminPayloadPoolVerdict,\n})',
     );
+
     for (const app of ["donor", "missionary"])
       expect(route(app)).not.toContain("readCmsPool");
   });

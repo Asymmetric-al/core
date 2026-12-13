@@ -22,8 +22,10 @@ function makeFixtureRoot(workspaces: Record<string, object | string>): string {
   for (const [workspacePath, tsconfig] of Object.entries(workspaces)) {
     const workspaceDir = path.join(fixtureRoot, workspacePath);
     fs.mkdirSync(workspaceDir, { recursive: true });
+
     const content =
       typeof tsconfig === "string" ? tsconfig : JSON.stringify(tsconfig);
+
     fs.writeFileSync(path.join(workspaceDir, "tsconfig.json"), content);
   }
 
@@ -55,6 +57,7 @@ describe("discoverAtAliasWorkspaces", () => {
 
   it("maps the repo convention @/* -> ./* onto the workspace root", () => {
     const workspaces = discoverAtAliasWorkspaces(repoRoot);
+
     const ui = workspaces.find((workspace) =>
       workspace.workspaceRoot.endsWith(path.join("packages", "ui")),
     );
@@ -122,6 +125,7 @@ describe("findWorkspaceForImporter", () => {
     workspaceRoot: path.join(repoRoot, "packages", "ui"),
     aliasBaseDir: path.join(repoRoot, "packages", "ui"),
   };
+
   const nested = {
     workspaceRoot: path.join(repoRoot, "packages", "ui", "nested"),
     aliasBaseDir: path.join(repoRoot, "packages", "ui", "nested"),
@@ -165,9 +169,11 @@ describe("perImporterAtAlias resolveId", () => {
     innerResolve: (target: string) => { id: string } | null,
   ) {
     const requestedTargets: string[] = [];
+
     const context = {
       resolve(target: string) {
         requestedTargets.push(target);
+
         return Promise.resolve(innerResolve(target));
       },
     };
@@ -180,6 +186,7 @@ describe("perImporterAtAlias resolveId", () => {
     ) => Promise<{ id: string } | null>;
 
     const result = await hook.call(context, source, importer, {});
+
     return { result, requestedTargets };
   }
 
@@ -191,6 +198,7 @@ describe("perImporterAtAlias resolveId", () => {
       uiImporter,
       resolveToTarget,
     );
+
     const noImporter = await callResolveId(
       "@/lib/utils",
       undefined,
@@ -217,6 +225,7 @@ describe("perImporterAtAlias resolveId", () => {
       "lib",
       "utils",
     );
+
     expect(requestedTargets).toEqual([expectedTarget]);
     expect(result).toEqual({ id: expectedTarget });
   });

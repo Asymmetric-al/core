@@ -11,9 +11,12 @@ import {
   ConfirmProvider,
   useConfirm,
 } from "../../../../../../../apps/admin/features/support-hub/components/workspace/confirm-provider";
+
 afterEach(cleanup);
+
 function Harness({ action }: { action: () => Promise<void> }) {
   const confirm = useConfirm();
+
   return (
     <button
       onClick={() =>
@@ -28,14 +31,17 @@ function Harness({ action }: { action: () => Promise<void> }) {
     </button>
   );
 }
+
 it("keeps destructive confirmation open and blocks duplicates until its action completes", async () => {
   let finish!: () => void;
+
   const action = vi.fn(
     () =>
       new Promise<void>((resolve) => {
         finish = resolve;
       }),
   );
+
   render(
     <ConfirmProvider>
       <Harness action={action} />
@@ -60,6 +66,7 @@ it("keeps destructive confirmation open and blocks duplicates until its action c
 
 it("keeps a failed deletion open for retry and blocks Escape while pending", async () => {
   let reject!: (error: Error) => void;
+
   const action = vi
     .fn()
     .mockImplementationOnce(
@@ -69,6 +76,7 @@ it("keeps a failed deletion open for retry and blocks Escape while pending", asy
         }),
     )
     .mockResolvedValueOnce(undefined);
+
   render(
     <ConfirmProvider>
       <Harness action={action} />

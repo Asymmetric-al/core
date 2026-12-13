@@ -50,6 +50,7 @@ export function DonorsPageDetailOverview() {
   // disables Post, so focus goes back to the note field.
   React.useLayoutEffect(() => {
     const saved = postDisabled && !noteComposer.isSaving;
+
     if (saved && document.activeElement === postRef.current) {
       noteRef.current?.focus();
     }
@@ -62,6 +63,7 @@ export function DonorsPageDetailOverview() {
   const handleNoteComposerSave = noteComposer.save;
   const anonymous = selectedDonor.is_anonymous;
   const composerReason = anonymous ? composerReasonId : undefined;
+
   return (
     <div className="flex flex-col gap-6">
       <motion.div
@@ -97,6 +99,7 @@ export function DonorsPageDetailOverview() {
             value={[noteComposer.activityType]}
             onValueChange={(value) => {
               const next = value[0];
+
               if (next === "call" || next === "meeting" || next === "note")
                 noteComposer.setActivityType(next);
             }}

@@ -76,6 +76,7 @@ type HistoryFiltersState = {
   typeFilter: string;
   statusFilter: string;
 };
+
 type HistoryFiltersAction =
   | { type: "set_search_term"; value: string }
   | { type: "set_year_filter"; value: string }
@@ -139,6 +140,7 @@ export function unsettledNote(
 ): string | null {
   const count = (status: string) =>
     transactions.filter((t) => t.status === status).length;
+
   const parts = [
     ["received, awaiting review", count("Received")],
     ["processing", count("Processing")],
@@ -149,6 +151,7 @@ export function unsettledNote(
   ]
     .filter(([, n]) => Number(n) > 0)
     .map(([label, n]) => `${n} ${label}`);
+
   return parts.length > 0 ? parts.join(" · ") : null;
 }
 
@@ -173,15 +176,19 @@ export function monthlyGivingSeries(
   currency = "USD",
 ): MonthlyGivingPoint[] {
   const totalsCents = Array.from({ length: 12 }, () => 0);
+
   for (const transaction of transactions) {
     if (!isSettledGift(transaction.status)) continue;
     const date = makeDisplayDate(transaction.date);
+
     if (Number.isNaN(date.getTime())) continue;
+
     if (date.getFullYear().toString() !== year) continue;
     const month = date.getMonth();
     totalsCents[month] =
       (totalsCents[month] ?? 0) + settledGiftCents(transaction);
   }
+
   return totalsCents.map((cents, monthIndex) => ({
     month: new Date(Number(year), monthIndex, 1).toLocaleString("en-US", {
       month: "short",
@@ -193,8 +200,11 @@ export function monthlyGivingSeries(
 /** "to Jordan Hale", "to Jordan Hale and Field Team 1", "… and 2 others". */
 function recipientsPhrase(names: string[]) {
   if (names.length === 0) return "";
+
   if (names.length === 1) return ` to ${names[0]}`;
+
   if (names.length === 2) return ` to ${names[0]} and ${names[1]}`;
+
   return ` to ${names[0]} and ${names.length - 1} others`;
 }
 
@@ -206,24 +216,30 @@ export function yearSummary(
 ): string {
   const paid = transactions.filter((t) => settledGiftCents(t) > 0);
   const isCurrent = year === currentYear;
+
   if (paid.length === 0) {
     if (transactions.length > 0) return `No paid gifts in ${year}.`;
+
     return isCurrent
       ? `You haven’t made a gift in ${year} yet.`
       : `You didn’t make any gifts in ${year}.`;
   }
+
   const gifts = `${paid.length} ${paid.length === 1 ? "gift" : "gifts"}`;
   // Most-supported first, so the sentence names who matters most.
   const byRecipient = new Map<string, number>();
+
   for (const t of paid) {
     byRecipient.set(
       t.recipient,
       (byRecipient.get(t.recipient) ?? 0) + settledGiftCents(t),
     );
   }
+
   const names = [...byRecipient.entries()]
     .sort((a, b) => b[1] - a[1])
     .map(([name]) => name);
+
   // The total is shown just above, so this says how many and to whom.
   return isCurrent
     ? `${gifts}${recipientsPhrase(names)} so far this year.`
@@ -242,6 +258,7 @@ function FilterMenu({
   onChange: (value: string) => void;
 }) {
   const selected = options.find((option) => option.value === value);
+
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -325,25 +342,32 @@ function YearSummaryCard({
   const [chosenCurrency, setChosenCurrency] = useState("USD");
   // The statement is an own-API download with the document's scope (WP2b).
   const { download, buttonProps: statementButtonProps } = useOwnApiDownload();
+
   if (!transactions) return <HistorySummaryFrame year={year} />;
 
   const totals = giftCurrencyTotals(transactions);
+
   const chartCurrencies = totals
     .filter(
       (entry) => isSupportedCurrency(entry.currency) && entry.paidUnits > 0,
     )
     .map((entry) => entry.currency);
+
   const currency = chartCurrencies.includes(chosenCurrency)
     ? chosenCurrency
     : (chartCurrencies[0] ?? "USD");
+
   const chartTransactions = transactions.filter(
     (gift) => (gift.currency?.toUpperCase() || "USD") === currency,
   );
+
   const showChart = complete && chartCurrencies.length > 0;
   const note = unsettledNote(transactions);
+
   const series = showChart
     ? monthlyGivingSeries(chartTransactions, year, currency)
     : [];
+
   const chartName = `Paid gifts by month in ${year}${totals.length > 1 ? ` (${currency})` : ""}`;
 
   return (
@@ -450,6 +474,7 @@ function YearSummaryCard({
 function renderHistoryTransactionCard(row: Row<Transaction>) {
   const renderCell = (columnId: string) => {
     const cell = row.getAllCells().find((item) => item.column.id === columnId);
+
     return cell
       ? flexRender(cell.column.columnDef.cell, cell.getContext())
       : null;
@@ -505,15 +530,18 @@ export function HistoryTransactionsCard({
   complete?: boolean;
 }) {
   const count = filteredTransactions.length;
+
   const emptyYear = complete
     ? year
       ? `No gifts in ${year} yet`
       : "No gifts yet"
     : `No ${year} gifts among the records shown`;
+
   const matchText =
     count === 0
       ? "No gifts match"
       : `${count} ${count === 1 ? "gift matches" : "gifts match"}`;
+
   // One live region, present from the first paint, speaks for the list: the
   // count while filters narrow it, or why it is empty. The year and filter
   // names change its text when a new choice leaves the same count, so that
@@ -527,6 +555,7 @@ export function HistoryTransactionsCard({
       : count === 0
         ? emptyYear
         : "";
+
   return (
     <>
       <p role="status" aria-atomic="true" className="sr-only">
@@ -585,49 +614,63 @@ function DonorHistoryView({ monthKey }: { monthKey: string }) {
   const withinRouteVt = useWithinViewTransitionRouteLayer();
   const thisMonth = useMemo(() => calendarStart(monthKey), [monthKey]);
   const currentYear = String(thisMonth.getFullYear());
+
   const [filters, dispatchFilters] = useReducer(
     historyFiltersReducer,
     currentYear,
     createDefaultHistoryFilters,
   );
+
   const transactionsQuery = useDonorHistoryTransactions();
   const portalQuery = useDonorPortalSnapshot();
   // The collection keeps its error status until a refetch succeeds. However
   // the gifts recover, focus on the error view moves to the heading.
   const pageRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+
   const { failureView, ...historyRetry } = useLoadRetry({
     error: transactionsQuery.isError,
     loading: transactionsQuery.isLoading,
     onRetry: () => transactionsQuery.collection.utils.refetch(),
     landing: () => pageRef.current?.querySelector("h1"),
   });
+
   const { searchTerm, statusFilter, typeFilter, yearFilter } = filters;
+
   const filtersActive =
     searchTerm.trim() !== "" || typeFilter !== "All" || statusFilter !== "All";
+
   const transactions = useMemo(
     () => transactionsQuery.data ?? [],
     [transactionsQuery.data],
   );
+
   const donorName = portalQuery.data?.profile?.displayName?.trim() || null;
   const oldestLoaded = transactions.find((gift) => gift.olderGiftsOmitted);
+
   const complete =
     !oldestLoaded ||
     makeDisplayDate(oldestLoaded.date).getFullYear() < Number(yearFilter);
+
   const statementYears = portalQuery.data?.summary?.statementYears;
+
   const years = useMemo(() => {
     const loadedYears: number[] = [];
+
     for (const gift of transactions) {
       loadedYears.push(makeDisplayDate(gift.date).getFullYear());
+
       if (gift.statementYear !== undefined && gift.statementYear !== null)
         loadedYears.push(gift.statementYear);
     }
+
     return mergeHistoryYearOptions({
       now: thisMonth,
       loadedYears,
       statementYears,
     });
   }, [thisMonth, transactions, statementYears]);
+
   const exportAvailable =
     !complete ||
     transactions.some(
@@ -650,6 +693,7 @@ function DonorHistoryView({ monthKey }: { monthKey: string }) {
 
   const filteredTransactions = useMemo(() => {
     const normalizedSearch = searchTerm.trim().toLowerCase();
+
     return yearTransactions
       .filter((t) => {
         const matchesSearch =
@@ -657,9 +701,12 @@ function DonorHistoryView({ monthKey }: { monthKey: string }) {
           t.recipient.toLowerCase().includes(normalizedSearch) ||
           (t.fund?.toLowerCase().includes(normalizedSearch) ?? false) ||
           t.id.toLowerCase().includes(normalizedSearch);
+
         const matchesType = typeFilter === "All" || t.type === typeFilter;
+
         const matchesStatus =
           statusFilter === "All" || t.status === statusFilter;
+
         return matchesSearch && matchesType && matchesStatus;
       })
       .sort(
@@ -821,6 +868,7 @@ function DonorHistoryView({ monthKey }: { monthKey: string }) {
 
 export default function DonorHistoryPage() {
   const monthKey = useCalendarNow("month");
+
   return monthKey === null ? (
     <HistorySkeleton />
   ) : (

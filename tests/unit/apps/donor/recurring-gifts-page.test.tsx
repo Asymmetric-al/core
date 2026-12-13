@@ -44,6 +44,7 @@ vi.mock("next/link", () => ({
     </a>
   ),
 }));
+
 vi.mock("../../../../packages/database/hooks/index", () => ({
   useDonorPortalSnapshot: () => ({
     data: {
@@ -57,9 +58,11 @@ vi.mock("../../../../packages/database/hooks/index", () => ({
 }));
 
 let RecurringGiftsPage: ComponentType;
+
 beforeAll(async () => {
   const module =
     await import("../../../../apps/donor/app/(dashboard)/donor-dashboard/pledges/page-client");
+
   RecurringGiftsPage = module.default;
 }, 20000);
 
@@ -171,11 +174,14 @@ describe("Recurring gifts", () => {
     const regionsBefore = screen.getAllByRole("status");
     state.wallet = { status: "unavailable", methods: [] };
     view.rerender(<RecurringGiftsPage />);
+
     const sentence =
       "Saved payment methods and billing settings aren't available here yet.";
+
     const regionsWithNotice = screen
       .getAllByRole("status")
       .filter((region) => region.textContent === sentence);
+
     expect(regionsWithNotice).toHaveLength(1);
     expect(regionsBefore).toContain(regionsWithNotice[0]);
   });
@@ -374,6 +380,7 @@ describe("Recurring gifts", () => {
   it("withholds the monthly total when only the newest recurring gifts loaded", () => {
     state.gifts = [gift({ id: "gift-jordan" })];
     state.giftsComplete = false;
+
     try {
       render(<RecurringGiftsPage />);
       expect(screen.getByText("Monthly total unavailable")).toBeTruthy();

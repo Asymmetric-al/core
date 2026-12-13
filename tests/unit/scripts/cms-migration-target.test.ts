@@ -17,18 +17,23 @@ const caFixture = (name: string) =>
  * which must hold the same certificate (phase 16, Q1).
  */
 const CA_PEM = readFileSync(caFixture("ca.crt"), "utf8");
+
 const CA_ENV = {
   PAYLOAD_DATABASE_SSL_CA: CA_PEM,
   PGSSLROOTCERT: caFixture("ca.crt"),
 };
+
 /** The second certificate of the two-CA fixture: another CA, valid now. */
 const OTHER_CA_PEM = readFileSync(caFixture("two-cas.crt"), "utf8").match(
   /-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/g,
 )![1]!;
+
 const pooled =
   "postgresql://cms_owner.fixture:fake-password@aws-0-us-east-1.pooler.supabase.com:5432/postgres";
+
 const direct =
   "postgresql://cms_owner:fake-password@db.fixture.supabase.co:5432/postgres";
+
 const hosted = {
   databaseUrl: `${pooled}?sslmode=verify-full`,
   supabaseUrl: "https://fixture.supabase.co",
@@ -90,6 +95,7 @@ describe("CMS migration target", () => {
       "cms_owner.fixture",
       "postgres.fixture",
     );
+
     expect(() =>
       assertCmsMigrationTarget({ ...hosted, databaseUrl: asPostgres }),
     ).toThrow("does not match");
@@ -237,6 +243,7 @@ describe("CMS migration target", () => {
         }),
       ).toThrow("routing overrides");
     }
+
     for (const environment of [
       { PGHOSTADDR: "127.0.0.1" },
       { PGSERVICE: "other" },
@@ -414,9 +421,11 @@ describe("the CA file the CMS runner's psql reads (phase 15, P3)", () => {
   const roots: string[] = [];
   afterEach(() => {
     vi.useRealTimers();
+
     for (const root of roots.splice(0))
       rmSync(root, { recursive: true, force: true });
   });
+
   const withCaFile = (PGSSLROOTCERT: string) => () =>
     assertCmsMigrationTarget({
       ...hosted,

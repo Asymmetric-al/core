@@ -1,6 +1,6 @@
 {
   "command": "CORE_LINT_AUDIT_PENDING=1 node tooling/quality/lint.mts --typed --format json",
-  "revision": "6f9ca5cca4f58f6c1931b8b7c29b36344c23f66b",
+  "revision": "d56867cfde6579a8338cf58debaa33043f2ca5e3",
   "counts": [
     {
       "rule": "anti-slop/no-array-filter-map",
@@ -817,150 +817,6 @@
       "workspace": "tests",
       "scope": "tests",
       "count": 2268
-    },
-    {
-      "rule": "anti-slop/require-readable-spacing",
-      "workspace": "(root)",
-      "scope": "scripts",
-      "count": 96
-    },
-    {
-      "rule": "anti-slop/require-readable-spacing",
-      "workspace": ".oss-scanner",
-      "scope": "scripts",
-      "count": 16
-    },
-    {
-      "rule": "anti-slop/require-readable-spacing",
-      "workspace": "apps/admin",
-      "scope": "product",
-      "count": 5398
-    },
-    {
-      "rule": "anti-slop/require-readable-spacing",
-      "workspace": "apps/donor",
-      "scope": "product",
-      "count": 931
-    },
-    {
-      "rule": "anti-slop/require-readable-spacing",
-      "workspace": "apps/factory-console",
-      "scope": "product",
-      "count": 974
-    },
-    {
-      "rule": "anti-slop/require-readable-spacing",
-      "workspace": "apps/factory-console",
-      "scope": "tests",
-      "count": 572
-    },
-    {
-      "rule": "anti-slop/require-readable-spacing",
-      "workspace": "apps/missionary",
-      "scope": "product",
-      "count": 712
-    },
-    {
-      "rule": "anti-slop/require-readable-spacing",
-      "workspace": "packages/api",
-      "scope": "product",
-      "count": 9306
-    },
-    {
-      "rule": "anti-slop/require-readable-spacing",
-      "workspace": "packages/api",
-      "scope": "tests",
-      "count": 1518
-    },
-    {
-      "rule": "anti-slop/require-readable-spacing",
-      "workspace": "packages/auth",
-      "scope": "product",
-      "count": 1227
-    },
-    {
-      "rule": "anti-slop/require-readable-spacing",
-      "workspace": "packages/auth",
-      "scope": "tests",
-      "count": 332
-    },
-    {
-      "rule": "anti-slop/require-readable-spacing",
-      "workspace": "packages/config",
-      "scope": "product",
-      "count": 31
-    },
-    {
-      "rule": "anti-slop/require-readable-spacing",
-      "workspace": "packages/database",
-      "scope": "product",
-      "count": 554
-    },
-    {
-      "rule": "anti-slop/require-readable-spacing",
-      "workspace": "packages/database",
-      "scope": "tests",
-      "count": 1
-    },
-    {
-      "rule": "anti-slop/require-readable-spacing",
-      "workspace": "packages/email",
-      "scope": "product",
-      "count": 113
-    },
-    {
-      "rule": "anti-slop/require-readable-spacing",
-      "workspace": "packages/env",
-      "scope": "product",
-      "count": 66
-    },
-    {
-      "rule": "anti-slop/require-readable-spacing",
-      "workspace": "packages/eve-runtime",
-      "scope": "product",
-      "count": 560
-    },
-    {
-      "rule": "anti-slop/require-readable-spacing",
-      "workspace": "packages/lib",
-      "scope": "product",
-      "count": 449
-    },
-    {
-      "rule": "anti-slop/require-readable-spacing",
-      "workspace": "packages/missionary",
-      "scope": "product",
-      "count": 267
-    },
-    {
-      "rule": "anti-slop/require-readable-spacing",
-      "workspace": "packages/ui",
-      "scope": "product",
-      "count": 1567
-    },
-    {
-      "rule": "anti-slop/require-readable-spacing",
-      "workspace": "scripts",
-      "scope": "scripts",
-      "count": 8491
-    },
-    {
-      "rule": "anti-slop/require-readable-spacing",
-      "workspace": "tests",
-      "scope": "tests",
-      "count": 62580
-    },
-    {
-      "rule": "anti-slop/require-readable-spacing",
-      "workspace": "tooling/eslint-config",
-      "scope": "scripts",
-      "count": 300
-    },
-    {
-      "rule": "anti-slop/require-readable-spacing",
-      "workspace": "tooling/quality",
-      "scope": "scripts",
-      "count": 88
     },
     {
       "rule": "eslint/accessor-pairs",
@@ -2644,51 +2500,9 @@
     },
     {
       "rule": "import/newline-after-import",
-      "workspace": "apps/admin",
-      "scope": "product",
-      "count": 19
-    },
-    {
-      "rule": "import/newline-after-import",
-      "workspace": "packages/api",
-      "scope": "product",
-      "count": 1
-    },
-    {
-      "rule": "import/newline-after-import",
-      "workspace": "packages/api",
-      "scope": "tests",
-      "count": 4
-    },
-    {
-      "rule": "import/newline-after-import",
-      "workspace": "packages/auth",
-      "scope": "product",
-      "count": 1
-    },
-    {
-      "rule": "import/newline-after-import",
-      "workspace": "packages/missionary",
-      "scope": "product",
-      "count": 2
-    },
-    {
-      "rule": "import/newline-after-import",
-      "workspace": "packages/ui",
-      "scope": "product",
-      "count": 17
-    },
-    {
-      "rule": "import/newline-after-import",
-      "workspace": "scripts",
-      "scope": "scripts",
-      "count": 2
-    },
-    {
-      "rule": "import/newline-after-import",
       "workspace": "tests",
       "scope": "tests",
-      "count": 65
+      "count": 1
     },
     {
       "rule": "import/no-cycle",
@@ -3006,7 +2820,7 @@
       "rule": "playwright/consistent-spacing-between-blocks",
       "workspace": "tests",
       "scope": "tests",
-      "count": 27
+      "count": 12
     },
     {
       "rule": "playwright/expect-expect",
@@ -8040,25 +7854,25 @@
       "rule": "vitest/padding-around-after-all-blocks",
       "workspace": "tests",
       "scope": "tests",
-      "count": 283
+      "count": 222
     },
     {
       "rule": "vitest/padding-around-test-blocks",
       "workspace": "apps/factory-console",
       "scope": "tests",
-      "count": 5
+      "count": 4
     },
     {
       "rule": "vitest/padding-around-test-blocks",
       "workspace": "packages/api",
       "scope": "tests",
-      "count": 36
+      "count": 29
     },
     {
       "rule": "vitest/padding-around-test-blocks",
       "workspace": "tests",
       "scope": "tests",
-      "count": 1566
+      "count": 1209
     },
     {
       "rule": "vitest/prefer-called-exactly-once-with",

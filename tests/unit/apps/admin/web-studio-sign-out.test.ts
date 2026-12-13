@@ -18,8 +18,10 @@ vi.mock("@asym/api/auth/signout", () => ({
 
 const { POST } =
   await import("../../../../apps/admin/app/api/auth/signout/route");
+
 const { PrincipalLinks } =
   await import("../../../../apps/admin/src/cms/collections/principal-links");
+
 const { clearWebStudioTenantOnLogout } =
   await import("../../../../apps/admin/src/cms/auth/web-studio-logout");
 
@@ -37,9 +39,11 @@ describe("signing out of the admin app", () => {
     );
 
     expect(response.status).toBe(200);
+
     const cleared = response.headers
       .getSetCookie()
       .find((cookie) => cookie.startsWith("asym_web_studio_tenant="));
+
     expect(cleared).toMatch(CLEARED);
   });
 

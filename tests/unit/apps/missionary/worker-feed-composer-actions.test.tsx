@@ -17,6 +17,7 @@ let PostComposerActions: typeof PostComposerActionsComponent;
 
 vi.mock("@asym/lib/motion", async () => {
   const ReactModule = await import("react");
+
   const omitMotionProps = (props: Record<string, unknown>) => {
     const {
       animate,
@@ -27,6 +28,7 @@ vi.mock("@asym/lib/motion", async () => {
       whileTap,
       ...domProps
     } = props;
+
     return domProps;
   };
 
@@ -103,6 +105,7 @@ vi.mock("@asym/ui/components/shadcn/dropdown-menu", async () => {
 beforeAll(async () => {
   const module =
     await import("../../../../apps/missionary/app/feed/worker-feed-page-client");
+
   PostComposerActions = module.PostComposerActions;
 });
 
@@ -135,13 +138,17 @@ it.each([
   "keeps only the manual $status initiator focusable and preserves its callback",
   async ({ status, name, pendingName, peerName }) => {
     let finish!: () => void;
+
     const promise = new Promise<void>((resolve) => {
       finish = resolve;
     });
+
     const handlePost = vi.fn(() => promise);
+
     const view = render(
       <PostComposerActions {...baseProps} handlePost={handlePost} />,
     );
+
     const button = screen.getByRole("button", { name, exact: true });
     button.focus();
     fireEvent.click(button);
@@ -153,10 +160,12 @@ it.each([
         handlePost={handlePost}
       />,
     );
+
     const pendingButton = screen.getByRole("button", {
       name: pendingName,
       exact: true,
     });
+
     const peer = screen.getByRole("button", { name: peerName, exact: true });
     expect(document.activeElement).toBe(pendingButton);
     expect(pendingButton.getAttribute("aria-disabled")).toBe("true");
@@ -229,9 +238,11 @@ it("names the attached-media removal action and preserves the remaining order", 
   fireEvent.click(
     screen.getByRole("button", { name: "Remove attached photo 1" }),
   );
+
   const update = setSelectedMedia.mock.calls[0]![0] as (
     items: (typeof first)[],
   ) => (typeof first)[];
+
   expect(update([first, second])).toEqual([second]);
 });
 
@@ -239,6 +250,7 @@ type AttachedMedia = { url: string; type: "image" | "video" };
 
 function AttachedMediaComposer({ initial }: { initial: AttachedMedia[] }) {
   const [media, setMedia] = React.useState(initial);
+
   return (
     <PostComposerActions
       {...baseProps}
@@ -258,6 +270,7 @@ it("names each remove button after its photo", () => {
       }))}
     />,
   );
+
   for (const n of [1, 2, 3]) {
     expect(screen.getByAltText(`Attached photo ${n}`)).toBeTruthy();
     expect(
@@ -275,6 +288,7 @@ it("keeps focus on a remove button, then the audience control, as photos are rem
       }))}
     />,
   );
+
   const removeButton = (n: number) =>
     screen.getByRole("button", { name: `Remove attached photo ${n}` });
 
@@ -302,6 +316,7 @@ it("keeps focus on a remove button, then the audience control, as photos are rem
 
 it("WP7 2a: shows an attached custody photo at the missionary app's own address", () => {
   vi.stubEnv("CORE_APP_BASE_PATH", "/missionary");
+
   try {
     render(
       <AttachedMediaComposer

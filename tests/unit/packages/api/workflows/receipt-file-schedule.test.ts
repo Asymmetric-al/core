@@ -19,6 +19,7 @@ const adminClient = vi.hoisted(() => ({
 vi.mock("../../../../../packages/api/src/workflows/admin-client", () => ({
   requireWorkflowAdminClient: (name: string) => {
     expect(name).toBe("receipt_file_schedule");
+
     return adminClient;
   },
 }));
@@ -52,9 +53,11 @@ describe("AL-2681 WP8b P4a: the receipt-file schedule", () => {
   it("with the PDF provider off, holds the waiting files and builds no provider client", async () => {
     vi.stubEnv("RECEIPT_FILE_RENDERING_ENABLED", "false");
     const engine = new InngestTestEngine({ function: receiptFileSchedule });
+
     const { result } = await engine.execute({
       events: [{ name: "inngest/scheduled.timer", data: {} }],
     });
+
     expect(result).toEqual({
       outcome: "held",
       held: 2,
@@ -75,17 +78,21 @@ describe("AL-2681 WP8b P4a: the receipt-file schedule", () => {
       "fetch",
       vi.fn(async (_url: unknown, init?: RequestInit) => {
         captured.push(JSON.parse(String(init?.body)));
+
         return Response.json({ ok: true, modified: true });
       }),
     );
+
     const { PUT } =
       await import("../../../../../packages/api/src/workflows/serve");
+
     const response = await PUT(
       new NextRequest("http://localhost:3000/api/inngest", {
         method: "PUT",
         headers: { "x-vercel-protection-bypass": "local-test-proof" },
       }),
     );
+
     expect(response.status, await response.text()).toBe(200);
     expect(captured).toContainEqual(
       expect.objectContaining({
@@ -98,6 +105,7 @@ describe("AL-2681 WP8b P4a: the receipt-file schedule", () => {
     );
   });
 });
+
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();

@@ -15,6 +15,7 @@ afterEach(cleanup);
 it("announces active domain filters while preserving toggle, reset, and search callbacks", async () => {
   const { CrmRelationshipsFilters } =
     await import("../../../../../apps/admin/app/(app)/crm/relationships/page-client");
+
   const onDomainToggle = vi.fn();
   const clearDomains = vi.fn();
   const onSearchChange = vi.fn();
@@ -29,9 +30,11 @@ it("announces active domain filters while preserving toggle, reset, and search c
   );
   const all = screen.getByRole("button", { name: "All" });
   expect(all.getAttribute("aria-pressed")).toBe("true");
+
   const domain = screen
     .getAllByRole("button")
     .find((button) => button !== all)!;
+
   expect(domain.getAttribute("aria-pressed")).toBe("false");
   fireEvent.click(domain);
   expect(onDomainToggle).toHaveBeenCalledOnce();
@@ -50,8 +53,10 @@ it("announces active domain filters while preserving toggle, reset, and search c
 it("is one shared toggle group: a single tab stop, arrow keys, and All clearing the types", async () => {
   const { CrmRelationshipsFilters } =
     await import("../../../../../apps/admin/app/(app)/crm/relationships/page-client");
+
   const onDomainToggle = vi.fn();
   const clearDomains = vi.fn();
+
   const filters = (domains: ("people" | "churches")[]) => (
     <CrmRelationshipsFilters
       search=""
@@ -61,6 +66,7 @@ it("is one shared toggle group: a single tab stop, arrow keys, and All clearing 
       onSearchChange={vi.fn()}
     />
   );
+
   const view = render(filters([]));
   const group = screen.getByRole("group", { name: "Relationship types" });
   expect(group.getAttribute("data-slot")).toBe("toggle-group");
@@ -88,11 +94,13 @@ it("is one shared toggle group: a single tab stop, arrow keys, and All clearing 
   expect(onDomainToggle).toHaveBeenCalledExactlyOnceWith("people");
 
   view.rerender(filters(["people", "churches"]));
+
   const pressed = () =>
     within(group)
       .getAllByRole("button")
       .filter((chip) => chip.getAttribute("aria-pressed") === "true")
       .map((chip) => chip.textContent);
+
   expect(pressed()).toEqual(["People", "Churches"]);
   onDomainToggle.mockClear();
   fireEvent.click(within(group).getByRole("button", { name: "Churches" }));

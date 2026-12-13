@@ -11,11 +11,14 @@ import {
 
 const network = vi.hoisted(() => {
   const reached: string[] = [];
+
   const fetchSpy = vi.fn(async (input: unknown) => {
     reached.push(String(input));
     throw new Error("a test reached the network");
   });
+
   vi.stubGlobal("fetch", fetchSpy);
+
   return { reached, fetchSpy };
 });
 
@@ -51,9 +54,11 @@ function answering(answer: ReturnType<typeof accepted>) {
   const call = Object.assign(Promise.resolve(answer), {
     setHeader: (name: string, value: string) => {
       setHeader(name, value);
+
       return call;
     },
   });
+
   return call;
 }
 
@@ -172,10 +177,12 @@ describe.each([
   it("answers /<tenant>, whatever name header a client sends", async () => {
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", value);
     vi.stubEnv("CORE_APP_BASE_PATH", "");
+
     for (const headers of [{}, { "x-asym-name-tenant": TB }]) {
       const response = await accept(headers);
       expect(await response.json()).toMatchObject({ redirectPath: `/${TA}` });
     }
+
     expect(setHeader).not.toHaveBeenCalled();
   });
 });

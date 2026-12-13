@@ -111,13 +111,16 @@ function detailForProjection(input: {
       twentyRecordId: null,
     },
   });
+
   detail.actionAvailability = availabilityFor();
+
   return detail;
 }
 
 describe("admin/contribution-operations/inline-actions", () => {
   it("reuses the exact detail availability entries for workflow actions", () => {
     const availability = availabilityFor();
+
     const inline = buildInlineContributionActions({
       availability,
       providerPaymentIntentId: "pi_1",
@@ -130,6 +133,7 @@ describe("admin/contribution-operations/inline-actions", () => {
       const inlineEntry = inline.entries.find(
         (entry) => entry.actionType === detailEntry.actionType,
       );
+
       expect(inlineEntry).toEqual(detailEntry);
     }
   });
@@ -201,6 +205,7 @@ describe("admin/contribution-operations/inline-actions", () => {
         [...viewerCapabilities],
         { approvalPolicy },
       );
+
       const inline = buildInlineContributionActions({
         availability: availabilityFor(),
         providerPaymentIntentId: "pi_1",
@@ -214,6 +219,7 @@ describe("admin/contribution-operations/inline-actions", () => {
       expect(
         projected.actionAvailability.map((entry) => entry.actionType).sort(),
       ).toEqual([...expectedActionTypes].sort());
+
       for (const inlineEntry of inline.entries) {
         expect(
           projected.actionAvailability.find(
@@ -232,6 +238,7 @@ describe("admin/contribution-operations/inline-actions", () => {
       nextStep: "Reload contribution detail",
       riskLevel: "high",
     } satisfies ReturnType<typeof availabilityFor>[number];
+
     const staleFundCorrection = {
       actionType: "fund_correction",
       available: false,
@@ -281,6 +288,7 @@ describe("admin/contribution-operations/inline-actions", () => {
       const entry = inline.entries.find(
         (candidate) => candidate.actionType === actionType,
       );
+
       expect(entry).toMatchObject({
         actionType,
         available: true,
@@ -364,6 +372,7 @@ describe("admin/contribution-operations/inline-actions", () => {
     const approveEntry = inline.entries.find(
       (entry) => entry.actionType === "approve_staged_gift",
     );
+
     expect(approveEntry).toMatchObject({
       available: false,
       blockedReason: expect.stringMatching(/not awaiting finance review/i),
@@ -378,6 +387,7 @@ describe("admin/contribution-operations/inline-actions", () => {
       providerPaymentIntentId: "pi_1",
       viewerCapabilities: ALL_CAPABILITIES,
     });
+
     expect(needsReview.nextBestActionType).toBe("approve_staged_gift");
     expect(
       needsReview.entries.find(
@@ -400,6 +410,7 @@ describe("admin/contribution-operations/inline-actions", () => {
       providerPaymentIntentId: "pi_1",
       viewerCapabilities: ALL_CAPABILITIES,
     });
+
     expect(failedPost.nextBestActionType).toBe("resend_receipt");
     expect(
       failedPost.entries.find(
@@ -415,6 +426,7 @@ describe("admin/contribution-operations/inline-actions", () => {
       providerPaymentIntentId: "pi_1",
       viewerCapabilities: ALL_CAPABILITIES,
     });
+
     expect(settled.nextBestActionType).toBe("resend_receipt");
   });
 
@@ -433,6 +445,7 @@ describe("admin/contribution-operations/inline-actions", () => {
     const correctionEntry = inline.entries.find(
       (entry) => entry.actionType === "amount_correction",
     );
+
     expect(correctionEntry?.available).toBe(true);
     expect(inline.nextBestActionType).toBeNull();
   });

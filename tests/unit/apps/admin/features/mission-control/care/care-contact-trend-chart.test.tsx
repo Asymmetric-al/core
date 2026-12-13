@@ -15,6 +15,7 @@ beforeEach(() => {
     },
   );
 });
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -35,18 +36,22 @@ it("describes a populated capped chart without claiming complete totals", () => 
       isPrivate: false,
     }),
   );
+
   render(<CareContactTrend activities={activities} />);
   expect(
     screen.getByRole("heading", { level: 2, name: "Contacts logged by week" }),
   ).toBeTruthy();
+
   const figure = screen.getByRole("figure", {
     name: "Contacts logged by week",
   });
+
   const descriptions = figure
     .getAttribute("aria-describedby")!
     .split(" ")
     .map((id) => document.getElementById(id)!.textContent)
     .join(" ");
+
   expect(descriptions).toContain("In the loaded entries: 1 contact.");
   expect(descriptions).toContain("last period includes today");
   expect(descriptions).toContain("latest 500 saved entries");
@@ -55,9 +60,11 @@ it("describes a populated capped chart without claiming complete totals", () => 
 
 it("shows loading and error states rather than a zero chart, with a working retry", () => {
   const retry = vi.fn();
+
   const { rerender } = render(
     <CareContactTrend activities={[]} isLoading onRetry={retry} />,
   );
+
   expect(screen.getByRole("status").textContent).toContain(
     "Loading Contacts logged by week",
   );
@@ -83,6 +90,7 @@ it("does not call a capped empty window a complete zero", () => {
       isPrivate: false,
     }),
   );
+
   render(<CareContactTrend activities={activities} />);
   expect(screen.getByRole("status").textContent).toContain(
     "No contacts in the loaded entries",

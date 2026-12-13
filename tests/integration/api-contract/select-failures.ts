@@ -37,13 +37,18 @@ export const compactSelect = (select: string) =>
  */
 function matches(entry: KnownSelectDefect, failure: SelectFailure): boolean {
   if (entry.code !== failure.code) return false;
+
   if (entry.match.trim() === "" || entry.message.trim() === "") return false;
+
   if (!failure.message.includes(entry.message)) return false;
+
   const site = failure.sites.find(
     (candidate) =>
       candidate.file === entry.file && candidate.table === entry.table,
   );
+
   if (!site) return false;
+
   return (
     compactSelect(site.select ?? "").includes(entry.match) ||
     failure.message.includes(entry.match)
@@ -60,22 +65,30 @@ export function triageFailures(
     stale: [],
     ambiguous: [],
   };
+
   const tooBroad = new Set<KnownSelectDefect>();
+
   for (const entry of entries) {
     const matched = failures.filter((failure) => matches(entry, failure));
+
     if (matched.length === 0) triage.stale.push(entry);
+
     if (matched.length > 1) {
       tooBroad.add(entry);
       triage.ambiguous.push({ entry, failures: matched });
     }
   }
+
   for (const failure of failures) {
     const explaining = entries.filter((entry) => matches(entry, failure));
+
     if (explaining.some((entry) => tooBroad.has(entry))) continue;
+
     if (explaining.length === 1)
       triage.known.push({ entry: explaining[0]!, failure });
     else triage.unexpected.push(failure);
   }
+
   return triage;
 }
 
@@ -95,13 +108,17 @@ export async function verifySessionSelects(
       defect: e.reason,
     })),
   );
+
   const failures = [...triage.unexpected];
   const verified: SelectSite[][] = [];
+
   for (const { failure } of triage.known) {
     const error = await runAsUser(failure.sites[0]!);
+
     if (error) failures.push({ sites: failure.sites, ...error });
     else verified.push(failure.sites);
   }
+
   return {
     failures,
     verified,

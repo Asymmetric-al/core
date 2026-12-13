@@ -14,4 +14,5 @@ export const fundDirectoryAnswerSchema = z.object({
 });
 
 export type FundDirectoryRow = z.infer<typeof fundDirectoryRowSchema>;
+
 export type FundDirectoryAnswer = z.infer<typeof fundDirectoryAnswerSchema>;

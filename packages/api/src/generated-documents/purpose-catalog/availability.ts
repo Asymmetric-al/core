@@ -79,6 +79,7 @@ function resolveOfficialQualification(
     case "qualified": {
       const nowMs = now.getTime();
       const checkedAtMs = Date.parse(evidence.checked_at);
+
       if (
         !Number.isFinite(nowMs) ||
         !Number.isFinite(checkedAtMs) ||
@@ -94,6 +95,7 @@ function resolveOfficialQualification(
 
       if (evidence.expires_at !== undefined) {
         const expiresAtMs = Date.parse(evidence.expires_at);
+
         if (!Number.isFinite(expiresAtMs) || expiresAtMs <= nowMs) {
           return [
             cause(
@@ -113,8 +115,10 @@ function resolveOfficialQualification(
           ),
         ];
       }
+
       return [];
     }
+
     case "expired":
       return [
         cause(
@@ -165,6 +169,7 @@ function resolveOfficialContext(
       ),
     );
   }
+
   if (
     contract.legal_issuer_requirement ===
       "active_ca_registered_charity_issuer" &&
@@ -190,6 +195,7 @@ function resolveGatedLaunch(
   for (const gate of contract.launch.gates) {
     if (gate === "registered_safe_data_view") {
       const requested = context.requested_data_view;
+
       if (
         !requested ||
         !context.registered_safe_data_views.includes(requested)
@@ -202,6 +208,7 @@ function resolveGatedLaunch(
           ),
         );
       }
+
       continue;
     }
 
@@ -269,11 +276,13 @@ export async function resolvePurposeAvailability(
       ...resolveGatedLaunch(contract, context),
       ...resolveOfficialContext(contract, context),
     ];
+
     if (structuralCauses.length > 0) {
       return { purpose_id, state: "dark", causes: structuralCauses };
     }
 
     let evidence: DocumentQualificationEvidence;
+
     try {
       evidence = await qualificationPort.checkPurposeQualification({
         purpose_id,
@@ -291,11 +300,13 @@ export async function resolvePurposeAvailability(
         ],
       };
     }
+
     const qualificationCauses = resolveOfficialQualification(
       purpose_id,
       evidence,
       (input.now ?? (() => new Date()))(),
     );
+
     if (qualificationCauses.length > 0) {
       return {
         purpose_id,
@@ -314,6 +325,7 @@ export async function resolvePurposeAvailability(
   }
 
   const gateCauses = resolveGatedLaunch(contract, context);
+
   if (gateCauses.length > 0) {
     return { purpose_id, state: "dark", causes: gateCauses };
   }

@@ -115,24 +115,30 @@ export function useDataTableWithLiveQuery<
   TContext
 >): UseDataTableWithLiveQueryReturn<TData> {
   const queryClient = useQueryClient();
+
   const [rowSelection, setRowSelection] = useNotifyingState<RowSelectionState>(
     initialState.rowSelection ?? {},
     onRowSelectionChange,
   );
+
   const [columnVisibility, setColumnVisibility] =
     React.useState<VisibilityState>(initialState.columnVisibility ?? {});
+
   const [columnFilters, setColumnFilters] =
     useNotifyingState<ColumnFiltersState>(
       initialState.columnFilters ?? [],
       onFiltersChange,
     );
+
   const [sorting, setSorting] = useNotifyingState<SortingState>(
     initialState.sorting ?? [],
     onSortingChange,
   );
+
   const [pagination, setPagination] = React.useState<PaginationState>(
     initialState.pagination ?? { pageIndex: 0, pageSize },
   );
+
   const [advancedFilter, setAdvancedFilter] =
     useNotifyingState<AdvancedFilterState>(
       initialState.advancedFilter ?? createEmptyFilterState(),
@@ -146,19 +152,24 @@ export function useDataTableWithLiveQuery<
 
   const rawData = React.useMemo(() => {
     const data = liveQueryResult?.data;
+
     if (Array.isArray(data)) return data as TData[];
+
     if (data) return [data] as TData[];
+
     return [] as TData[];
   }, [liveQueryResult?.data]);
 
   const isLoading =
     (liveQueryResult as { status?: string })?.status === "pending";
+
   const error = React.useMemo(() => {
     if (!(liveQueryResult as { isError?: boolean })?.isError) {
       return null;
     }
 
     const queryError = (liveQueryResult as { error?: unknown })?.error;
+
     if (queryError instanceof Error) {
       return queryError;
     }
@@ -168,14 +179,17 @@ export function useDataTableWithLiveQuery<
 
   const advancedFilterFn = React.useMemo(() => {
     if (advancedFilter.conditions.length === 0) return null;
+
     return createAdvancedFilterFn<TData>(advancedFilter);
   }, [advancedFilter]);
 
   const filteredData = React.useMemo(() => {
     if (!advancedFilterFn) return rawData;
+
     return rawData.filter((row) =>
       advancedFilterFn(row, (r, columnId) => {
         const original = r as Record<string, unknown>;
+
         return original[columnId];
       }),
     );

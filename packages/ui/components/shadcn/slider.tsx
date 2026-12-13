@@ -22,6 +22,7 @@ function Slider({
 }) {
   const _values = React.useMemo(() => {
     const currentValue = value ?? defaultValue ?? min;
+
     return Array.isArray(currentValue) ? currentValue : [currentValue];
   }, [value, defaultValue, min]);
 
@@ -57,6 +58,7 @@ function Slider({
             (typeof thumbProps === "function"
               ? thumbProps(index)
               : thumbProps) ?? {};
+
           return (
             <SliderPrimitive.Thumb
               data-slot="slider-thumb"

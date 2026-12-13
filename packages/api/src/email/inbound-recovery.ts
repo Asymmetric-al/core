@@ -49,13 +49,17 @@ export async function recoverInboundReplies(
   const messages = await listReceivedEmails(apiKey, MAX_MESSAGES);
   const cutoff = Date.now() - LOOKBACK_MS;
   let incomplete = false;
+
   for (const mail of messages.slice(0, MAX_MESSAGES)) {
     const received = Date.parse(mail.created_at);
+
     if (!Number.isFinite(received)) {
       incomplete = true;
       continue;
     }
+
     if (received < cutoff) continue;
+
     try {
       const { data, error } = await storeInboundMessage(
         client,
@@ -73,9 +77,12 @@ export async function recoverInboundReplies(
           recovery: { tenantId, verifiedAt },
         },
       );
+
       if (error || !isRecord(data))
         throw new Error("Inbound store unavailable");
+
       if (data.skipped === true) continue;
+
       if (
         data.stored !== true ||
         data.tenant_id !== tenantId ||
@@ -83,6 +90,7 @@ export async function recoverInboundReplies(
       ) {
         throw new Error("Inbound store did not return an owned message");
       }
+
       try {
         const result = await dispatchInboundMessage(
           client,
@@ -90,6 +98,7 @@ export async function recoverInboundReplies(
           data.id,
           mail.id,
         );
+
         if ("claimReleaseFailed" in result && result.claimReleaseFailed)
           reportFailure?.(
             releaseFailure(result.request.id, result.claimReleaseFailed),
@@ -99,6 +108,7 @@ export async function recoverInboundReplies(
           operation: "dispatch-message",
           messageId: data.id,
         });
+
         if (error instanceof HandoffAndReleaseError)
           reportFailure?.(releaseFailure(error.requestId, error.release));
         throw error;
@@ -107,6 +117,7 @@ export async function recoverInboundReplies(
       incomplete = true;
     }
   }
+
   if (incomplete) throw new Error("Inbound recovery incomplete");
 }
 
@@ -127,9 +138,11 @@ export async function resumeDeferredInboundRecovery(
     .eq("tenants.status", "active")
     .order("updated_at", { ascending: true })
     .limit(limit);
+
   if (error)
     throw new Error("inbound_recovery_resume_failed: " + error.message);
   const failures: DeferredRecoveryFailure[] = [];
+
   for (const settings of (data ?? []) as {
     id: string;
     tenant_id: string;
@@ -137,6 +150,7 @@ export async function resumeDeferredInboundRecovery(
     resend_api_key_encrypted: string;
   }[]) {
     let outcome: "recovered" | "incomplete" = "recovered";
+
     try {
       const recovery = await recoverInboundReplies(
         client,
@@ -145,10 +159,12 @@ export async function resumeDeferredInboundRecovery(
         decryptResendApiKey(settings.resend_api_key_encrypted),
         (failure) => failures.push(failure),
       );
+
       if (recovery === "deferred") continue;
     } catch {
       outcome = "incomplete";
     }
+
     try {
       const { error } = await client.rpc(
         "mark_tenant_email_settings_inbound_proven",
@@ -158,6 +174,7 @@ export async function resumeDeferredInboundRecovery(
           p_outcome: outcome,
         },
       );
+
       if (error) throw error;
     } catch {
       failures.push({
@@ -166,5 +183,6 @@ export async function resumeDeferredInboundRecovery(
       });
     }
   }
+
   if (failures.length) throw new DeferredRecoveryError(failures);
 }

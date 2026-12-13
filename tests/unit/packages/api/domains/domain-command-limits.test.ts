@@ -159,6 +159,7 @@ describe("domain commands are limited to website names (AL-2671 N5 part 2 PR 1b,
       if (fn === "platform_operator_session") {
         return { data: { operator_id: OP_USER }, error: null };
       }
+
       return { data: { attempt: { id: "x" } }, error: null };
     });
     h.session.mockResolvedValue({
@@ -182,6 +183,7 @@ describe("domain commands are limited to website names (AL-2671 N5 part 2 PR 1b,
     "staff Add refuses surfaces %j with 400 before any command",
     async (surfaces) => {
       const handlers = createAdminDomainRouteHandlers({ ports });
+
       const res = await handlers.addPOST(
         staffPost("/api/admin/domains", {
           host: HOST,
@@ -189,6 +191,7 @@ describe("domain commands are limited to website names (AL-2671 N5 part 2 PR 1b,
           surfaces,
         }),
       );
+
       expect(res.status).toBe(400);
       expect(rpc).not.toHaveBeenCalledWith(
         "start_domain_verification",
@@ -248,6 +251,7 @@ describe("domain commands are limited to website names (AL-2671 N5 part 2 PR 1b,
             error: null,
           };
         }
+
         return {
           data: null,
           error: {
@@ -258,9 +262,11 @@ describe("domain commands are limited to website names (AL-2671 N5 part 2 PR 1b,
         };
       });
       const handlers = createAdminDomainRouteHandlers({ ports });
+
       const res = await handlers.checkPOST(
         staffPost("/api/admin/domains/check", { attemptId: ATTEMPT_A }),
       );
+
       expect(ports.dns.resolveTxt).not.toHaveBeenCalled();
       expect(rpc).not.toHaveBeenCalledWith(
         "touch_domain_verification_check",
@@ -296,12 +302,15 @@ describe("domain commands are limited to website names (AL-2671 N5 part 2 PR 1b,
             error: null,
           };
         }
+
         return { data: null, error: { code: "23514" } };
       });
       const handlers = createAdminDomainRouteHandlers({ ports });
+
       const res = await handlers.activatePOST(
         staffPost("/api/admin/domains/activate", { host: HOST }),
       );
+
       expect(res.status).toBe(409);
       expect((await res.json()).code).toBe("PROOF_RECORD_FAILED");
       expect(rpc).not.toHaveBeenCalledWith(
@@ -313,6 +322,7 @@ describe("domain commands are limited to website names (AL-2671 N5 part 2 PR 1b,
 
   it("the operator's first challenge refuses any surface but the website with 400 before any command", async () => {
     const handlers = createOperatorDomainRouteHandlers({ ports });
+
     const res = await handlers.startFirstPOST(
       operatorPost("/api/operator/domains", {
         tenantId: TENANT_A,
@@ -322,6 +332,7 @@ describe("domain commands are limited to website names (AL-2671 N5 part 2 PR 1b,
         reason: "First domain",
       }),
     );
+
     expect(res.status).toBe(400);
     expect(rpc).not.toHaveBeenCalledWith(
       "start_first_domain_verification",
@@ -331,9 +342,11 @@ describe("domain commands are limited to website names (AL-2671 N5 part 2 PR 1b,
 
   it("staff home designation answers 403 no-store and never reaches designate_home", async () => {
     const handlers = createAdminDomainRouteHandlers({ ports });
+
     const res = await handlers.homePOST(
       staffPost("/api/admin/domains/home", { host: HOST }),
     );
+
     expect(res.status).toBe(403);
     expect(res.headers.get("cache-control")).toContain("no-store");
     expect((await res.json()).code).toBe("HOME_DESIGNATION_CLOSED");
@@ -342,6 +355,7 @@ describe("domain commands are limited to website names (AL-2671 N5 part 2 PR 1b,
 
   it("the operator's first-home designation answers 403 no-store and never reaches designate_first_home", async () => {
     const handlers = createOperatorDomainRouteHandlers({ ports });
+
     const res = await handlers.designateFirstHomePOST(
       operatorPost("/api/operator/domains/first-home", {
         tenantId: TENANT_A,
@@ -349,6 +363,7 @@ describe("domain commands are limited to website names (AL-2671 N5 part 2 PR 1b,
         reason: "Designate initial tenant home",
       }),
     );
+
     expect(res.status).toBe(403);
     expect(res.headers.get("cache-control")).toContain("no-store");
     expect((await res.json()).code).toBe("HOME_DESIGNATION_CLOSED");

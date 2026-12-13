@@ -20,11 +20,13 @@ function buildDecisionSummary(input: EveAuditEventInput): string {
   if (input.decision.risk) {
     clauses.push(`Risk: ${summarizeEveAuditValue(input.decision.risk)}.`);
   }
+
   if (input.decision.approval) {
     clauses.push(
       `Approval: ${summarizeEveAuditValue(input.decision.approval)}.`,
     );
   }
+
   if (input.decision.reversalOrFollowUp) {
     clauses.push(
       `Follow-up: ${summarizeEveAuditValue(input.decision.reversalOrFollowUp)}.`,
@@ -86,5 +88,6 @@ export async function traceEveAuditEvent(input: {
 }): Promise<EveAuditEventRecord> {
   const record = buildEveAuditEvent(input.event);
   await input.store.append(record);
+
   return record;
 }

@@ -127,13 +127,16 @@ describe("measured coverage feedback", () => {
     const temporaryDirectory = mkdtempSync(
       path.join(tmpdir(), "core-coverage-feedback-"),
     );
+
     const coverageDirectory = path.join(temporaryDirectory, "coverage");
     const summaryPath = path.join(coverageDirectory, "coverage-summary.json");
+
     try {
       expect(readCoverageCaveat(temporaryDirectory)).toContain(
         "Coverage unavailable",
       );
       mkdirSync(coverageDirectory);
+
       for (const value of [
         "not json",
         "{}",
@@ -151,15 +154,18 @@ describe("measured coverage feedback", () => {
           "Coverage unavailable",
         );
       }
+
       const total = Object.fromEntries(
         ["lines", "statements", "branches", "functions"].map((metric) => [
           metric,
           { total: 4, covered: 3, pct: 75 },
         ]),
       );
+
       writeFileSync(summaryPath, JSON.stringify({ total }));
       const feedback = readCoverageCaveat(temporaryDirectory);
       expect(feedback).toContain("Measured source coverage");
+
       for (const metric of Object.keys(total))
         expect(feedback).toContain(`${metric} 75% (3/4)`);
       const startedAt = Date.now();
@@ -179,6 +185,7 @@ describe("measured coverage feedback", () => {
       expect(
         readCoverageCaveat(temporaryDirectory, { notBefore: startedAt }),
       ).toContain("Measured source coverage");
+
       for (const invalid of [
         { total: -1, covered: 0, pct: 100 },
         { total: 4, covered: 5, pct: 125 },

@@ -49,8 +49,10 @@ function inboxRegion({
   sheetRef,
 }: Options): ShortcutOptions["within"] {
   if (!containerRef || !sheetRef) return containerRef;
+
   return () => {
     const sheet = sheetRef.current;
+
     return sheet?.contains(document.activeElement)
       ? sheet
       : containerRef.current;

@@ -14,12 +14,15 @@ import "./studio-stock-views.css";
 
 function pluralLabel(label: unknown, fallback: string): string {
   if (typeof label === "string" && label.length > 0) return label;
+
   if (label && typeof label === "object") {
     const first = Object.values(label as Record<string, unknown>).find(
       (value): value is string => typeof value === "string" && value.length > 0,
     );
+
     if (first) return first;
   }
+
   return fallback;
 }
 
@@ -31,9 +34,11 @@ function pluralLabel(label: unknown, fallback: string): string {
  */
 export function StudioTemplateHeader() {
   const pathname = usePathname() ?? "";
+
   const {
     config: { collections },
   } = useConfig();
+
   // Payload's own trail names the document on Versions and API.
   const { stepNav } = useStepNav();
 

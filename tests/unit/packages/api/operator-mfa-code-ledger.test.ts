@@ -4,6 +4,7 @@ const OPERATOR = {
   id: "0a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c5d",
   email: "owner@example.test",
 };
+
 const CODE = "492039";
 const VISITOR = "198.51.100.7";
 const HOUR = 60 * 60 * 1000;
@@ -21,23 +22,28 @@ vi.mock("@asym/database/supabase/admin", () => {
   function query(table: string) {
     const filters: Array<(row: Row) => boolean> = [];
     let limit = Infinity;
+
     const builder = {
       select: () => builder,
       is: (column: string, value: unknown) => {
         filters.push((row) => (row[column] ?? null) === value);
+
         return builder;
       },
       eq: (column: string, value: unknown) => {
         filters.push((row) => row[column] === value);
+
         return builder;
       },
       gte: (column: string, value: string) => {
         filters.push((row) => String(row[column]) >= value);
+
         return builder;
       },
       order: () => builder,
       limit: (count: number) => {
         limit = count;
+
         return builder;
       },
       then: (
@@ -60,12 +66,16 @@ vi.mock("@asym/database/supabase/admin", () => {
           table,
           created_at: new Date().toISOString(),
         });
+
         return { error: null };
       },
     };
+
     return builder;
   }
+
   const client = { from: query };
+
   return {
     getAdminClient: () => ({ client }),
     createAdminClient: () => client,
@@ -106,14 +116,17 @@ vi.mock("@asym/database/supabase/server", () => ({
         : { data: null, error: { code: "42883" } },
   }),
 }));
+
 vi.mock("../../../../packages/api/src/identity/protected-links", () => ({
   takeLinkIssuanceLease: async () => "00000000-0000-4000-8000-000000000001",
   releaseLinkIssuanceLease: async () => undefined,
 }));
+
 vi.mock("../../../../packages/api/src/identity/sign-in-limits", () => ({
   takeSignInAttempt: h.take,
   settleSignInAttempt: async () => undefined,
 }));
+
 vi.mock("../../../../packages/api/src/auth/auth-links", () => ({
   visitorForwardingFetch: () => undefined,
 }));
@@ -161,6 +174,7 @@ beforeEach(() => {
     .mockReset()
     .mockImplementation(async (key: object) => ({ ...key, window: "w-1" }));
   logged = [];
+
   for (const level of ["log", "info", "warn", "error", "debug"] as const)
     vi.spyOn(console, level).mockImplementation((...args) => {
       logged.push(args);

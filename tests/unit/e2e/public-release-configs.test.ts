@@ -11,6 +11,7 @@ const file = path.resolve("tests/e2e/public-release.spec.ts");
 
 function matches(rule: PlaywrightTestConfig["testMatch"], fallback: boolean) {
   if (rule === undefined) return fallback;
+
   return [rule]
     .flat()
     .some((pattern) =>
@@ -31,12 +32,14 @@ it.each([
   (_name, config, wanted) => {
     const selected = config.projects?.filter((project) => {
       const dir = path.resolve(project.testDir ?? config.testDir ?? ".");
+
       return (
         file.startsWith(dir + path.sep) &&
         matches(project.testMatch ?? config.testMatch, true) &&
         !matches(project.testIgnore ?? config.testIgnore, false)
       );
     });
+
     expect(selected?.map((project) => project.name)).toEqual(
       wanted ? ["public-release"] : [],
     );

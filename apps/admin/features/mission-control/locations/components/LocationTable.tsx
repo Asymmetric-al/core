@@ -52,6 +52,7 @@ import { getLocationTypeLabel } from "../location-labels";
 import type { Location } from "../hooks/use-locations";
 
 const PAGE_SIZE = 10;
+
 // The pager's own default list starts at 5; this grid keeps Core's 10 floor.
 const PAGE_SIZES = [10, 25, 50, 100];
 
@@ -82,6 +83,7 @@ const LOCATION_SORT_LABELS: Record<string, string> = {
 
 function formatUpdated(value: string) {
   const date = new Date(value);
+
   return Number.isNaN(date.getTime())
     ? "—"
     : date.toLocaleDateString("en-US", {
@@ -143,6 +145,7 @@ function locationColumns(
       ),
       cell: ({ row }) => {
         const Icon = TYPE_ICONS[row.original.type] ?? MapPin;
+
         return (
           <span className="flex items-center gap-2 text-sm text-muted-foreground">
             <Icon aria-hidden="true" className="size-3.5" />
@@ -269,14 +272,18 @@ export function LocationTable({
   onDelete,
 }: LocationTableProps) {
   const [search, setSearch] = useState("");
+
   const [sorting, setSorting] = useState<SortingState>([
     { id: "title", desc: false },
   ]);
+
   const [pagination, setPagination] = useState<PaginationState>({
     pageIndex: 0,
     pageSize: PAGE_SIZE,
   });
+
   const query = search.trim().toLowerCase();
+
   const rows = query
     ? data.filter((location) =>
         [
@@ -296,6 +303,7 @@ export function LocationTable({
     0,
     Math.ceil(rows.length / pagination.pageSize) - 1,
   );
+
   const page =
     pagination.pageIndex > lastPageIndex
       ? { ...pagination, pageIndex: lastPageIndex }

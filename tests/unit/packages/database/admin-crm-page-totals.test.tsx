@@ -27,6 +27,7 @@ function pagedFetch(pages: Array<Record<string, unknown>>) {
   return vi.fn(async (input: RequestInfo | URL) => {
     const url = new URL(String(input), "http://localhost");
     const page = url.searchParams.get("after") === "cursor-2" ? 1 : 0;
+
     return { ok: true, json: async () => pages[page] };
   });
 }
@@ -54,9 +55,11 @@ describe("the CRM lists' N of M counts against the newest page's total (AL-2678 
         },
       ]),
     );
+
     const { result } = renderHook(() => useAdminCrmNotesGrid(), {
       wrapper: Wrapper,
     });
+
     await waitFor(() => expect(result.current.totalCount).toBe(2));
     act(() => result.current.loadMore());
     await waitFor(() => expect(result.current.notes).toHaveLength(2));
@@ -86,9 +89,11 @@ describe("the CRM lists' N of M counts against the newest page's total (AL-2678 
         },
       ]),
     );
+
     const { result } = renderHook(() => useAdminCrmRelationshipsGrid(), {
       wrapper: Wrapper,
     });
+
     await waitFor(() => expect(result.current.totalCount).toBe(4));
     act(() => result.current.loadMore());
     await waitFor(() => expect(result.current.relationships).toHaveLength(2));

@@ -13,19 +13,24 @@ const FN = "public.donor_is_restricted_party(public.donors)";
 const LOGINS = ["L", "L1", "L2", "M", "W"] as const;
 
 type Ids = Record<string, string>;
+
 function fresh(): Ids {
   const made: Ids = {};
+
   return new Proxy(made, {
     get: (target, key: string) => (target[key] ??= randomUUID()),
   });
 }
 
 const q = (value: string) => `'${value}'`;
+
 const party = (v: Ids, key: string, tenant: string, level: string) =>
   `insert into public.parties (id, tenant_id, display_name, security_level, security_level_source, public_alias) values (${q(v[key]!)}, ${q(v[tenant]!)}, 'r2s ${key}', '${level}', 'manual', ${["standard", "sensitive"].includes(level) ? "null" : `'Alias ${key}'`});`;
+
 const link = (v: Ids, tenant: string, login: string, partyKey: string) =>
   `insert into public.account_links (tenant_id, user_id, party_id, linked_via) values (${q(v[tenant]!)}, ${q(v[login]!)}, ${q(v[partyKey]!)}, 'account_claim') on conflict (tenant_id, user_id) do nothing;
    do $$ begin if exists (select 1 from public.account_links where tenant_id = ${q(v[tenant]!)} and user_id = ${q(v[login]!)} and party_id <> ${q(v[partyKey]!)}) then raise exception 'fixture login ${login} already holds a link to another Party in ${tenant}, so it cannot link ${partyKey}'; end if; end $$;`;
+
 const donor = (
   v: Ids,
   key: string,
@@ -35,6 +40,7 @@ const donor = (
 ) =>
   `insert into public.donors (id, tenant_id, party_id, name, email) values (${q(v[key]!)}, ${q(v[tenant]!)}, ${q(v[partyKey]!)}, 'r2s ${key}', 'r2s-' || ${q(v[key]!)} || '@example.test');` +
   (login ? link(v, tenant, login, partyKey) : "");
+
 const worker = (
   v: Ids,
   key: string,
@@ -46,6 +52,7 @@ const worker = (
   link(v, tenant, login, partyKey);
 
 type Step = { sql: string; expected: boolean };
+
 type Case = [string, (v: Ids) => Step[]];
 
 const TRUTH: Case[] = [
@@ -250,6 +257,7 @@ const TRUTH: Case[] = [
 
 const BASE = (v: Ids) => {
   const logins = LOGINS.map((k) => q(v[k]!)).join(", ");
+
   return `insert into public.tenants (id, name, slug) values (${q(v.TA!)}, 'r2s A', 'r2s-a-' || ${q(v.TA!)}), (${q(v.TB!)}, 'r2s B', 'r2s-b-' || ${q(v.TB!)});
     insert into public.legal_entities (id, tenant_id, name, country_code, currency, legal_name) values (${q(v.TA!)}, ${q(v.TA!)}, 'A', 'US', 'usd', 'A'), (${q(v.TB!)}, ${q(v.TB!)}, 'B', 'US', 'usd', 'B');
     insert into auth.users (id, email, email_confirmed_at) select u, 'r2s-' || u || '@example.test', now() from unnest(array[${logins}]::uuid[]) u;
@@ -272,15 +280,19 @@ describe.skipIf(!ADMIN_URL)(
         "select v, v is not null as known from (select public.donor_is_restricted_party(d) as v from public.donors as d where d.id = $1) as s",
         [donorId],
       );
+
       expect(r.rows, "the donor row is read").toHaveLength(1);
+
       return r.rows[0] as { v: boolean | null; known: boolean };
     };
 
     it.each(TRUTH)("%s", async (_label, build) => {
       const v = fresh();
       await db.query("begin");
+
       try {
         await db.query(BASE(v));
+
         for (const step of build(v)) {
           await db.query(step.sql);
           const got = await read(v.D!);
@@ -295,6 +307,7 @@ describe.skipIf(!ADMIN_URL)(
     it("the fixture's link accepts the same Party again and refuses, loudly, a second Party for one login in one organization (AL-2678 WP5-Expand)", async () => {
       const v = fresh();
       await db.query("begin");
+
       try {
         await db.query(BASE(v));
         await db.query(
@@ -320,6 +333,7 @@ describe.skipIf(!ADMIN_URL)(
                   jsonb_populate_record(null::public.donors, jsonb_build_object('id', gen_random_uuid()))
                 ) as t12`,
       );
+
       expect(r.rows[0]).toEqual({ t11: true, t12: true });
     });
 
@@ -327,6 +341,7 @@ describe.skipIf(!ADMIN_URL)(
       const r = await db.query(
         "select public.donor_is_restricted_party(null::public.donors) as v",
       );
+
       expect(r.rows[0].v).toBe(true);
     });
 
@@ -350,6 +365,7 @@ describe.skipIf(!ADMIN_URL)(
           where p.oid = to_regprocedure($1)`,
         [FN],
       );
+
       expect(r.rows).toHaveLength(1);
       expect(r.rows[0]).toEqual({
         owner: "postgres",
@@ -374,6 +390,7 @@ describe.skipIf(!ADMIN_URL)(
           where c.oid in (to_regclass('public.missionaries_profile_party_idx'), to_regclass('public.donors_profile_party_idx'))
           order by 1`,
       );
+
       expect(r.rows).toEqual([
         {
           name: "donors_profile_party_idx",
@@ -390,6 +407,7 @@ describe.skipIf(!ADMIN_URL)(
       const r = await db.query(
         "select count(*)::int as n from public.donors as d where public.donor_is_restricted_party(d)",
       );
+
       expect(r.rows[0].n).toBe(0);
     });
   },

@@ -16,6 +16,7 @@ function cleanDate(value: string | null): string | null {
   if (!value) {
     return null;
   }
+
   if (DATE_ONLY.test(value)) {
     return Number.isNaN(new Date(`${value}T00:00:00Z`).getTime())
       ? null
@@ -23,6 +24,7 @@ function cleanDate(value: string | null): string | null {
   }
 
   const date = new Date(value);
+
   return Number.isNaN(date.getTime()) ? null : date.toISOString();
 }
 
@@ -35,6 +37,7 @@ export function parseAdminCrmReportParams(
   searchParams: URLSearchParams,
 ): AdminCrmReportParams {
   const slice = reportSliceSchema.parse(searchParams.get("slice") ?? undefined);
+
   return {
     filters: {
       dateFrom: cleanDate(searchParams.get("dateFrom")),

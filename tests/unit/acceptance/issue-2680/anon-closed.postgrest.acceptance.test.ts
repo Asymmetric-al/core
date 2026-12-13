@@ -43,6 +43,7 @@ describe.skipIf(!required && !(url && anon))(
               .from(table)
               .select("id")
               .limit(1);
+
             expect(data).toBeNull();
             expect(error?.code, error?.message).toBe("42501");
             expect(status).toBe(401);
@@ -55,6 +56,7 @@ describe.skipIf(!required && !(url && anon))(
             const { error, status } = await client()
               .from(table)
               .insert({ id: crypto.randomUUID() });
+
             expect(error?.code, error?.message).toBe("42501");
             expect(status).toBe(401);
           },

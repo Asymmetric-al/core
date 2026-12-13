@@ -23,6 +23,7 @@ const plain = (text: string | null | undefined) =>
 
 function Hint() {
   const hint = useShortcutHint("mod+k");
+
   return (
     <button type="button" aria-keyshortcuts={hint.ariaKeyshortcuts}>
       Search <span data-testid="text">{hint.text}</span>
@@ -59,8 +60,10 @@ describe("useShortcutHint and ShortcutHint", () => {
       });
     });
     expect(errors).toEqual([]);
+
     const text = (testId: string) =>
       plain(container.querySelector(`[data-testid="${testId}"]`)!.textContent);
+
     expect(
       container.querySelector("button")!.getAttribute("aria-keyshortcuts"),
     ).toBe("Meta+K");
@@ -81,11 +84,14 @@ describe("useShortcutHint and ShortcutHint", () => {
       maxTouchPoints: 0,
     });
     const seen: string[] = [];
+
     function Probe() {
       const hint = useShortcutHint("mod+z");
       seen.push(`${plain(hint.text)} ${hint.ariaKeyshortcuts}`);
+
       return <span>{hint.text}</span>;
     }
+
     const container = document.createElement("div");
     document.body.append(container);
     const { createRoot } = await import("react-dom/client");

@@ -154,8 +154,11 @@ function resolveUpdater<T>(updater: T | ((previous: T) => T), previous: T): T {
 
 function documentTitle(doc: Record<string, unknown>, useAsTitle: string) {
   const value = doc[useAsTitle];
+
   if (typeof value === "string" && value.trim().length > 0) return value;
+
   if (typeof value === "number") return String(value);
+
   return `Untitled (${String(doc.id)})`;
 }
 
@@ -167,16 +170,21 @@ const STATUS_BADGES = {
 
 function DocumentStatusBadge({ doc }: { doc: Record<string, unknown> }) {
   const status = doc._displayStatus ?? doc._status;
+
   if (status !== "changed" && status !== "draft" && status !== "published") {
     return null;
   }
+
   const badge = STATUS_BADGES[status];
+
   return <Badge variant={badge.variant}>{badge.label}</Badge>;
 }
 
 function DocumentThumbnail({ doc }: { doc: Record<string, unknown> }) {
   const src = useContext(DocumentThumbnailSource)(doc);
+
   if (!src) return null;
+
   return (
     <Image
       alt=""
@@ -198,18 +206,23 @@ function DocumentThumbnail({ doc }: { doc: Record<string, unknown> }) {
 /** A select field's option label for a stored value ("standard" → "Standard page"). */
 function selectOptionLabel(field: unknown, value: unknown): string | null {
   const options = (field as { options?: unknown[] } | undefined)?.options;
+
   if (!Array.isArray(options) || typeof value !== "string") return null;
+
   for (const option of options) {
     if (typeof option === "string" && option === value) return option;
+
     if (
       option &&
       typeof option === "object" &&
       (option as { value?: unknown }).value === value
     ) {
       const label = (option as { label?: unknown }).label;
+
       return typeof label === "string" ? label : value;
     }
   }
+
   return null;
 }
 
@@ -228,8 +241,10 @@ function PayloadCell({
 }) {
   const value = row.doc[column.accessor];
   const type = columnFieldType(column.field);
+
   if (type === "date") {
     const iso = listDateValue(value);
+
     if (iso) {
       return (
         <ViewerDate
@@ -240,6 +255,7 @@ function PayloadCell({
       );
     }
   }
+
   if (type === "text" && isReferenceId(value)) {
     return (
       <ReferenceId
@@ -249,9 +265,11 @@ function PayloadCell({
       />
     );
   }
+
   if (isEmptyCell(row.doc, column.accessor, type)) {
     return <span className="text-muted-foreground">—</span>;
   }
+
   // A related document or select option is named from what the grid has
   // already loaded: Payload's relationship cell fetches on its own and shows
   // "Loading..." until it does.
@@ -264,16 +282,20 @@ function PayloadCell({
           type === "checkbox" && typeof value === "boolean"
           ? plainCellValue(value)
           : null;
+
   // Payload renders cells for the flat page only; grouped rows (index -1)
   // never borrow another row's cell.
   const rendered =
     named === null && row.index >= 0 ? column.renderedCells?.[row.index] : null;
+
   if (rendered !== undefined && rendered !== null) {
     return (
       <span className="block max-w-60 truncate">{rendered as ReactNode}</span>
     );
   }
+
   const plain = named ?? plainCellValue(value);
+
   return plain ? (
     <span title={plain} className="block max-w-60 truncate">
       {plain}
@@ -309,6 +331,7 @@ function referenceSortTitle(
   labels: RelationshipFilterOptions,
 ): string | undefined {
   const column = columns.find((candidate) => candidate.accessor === id);
+
   return column && isNamedReferenceColumn(column.accessor, labels)
     ? columnLabel(column.field, column.accessor)
     : undefined;
@@ -332,6 +355,7 @@ function useGridColumns({
   const primaryColumn = columns.find(
     (column) => column.accessor === primaryAccessor,
   );
+
   const primary: DataGridColumnDef<GridRow> = {
     id: primaryAccessor,
     accessorFn: (row) => row.doc[primaryAccessor],
@@ -390,10 +414,12 @@ function useGridColumns({
     )
     .map<DataGridColumnDef<GridRow>>((payloadColumn) => {
       const label = gridColumnTitle(payloadColumn, relationshipOptions);
+
       const named = isNamedReferenceColumn(
         payloadColumn.accessor,
         relationshipOptions,
       );
+
       return {
         id: payloadColumn.accessor,
         accessorFn: (row) => row.doc[payloadColumn.accessor],
@@ -467,6 +493,7 @@ function MobileRow({
 }) {
   const { doc, id } = row.original;
   const thumbnail = useContext(DocumentThumbnailSource)(doc);
+
   return (
     <Item variant="outline" size="sm" render={<div />}>
       {selectable ? (
@@ -511,6 +538,7 @@ function MobileRow({
                   relationshipOptions[column.accessor],
                 )
               : null;
+
           return (
             <CardLine key={column.accessor}>
               {/* The value wraps under its label on narrow cards rather than
@@ -561,6 +589,7 @@ function GridEmptyState({
   trashEnabled?: boolean;
 }) {
   const noun = title.toLowerCase();
+
   if (trash && !filtered) {
     return (
       <Empty>
@@ -580,6 +609,7 @@ function GridEmptyState({
       </Empty>
     );
   }
+
   if (filtered) {
     return (
       <Empty>
@@ -600,6 +630,7 @@ function GridEmptyState({
       </Empty>
     );
   }
+
   return (
     <Empty>
       <EmptyHeader>
@@ -661,23 +692,28 @@ export function NativeCollectionGrid({
     query,
     refineListData,
   } = useListQuery();
+
   const {
     columns: payloadColumns,
     setActiveColumns,
     setColumns,
   } = useTableColumns();
+
   const { isTransitioning } = useRouteTransition();
   const router = useRouter();
   const filtersId = useId();
+
   const [filtersOpen, setFiltersOpen] = useState(() =>
     Boolean(hasActiveFilters),
   );
+
   // The data object a refinement was requested from; loading lasts until
   // Payload's server render replaces it.
   const [refiningFrom, setRefiningFrom] = useState<unknown>(null);
 
   const columns = (payloadColumns ?? []) as PayloadListColumn[];
   const dataColumns = columns.filter(isDataColumn);
+
   const primaryAccessor = dataColumns.some(
     (column) => column.accessor === useAsTitle,
   )
@@ -686,34 +722,43 @@ export function NativeCollectionGrid({
 
   const rows: GridRow[] = (data?.docs ?? []).map((doc, index) => {
     const record = doc as Record<string, unknown>;
+
     return { id: String(record.id), index, doc: record };
   });
+
   const totalDocs = data?.totalDocs ?? 0;
+
   const pagination: PaginationState = {
     pageIndex: Math.max((data?.page ?? 1) - 1, 0),
     pageSize: data?.limit ?? Number(query?.limit ?? PAGE_SIZES[0]),
   };
+
   // Cells also name the missionary or fund behind a reference ID.
   const referenceLabels = useReferenceLabels(
     dataColumns.map((column) => column.accessor),
   );
+
   // Payload's order when no column is chosen: the collection's default sort,
   // else newest first.
   const fallbackSort =
     typeof defaultSort === "string" && defaultSort
       ? defaultSort
       : PAYLOAD_FALLBACK_SORT;
+
   const sorting: SortingState = parsePayloadSort(query?.sort);
   const currentSort = toPayloadSort(sorting);
+
   const sortDefault = {
     label: defaultSortLabel(fallbackSort),
     active: currentSort === null || currentSort === fallbackSort,
   };
+
   const columnVisibility: ColumnVisibility = {
     ...visibilityFromColumns(dataColumns),
     [primaryAccessor]: true,
     ...(hasDrafts ? { _status: true } : {}),
   };
+
   const search = typeof query?.search === "string" ? query.search : "";
   const whereCount = countWhereConditions(query?.where);
   const filtered = search.length > 0 || whereCount > 0;
@@ -723,12 +768,14 @@ export function NativeCollectionGrid({
     setRefiningFrom(data ?? null);
     void run();
   };
+
   // Filters: Core's shared builder edits local state; complete conditions
   // reach Payload's query (URL + server render) after a short pause, so
   // typing a value does not re-render the list on every keystroke.
   // Relationship fields (Tenant…) filter by the related document; their
   // options load from Payload with the viewer's access.
   const relationshipOptions = useRelationshipFilterOptions(fields);
+
   // With one organization every row names the same one, so the grid and its
   // cards leave that column out; it stays in Payload's saved columns, the
   // filters and Group by, and returns once there is a second organization.
@@ -740,26 +787,33 @@ export function NativeCollectionGrid({
       )
       .map(({ name }) => name),
   );
+
   const shownColumns = dataColumns.filter(
     (column) => !soleOrganizationColumns.has(column.accessor),
   );
+
   // Reference columns keep Payload's text filter on the stored ID.
   const cellLabels = useMemo(
     () => ({ ...relationshipOptions, ...referenceLabels }),
     [relationshipOptions, referenceLabels],
   );
+
   const filterFields = useMemo(
     () => payloadFilterFields(fields, { hasDrafts, relationshipOptions }),
     [fields, hasDrafts, relationshipOptions],
   );
+
   const groupByFields = useMemo(
     () => payloadGroupByFields(fields, { hasDrafts }),
     [fields, hasDrafts],
   );
+
   const groupBy = typeof query?.groupBy === "string" ? query.groupBy : "";
+
   const [filterState, setFilterState] = useState<AdvancedFilterState>(() =>
     whereToFilterState(query?.where, filterFields),
   );
+
   const pendingWhere = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(
     () => () => {
@@ -767,15 +821,20 @@ export function NativeCollectionGrid({
     },
     [],
   );
+
   const whereEditable =
     whereCount === 0 || canEditWhere(query?.where, filterFields);
+
   const appliedWhere = JSON.stringify(
     whereCount > 0 ? (query?.where ?? {}) : {},
   );
+
   const changeFilters = (next: AdvancedFilterState) => {
     setFilterState(next);
+
     if (pendingWhere.current) clearTimeout(pendingWhere.current);
     const where = filterStateToWhere(next, filterFields);
+
     if (JSON.stringify(where) === appliedWhere) return;
     pendingWhere.current = setTimeout(() => {
       pendingWhere.current = null;
@@ -786,6 +845,7 @@ export function NativeCollectionGrid({
   // Trashed documents open Payload's trash document view (restore, delete
   // permanently), not the editor.
   const rowPath = trash ? `${listPath}/trash` : listPath;
+
   const baseColumns = useGridColumns({
     columns: shownColumns,
     hasDrafts,
@@ -800,9 +860,12 @@ export function NativeCollectionGrid({
   // Payload's own grouped tables (the fallback) carry their own checkboxes,
   // and trash has its own actions.
   const selection = useSelection();
+
   const usesPayloadGroupedTables =
     groupBy !== "" && groupedData == null && groupedTable != null;
+
   const selectable = bulk !== null && !trash && !usesPayloadGroupedTables;
+
   const gridColumns = useMemo(
     () =>
       selectable
@@ -815,30 +878,39 @@ export function NativeCollectionGrid({
         : baseColumns,
     [baseColumns, selectable, useAsTitle],
   );
+
   // Column order is Payload's (saved with its column preferences). The
   // selection, title and status columns stay first; the others are reordered
   // in the View panel's sortable list.
   const isFixedColumn = (id: string) =>
     id === "select" || id === primaryAccessor || id === "_status";
+
   const movableIds = gridColumns
     .map((column) => column.id ?? "")
     .filter((id) => id && !isFixedColumn(id));
+
   const reorderColumns = (order: string[]) => {
     const movable = new Set(movableIds);
+
     // Never save an order that drops or adds a column.
     if (order.length !== movable.size || !order.every((id) => movable.has(id)))
       return;
+
     const byAccessor = new Map(
       columns.map((column) => [column.accessor, column]),
     );
+
     let next = 0;
+
     const reordered = columns.map((column) =>
       movable.has(column.accessor)
         ? (byAccessor.get(order[next++]!) ?? column)
         : column,
     );
+
     void setColumns(reordered as never);
   };
+
   const rowSelection: RowSelectionState = selectable
     ? Object.fromEntries(
         rows
@@ -860,6 +932,7 @@ export function NativeCollectionGrid({
     state: { pagination, sorting, columnVisibility, rowSelection },
     onRowSelectionChange: (updater) => {
       const next = resolveUpdater(updater, rowSelection);
+
       for (const row of rows) {
         if (Boolean(next[row.id]) !== Boolean(rowSelection[row.id])) {
           selection.setSelection(row.doc.id as never);
@@ -868,6 +941,7 @@ export function NativeCollectionGrid({
     },
     onPaginationChange: (updater) => {
       const next = resolveUpdater(updater, pagination);
+
       if (next.pageSize !== pagination.pageSize) {
         refine(() => handlePerPageChange?.(next.pageSize) ?? Promise.resolve());
       } else if (next.pageIndex !== pagination.pageIndex) {
@@ -903,10 +977,12 @@ export function NativeCollectionGrid({
   const visibleOthers = shownColumns.filter(
     (column) => column.accessor !== primaryAccessor && column.active,
   );
+
   const secondaryColumn =
     visibleOthers.find((column) => column.accessor === "slug") ??
     visibleOthers.find((column) => column.accessor === "updatedAt") ??
     visibleOthers[0];
+
   // Sorting by a value the card leaves out (tenant, a date) adds it as the
   // card's meta line, so the order the cards are in can be seen. Status is
   // already the card's badge.
@@ -918,6 +994,7 @@ export function NativeCollectionGrid({
           column.accessor !== secondaryColumn?.accessor &&
           !(hasDrafts && column.accessor === "_status"),
       );
+
   // Records with the same title differ by tenant, so a shown Tenant column
   // stays on the card.
   const tenantColumn = visibleOthers.find(
@@ -926,6 +1003,7 @@ export function NativeCollectionGrid({
       column.accessor !== secondaryColumn?.accessor &&
       column.accessor !== sortedColumn?.accessor,
   );
+
   // When the slug is the card's second line, "Updated" still shows, as it
   // does in the table.
   const updatedColumn = visibleOthers.find(
@@ -934,12 +1012,15 @@ export function NativeCollectionGrid({
       column.accessor !== secondaryColumn?.accessor &&
       column.accessor !== sortedColumn?.accessor,
   );
+
   const cardMeta = [sortedColumn, tenantColumn, updatedColumn].filter(
     (column): column is PayloadListColumn => column !== undefined,
   );
+
   const pageSizes = PAGE_SIZES.includes(pagination.pageSize)
     ? PAGE_SIZES
     : [...PAGE_SIZES, pagination.pageSize].sort((a, b) => a - b);
+
   const noun = title.toLowerCase();
 
   // Payload groups on the server; while grouped, one grid per group (or
@@ -947,6 +1028,7 @@ export function NativeCollectionGrid({
   // under the same toolbar.
   const grouped =
     groupBy !== "" && (groupedData != null || groupedTable != null);
+
   const toolbar = (
     <>
       <DataGridSearch
@@ -1238,18 +1320,22 @@ function GroupGrid({
   const headingId = useId();
   const selection = useSelection();
   const docs = (group.data?.docs ?? []) as Record<string, unknown>[];
+
   // index -1: Payload rendered no cells for grouped rows.
   const rows: GridRow[] = docs.map((doc) => ({
     id: String(doc.id),
     index: -1,
     doc,
   }));
+
   const total = group.data?.totalDocs ?? rows.length;
   const limit = group.data?.limit ?? Math.max(rows.length, 1);
+
   const pagination: PaginationState = {
     pageIndex: Math.max((group.data?.page ?? 1) - 1, 0),
     pageSize: limit,
   };
+
   const rowSelection: RowSelectionState = selectable
     ? Object.fromEntries(
         rows
@@ -1257,6 +1343,7 @@ function GroupGrid({
           .map((row) => [row.id, true]),
       )
     : {};
+
   const table = useTable({
     features: dataGridFeatures,
     data: rows,
@@ -1270,6 +1357,7 @@ function GroupGrid({
     state: { pagination, sorting, columnVisibility, rowSelection },
     onRowSelectionChange: (updater) => {
       const next = resolveUpdater(updater, rowSelection);
+
       for (const row of rows) {
         if (Boolean(next[row.id]) !== Boolean(rowSelection[row.id])) {
           selection.setSelection(row.doc.id as never);
@@ -1278,6 +1366,7 @@ function GroupGrid({
     },
     onPaginationChange: (updater) => {
       const next = resolveUpdater(updater, pagination);
+
       if (next.pageSize !== pagination.pageSize) {
         onPageChange(1, next.pageSize);
       } else if (next.pageIndex !== pagination.pageIndex) {
@@ -1288,6 +1377,7 @@ function GroupGrid({
       onSortingChange(resolveUpdater<SortingState>(updater, sorting));
     },
   });
+
   const sizes = PAGE_SIZES.includes(limit)
     ? PAGE_SIZES
     : [...PAGE_SIZES, limit].sort((a, b) => a - b);

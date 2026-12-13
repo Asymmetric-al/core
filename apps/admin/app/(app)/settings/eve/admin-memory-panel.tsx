@@ -93,10 +93,12 @@ import {
 } from "@/features/mission-control/use-reread-after-unknown";
 
 type ResponseBody = EveAdminMemoryAnswer;
+
 interface EntryMutationIntent {
   entryId: string;
   expectedVersion: number;
 }
+
 type Mutation =
   | {
       method: "POST";
@@ -128,6 +130,7 @@ type Mutation =
   | { method: "DELETE"; body: { entryId: string; expectedVersion: number } };
 
 const QUERY_KEY = ["admin", "eve", "admin-memory"] as const;
+
 const LABELS: Record<EveAdminMemoryCategory, string> = {
   preference: "Preferences",
   project_context: "Project context",
@@ -171,7 +174,9 @@ function changeMemory(input: Mutation): Promise<ResponseBody> {
 
 function memoryWrite(input: Mutation): EveAdminMemoryWrite {
   if (input.method === "POST") return { action: "add" };
+
   if (input.method === "DELETE") return { action: "delete" };
+
   return input.body.action === "edit"
     ? { action: "edit", entryId: input.body.entryId }
     : { action: "set_auto_save" };
@@ -179,6 +184,7 @@ function memoryWrite(input: Mutation): EveAdminMemoryWrite {
 
 function memoryRefusal(payload: unknown): string | null {
   const notStored = eveAdminMemoryRefusalSchema.safeParse(payload);
+
   return notStored.success
     ? `Not stored: ${notStored.data.mutation.exclusions.join(", ")}.`
     : readRefusalError(payload);
@@ -233,6 +239,7 @@ function EntryEditor({
   const contentRef = useRef<HTMLTextAreaElement>(null);
   const titleId = `memory-title-${entry.id}`;
   const contentId = `memory-content-${entry.id}`;
+
   const errors: MemoryFieldErrors = showErrors
     ? memoryFieldErrors(title, content)
     : {};
@@ -247,13 +254,17 @@ function EntryEditor({
       className="space-y-3 rounded-lg border border-border bg-muted/30 p-4"
       onSubmit={(event) => {
         event.preventDefault();
+
         if (pending) return;
         const missing = memoryFieldErrors(title, content);
+
         if (missing.title || missing.content) {
           setShowErrors(true);
           (missing.title ? titleRef : contentRef).current?.focus();
+
           return;
         }
+
         onSave({ category, title, content });
       }}
     >
@@ -350,10 +361,13 @@ export function EveAdminMemoryPanel() {
   const [showDeleted, setShowDeleted] = useState(true);
   const [title, setTitle] = useState("");
   const [content, setContent] = useState("");
+
   const [category, setCategory] =
     useState<EveAdminMemoryCategory>("preference");
+
   const [editingIntent, setEditingIntent] = useState<EntryMutationIntent>();
   const [deleteIntent, setDeleteIntent] = useState<EntryMutationIntent>();
+
   const query = useQuery({
     queryKey: QUERY_KEY,
     queryFn: loadMemory,
@@ -361,22 +375,28 @@ export function EveAdminMemoryPanel() {
     refetchInterval: 15_000,
     retry: false,
   });
+
   const reread = useRereadAfterUnknown(QUERY_KEY, query, (_things, read) =>
     setEditingIntent((open) => {
       const shown = read?.entries.find((entry) => entry.id === open?.entryId);
+
       return shown?.version === open?.expectedVersion ? open : undefined;
     }),
   );
+
   const mutation = useMutation({
     mutationFn: changeMemory,
     onSuccess(data, variables) {
       client.setQueryData(QUERY_KEY, data);
+
       if (variables.method === "PATCH" && variables.body.action === "edit") {
         setEditingIntent(undefined);
       }
+
       if (variables.method === "DELETE") {
         setDeleteIntent(undefined);
       }
+
       if (variables.method === "POST") {
         setTitle("");
         setContent("");
@@ -384,8 +404,10 @@ export function EveAdminMemoryPanel() {
     },
     onError: (error) => reread.afterWriteError(error),
   });
+
   const busy = mutation.isPending || reread.unavailable;
   const normalizedQuery = queryText.trim().toLowerCase();
+
   const entries = (query.data?.entries ?? []).filter(
     (entry) =>
       (showDeleted || !entry.isDeleted) &&
@@ -485,9 +507,11 @@ function MemoryProfileSection({
   const [showErrors, setShowErrors] = useState(false);
   const titleRef = useRef<HTMLInputElement>(null);
   const contentRef = useRef<HTMLTextAreaElement>(null);
+
   const errors: MemoryFieldErrors = showErrors
     ? memoryFieldErrors(title, content)
     : {};
+
   const adding = busy && mutation.variables?.method === "POST";
 
   return (
@@ -532,13 +556,17 @@ function MemoryProfileSection({
           className="space-y-5"
           onSubmit={(event) => {
             event.preventDefault();
+
             if (busy) return;
             const missing = memoryFieldErrors(title, content);
+
             if (missing.title || missing.content) {
               setShowErrors(true);
               (missing.title ? titleRef : contentRef).current?.focus();
+
               return;
             }
+
             setShowErrors(false);
             mutation.mutate({
               method: "POST",
@@ -728,20 +756,28 @@ function MemoryEntriesSection({
   useEffect(() => {
     const focusIsLost =
       !document.activeElement || document.activeElement === document.body;
+
     const editEntryId = editFocusRef.current;
+
     if (editEntryId && editingIntent?.entryId !== editEntryId) {
       editFocusRef.current = undefined;
+
       if (focusIsLost) {
         document.getElementById(`memory-entry-${editEntryId}-edit`)?.focus();
       }
     }
+
     const deleteEntryId = deleteFocusRef.current;
+
     if (!deleteEntryId) return;
+
     const deleted = query.data?.entries.find(
       (entry) => entry.id === deleteEntryId,
     );
+
     if (deleted && !deleted.isDeleted) return;
     deleteFocusRef.current = undefined;
+
     if (focusIsLost) deletedEntryFocusTarget(deleteEntryId)?.focus();
   }, [editingIntent, query.data]);
 
@@ -938,6 +974,7 @@ function MemoryEntriesSection({
                                 ) {
                                   return;
                                 }
+
                                 deleteFocusRef.current = entry.id;
                                 mutation.mutate(
                                   {

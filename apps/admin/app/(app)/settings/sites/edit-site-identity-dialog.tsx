@@ -69,8 +69,10 @@ export function EditSiteIdentityDialog({
   useEffect(() => {
     if (target === null) {
       focusInputAfterInvalidRef.current = false;
+
       return;
     }
+
     if (!pending && focusInputAfterInvalidRef.current) {
       focusInputAfterInvalidRef.current = false;
       inputRef.current?.focus();
@@ -78,6 +80,7 @@ export function EditSiteIdentityDialog({
   }, [pending, target]);
 
   const invalid = isInvalidNameError(error);
+
   const unchanged =
     target !== null &&
     stripNameEdges(name) === target.name &&
@@ -92,28 +95,35 @@ export function EditSiteIdentityDialog({
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+
     if (inFlightRef.current || !target) return;
     inFlightRef.current = true;
     const stripped = stripNameEdges(name);
     const nameChanged = stripped !== target.name;
     const creditChanged = footerCredit !== target.footer_credit;
+
     if (!nameChanged && !creditChanged) {
       inFlightRef.current = false;
+
       return;
     }
+
     setName(stripped);
     setError(null);
     setPending(true);
     let saved = false;
+
     try {
       const updated = await setSiteIdentity(target.id, {
         ...(nameChanged ? { name: stripped } : {}),
         ...(creditChanged ? { footerCredit } : {}),
       });
+
       saved = true;
       toast.success(`${updated.name} identity saved.`);
     } catch (caught) {
       setError(caught);
+
       if (isInvalidNameError(caught)) {
         focusInputAfterInvalidRef.current = true;
       }
@@ -121,6 +131,7 @@ export function EditSiteIdentityDialog({
       await onSettled();
       inFlightRef.current = false;
       setPending(false);
+
       if (saved) onClose();
     }
   };

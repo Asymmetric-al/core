@@ -9,6 +9,7 @@ import {
 describe("authenticated Web Studio preview helpers (D-18: WP6 part 2b leaves pages the one previewed collection, its family naming the page type)", () => {
   it("accepts only the pages collection", () => {
     expect(isWebStudioPreviewCollection("pages")).toBe(true);
+
     for (const slug of [
       "project-pages",
       "missionary-giving-pages",

@@ -10,6 +10,7 @@ vi.mock("@asym/lib/mission-control/context", () => ({
   MCProvider: ({ children }: PropsWithChildren) => children,
   useMC: () => ({ user: null, role: "admin", tenant: null, capabilities: [] }),
 }));
+
 vi.mock("next/navigation", () => ({
   usePathname: () => "/crm",
   useRouter: () => ({ push: vi.fn() }),
@@ -21,6 +22,7 @@ function renderShell() {
       children: createElement("h1", null, "CRM records"),
     }),
   );
+
   return new DOMParser().parseFromString(markup, "text/html");
 }
 

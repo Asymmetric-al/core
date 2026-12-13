@@ -26,6 +26,7 @@ describe("useAdvancedFilter", () => {
     // side effect inside the updater fires twice. The parent must only hear
     // about each change once.
     const onFilterChange = vi.fn();
+
     const { result } = renderHook(
       () => useAdvancedFilter({ fields, onFilterChange }),
       { wrapper: StrictModeWrapper },
@@ -41,6 +42,7 @@ describe("useAdvancedFilter", () => {
 
     const [condition] = result.current.filter.conditions;
     expect(condition).toBeDefined();
+
     if (!condition) throw new Error("condition missing");
 
     act(() => {
@@ -62,6 +64,7 @@ describe("useAdvancedFilter", () => {
 
   it("ignores addCondition for unknown fields without notifying", () => {
     const onFilterChange = vi.fn();
+
     const { result } = renderHook(() =>
       useAdvancedFilter({ fields, onFilterChange }),
     );

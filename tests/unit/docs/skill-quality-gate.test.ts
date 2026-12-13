@@ -10,6 +10,7 @@ function readRepoFile(path: string) {
 
 function listRepoFiles(path: string, relativePath = ""): string[] {
   const directoryPath = relativePath ? `${path}/${relativePath}` : path;
+
   const entries = readdirSync(new URL(directoryPath, root), {
     withFileTypes: true,
   });
@@ -19,6 +20,7 @@ function listRepoFiles(path: string, relativePath = ""): string[] {
       const entryPath = relativePath
         ? `${relativePath}/${entry.name}`
         : entry.name;
+
       return entry.isDirectory() ? listRepoFiles(path, entryPath) : [entryPath];
     })
     .sort();
@@ -142,6 +144,7 @@ describe("skill quality gate overlays", () => {
     for (const skillName of curatedSkillNames) {
       const canonicalPath = `docs/ai/skills/${skillName}`;
       const canonicalSkill = readRepoFile(`${canonicalPath}/SKILL.md`);
+
       const canonicalProvenance = readRepoFile(
         `${canonicalPath}/references/upstream.md`,
       );

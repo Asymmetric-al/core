@@ -3,6 +3,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const reloadDocument = vi.hoisted(() => vi.fn());
+
 vi.mock(
   "../../../../packages/database/document-reload",
   async (importOriginal) => ({
@@ -19,6 +20,7 @@ const SCOPE = {
   assignmentId: "00000000-0000-4000-8000-000000000101",
   addressPrefix: "/00000000-0000-0000-0000-000000000001",
 };
+
 const AT_7 = { ...SCOPE, generation: 7 };
 const AT_8 = { ...SCOPE, generation: 8 };
 
@@ -30,6 +32,7 @@ async function load() {
   vi.resetModules();
   const scope = await import("../../../../packages/database/document-scope");
   const own = await import("../../../../packages/database/own-api");
+
   return { ...scope, ...own };
 }
 
@@ -40,11 +43,13 @@ function Probe({ label }: { label: string }) {
 async function fix(scope: Scope) {
   const loaded = await load();
   window.history.replaceState(null, "", `${scope.addressPrefix}/care`);
+
   const view = render(
     <loaded.DocumentScopeProvider scope={scope as never}>
       <Probe label="first" />
     </loaded.DocumentScopeProvider>,
   );
+
   return { ...loaded, view };
 }
 
@@ -149,6 +154,7 @@ describe("the Data API client's headers carry no generation (guard)", () => {
   it("sets only the tenant and the row from a scope at 7", async () => {
     const { applyRequestScopeHeaders, requestScopeHeaders } =
       await import("../../../../packages/database/request-scope-headers");
+
     expect(requestScopeHeaders(AT_7)).toEqual({
       "x-asym-tenant": SCOPE.tenantId,
       "x-asym-assignment": SCOPE.assignmentId,

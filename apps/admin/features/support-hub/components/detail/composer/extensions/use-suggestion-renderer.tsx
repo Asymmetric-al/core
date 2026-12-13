@@ -63,6 +63,7 @@ export function buildSuggestionRenderer<T extends SuggestionItem>({
       if (openOn)
         openListCounts.set(openOn, (openListCounts.get(openOn) ?? 1) - 1);
       openOn = editorDom;
+
       if (openOn)
         openListCounts.set(openOn, (openListCounts.get(openOn) ?? 0) + 1);
     };
@@ -73,10 +74,12 @@ export function buildSuggestionRenderer<T extends SuggestionItem>({
           // Another editor feature may have taken ownership in the meantime.
           if (focusOwner.getAttribute(name) !== ownedAttributes.get(name))
             continue;
+
           if (previous === null) focusOwner.removeAttribute(name);
           else focusOwner.setAttribute(name, previous);
         }
       }
+
       focusOwner = null;
       previousAttributes.clear();
       ownedAttributes.clear();
@@ -84,8 +87,10 @@ export function buildSuggestionRenderer<T extends SuggestionItem>({
 
     const setFocusAttribute = (name: string, value: string | null) => {
       if (!focusOwner) return;
+
       if (!previousAttributes.has(name))
         previousAttributes.set(name, focusOwner.getAttribute(name));
+
       if (value === null) focusOwner.removeAttribute(name);
       else focusOwner.setAttribute(name, value);
       ownedAttributes.set(name, value);
@@ -107,6 +112,7 @@ export function buildSuggestionRenderer<T extends SuggestionItem>({
       container.style.zIndex = "1000";
       document.body.appendChild(container);
       root = createRoot(container);
+
       return container;
     };
 
@@ -115,12 +121,15 @@ export function buildSuggestionRenderer<T extends SuggestionItem>({
         restoreFocusOwner();
         focusOwner = props.editor.view.dom;
       }
+
       const node = ensureContainer();
       const rect = props.clientRect?.();
+
       if (rect) {
         node.style.top = `${rect.bottom + window.scrollY + 4}px`;
         node.style.left = `${rect.left + window.scrollX}px`;
       }
+
       root?.render(
         <SuggestionList
           ref={(handle) => {
@@ -145,19 +154,23 @@ export function buildSuggestionRenderer<T extends SuggestionItem>({
       },
       onKeyDown: (props: KeyDownProps) => {
         if (props.event.key === "Escape") return false;
+
         return listRef?.onKeyDown({ event: props.event }) ?? false;
       },
       onExit: () => {
         listRef = null;
         setOpenOn(null);
         restoreFocusOwner();
+
         if (root) {
           root.unmount();
           root = null;
         }
+
         if (container?.parentNode) {
           container.parentNode.removeChild(container);
         }
+
         container = null;
       },
     };

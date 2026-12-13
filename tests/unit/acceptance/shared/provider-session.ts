@@ -10,6 +10,7 @@ async function prepareProviderSession(
   tenant?: string,
 ) {
   const session = randomUUID();
+
   const result = await admin.query<{ recorded: boolean }>(
     `with provider as (
        insert into auth.sessions(id,user_id,created_at)
@@ -27,6 +28,7 @@ async function prepareProviderSession(
      ) select exists(select from proof) as recorded`,
     [session, user, tenant && uuid.test(tenant) ? tenant : null],
   );
+
   return { session, recorded: result.rows[0]!.recorded };
 }
 
@@ -40,8 +42,10 @@ export async function createProviderSession(
     userId,
     proofTenant,
   );
+
   if (proofTenant && !recorded)
     throw Error("Could not prepare the proved staff session");
+
   return session;
 }
 
@@ -57,6 +61,7 @@ export async function fixtureSessionId(
     !uuid.test(userId)
   )
     return undefined;
+
   return (await prepareProviderSession(admin, userId, proofTenant)).session;
 }
 
@@ -69,6 +74,7 @@ export async function proveOnlyProviderSession(
     "select public.record_staff_proof($1,(select id from auth.sessions where user_id=$1),$2,'password') as recorded",
     [user, tenant],
   );
+
   if (!result.rows[0]?.recorded)
     throw Error("Could not prove the fixture login");
 }

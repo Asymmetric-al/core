@@ -43,6 +43,7 @@ describe.skipIf(!ADMIN_URL)(
       s.on("error", () => {});
       await s.connect();
       sessions.push(s);
+
       return s;
     }
 
@@ -56,23 +57,28 @@ describe.skipIf(!ADMIN_URL)(
     ) {
       for (let i = 0; i < 200; i += 1) {
         if (early.settled !== undefined) return false;
+
         const r = await watcher.query(
           `SELECT a.wait_event_type = 'Lock' AND $2 = ANY(pg_blocking_pids($1)) AS held
              FROM pg_stat_activity AS a WHERE a.pid = $1`,
           [pid, blocker],
         );
+
         if (r.rows[0]?.held === true) return true;
         await new Promise((done) => setTimeout(done, 25));
       }
+
       return false;
     }
 
     function directCore(s: pg.Client, tenant: string, eventId: string) {
       const early: { settled?: Settled } = {};
+
       const pending: Promise<Settled> = (async () => {
         await s.query("BEGIN");
         await s.query("SET LOCAL ROLE tenant_guard");
         await s.query("SELECT tenant_guard.enter($1)", [tenant]);
+
         return (
           await s.query(
             "SELECT tenant_guard.money_apply_payment_event($1) AS r",
@@ -83,9 +89,11 @@ describe.skipIf(!ADMIN_URL)(
         (value) => ({ value }),
         (error: unknown) => ({ error }),
       );
+
       void pending.then((settled) => {
         early.settled = settled;
       });
+
       return { early, pending };
     }
 
@@ -95,6 +103,7 @@ describe.skipIf(!ADMIN_URL)(
       eventId: string,
     ) {
       await role(db, null);
+
       return (
         await db.query(
           `SELECT (SELECT count(*) FROM public.payment_observations WHERE event_id = $3)::int AS observations,
@@ -146,16 +155,20 @@ describe.skipIf(!ADMIN_URL)(
       await db.query("BEGIN");
       const fx: Fixture = await seedTwoTenants(db);
       await db.query("COMMIT");
+
       try {
         await db.query("BEGIN");
+
         const intake = await lineIntake(db, fx.A, {
           lines: [{ amount: 7000 }, { amount: 3300 }],
         });
+
         const pi = paymentIntent();
         await recordReference(db, intake.donationId, pi);
         const e1 = await storeEvent(db, fx.A, { pi, amount: intake.amount });
         const e2 = await storeEvent(db, fx.A, { pi, amount: intake.amount });
         await role(db, null);
+
         for (const revoke of GUARD_TEST_REVOKES) await db.query(revoke);
         await db.query("COMMIT");
 
@@ -164,25 +177,32 @@ describe.skipIf(!ADMIN_URL)(
           await openSession(),
           await openSession(),
         ];
+
         const pid1 = (await s1.query("SELECT pg_backend_pid() AS pid")).rows[0]
           .pid as number;
+
         const pid2 = (await s2.query("SELECT pg_backend_pid() AS pid")).rows[0]
           .pid as number;
+
         const coreIn = async (s: pg.Client, eventId: string) => {
           await s.query("BEGIN");
           await s.query("SET LOCAL ROLE tenant_guard");
           await s.query("SELECT tenant_guard.enter($1)", [fx.A.tenant]);
+
           return s.query(
             "SELECT tenant_guard.money_apply_payment_event($1) AS r",
             [eventId],
           );
         };
+
         const first = (await coreIn(s1, e1.id)).rows[0].r as Outcome;
         const early: { settled?: { value: Outcome } | { error: unknown } } = {};
+
         const pending = coreIn(s2, e2.id).then(
           (r) => ({ value: r.rows[0].r as Outcome }),
           (error: unknown) => ({ error }),
         );
+
         void pending.then((settled) => {
           early.settled = settled;
         });
@@ -190,6 +210,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(early.settled).toBeUndefined();
         await s1.query("COMMIT");
         const settled = await pending;
+
         if ("error" in settled) throw settled.error;
         await s2.query("COMMIT");
         expect(first).toMatchObject({
@@ -228,6 +249,7 @@ describe.skipIf(!ADMIN_URL)(
       await db.query("BEGIN");
       const fx: Fixture = await seedTwoTenants(db);
       await db.query("COMMIT");
+
       try {
         await db.query("BEGIN");
         const intake = await lineIntake(db, fx.A);
@@ -235,6 +257,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(queued.ok).toBe(true);
         const operationId = queued.rows[0]!.id as string;
         const pi = paymentIntent();
+
         const e = await storeEvent(db, fx.A, {
           pi,
           amount: intake.amount,
@@ -243,7 +266,9 @@ describe.skipIf(!ADMIN_URL)(
             asym_intake: intake.donationId,
           },
         });
+
         await role(db, null);
+
         for (const revoke of GUARD_TEST_REVOKES) await db.query(revoke);
         await db.query("COMMIT");
 
@@ -252,10 +277,13 @@ describe.skipIf(!ADMIN_URL)(
           await openSession(),
           await openSession(),
         ];
+
         const pid = (await caller.query("SELECT pg_backend_pid() AS pid"))
           .rows[0].pid as number;
+
         const holderPid = (await holder.query("SELECT pg_backend_pid() AS pid"))
           .rows[0].pid as number;
+
         await holder.query("BEGIN");
         await holder.query(
           "SELECT id FROM public.donation_saga_outbox WHERE id = $1 FOR NO KEY UPDATE",
@@ -268,23 +296,27 @@ describe.skipIf(!ADMIN_URL)(
 
         await holder.query("SET LOCAL ROLE tenant_guard");
         await holder.query("SELECT tenant_guard.enter($1)", [fx.A.tenant]);
+
         const recorded = (
           await holder.query(
             "SELECT tenant_guard.money_apply_payment_event($1) AS r",
             [e.id],
           )
         ).rows[0].r as Outcome;
+
         await holder.query("RESET ROLE");
         await holder.query(
           "SELECT pg_catalog.set_config('app.current_tenant_id', '', true)",
         );
         await holder.query("SET LOCAL ROLE service_role");
+
         const claimed = (
           await holder.query(
             "SELECT public.claim_provider_operation($1, 300) AS r",
             [operationId],
           )
         ).rows[0].r as Outcome;
+
         const linked = (
           await holder.query(
             "SELECT public.record_provider_operation_result($1, $2, $3::jsonb) AS r",
@@ -295,8 +327,10 @@ describe.skipIf(!ADMIN_URL)(
             ],
           )
         ).rows[0].r as Outcome;
+
         await holder.query("COMMIT");
         const settled = await call.pending;
+
         if ("error" in settled) throw settled.error;
         await caller.query("COMMIT");
 
@@ -331,6 +365,7 @@ describe.skipIf(!ADMIN_URL)(
       await db.query("BEGIN");
       const fx: Fixture = await seedTwoTenants(db);
       await db.query("COMMIT");
+
       try {
         await db.query("BEGIN");
         const intake = await lineIntake(db, fx.A);
@@ -338,6 +373,7 @@ describe.skipIf(!ADMIN_URL)(
         await recordReference(db, intake.donationId, pi);
         const e = await storeEvent(db, fx.A, { pi, amount: intake.amount });
         await role(db, null);
+
         for (const revoke of GUARD_TEST_REVOKES) await db.query(revoke);
         await db.query("COMMIT");
 
@@ -346,10 +382,13 @@ describe.skipIf(!ADMIN_URL)(
           await openSession(),
           await openSession(),
         ];
+
         const pid = (await caller.query("SELECT pg_backend_pid() AS pid"))
           .rows[0].pid as number;
+
         const holderPid = (await holder.query("SELECT pg_backend_pid() AS pid"))
           .rows[0].pid as number;
+
         await holder.query("BEGIN");
         await holder.query(
           "SELECT id FROM public.donations WHERE id = $1 FOR NO KEY UPDATE",
@@ -359,6 +398,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(await heldOnLock(watcher, pid, call.early, holderPid)).toBe(
           true,
         );
+
         const task = (
           await holder.query(
             `INSERT INTO public.mission_control_tasks
@@ -369,6 +409,7 @@ describe.skipIf(!ADMIN_URL)(
             [fx.A.tenant],
           )
         ).rows[0].id as string;
+
         await holder.query(
           `INSERT INTO public.mission_control_task_links
              (tenant_id, task_id, record_type, record_id, relationship, metadata)
@@ -379,6 +420,7 @@ describe.skipIf(!ADMIN_URL)(
         );
         await holder.query("COMMIT");
         const settled = await call.pending;
+
         if ("error" in settled) throw settled.error;
         await caller.query("COMMIT");
 
@@ -412,10 +454,12 @@ describe.skipIf(!ADMIN_URL)(
       await db.query("BEGIN");
       const fx: Fixture = await seedTwoTenants(db);
       await db.query("COMMIT");
+
       try {
         await db.query("BEGIN");
         const intake = await lineIntake(db, fx.A);
         await role(db, null);
+
         for (const revoke of GUARD_TEST_REVOKES) await db.query(revoke);
         await db.query("COMMIT");
 
@@ -424,20 +468,25 @@ describe.skipIf(!ADMIN_URL)(
           await openSession(),
           await openSession(),
         ];
+
         const pid = (await caller.query("SELECT pg_backend_pid() AS pid"))
           .rows[0].pid as number;
+
         const holderPid = (await holder.query("SELECT pg_backend_pid() AS pid"))
           .rows[0].pid as number;
+
         await holder.query("BEGIN");
         await holder.query(
           "UPDATE public.payment_account_bindings SET status = 'restricted', restricted_at = now() WHERE id = $1",
           [fx.A.binding],
         );
         const early: { settled?: Settled } = {};
+
         const pending: Promise<Settled> = (async () => {
           await caller.query("BEGIN");
           await caller.query("SET LOCAL ROLE tenant_guard");
           await caller.query("SELECT tenant_guard.enter($1)", [fx.A.tenant]);
+
           return (
             await caller.query(
               "SELECT tenant_guard.money_enqueue_payment_request($1) AS r",
@@ -448,6 +497,7 @@ describe.skipIf(!ADMIN_URL)(
           (value) => ({ value }),
           (error: unknown) => ({ error }),
         );
+
         void pending.then((settled) => {
           early.settled = settled;
         });
@@ -456,8 +506,10 @@ describe.skipIf(!ADMIN_URL)(
         const settled = await pending;
         await caller.query("ROLLBACK");
         expect("error" in settled).toBe(true);
+
         const e = (settled as { error: { code?: string; message?: string } })
           .error;
+
         expect([e.code, e.message]).toEqual(["55000", "binding_inactive"]);
         await role(db, null);
         expect(

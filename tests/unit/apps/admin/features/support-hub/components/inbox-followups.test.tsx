@@ -13,11 +13,13 @@ import { LabelForm } from "../../../../../../../apps/admin/features/support-hub/
 import { MacroPreviewLine } from "../../../../../../../apps/admin/features/support-hub/components/macros/MacroPreviewLine";
 import { DeleteSavedViewConfirm } from "../../../../../../../apps/admin/features/support-hub/components/views/DeleteSavedViewConfirm";
 import type { SupportSavedView } from "../../../../../../../apps/admin/features/support-hub/types";
+
 const mocks = vi.hoisted(() => ({
   save: vi.fn().mockResolvedValue("label"),
   remove: vi.fn(),
   loading: true,
 }));
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-mutations",
   () => ({
@@ -32,6 +34,7 @@ vi.mock(
     }),
   }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-agents",
   () => ({
@@ -39,22 +42,27 @@ vi.mock(
     useSupportTeams: () => ({ data: [], isLoading: mocks.loading }),
   }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-labels",
   () => ({ useSupportLabels: () => ({ data: [], isLoading: mocks.loading }) }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-canned-responses",
   () => ({
     useSupportCannedResponses: () => ({ data: [], isLoading: mocks.loading }),
   }),
 );
+
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
   mocks.loading = true;
 });
+
 it("reports label draft changes and saves a non-Latin label with a nonempty slug", async () => {
   const onStateChange = vi.fn();
   render(
@@ -88,6 +96,7 @@ it("reports label draft changes and saves a non-Latin label with a nonempty slug
     ),
   );
 });
+
 it("does not call loading macro targets unavailable", () => {
   const { rerender } = render(
     <MacroPreviewLine
@@ -98,6 +107,7 @@ it("does not call loading macro targets unavailable", () => {
       ]}
     />,
   );
+
   expect(screen.queryByText(/unavailable/)).toBeNull();
   expect(screen.getByText("Assign agent")).toBeTruthy();
   mocks.loading = false;
@@ -108,6 +118,7 @@ it("does not call loading macro targets unavailable", () => {
   );
   expect(screen.getByText("Assign agent: Agent unavailable")).toBeTruthy();
 });
+
 it("keeps failed view deletion open, blocks duplicate deletion, and permits retry", async () => {
   let reject!: (error: Error) => void;
   mocks.remove

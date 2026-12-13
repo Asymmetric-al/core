@@ -13,6 +13,7 @@ vi.mock("@asym/ui/components/ministry-update", () => ({
     </button>
   ),
 }));
+
 vi.mock("@asym/ui/components/shadcn/rich-text-editor", async () => ({
   PostContent: (
     await import("../../../../../../packages/ui/components/shadcn/rich-text-editor/post-content")
@@ -35,6 +36,7 @@ beforeEach(() => {
     removeListener: vi.fn(),
     dispatchEvent: () => false,
   }));
+
   for (const name of ["ResizeObserver", "IntersectionObserver"]) {
     vi.stubGlobal(
       name,
@@ -86,9 +88,11 @@ it("names each published update's menu for that update", () => {
     post({ id: "a", title: "New classroom" }),
     post({ id: "b", title: "Clinic opening" }),
   ]);
+
   const names = screen
     .getAllByRole("button", { name: /^Update actions/ })
     .map((button) => button.getAttribute("aria-label"));
+
   expect(names).toEqual([
     "Update actions for New classroom",
     "Update actions for Clinic opening",
@@ -152,9 +156,11 @@ it("names the photo carousel for its update", () => {
       ],
     } as Partial<Post>),
   ]);
+
   const carousel = screen.getByRole("region", {
     name: "Photos from New classroom",
   });
+
   expect(carousel.getAttribute("aria-roledescription")).toBe("carousel");
 });
 

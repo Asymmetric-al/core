@@ -71,6 +71,7 @@ describe("inbox rule validation", () => {
     { kind: "body_contains", value: "" },
     { kind: "body_contains", value: "refund" },
   ];
+
   const actions: SupportAutomationAction[] = [
     { kind: "assign_agent", agentId: "" },
     { kind: "assign_agent", agentId: "agent-1" },

@@ -37,7 +37,9 @@ const defaultFeedPreferencesResponse = {
 };
 
 type SupabaseServerClient = RequestSessionClient;
+
 type FeedPreferencesUpdate = z.infer<typeof feedPreferencesUpdateSchema>;
+
 type FeedPreferencesUpsert = {
   donor_id: string;
   tenant_id: string;
@@ -70,7 +72,9 @@ type AuthenticatedDonorLookup =
 
 async function openDonorSession(request: Request) {
   const auth = await getAuthContext(request).catch(respondToSessionOutage);
+
   if (auth instanceof Response) return { refusal: auth } as const;
+
   if (!auth.isAuthenticated) {
     return {
       refusal: NextResponse.json(
@@ -79,15 +83,18 @@ async function openDonorSession(request: Request) {
       ),
     } as const;
   }
+
   if (!hasContextRoleClass(auth, "donor")) {
     return {
       refusal: NextResponse.json({ error: "Forbidden" }, { status: 403 }),
     } as const;
   }
+
   const supabase = await createRequestSessionClient(
     request,
     requestScopeOf(auth),
   );
+
   return { auth, supabase } as const;
 }
 
@@ -107,22 +114,27 @@ async function findDonorByAuthenticatedUser(
 
   const rpcClient = supabase as unknown as FeedContextRpcClient;
   const { data, error } = await rpcClient.rpc("donor_own_feed_context");
+
   if (error) {
     if (error.code === "42501") {
       return { status: "forbidden" };
     }
+
     if (error.code === "21000") {
       return { status: "multiple-donors" };
     }
+
     throw new Error(error.message || "Failed to resolve donor context");
   }
 
   const rows = (data ?? []).filter(
     (row): row is { donor_id: string } => typeof row.donor_id === "string",
   );
+
   if (rows.length === 0) {
     return { status: "missing-donor" };
   }
+
   if (rows.length > 1) {
     return { status: "multiple-donors" };
   }
@@ -217,6 +229,7 @@ function toFeedPreferencesUpsert(
 export async function GET(request: Request) {
   try {
     const session = await openDonorSession(request);
+
     if ("refusal" in session) return session.refusal;
     const { auth, supabase } = session;
     const donorLookup = await findDonorByAuthenticatedUser(supabase, auth);
@@ -241,7 +254,9 @@ export async function GET(request: Request) {
       if (error.code === "42501") {
         return NextResponse.json({ error: "Forbidden" }, { status: 403 });
       }
+
       console.error("Error fetching feed preferences:", error);
+
       return NextResponse.json(
         { error: "Failed to fetch preferences" },
         { status: 500 },
@@ -251,6 +266,7 @@ export async function GET(request: Request) {
     return NextResponse.json(toFeedPreferencesResponse(preferences));
   } catch (error) {
     console.error("Error fetching feed preferences:", error);
+
     return NextResponse.json(
       { error: "Failed to fetch preferences" },
       { status: 500 },
@@ -261,6 +277,7 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const session = await openDonorSession(request);
+
     if ("refusal" in session) return session.refusal;
     const { auth, supabase } = session;
     const donorLookup = await findDonorByAuthenticatedUser(supabase, auth);
@@ -300,7 +317,9 @@ export async function POST(request: Request) {
       if (error.code === "42501") {
         return NextResponse.json({ error: "Forbidden" }, { status: 403 });
       }
+
       console.error("Error updating feed preferences:", error);
+
       return NextResponse.json(
         { error: "Failed to update preferences" },
         { status: 500 },
@@ -312,7 +331,9 @@ export async function POST(request: Request) {
     if (error instanceof ApiHttpError && error.status === 415) {
       return NextResponse.json({ error: error.message }, { status: 415 });
     }
+
     console.error("Error updating feed preferences:", error);
+
     return NextResponse.json(
       { error: "Failed to update preferences" },
       { status: 500 },

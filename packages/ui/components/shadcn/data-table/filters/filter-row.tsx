@@ -62,6 +62,7 @@ export function FilterRow({
 
   const availableOperators = useMemo(() => {
     if (!field) return [];
+
     return field.operators ?? OPERATORS_BY_TYPE[field.type] ?? [];
   }, [field]);
 
@@ -78,6 +79,7 @@ export function FilterRow({
     (newOperator: string) => {
       const op = newOperator as FilterOperator;
       onOperatorChange(op);
+
       if (VALUE_LESS_OPERATORS.includes(op)) {
         onValueChange(null);
       } else if (field) {
@@ -88,6 +90,7 @@ export function FilterRow({
             !["in", "not_in"].includes(condition.operator)) ||
           (["in", "not_in"].includes(condition.operator) &&
             !["in", "not_in"].includes(op));
+
         if (needsReset) {
           onValueChange(getDefaultValue(field.type, op));
         }
@@ -239,6 +242,7 @@ function FilterValueInput({
           />
         );
       }
+
       return (
         <FilterSelectInput
           field={field}

@@ -9,7 +9,9 @@ import {
 import { afterEach, expect, it, vi } from "vitest";
 
 import { SupportFailureBanner } from "../../../../../../../apps/admin/features/support-hub/components/SupportFailureBanner";
+
 const recovery = vi.hoisted(() => ({ retry: vi.fn(), clear: vi.fn() }));
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-failure-recovery",
   () => ({
@@ -23,7 +25,9 @@ vi.mock(
     }),
   }),
 );
+
 afterEach(cleanup);
+
 it("keeps the initiating retry focused and blocks repeat activation until recovery completes", async () => {
   let finish: () => void = () => undefined;
   recovery.retry.mockReturnValue(

@@ -22,7 +22,9 @@ function underlyingFetch() {
         : input instanceof URL
           ? input.href
           : input.url;
+
     sent.push({ url, headers: new Headers(init?.headers) });
+
     return new Response("{}", { status: 200 });
   }) as typeof fetch;
 }
@@ -35,12 +37,16 @@ async function openStudio(generation: number | undefined) {
   vi.resetModules();
   forgetInstall();
   window.fetch = underlyingFetch();
+
   const { DocumentScopeProvider } =
     await import("../../../../packages/database/document-scope");
+
   const { WEB_STUDIO_SEGMENT } =
     await import("../../../../packages/auth/web-studio");
+
   const { installWebStudioDocumentFetch } =
     await import("../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document-fetch");
+
   render(
     <DocumentScopeProvider
       scope={{
@@ -124,8 +130,10 @@ describe("the stock API view's link to the REST address", () => {
   async function marker(generation: number | undefined) {
     vi.resetModules();
     window.fetch = underlyingFetch();
+
     const { WebStudioDocument } =
       await import("../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document");
+
     const { container } = render(
       <WebStudioDocument
         scope={{
@@ -144,6 +152,7 @@ describe("the stock API view's link to the REST address", () => {
         <p>Studio</p>
       </WebStudioDocument>,
     );
+
     return container.querySelector("[data-web-studio-scope]");
   }
 
@@ -158,6 +167,7 @@ describe("the stock API view's link to the REST address", () => {
     expect((await marker(7))?.getAttribute("data-web-studio-generation")).toBe(
       "7",
     );
+
     const css = readFileSync(
       path.join(
         process.cwd(),
@@ -165,6 +175,7 @@ describe("the stock API view's link to the REST address", () => {
       ),
       "utf8",
     ).replace(/\s+/g, " ");
+
     expect(css).toContain(
       ":root:has([data-web-studio-generation]) .query-inspector__api-url-open-button { display: none; }",
     );

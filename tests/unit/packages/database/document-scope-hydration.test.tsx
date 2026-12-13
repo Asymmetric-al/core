@@ -5,6 +5,7 @@ import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const reloadDocument = vi.hoisted(() => vi.fn());
+
 vi.mock(
   "../../../../packages/database/document-reload",
   async (importOriginal) => ({
@@ -43,14 +44,18 @@ afterEach(() => {
 describe("AL-2671 N6 tie-off, item 9: the retirement notice is chosen after hydration", () => {
   it("a tab that hydrates after another tab's sign-out removed the cookie hydrates the server's page, then shows the notice", async () => {
     vi.resetModules();
+
     const { SessionDocument } =
       await import("../../../../packages/database/document-scope");
+
     container.innerHTML = renderToString(page());
     document.cookie = `${SIGNAL}=; max-age=0; path=/`;
     const recoverable = vi.fn();
+
     const consoleError = vi
       .spyOn(console, "error")
       .mockImplementation(() => undefined);
+
     try {
       await act(async () => {
         root = hydrateRoot(
@@ -76,8 +81,10 @@ describe("AL-2671 N6 tie-off, item 9: the retirement notice is chosen after hydr
 
   it("a tab whose cookie still names the server's session hydrates and keeps the page", async () => {
     vi.resetModules();
+
     const { SessionDocument } =
       await import("../../../../packages/database/document-scope");
+
     container.innerHTML = renderToString(page());
     document.cookie = `${SIGNAL}=${SERVER_SIGNAL}; path=/`;
     const recoverable = vi.fn();

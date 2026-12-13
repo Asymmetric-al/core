@@ -29,6 +29,7 @@ function format(
 ): string {
   if (!utc) return new Intl.DateTimeFormat("en-US", options).format(date);
   const withTime = "hour" in options || "timeStyle" in options;
+
   return new Intl.DateTimeFormat("en-US", {
     ...options,
     timeZone: "UTC",
@@ -54,7 +55,9 @@ export function ViewerDate({
 }) {
   const hydrated = useIsHydrated();
   const date = new Date(value);
+
   if (Number.isNaN(date.getTime())) return null;
+
   return (
     <time
       dateTime={value}

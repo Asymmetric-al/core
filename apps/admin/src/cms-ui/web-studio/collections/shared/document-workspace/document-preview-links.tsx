@@ -30,6 +30,7 @@ export function DocumentPreviewLinks({
   publishedURL,
 }: PreviewLinksProps & { className?: string }) {
   if (!previewURL && !publishedURL) return null;
+
   return (
     <div
       className={cn("hidden flex-wrap items-center gap-2 md:flex", className)}
@@ -75,6 +76,7 @@ export function DocumentPreviewMenu({
   if (!previewURL || !publishedURL) {
     const href = (previewURL ?? publishedURL)!;
     const label = previewURL ? "Open preview" : "Open published page";
+
     return (
       <div className="md:hidden">
         <Tooltip>

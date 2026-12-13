@@ -33,6 +33,7 @@ export function mergeTimeline(
     if (left.postedAt === right.postedAt) {
       return left.id.localeCompare(right.id);
     }
+
     return left.postedAt < right.postedAt ? -1 : 1;
   });
 
@@ -60,8 +61,11 @@ export function mergeTimeline(
 
 export function classifyMessage(message: SupportMessage): TimelineEntryKind {
   if (message.type === "system") return "activity";
+
   if (message.type === "note") return "note";
+
   if (message.deliveryState === "draft") return "draft";
+
   return "email";
 }
 
@@ -69,12 +73,14 @@ function startOfDayKey(date: Date): string {
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, "0");
   const day = String(date.getDate()).padStart(2, "0");
+
   return `${year}-${month}-${day}`;
 }
 
 function addDays(date: Date, delta: number): Date {
   const next = new Date(date.getTime());
   next.setDate(date.getDate() + delta);
+
   return next;
 }
 
@@ -91,6 +97,8 @@ function labelForDay(
   rawDate: Date,
 ): string {
   if (dayKey === todayKey) return "Today";
+
   if (dayKey === yesterdayKey) return "Yesterday";
+
   return LONG_DATE_FORMAT.format(rawDate);
 }

@@ -15,16 +15,21 @@ export async function readReceiptAttempt(
       .eq("staged_gift_id", stagedGiftId)
       .eq("source_kind", "staged_gift")
       .eq("source_id", stagedGiftId);
+
   const read = async (query: ReturnType<typeof scoped>) => {
     const { data, error } = await query
       .order("requested_at", { ascending: false })
       .order("id", { ascending: false })
       .limit(1)
       .maybeSingle();
+
     if (error) throw new Error("Could not read the receipt delivery history.");
+
     return data;
   };
+
   if (key) return read(scoped().eq("idempotency_key", key));
+
   return latestInChain((parent) =>
     read(parent ? scoped().eq("resend_of", parent) : scoped()),
   );
@@ -35,14 +40,17 @@ async function latestInChain<T extends { id: string }>(
 ) {
   let row = await read();
   const visited = new Set<string>();
+
   while (row) {
     if (visited.has(row.id))
       throw new Error("Receipt delivery history contains a cycle.");
     visited.add(row.id);
     const child = await read(row.id);
+
     if (!child) break;
     row = child;
   }
+
   return row;
 }
 
@@ -61,16 +69,22 @@ export async function readGiftReceiptAttempt(
       .eq("tenant_id", tenantId)
       .eq("staged_gift_id", stagedGiftId)
       .in("purpose", ["receipt", "updated_receipt"]);
+
     if (id) query = query.eq("id", id);
+
     if (parent) query = query.eq("resend_of", parent);
+
     const { data, error } = await query
       .order("requested_at", { ascending: false })
       .order("id", { ascending: false })
       .limit(1)
       .maybeSingle();
+
     if (error) throw new Error("Could not read the gift's receipt delivery.");
+
     return data;
   };
+
   return id ? read() : latestInChain(read);
 }
 

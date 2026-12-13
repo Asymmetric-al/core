@@ -44,6 +44,7 @@ const OWNERSHIP_MODES: CorrectionApprovalOwnershipMode[] = [
   "one_approver",
   "separation_of_duties",
 ];
+
 const CONTRIBUTION_ACTION_TYPE_SET = new Set<string>(CONTRIBUTION_ACTION_TYPES);
 
 function normalizeActionTypes(

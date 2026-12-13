@@ -27,12 +27,16 @@ vi.mock("@asym/database/supabase/admin", () => ({
 vi.mock("next/cache", () => ({ cacheLife: vi.fn(), cacheTag: vi.fn() }));
 
 const AS_OF = "2026-11-12T12:00:00.000Z";
+
 const GIFT_SELECT =
   "id,amount,refund_amount,currency,status,gift_date,created_at";
+
 const CORRECTION_SELECT = "id,donation_id,status,effective_values,created_at";
 const CORRECTED_GIFT_ID = "10000000-0000-4000-8000-000000000037";
+
 const running: Array<Awaited<ReturnType<typeof startDashboardHttpFixture>>> =
   [];
+
 const fixtureDirectory = new URL(
   "../../../docs/qa/admin-workspaces-hillclimb/review/round13/runtime/loaded-giving-fixture/",
   import.meta.url,
@@ -112,6 +116,7 @@ describe("round13 local dashboard HTTP fixture", () => {
         },
       },
     );
+
     const [started, closed] = stdout
       .trim()
       .split("\n")
@@ -136,6 +141,7 @@ describe("round13 local dashboard HTTP fixture", () => {
       asOf: AS_OF,
       lifetimeMs: 30,
     });
+
     running.push(fixture);
 
     await fixture.closed;
@@ -148,7 +154,9 @@ describe("round13 local dashboard HTTP fixture", () => {
     const fixture = await startDashboardHttpFixture({
       asOf: new Date().toISOString().slice(0, 7) + "-01T00:00:00.000Z",
     });
+
     running.push(fixture);
+
     const { stdout } = await promisify(execFile)(
       "bun",
       [
@@ -173,6 +181,7 @@ describe("round13 local dashboard HTTP fixture", () => {
         },
       },
     );
+
     const probe = JSON.parse(stdout);
 
     expect(probe).toMatchObject({
@@ -189,6 +198,7 @@ describe("round13 local dashboard HTTP fixture", () => {
     expect(
       fixture.requests.every((entry) => entry.path?.startsWith("/rest/v1/")),
     ).toBe(true);
+
     if (process.env.CORE_QA_HTTP_PROOF === "1") {
       await writeFile(
         new URL(
@@ -208,6 +218,7 @@ describe("round13 local dashboard HTTP fixture", () => {
   it("returns exact HEAD counts without a body and tags HTTP results with fixture provenance", async () => {
     const fixture = await startDashboardHttpFixture({ asOf: AS_OF });
     running.push(fixture);
+
     const response = await fixtureRequest(
       fixture,
       `/rest/v1/donors?select=id&tenant_id=eq.${FIXTURE_TENANT_ID}`,
@@ -289,10 +300,12 @@ describe("round13 local dashboard HTTP fixture", () => {
     expect(
       (await response.json()).map((row: { status: string }) => row.status),
     ).toEqual(["pending", "failed", "canceled"]);
+
     const corrections = await fixtureRequest(
       fixture,
       correctionPath(0, "10000000-0000-4000-8000-000000000041"),
     );
+
     expect(corrections.status).toBe(200);
     expect(await corrections.json()).toEqual([]);
   });
@@ -400,6 +413,7 @@ describe("round13 local dashboard HTTP fixture", () => {
   it("rejects a nonlocal Host while connecting only to its ephemeral loopback socket", async () => {
     const fixture = await startDashboardHttpFixture({ asOf: AS_OF });
     running.push(fixture);
+
     const status = await new Promise<number | undefined>(
       (resolve, rejectRequest) => {
         const outgoing = request(
@@ -417,10 +431,12 @@ describe("round13 local dashboard HTTP fixture", () => {
             response.once("end", () => resolve(response.statusCode));
           },
         );
+
         outgoing.once("error", rejectRequest);
         outgoing.end();
       },
     );
+
     expect(status).toBe(403);
   });
 
@@ -429,6 +445,7 @@ describe("round13 local dashboard HTTP fixture", () => {
       asOf: AS_OF,
       maxRequests: 1,
     });
+
     running.push(fixture);
     expect((await fixtureRequest(fixture, giftPath())).status).toBe(200);
     expect((await fixtureRequest(fixture, giftPath())).status).toBe(429);
@@ -460,19 +477,25 @@ describe("round13 local dashboard HTTP fixture", () => {
     running.push(second);
     expect(first.proof.dataSha256).toBe(second.proof.dataSha256);
     expect(first.proof.runId).not.toBe(second.proof.runId);
+
     const january = await startDashboardHttpFixture({
       asOf: "2027-01-01T00:00:00.000Z",
     });
+
     running.push(january);
+
     const januaryClient = createClient(january.baseUrl, FIXTURE_SERVICE_KEY, {
       auth: { autoRefreshToken: false, persistSession: false },
     });
+
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2027-01-01T00:00:00.000Z"));
+
     const stats = await getDashboardStats(
       januaryClient as never,
       FIXTURE_TENANT_ID,
     );
+
     expect(stats.givingTrend.months[0]?.month).toBe("2026-01");
     expect(stats.givingTrend.months.at(-1)).toEqual({
       month: "2027-01",
@@ -499,11 +522,14 @@ describe("round13 local dashboard HTTP fixture", () => {
       asOf: AS_OF,
       scenario: "adjustments-unavailable",
     });
+
     running.push(fixture);
+
     const client = createClient(fixture.baseUrl, FIXTURE_SERVICE_KEY, {
       db: { retry: false, timeout: 3000 },
       auth: { autoRefreshToken: false, persistSession: false },
     });
+
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date(AS_OF));
 
@@ -523,9 +549,11 @@ describe("round13 local dashboard HTTP fixture", () => {
   it("loads the unchanged dashboard read through real Supabase HTTP requests", async () => {
     const fixture = await startDashboardHttpFixture({ asOf: AS_OF });
     running.push(fixture);
+
     const client = createClient(fixture.baseUrl, FIXTURE_SERVICE_KEY, {
       auth: { autoRefreshToken: false, persistSession: false },
     });
+
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date(AS_OF));
 
@@ -603,6 +631,7 @@ describe("round13 local dashboard HTTP fixture", () => {
             limit: "1000",
           }),
       );
+
       expect(response.status, select).toBe(400);
     }
 
@@ -618,6 +647,7 @@ describe("round13 local dashboard HTTP fixture", () => {
         }),
       },
     );
+
     expect(rejectedTenantArg.status).toBe(400);
   });
 });

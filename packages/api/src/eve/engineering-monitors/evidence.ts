@@ -92,6 +92,7 @@ function selectSeverity(
           : evidence.type === "budget_rate_limit"
             ? evidence.status
             : "default";
+
   return config.severityRules[key] ?? "medium";
 }
 
@@ -102,6 +103,7 @@ export function createEveEngineeringFindingDedupeKey(input: {
   const rolling =
     input.evidence.type === "stale_pull_request" ||
     input.evidence.type === "budget_rate_limit";
+
   return createHash("sha256")
     .update(
       JSON.stringify({
@@ -122,29 +124,37 @@ export function prepareEveEngineeringFinding(input: {
   runId: string;
 }): EveEngineeringFinding {
   const evidence = evidenceSchema.parse(input.evidence);
+
   if (evidence.type !== input.config.type) {
     throw new Error("Engineering monitor evidence type does not match config.");
   }
+
   const now = Date.parse(
     z.string().datetime({ offset: true }).parse(input.now),
   );
+
   const observedAt = Date.parse(evidence.observedAt);
+
   if (
     observedAt > now + 60_000 ||
     now - observedAt > input.config.freshnessWindowSeconds * 1_000
   ) {
     throw new Error("Engineering monitor evidence is stale.");
   }
+
   if (classifyEveAdminMemoryExclusions(JSON.stringify(evidence)).length > 0) {
     throw new Error("Engineering monitor evidence crossed a data boundary.");
   }
+
   const dedupeKey = createEveEngineeringFindingDedupeKey({
     evidence,
     monitorId: input.config.id,
   });
+
   if (input.existing && input.existing.dedupeKey !== dedupeKey) {
     throw new Error("Existing engineering finding has a different dedupe key.");
   }
+
   return {
     id: input.existing?.id ?? crypto.randomUUID(),
     tenantId: input.config.tenantId,

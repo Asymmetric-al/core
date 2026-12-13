@@ -46,9 +46,12 @@ async function loadConfig(env: Record<string, string | undefined>) {
   vi.stubEnv("RESEND_API_KEY", undefined);
   vi.stubEnv("SUPABASE_DB_URL", undefined);
   vi.stubEnv("PAYLOAD_DISABLE_SCHEMA_PUSH", undefined);
+
   for (const [key, value] of Object.entries(env)) vi.stubEnv(key, value);
+
   const { default: configured } =
     await import("../../../apps/admin/payload.config");
+
   return (await configured) as PayloadConfig;
 }
 
@@ -57,6 +60,7 @@ function adapterPush(config: PayloadConfig) {
   const adapter = config.db.init({
     payload: { config, logger: console } as never,
   }) as unknown as { push?: boolean };
+
   return adapter.push;
 }
 
@@ -68,6 +72,7 @@ describe("admin Payload schema push (NA-04, NX-05)", () => {
         NODE_ENV: "development",
         PAYLOAD_DATABASE_URI: url,
       });
+
       expect(adapterPush(config)).toBe(false);
     },
     30_000,
@@ -85,8 +90,10 @@ describe("admin Payload schema push (NA-04, NX-05)", () => {
       PAYLOAD_DATABASE_URI: undefined,
       SUPABASE_DB_URL: NON_LOOPBACK_URLS[0],
     });
+
     const { DEFAULT_LOCAL_PAYLOAD_DATABASE_URL, resolvePayloadDatabaseConfig } =
       await import("../../../apps/admin/src/cms/payload-database-config");
+
     const connection = resolvePayloadDatabaseConfig().pool.connectionString;
     expect(connection).toBe(DEFAULT_LOCAL_PAYLOAD_DATABASE_URL);
     expect(connection).not.toBe(NON_LOOPBACK_URLS[0]);
@@ -100,6 +107,7 @@ describe("admin Payload schema push (NA-04, NX-05)", () => {
         NODE_ENV: "development",
         PAYLOAD_DATABASE_URI: url,
       });
+
       expect(adapterPush(config)).toBeUndefined();
     },
     30_000,
@@ -111,6 +119,7 @@ describe("admin Payload schema push (NA-04, NX-05)", () => {
       PAYLOAD_DATABASE_URI: LOOPBACK_URLS[0],
       PAYLOAD_DISABLE_SCHEMA_PUSH: "1",
     });
+
     expect(adapterPush(config)).toBe(false);
   }, 30_000);
 });
@@ -176,8 +185,10 @@ describe("resolvePayloadSchemaPush", () => {
     "postgresql://postgres:postgres@[::1]:54322/postgres?service=hosted",
   ])("decides %s exactly as isLoopbackDatabaseUrl does", async (url) => {
     const { resolvePayloadSchemaPush } = await load();
+
     const { isLoopbackDatabaseUrl } =
       await import("../../../packages/env/src/database-url.mjs");
+
     expect(
       resolvePayloadSchemaPush({ connectionString: url, env: {} }) ===
         undefined,

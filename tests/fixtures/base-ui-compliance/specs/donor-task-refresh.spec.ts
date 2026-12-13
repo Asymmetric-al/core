@@ -28,30 +28,38 @@ for (const width of [320, 1440]) {
     await control(page, { command: "loading", loading: false });
     await expect(add).not.toHaveAttribute("aria-disabled", "true");
     await add.press("Enter");
+
     const creation = page.getByRole("dialog", {
       name: "Create Task",
       exact: true,
     });
+
     await expect(creation).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(creation).toHaveCount(0);
     await expect(add).toBeFocused();
+
     const actions = page.getByRole("button", {
       name: "Actions for Call partner",
       exact: true,
     });
+
     await actions.press("Enter");
+
     const deleteItem = page.getByRole("menuitem", {
       name: "Delete",
       exact: true,
     });
+
     await page.keyboard.press("End");
     await expect(deleteItem).toBeFocused();
     await page.keyboard.press("Enter");
+
     const dialog = page.getByRole("alertdialog", {
       name: "Delete Call partner?",
       exact: true,
     });
+
     const cancel = dialog.getByRole("button", { name: "Cancel", exact: true });
     await expect(cancel).toBeFocused();
     await control(page, { command: "loading", loading: true });
@@ -71,16 +79,20 @@ for (const width of [320, 1440]) {
     await page.keyboard.press("Enter");
     await expect(cancel).toBeFocused();
     await page.keyboard.press("Tab");
+
     const confirm = dialog.getByRole("button", {
       name: "Delete task",
       exact: true,
     });
+
     await expect(confirm).toBeFocused();
     await page.keyboard.press("Enter");
+
     const pending = dialog.getByRole("button", {
       name: "Deleting…",
       exact: true,
     });
+
     await expect(pending).toBeFocused();
     await control(page, { command: "loading", loading: true });
     await expect(dialog).toBeVisible();
@@ -103,9 +115,11 @@ for (const width of [320, 1440]) {
       "Could not delete this task",
     );
     await expect(confirm).toBeFocused();
+
     const axe = await new AxeBuilder({ page })
       .include('[role="alertdialog"]')
       .analyze();
+
     expect(axe.violations).toEqual([]);
     const geometry = await dialog.boundingBox();
     expect(geometry?.x).toBeGreaterThanOrEqual(0);
@@ -122,6 +136,7 @@ for (const width of [320, 1440]) {
     await expect(
       page.getByRole("button", { name: "Add task", exact: true }),
     ).toBeFocused();
+
     const counts = JSON.parse(
       (await page
         .getByRole("status", {
@@ -130,6 +145,7 @@ for (const width of [320, 1440]) {
         })
         .textContent()) || "{}",
     );
+
     expect(counts.delete).toBe(2);
   });
 }

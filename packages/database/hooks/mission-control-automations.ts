@@ -69,6 +69,7 @@ async function loadMissionControlAutomations(): Promise<MissionControlAutomation
     const body = (await response.json().catch(() => null)) as {
       error?: string;
     } | null;
+
     throw new Error(body?.error ?? "Could not load automations.");
   }
 

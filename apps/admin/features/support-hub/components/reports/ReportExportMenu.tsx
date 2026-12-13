@@ -1,4 +1,5 @@
 "use client";
+
 import { ownApiDownload } from "@asym/database/own-api";
 import { Button } from "@asym/ui/components/shadcn/button";
 import {
@@ -17,10 +18,12 @@ import * as React from "react";
 import { toast } from "sonner";
 
 import type { SupportReportSeries } from "../../types";
+
 interface ReportExportItem {
   label: string;
   series: SupportReportSeries;
 }
+
 interface ReportExportMenuProps {
   items: ReportExportItem[];
   disabled?: boolean;
@@ -30,6 +33,7 @@ interface ReportExportMenuProps {
 function resolveViewerTimeZone(): string | null {
   try {
     const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+
     return tz || null;
   } catch {
     return null;
@@ -45,23 +49,29 @@ export function buildSupportReportExportUrl(
     slice: series.slice,
     format,
   });
+
   if (series.request) {
     params.set("from", series.request.range.from);
     params.set("to", series.request.range.to);
     params.set("groupBy", series.request.groupBy);
     params.set("scopeKind", series.request.scope.kind);
+
     if (series.request.scope.id) {
       params.set("scopeId", series.request.scope.id);
     }
+
     if (series.request.businessHoursOnly) {
       params.set("businessHoursOnly", "true");
     }
   }
+
   const resolvedTimeZone =
     timeZone === undefined ? resolveViewerTimeZone() : timeZone;
+
   if (resolvedTimeZone) {
     params.set("tz", resolvedTimeZone);
   }
+
   return `/api/admin/support/reports/export?${params.toString()}`;
 }
 
@@ -72,17 +82,22 @@ export function ReportExportMenu({
 }: ReportExportMenuProps) {
   const reasonId = React.useId();
   const available = items.filter((item) => item.series.buckets.length > 0);
+
   const reason = disabled
     ? disabledReason
     : available.length === 0
       ? "No data to export for this range."
       : null;
+
   const handle = (series: SupportReportSeries, format: "csv" | "json") => {
     if (reason) return;
+
     if (typeof window === "undefined" || typeof document === "undefined") {
       toast.error("Unable to trigger download here.");
+
       return;
     }
+
     const url = buildSupportReportExportUrl(series, format);
     const filename = `support-${series.slice}-${series.generatedAt.slice(0, 10)}.${format}`;
     void ownApiDownload(url, { fileName: filename })
@@ -93,6 +108,7 @@ export function ReportExportMenu({
         toast.error("Couldn't export this report. Try again.");
       });
   };
+
   if (reason)
     return (
       <>
@@ -119,6 +135,7 @@ export function ReportExportMenu({
         </span>
       </>
     );
+
   return (
     <DropdownMenu>
       <DropdownMenuTrigger

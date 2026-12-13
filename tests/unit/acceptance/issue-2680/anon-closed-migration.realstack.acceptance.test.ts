@@ -16,7 +16,9 @@ const lines = text.split("\n");
 function headerBetween(first: string, last: string) {
   const start = lines.indexOf(first);
   const end = lines.indexOf(last);
+
   if (start < 0 || end < start) throw new Error(`no ${first} in ${FILE}`);
+
   return lines
     .slice(start + 1, end)
     .map((line) => line.replace(/^-- ?/, ""))
@@ -26,6 +28,7 @@ function headerBetween(first: string, last: string) {
 const CHECK = headerBetween("-- Check begins", "-- Check ends");
 const DOWN = headerBetween("--   BEGIN;", "--   COMMIT;");
 const BODY = lines.filter((line) => !/^(BEGIN|COMMIT);$/.test(line)).join("\n");
+
 const WAVE3_LOCATIONS_DOWN = readFileSync(
   "supabase/migrations/20270144010000_wp4b_wave3_settings_ops.sql",
   "utf8",
@@ -62,6 +65,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function rolledBackAtHead(work: () => Promise<void>) {
       await db.query("begin");
+
       try {
         await work();
       } finally {
@@ -221,10 +225,12 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(
           `create policy "probe" on public.locations for select to authenticated using (false)`,
         );
+
         const error = await db.query(BODY).then(
           () => null,
           (caught: { code?: string; message?: string }) => caught,
         );
+
         expect(error?.code).toBe("23514");
         expect(error?.message).toMatch(
           /a policy still reaches authenticated: locations "probe"/,
@@ -248,10 +254,12 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(
           "update public.field_policies set editable = true where record_type = 'currency_metadata' and field_key = 'code' and surface = 'public' and tenant_id is null",
         );
+
         const error = await db.query(BODY).then(
           () => null,
           (caught: { code?: string; message?: string }) => caught,
         );
+
         expect(error?.code).toBe("23514");
         expect(error?.message).toMatch(
           /currency_metadata has 30 baseline field_policies rows, 29 of them as classified/,
@@ -264,10 +272,12 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(
           `create policy "probe" on public.locations for select to anon using (false)`,
         );
+
         const error = await db.query(BODY).then(
           () => null,
           (caught: { code?: string; message?: string }) => caught,
         );
+
         expect(error?.code).toBe("23514");
         expect(error?.message).toMatch(
           /a policy still reaches anon: locations "probe"/,

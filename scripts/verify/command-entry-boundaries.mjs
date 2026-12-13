@@ -2,22 +2,32 @@ import { createHash } from "node:crypto";
 import capabilityKeys from "./command-capabilities.json" with { type: "json" };
 
 const capabilities = new Set(capabilityKeys);
+
 const assignmentReader =
   "tenant_guard.resolve_command_assignment(p_tenant_id uuid)";
+
 const assignmentReaderDigest =
   "f5f2272e554bfaa1cfce3ca9dd566804fc05151bfba5df0ca832bc4a992a8101";
+
 const digest = (body) => createHash("sha256").update(body.trim()).digest("hex");
+
 const acceptInvitationFunction =
   "tenant_guard.accept_membership_invitation(p_selector text, p_verifier text)";
+
 const acceptInvitationReason =
   "AL-2676 WP3c R1/R14/R15: invitation acceptance admits a non-operator caller who holds no membership yet after refusing platform operators and issuer self-acceptance and verifying selector, constant-time verifier digest, live status, expiry, and confirmed non-deleted email via private.resolve_invitation_for_caller before tenant_guard.enter or any lock; AL-2678 WP5 rest part B (invariant 11): an invitation naming a worker's Party is accepted only at READ COMMITTED (25001), under the donor writer's lock taken after the organization's row and before the caller's memberships, and ties the login to that worker through private.accept_worker_invitation, refusing a worker with a login (55006) and a login tied to another Party there (21000); AL-2671 N4 1b (issue 2877 item 1, issue 2835 items 3, 6 and 11): when the request's x-asym-tenant names an organization (the verified name's, with the switch on), another organization's invitation is refused (42501) before tenant_guard.enter; a retry by the login that accepted, also one that overlapped the first (after the invitation's locked read, an invitation no longer issued asks the reader before it refuses), is answered as the first through private.accepted_invitation_answer while the membership it names is active, the organization is active and a worker invitation's login is still tied to that worker (fix round R4 and R5); a Party invitation's READ COMMITTED check precedes the organization's lock; and an active same-role membership is kept when the worker is tied";
+
 const startAccountClaim = "tenant_guard.start_account_claim(p_tenant_id uuid)";
+
 const redeemAccountClaim =
   "tenant_guard.redeem_account_claim(p_tenant_id uuid, p_token text)";
+
 const startAccountClaimReason =
   "AL-2678 W5-R5, findings B2, B3 and B5, ruling on B4: a signed-in person with no membership in the tenant starts a donor account claim; the caller is the session's login, the request's x-asym-tenant must name the tenant (42501), the tenant must be active, a platform operator never matches, the confirmed non-deleted Auth email is the only match key, locks run tenant, the caller's memberships FOR SHARE NOWAIT, then the Party without waiting (a Party another caller holds is recorded as claim_already_open), then the claim, nothing is linked or granted, and every outcome answers the same at once; AL-2678 WP5 claim A: only an address a gift or staff proved (private.donor_email_provenance) opens a claim, and the reread after the Party's lock must still carry the caller's address, proven; an eligible caller's request first tries the donor writer's lock on (tenant, caller) without waiting (held, it records claim_already_open), then locks the caller's open claims there without waiting and supersedes them (one the token step holds records claim_already_open and closes nothing); a worker row another login holds counts as linked, the caller's own does not";
+
 const redeemAccountClaimReason =
   "AL-2678 W5-R5, findings B2, B3 and B5, WP5 rest 2 item zero (b): a signed-in person with no membership in the tenant redeems a mailed claim token; the request's x-asym-tenant must name the tenant (42501), the token's SHA-256 under the tenant, the donor writer's lock on (tenant, caller), membership, Party and claim locks is the authority, it is single-use, checks expiry against wall time after the locks, is bound to the requester and the donor's email at issue, a platform operator, a login without a confirmed address or a login already tied to another Party of the tenant is refused, the link insert cannot raise a unique violation, every failure answers the same, and it runs only at READ COMMITTED (25001 before any read; issue 2835, 28 November); AL-2678 WP5 claim A: after the claim is found it takes settlement's lock on the donor's address (donor_email_writer, tenant:address) before the Party's, and refuses a login no longer confirmed at the claim's address, a donor whose address or address revision moved since the token step or whose address is unproven, and a record another login gave to or is giving to under that address; a worker row another login holds counts as linked, the caller's own does not";
+
 export const reviewedPreMembership = Object.freeze({
   [acceptInvitationFunction]: Object.freeze({
     reason: acceptInvitationReason,
@@ -32,6 +42,7 @@ export const reviewedPreMembership = Object.freeze({
     digest: "d7c43201e337e66e40735dffd19c08813bd9ead150ff6ac62d9b360ae722c826",
   }),
 });
+
 export const preMembershipEntries = Object.freeze([
   Object.freeze({
     function: acceptInvitationFunction,
@@ -49,32 +60,46 @@ export const preMembershipEntries = Object.freeze([
 
 const submitMinistryUpdate =
   "tenant_guard.submit_ministry_update(p_tenant_id uuid, p_post_id uuid, p_title text, p_content text, p_media jsonb, p_visibility text, p_post_type text, p_publish boolean, p_expected_updated_at timestamp with time zone, p_expected_draft boolean)";
+
 const withdrawOwnMinistryUpdate =
   "tenant_guard.withdraw_own_ministry_update(p_tenant_id uuid, p_post_id uuid)";
+
 const submitMinistryUpdateReason =
   "AL-2680 WP7 PR 1 invariant 1 (Q2): a missionary writes their own update. It opens with begin_human_command(<tenant>, NULL); tenant_guard.lock_live_assignment then refuses (42501) unless the selected assignment is the caller's live missionary row in an active tenant, and tenant_guard.own_ministry names the caller's own worker row through account_links and its Party; it locks that Party FOR SHARE and refuses (42501) unless the worker row is the one its profile maps to; it writes only a post of that ministry that the caller authored, an edit only while the post still has the updated_at (and, for an autosave, the draft state) it was loaded with (40001 otherwise), takes no owner, assignment, Party or profile argument, and the posts trigger sets the review state; since AL-2680 WP7 PR 2a it refuses (22023) an update naming an image that is not a ready upload the caller started for their own ministry, and under the automatic policy writes the media uses of the update it approved. AL-2678 WP5-Expand (D-18, 20270143010000): the worker row's login is the sole account link to its Party, never missionaries.profile_id, and unless that link is the caller's it refuses (42501, HINT worker_not_linked)";
+
 const withdrawOwnMinistryUpdateReason =
   "AL-2680 WP7 PR 1 invariant 1 (Q2): a missionary withdraws their own update with no reason. Same opening and checks as submit_ministry_update; it locks and changes only a submitted or approved post of the caller's own ministry that the caller authored (22023 for any other state) and writes one audit row";
+
 const startOwnMediaUpload =
   "tenant_guard.start_own_media_upload(p_tenant_id uuid, p_byte_size bigint, p_mime_type text)";
+
 const admitOwnMediaFinalize =
   "tenant_guard.admit_own_media_finalize(p_tenant_id uuid, p_asset_id uuid)";
+
 const startOwnMediaUploadReason =
   "AL-2680 WP7 PR 2a invariant 8 (Q2): a missionary starts an upload of an image for their own updates. Same opening and checks as submit_ministry_update (begin_human_command(<tenant>, NULL), lock_live_assignment, own_ministry); it refuses (22023) a size outside 1 to 15728640 bytes or a type other than JPEG, PNG or WebP, inserts one uploading media_assets row whose created_by is the caller and one ministry_media_uploads row naming the caller's own ministry, and takes no owner, assignment, Party or profile argument";
+
 const admitOwnMediaFinalizeReason =
   "AL-2680 WP7 PR 2a invariant 8 (Q2): the admission of a missionary's finalize, before the storage module writes anything. Same opening and checks as submit_ministry_update; it locks FOR SHARE the asset only when it is an uploading or ready upload the caller started for their own ministry and refuses (42501) otherwise; it writes nothing and takes no owner, assignment, Party or profile argument";
+
 const saveMinistryUpdate =
   "tenant_guard.save_ministry_update(p_tenant_id uuid, p_post_id uuid, p_title text, p_content text, p_media jsonb, p_visibility text, p_post_type text, p_publish boolean, p_expected_updated_at timestamp with time zone, p_expected_draft boolean)";
+
 const saveMinistryUpdateReason =
   "AL-2680 WP7 PR 1e (issue 2850 items 27 and 28): submit_ministry_update's save, with the same opening, checks, preconditions (40001 when the stored updated_at or the draft state moved) and audit row, answering the update's id with the updated_at its own write stored, so the next save's expectation comes from that write. WP7 2a applies the same own-image requirement and automatic approval media uses as submit; it takes no owner, assignment, Party or profile argument. AL-2678 WP5-Expand (D-18, 20270143010000): as submit, the worker row's login is the sole account link to its Party and must be the caller's, never missionaries.profile_id";
+
 const submitProfileRevision =
   "tenant_guard.submit_profile_revision(p_tenant_id uuid, p_story text, p_tagline text, p_display_name text, p_photo_asset_id uuid)";
+
 const submitProfileRevisionReason =
   "AL-2680 WP7 Profile: the live missionary submits their own ministry’s story, tagline, display name and ready custody photo under the Party lock without withdrawing another login’s waiting revision. A restricted Party is refused. Automatic policy approves and appends the use in the same transaction only when no post-restriction review hold stands in private.profile_review_holds.";
+
 const withdrawOwnProfileRevision =
   "tenant_guard.withdraw_own_profile_revision(p_tenant_id uuid, p_revision_id uuid)";
+
 const withdrawOwnProfileRevisionReason =
   "AL-2680 WP7 Profile: the live missionary withdraws only their own submitted or approved revision, under the same Party lock and without a reason. The action records the actor and assignment.";
+
 export const reviewedOwnMinistry = Object.freeze({
   [withdrawOwnProfileRevision]: Object.freeze({
     reason: withdrawOwnProfileRevisionReason,
@@ -105,6 +130,7 @@ export const reviewedOwnMinistry = Object.freeze({
     digest: "4dd5ea5125b865012ddcd64d98313712d44090ac74dd997d47046179b5a166cf",
   }),
 });
+
 export const ownMinistryEntries = Object.freeze([
   Object.freeze({
     function: withdrawOwnProfileRevision,
@@ -138,8 +164,10 @@ export const ownMinistryEntries = Object.freeze([
 
 const lockLiveAssignment =
   "tenant_guard.lock_live_assignment(p_ctx tenant_guard.command_context, p_capability text)";
+
 const ownMinistryHelper =
   "tenant_guard.own_ministry(p_ctx tenant_guard.command_context)";
+
 export const reviewedOwnMinistryHelpers = Object.freeze({
   [lockLiveAssignment]: Object.freeze({
     reason:
@@ -155,6 +183,7 @@ export const reviewedOwnMinistryHelpers = Object.freeze({
 
 const eveOperatorOpening =
   "tenant_guard.begin_eve_operator_command(p_tenant_id uuid)";
+
 export const reviewedEveOperatorOpening = Object.freeze({
   [eveOperatorOpening]: Object.freeze({
     reason:
@@ -165,6 +194,7 @@ export const reviewedEveOperatorOpening = Object.freeze({
 
 const EVE_OPERATOR_OPENING =
   /^\s*(?:PERFORM\s+|[a-z_][\w$]*\s*:=\s*)tenant_guard\.begin_eve_operator_command\s*\(\s*(?:[a-z_][\w$]*|\$[1-9]\d*)\s*\)\s*;/i;
+
 const CALLS_EVE_OPERATOR_OPENING =
   /tenant_guard\s*\.\s*"?begin_eve_operator_command"?\s*\(/i;
 
@@ -174,12 +204,15 @@ export function eveOperatorOpeningExceptions(
   stripComments = (body) => body,
 ) {
   const failures = [];
+
   for (const [signature, pinned] of Object.entries(reviewed)) {
     const name = signature.slice(0, signature.indexOf("("));
+
     const target = commands.find(
       (command) =>
         command.function === signature && command.schema === "tenant_guard",
     );
+
     const used = commands.some(
       (command) =>
         command.function !== signature &&
@@ -187,11 +220,14 @@ export function eveOperatorOpeningExceptions(
           stripComments(String(command.body ?? "")),
         ),
     );
+
     const sameName = commands.filter(
       (command) =>
         command.function.slice(0, command.function.indexOf("(")) === name,
     );
+
     if (!target && !used && !sameName.length) continue;
+
     if (
       !target ||
       sameName.length !== 1 ||
@@ -212,6 +248,7 @@ export function eveOperatorOpeningExceptions(
           "Missing or changed Eve operator opening: the one postgres-owned SECURITY INVOKER plpgsql function of its name, which no API role may execute, with its reviewed body",
       });
   }
+
   return { failures };
 }
 
@@ -237,11 +274,13 @@ export function ownMinistryExceptions(
 ) {
   const allowed = new Set();
   const failures = [];
+
   for (const [signature, pinned] of Object.entries(helpers)) {
     const target = commands.find(
       (command) =>
         command.function === signature && command.schema === "tenant_guard",
     );
+
     if (
       !target ||
       target.owner !== "postgres" ||
@@ -261,6 +300,7 @@ export function ownMinistryExceptions(
           "Missing or changed own-ministry helper: a postgres-owned SECURITY INVOKER plpgsql function that no API role may execute, with its reviewed body",
       });
   }
+
   for (const entry of entries) {
     const target = commands.find(
       (command) =>
@@ -269,8 +309,10 @@ export function ownMinistryExceptions(
         !command.service_role &&
         command.schema === "tenant_guard",
     );
+
     const pinned =
       Object.hasOwn(reviewed, entry.function) && reviewed[entry.function];
+
     if (
       !target ||
       !pinned ||
@@ -288,6 +330,7 @@ export function ownMinistryExceptions(
       });
     } else allowed.add(entry.function);
   }
+
   return { allowed, failures };
 }
 
@@ -302,6 +345,7 @@ export function preMembershipExceptions(
 ) {
   const allowed = new Set();
   const failures = [];
+
   for (const entry of entries) {
     const target = commands.find(
       (command) =>
@@ -310,8 +354,10 @@ export function preMembershipExceptions(
         !command.service_role &&
         command.schema === "tenant_guard",
     );
+
     const pinned =
       Object.hasOwn(reviewed, entry.function) && reviewed[entry.function];
+
     if (
       !target ||
       !pinned ||
@@ -327,6 +373,7 @@ export function preMembershipExceptions(
       });
     } else allowed.add(entry.function);
   }
+
   return { allowed, failures };
 }
 
@@ -337,16 +384,19 @@ export function protectedEntry(command, frame, outerBlockHasHandler) {
     /:=|=|\bDEFAULT\b/i.test(frame.declarations)
   )
     return false;
+
   if (command.service_role)
     return (
       /^\s*PERFORM\s+tenant_guard\.enter\s*\(\s*(?:[a-z_][\w$]*|\$[1-9]\d*)\s*\)\s*;/i.test(
         frame.raw,
       ) && !outerBlockHasHandler(frame.main)
     );
+
   const capability =
     /^\s*(?:PERFORM\s+|[a-z_][\w$]*\s*:=\s*)tenant_guard\.begin_human_command\s*\(\s*(?:[a-z_][\w$]*|\$[1-9]\d*)\s*,\s*'([a-z][a-z0-9_.]+)'\s*\)\s*;/i.exec(
       frame.raw,
     )?.[1];
+
   return capabilities.has(capability) || EVE_OPERATOR_OPENING.test(frame.raw);
 }
 
@@ -370,17 +420,22 @@ function splitTopLevelArgs(text) {
   const parts = [];
   let depth = 0;
   let start = 0;
+
   for (let i = 0; i < text.length; i += 1) {
     const ch = text[i];
+
     if (ch === "'" || ch === '"') {
       const close = text.indexOf(ch, i + 1);
       i = close < 0 ? text.length : close;
+
       while (text[i + 1] === ch) {
         const next = text.indexOf(ch, i + 2);
         i = next < 0 ? text.length : next;
       }
+
       continue;
     }
+
     if (ch === "(") depth += 1;
     else if (ch === ")") depth -= 1;
     else if (ch === "," && depth === 0) {
@@ -388,15 +443,20 @@ function splitTopLevelArgs(text) {
       start = i + 1;
     }
   }
+
   const tail = text.slice(start);
+
   if (tail.trim()) parts.push(tail);
+
   return parts;
 }
 
 function unquoteIdentifier(raw) {
   const trimmed = raw.trim();
+
   if (trimmed.startsWith('"') && trimmed.endsWith('"'))
     return trimmed.slice(1, -1).replaceAll('""', '"').toLowerCase();
+
   return trimmed.toLowerCase();
 }
 
@@ -405,49 +465,64 @@ export function parseWrapperParameters(signature) {
   const close = signature.lastIndexOf(")");
   const head = open < 0 ? signature : signature.slice(0, open);
   const dot = head.lastIndexOf(".");
+
   const wrapperShortName = unquoteIdentifier(
     dot < 0 ? head : head.slice(dot + 1),
   );
+
   if (open < 0 || close <= open)
     return { namedParams: new Set(), paramCount: 0, wrapperShortName };
   const inner = signature.slice(open + 1, close).trim();
+
   if (!inner)
     return { namedParams: new Set(), paramCount: 0, wrapperShortName };
   const namedParams = new Set();
   let paramCount = 0;
+
   for (const rawPart of splitTopLevelArgs(inner)) {
     const part = rawPart
       .trim()
       .replace(/^(?:INOUT|IN|OUT|VARIADIC)\s+/i, "")
       .replace(/\s+(?:DEFAULT|=)\s+[\s\S]*$/i, "")
       .trim();
+
     if (!part) continue;
     paramCount += 1;
+
     if (part.startsWith('"')) {
       const m = /^("(?:[^"]|"")+")\s+\S/.exec(part);
+
       if (m) namedParams.add(unquoteIdentifier(m[1]));
       continue;
     }
+
     if (MULTI_WORD_SQL_TYPE.test(part)) continue;
     const m = /^([A-Za-z_][A-Za-z0-9_$]*)\s+\S/.exec(part);
+
     if (m) namedParams.add(m[1].toLowerCase());
   }
+
   return { namedParams, paramCount, wrapperShortName };
 }
 
 function firstCallArgument(text, openIndex) {
   let depth = 0;
+
   for (let i = openIndex + 1; i < text.length; i += 1) {
     const ch = text[i];
+
     if (ch === "'" || ch === '"') {
       const close = text.indexOf(ch, i + 1);
       i = close < 0 ? text.length : close;
+
       while (text[i + 1] === ch) {
         const next = text.indexOf(ch, i + 2);
         i = next < 0 ? text.length : next;
       }
+
       continue;
     }
+
     if (ch === "(") depth += 1;
     else if (ch === ")") {
       if (depth === 0) return text.slice(openIndex + 1, i).trim();
@@ -456,6 +531,7 @@ function firstCallArgument(text, openIndex) {
       return text.slice(openIndex + 1, i).trim();
     }
   }
+
   return null;
 }
 
@@ -495,6 +571,7 @@ function normalizedBody(body, stripComments) {
 
 function isPlpgsqlBody(text, language) {
   if (language) return String(language).toLowerCase() === "plpgsql";
+
   return /^\s*(?:<<\s*\w+\s*>>\s*)?(?:DECLARE|BEGIN)\b/i.test(text);
 }
 
@@ -504,29 +581,37 @@ function escapeRegExp(text) {
 
 function localNames(text) {
   const names = new Set();
+
   for (const block of text.matchAll(/\bDECLARE\b([\s\S]*?)\bBEGIN\b/gi))
     for (const part of block[1].split(";")) {
       const declared = new RegExp(`^\\s*(${IDENT})\\b`).exec(part);
+
       if (declared) names.add(declared[1].toLowerCase());
     }
+
   for (const label of text.matchAll(new RegExp(`<<\\s*(${IDENT})\\s*>>`, "g")))
     names.add(label[1].toLowerCase());
+
   for (const loop of text.matchAll(
     new RegExp(`\\bFOR\\s+(${IDENT}(?:\\s*,\\s*${IDENT})*)\\s+IN\\b`, "gi"),
   ))
     for (const name of loop[1].split(",")) names.add(name.trim().toLowerCase());
+
   return names;
 }
 
 function closingParenthesis(text, open) {
   let depth = 0;
+
   for (let i = open; i < text.length; i += 1) {
     if (text[i] === "(") depth += 1;
     else if (text[i] === ")") {
       depth -= 1;
+
       if (depth === 0) return i;
     }
   }
+
   return -1;
 }
 
@@ -545,21 +630,27 @@ const ANCHOR_ALIAS_KEYWORDS = new Set([
   "on",
   "using",
 ]);
+
 const ANCHOR_ROW_LOCK =
   "(?:\\s+FOR\\s+(?:NO\\s+KEY\\s+UPDATE|UPDATE|SHARE|KEY\\s+SHARE)(?:\\s+(?:NOWAIT|SKIP\\s+LOCKED))?)?";
+
 const ANCHOR_PREDICATE_FORBIDDEN =
   /\b(?:SELECT|JOIN|UNION|INTERSECT|EXCEPT|GROUP\s+BY|HAVING|ORDER\s+BY|LIMIT|OFFSET|FETCH|FOR)\b/i;
+
 const STATEMENT_BOUNDARY_BEFORE = /(?:^|\b(?:BEGIN|THEN|ELSE|LOOP))\s*$/i;
 
 function isPlainPredicate(text) {
   let depth = 0;
+
   for (const ch of text) {
     if (ch === "(") depth += 1;
     else if (ch === ")") {
       depth -= 1;
+
       if (depth < 0) return false;
     } else if (ch === "," && depth === 0) return false;
   }
+
   return depth === 0 && !ANCHOR_PREDICATE_FORBIDDEN.test(text);
 }
 
@@ -567,11 +658,14 @@ function isLookupAnchorStatement(statement, variable, scope) {
   const into = variable
     ? `\\s+INTO\\s+(?:STRICT\\s+)?${escapeRegExp(variable)}`
     : "";
+
   const match = new RegExp(
     `^SELECT\\s+(${IDENT})\\s*\\.\\s*(${IDENT})${into}\\s+FROM\\s+(${IDENT})\\s*\\.\\s*(${IDENT})\\s*\\(\\s*(${IDENT})\\s*\\)(?:\\s+(?:AS\\s+)?(${IDENT}))?(?:\\s+WHERE\\s+([\\s\\S]+?))?\\s*$`,
     "i",
   ).exec(statement.trim());
+
   if (!match) return false;
+
   const [
     ,
     qualifierRef,
@@ -582,15 +676,21 @@ function isLookupAnchorStatement(statement, variable, scope) {
     aliasRef,
     predicate,
   ] = match;
+
   const lookup = `${schemaRef.toLowerCase()}.${nameRef.toLowerCase()}`;
+
   if (!WORKER_WRAPPER_ANCHOR_LOOKUPS.includes(lookup)) return false;
   const alias = aliasRef?.toLowerCase();
+
   if (alias && ANCHOR_ALIAS_KEYWORDS.has(alias)) return false;
   const qualifier = qualifierRef.toLowerCase();
+
   if (qualifier !== (alias ?? nameRef.toLowerCase())) return false;
   const argument = argRef.toLowerCase();
+
   if (!scope.namedParams.has(argument) || argument.includes("tenant"))
     return false;
+
   if (
     scope.namedParams.has(qualifier) ||
     scope.locals.has(qualifier) ||
@@ -598,6 +698,7 @@ function isLookupAnchorStatement(statement, variable, scope) {
   )
     return false;
   const column = columnRef.toLowerCase();
+
   if (
     ["null", "true", "false"].includes(column) ||
     scope.namedParams.has(column) ||
@@ -605,6 +706,7 @@ function isLookupAnchorStatement(statement, variable, scope) {
     column === scope.functionName
   )
     return false;
+
   return predicate === undefined || isPlainPredicate(predicate);
 }
 
@@ -614,26 +716,33 @@ function isAnchorStatement(statement, variable, scope) {
     isLookupAnchorStatement(statement, variable, scope)
   )
     return true;
+
   const into = variable
     ? `\\s+INTO\\s+(?:STRICT\\s+)?${escapeRegExp(variable)}`
     : "";
+
   const match = new RegExp(
     `^SELECT\\s+(${IDENT})\\s*\\.\\s*(${IDENT})${into}\\s+FROM\\s+${IDENT}\\s*\\.\\s*(${IDENT})(?:\\s+(?:AS\\s+)?(${IDENT}))?\\s+WHERE\\s+([\\s\\S]+?)${ANCHOR_ROW_LOCK}\\s*$`,
     "i",
   ).exec(statement.trim());
+
   if (!match) return false;
   const [, qualifierRef, columnRef, relation, aliasRef, predicate] = match;
   const qualifier = qualifierRef.toLowerCase();
   const column = columnRef.toLowerCase();
   const alias = aliasRef?.toLowerCase();
+
   if (alias && ANCHOR_ALIAS_KEYWORDS.has(alias)) return false;
+
   if (qualifier !== (alias ?? relation.toLowerCase())) return false;
+
   if (
     scope.namedParams.has(qualifier) ||
     scope.locals.has(qualifier) ||
     qualifier === scope.functionName
   )
     return false;
+
   if (
     ["null", "true", "false"].includes(column) ||
     scope.namedParams.has(column) ||
@@ -641,15 +750,19 @@ function isAnchorStatement(statement, variable, scope) {
     column === scope.functionName
   )
     return false;
+
   if (scope.namedParams.has("p_expected_tenant_id")) {
     const row = escapeRegExp(qualifier);
+
     const keyPredicate = new RegExp(
       `^\\s*${row}\\s*\\.\\s*tenant_id\\s*=\\s*p_expected_tenant_id\\s+AND\\s+` +
         `${row}\\s*\\.\\s*(${IDENT})\\s*=\\s*(${IDENT})(?=\\s*(?:AND\\b|$))`,
       "i",
     ).exec(predicate);
+
     const keyColumn = keyPredicate?.[1].toLowerCase();
     const input = keyPredicate?.[2].toLowerCase();
+
     if (
       column !== "tenant_id" ||
       !input ||
@@ -661,14 +774,17 @@ function isAnchorStatement(statement, variable, scope) {
     )
       return false;
   }
+
   return isPlainPredicate(predicate);
 }
 
 function statementAround(text, index) {
   let depth = 0;
   let start = 0;
+
   for (let i = 0; i < text.length; i += 1) {
     const ch = text[i];
+
     if (ch === "(") depth += 1;
     else if (ch === ")") depth -= 1;
     else if (ch === ";" && depth === 0) {
@@ -676,43 +792,52 @@ function statementAround(text, index) {
       start = i + 1;
     }
   }
+
   return text.slice(start);
 }
 
 function isScalarAnchorRead(argument, scope) {
   let inner = argument.trim();
+
   while (
     inner.startsWith("(") &&
     closingParenthesis(inner, 0) === inner.length - 1
   )
     inner = inner.slice(1, -1).trim();
+
   return isAnchorStatement(inner, null, scope);
 }
 
 function isVariableAnchorRead(variable, text, scope) {
   const v = escapeRegExp(variable);
   const assignment = new RegExp(`\\b${v}\\s*:=`, "i");
+
   const statementAssignment = new RegExp(
     `(?:^|;|\\bBEGIN|\\bTHEN|\\bELSE|\\bLOOP)\\s*${v}\\s*=(?!=)`,
     "i",
   );
+
   const declaredDefault = new RegExp(
     `\\b${v}\\s+[A-Za-z_][^;]*?(?::=|\\bDEFAULT\\b)`,
     "i",
   );
+
   const otherWrites = new RegExp(
     `(?:\\bDIAGNOSTICS\\b[^;]*\\b${v}\\b|\\bFOR\\s+${v}\\s+IN\\b)`,
     "i",
   );
+
   const initialisedDeclaration = new RegExp(
     `^\\s*${v}\\s[\\s\\S]*?(?::=|=|\\bDEFAULT\\b)`,
     "i",
   );
+
   const declaredWithValue = [
     ...text.matchAll(/\bDECLARE\b([\s\S]*?)\bBEGIN\b/gi),
   ].some((block) =>
     block[1].split(";").some((part) => initialisedDeclaration.test(part)),
   );
+
   if (
     assignment.test(text) ||
     statementAssignment.test(text) ||
@@ -721,6 +846,7 @@ function isVariableAnchorRead(variable, text, scope) {
     otherWrites.test(text)
   )
     return false;
+
   const intoTargets = [
     ...text.matchAll(
       new RegExp(
@@ -729,19 +855,24 @@ function isVariableAnchorRead(variable, text, scope) {
       ),
     ),
   ];
+
   if (intoTargets.length !== 1) return false;
   const statement = statementAround(text, intoTargets[0].index);
+
   for (const select of statement.matchAll(/\bSELECT\b/gi)) {
     if (!STATEMENT_BOUNDARY_BEFORE.test(statement.slice(0, select.index)))
       continue;
+
     if (isAnchorStatement(statement.slice(select.index), variable, scope))
       return true;
   }
+
   return false;
 }
 
 export function workerWrapperCallsLookup(body, stripComments, lookup) {
   const name = escapeRegExp(lookup).replace("\\.", "\\s*\\.\\s*");
+
   return new RegExp(`\\b${name}\\s*\\(`, "i").test(
     normalizedBody(body, stripComments),
   );
@@ -755,41 +886,56 @@ export function workerWrapperPassesTenantArg(
 ) {
   if (WORKER_WRAPPER_TENANT_ARG_EXCEPTIONS.includes(signature)) return false;
   const { namedParams, wrapperShortName } = parseWrapperParameters(signature);
+
   for (const name of namedParams) {
     if (name.includes("tenant") && name !== "p_expected_tenant_id") return true;
   }
+
   const text = normalizedBody(body, stripComments);
+
   if (
     namedParams.has("p_expected_tenant_id") &&
     ((text.match(/\bp_expected_tenant_id\b/gi) ?? []).length !== 1 ||
       /\$\d+/.test(text))
   )
     return true;
+
   if (/#\s*variable_conflict\b/i.test(text)) return true;
+
   for (const block of text.matchAll(/\bDECLARE\b([\s\S]*?)\bBEGIN\b/gi))
     if (/\bALIAS\b/i.test(block[1])) return true;
+
   if (
     new RegExp(`tenant_guard\\s*\\.\\s*${QUOTED_NAME_SENTINEL}`, "i").test(text)
   )
     return true;
+
   const callRe =
     /(?:^|[^A-Za-z0-9_$."])tenant_guard\s*\.\s*[A-Za-z_][A-Za-z0-9_$]*\s*\(/gi;
+
   const calls = [...text.matchAll(callRe)];
+
   if (calls.length === 0) return true;
   const plpgsql = isPlpgsqlBody(text, language);
+
   const scope = {
     namedParams,
     locals: plpgsql ? localNames(text) : new Set(),
     functionName: wrapperShortName,
   };
+
   for (const match of calls) {
     const openIndex = match.index + match[0].length - 1;
     const firstArg = firstCallArgument(text, openIndex);
+
     if (!firstArg) return true;
+
     if (isScalarAnchorRead(firstArg, scope)) continue;
+
     const variable = new RegExp(`^${IDENT}$`).test(firstArg)
       ? firstArg.toLowerCase()
       : null;
+
     if (
       !plpgsql ||
       !variable ||
@@ -798,6 +944,7 @@ export function workerWrapperPassesTenantArg(
     )
       return true;
   }
+
   return false;
 }
 
@@ -848,34 +995,46 @@ export function workerWrapperHasWrite(
     /\bFOR\s+(?:NO\s+KEY\s+UPDATE|UPDATE|KEY\s+SHARE|SHARE)\b(?:\s+OF\s+[\w\s,]+?)?(?:\s+(?:NOWAIT|SKIP\s+LOCKED))?/gi,
     " ",
   );
+
   if (WRAPPER_STATEMENT_RE.test(text)) return true;
+
   if (
     new RegExp(`${QUOTED_NAME_SENTINEL}+\\s*(?:\\.\\s*${IDENT}\\s*)?\\(`).test(
       text,
     )
   )
     return true;
+
   if (!isPlpgsqlBody(text, language) && /\bINTO\b/i.test(text)) return true;
+
   const callRe =
     /(?<![A-Za-z0-9_$.:])(?:([A-Za-z_][A-Za-z0-9_$]*)\s*\.\s*)?([A-Za-z_][A-Za-z0-9_$]*)\s*\(/g;
+
   for (const match of text.matchAll(callRe)) {
     const before = text.slice(0, match.index).trimEnd();
+
     if (before.endsWith("::")) continue;
     const schema = match[1]?.toLowerCase() ?? null;
     const name = match[2].toLowerCase();
+
     if (schema === "tenant_guard") continue;
+
     if (
       schema !== null &&
       WORKER_WRAPPER_ANCHOR_LOOKUPS.includes(`${schema}.${name}`)
     )
       continue;
+
     if (schema === null && WRAPPER_NON_CALL_WORDS.has(name)) continue;
+
     if (
       ((schema === null && searchPath === '""') || schema === "pg_catalog") &&
       WRAPPER_READ_ONLY_FUNCTIONS.has(name)
     )
       continue;
+
     return true;
   }
+
   return false;
 }

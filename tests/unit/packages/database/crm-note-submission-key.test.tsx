@@ -10,6 +10,7 @@ import { getQueryClient } from "../../../../packages/database/providers/query-cl
 import { QueryProvider } from "../../../../packages/database/providers/query-provider";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
 const LIST = {
   configured: true,
   filters: { search: null },
@@ -39,7 +40,9 @@ beforeEach(() => {
         body: JSON.parse(String(init.body)),
       });
       const next = replies.shift();
+
       if (!next) throw new Error("no reply queued");
+
       return next();
     }),
   );
@@ -57,6 +60,7 @@ function Wrapper({ children }: { children: ReactNode }) {
 
 const saved = () =>
   Promise.resolve(Response.json({ note: { id: "note" } }, { status: 201 }));
+
 const lost = () => Promise.reject(new TypeError("Failed to fetch"));
 
 async function attempt(run: () => Promise<unknown>) {
@@ -73,6 +77,7 @@ describe("one submission key for each CRM note the screen submits", () => {
         const { result } = renderHook(() => useAdminCrmNotesGrid(), {
           wrapper: Wrapper,
         });
+
         return (input: { title: string; body: string }) =>
           result.current.createNote(input);
       },
@@ -84,6 +89,7 @@ describe("one submission key for each CRM note the screen submits", () => {
           () => useCreateLinkedCrmNote("record-1"),
           { wrapper: Wrapper },
         );
+
         return (input: { title: string; body: string }) =>
           result.current.mutateAsync({
             ...input,
@@ -105,11 +111,13 @@ describe("one submission key for each CRM note the screen submits", () => {
       await attempt(() => create({ ...note, body: "Changed again" }));
       const keys = posted.map((post) => post.key);
       expect(keys).toHaveLength(5);
+
       for (const key of keys) expect(key).toMatch(UUID);
       expect(keys[1]).toBe(keys[0]);
       expect(keys[2]).not.toBe(keys[1]);
       expect(keys[3]).not.toBe(keys[2]);
       expect(keys[4]).not.toBe(keys[3]);
+
       for (const post of posted)
         expect(post.body).not.toHaveProperty("idempotencyKey");
     },
@@ -119,6 +127,7 @@ describe("one submission key for each CRM note the screen submits", () => {
     const { result } = renderHook(() => useAdminCrmNotesGrid(), {
       wrapper: Wrapper,
     });
+
     replies.push(lost, lost, saved, saved);
 
     await attempt(() =>
@@ -149,6 +158,7 @@ describe("one submission key for each CRM note the screen submits", () => {
 
     const keys = posted.map((post) => post.key);
     expect(keys).toHaveLength(4);
+
     for (const key of keys) expect(key).toMatch(UUID);
     expect(keys[1]).toBe(keys[0]);
     expect(keys[2]).toBe(keys[0]);

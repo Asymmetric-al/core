@@ -20,13 +20,16 @@ vi.mock("@asym/auth/client-session", () => ({
   signOutClientSession: vi.fn(),
   subscribeToClientAuthState: () => () => {},
 }));
+
 vi.mock("next/navigation", () => ({
   usePathname: () => "/",
 }));
+
 vi.mock("@asym/database/hooks", () => ({
   useMissionaryPortalSnapshot: () => ({ data: {} }),
   usePendingFollowRequestCount: () => ({ data: counts.followRequests }),
 }));
+
 // The overdue count comes from the portal snapshot; stub the view builder so
 // the test controls it directly.
 vi.mock("@asym/missionary/components/dashboard-view", () => ({
@@ -53,6 +56,7 @@ beforeEach(() => {
     dispatchEvent: () => false,
   }));
 });
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -90,9 +94,11 @@ it.each([undefined, "/logo.png"])(
 describe("sidebar attention counts say what they count", () => {
   it("shows what the Updates count means in the expanded sidebar", () => {
     renderSidebar();
+
     const link = screen.getByRole("link", {
       name: "Updates, 4 requests to follow you",
     });
+
     expect(link.getAttribute("href")).toBe("/feed");
     // The meaning is visible text, not only a screen-reader label.
     const cue = within(link).getByText("4 requests");
@@ -104,9 +110,11 @@ describe("sidebar attention counts say what they count", () => {
   it("uses the singular for one follow request", () => {
     counts.followRequests = 1;
     renderSidebar();
+
     const link = screen.getByRole("link", {
       name: "Updates, 1 request to follow you",
     });
+
     expect(within(link).getByText("1 request")).toBeTruthy();
   });
 
@@ -136,14 +144,17 @@ describe("sidebar attention counts say what they count", () => {
         .querySelector('[data-slot="sidebar"]')
         ?.getAttribute("data-collapsible"),
     ).toBe("icon");
+
     const link = screen.getByRole("link", {
       name: "Updates, 4 requests to follow you",
     });
+
     // A dot on the icon is the cue while labels are hidden. It sits on the
     // menu item, beside the link, so the link keeps one name.
     const dot = link
       .closest('[data-slot="sidebar-menu-item"]')
       ?.querySelector("[data-attention-dot]");
+
     expect(dot).toBeTruthy();
     expect(link.contains(dot ?? null)).toBe(false);
     expect(dot?.getAttribute("aria-hidden")).toBe("true");
@@ -163,9 +174,11 @@ describe("sidebar attention counts say what they count", () => {
     renderSidebar();
     fireEvent.click(screen.getByRole("button", { name: "Toggle Sidebar" }));
     const drawer = await screen.findByRole("dialog", { name: "Sidebar" });
+
     const link = within(drawer).getByRole("link", {
       name: "Updates, 4 requests to follow you",
     });
+
     expect(within(link).getByText("4 requests")).toBeTruthy();
   });
 });

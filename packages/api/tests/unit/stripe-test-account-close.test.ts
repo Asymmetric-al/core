@@ -22,6 +22,7 @@ function fakeClient(overrides: Partial<Accounts> = {}) {
     close: vi.fn<Accounts["close"]>(async () => ({})),
     ...overrides,
   };
+
   return { client: { v2: { core: { accounts } } }, accounts };
 }
 
@@ -29,14 +30,18 @@ async function closeFailure(
   client: TestAccountCloseClient,
 ): Promise<Error & { cause?: unknown }> {
   const report = vi.fn<(line: string) => void>();
+
   const outcome = await closeStripeTestAccount(client, ACCOUNT_ID, report).then(
     () => undefined,
     (error: unknown) => error,
   );
+
   expect(report).not.toHaveBeenCalled();
+
   if (!(outcome instanceof Error)) {
     throw new Error("expected the close helper to throw an Error");
   }
+
   return outcome;
 }
 
@@ -66,6 +71,7 @@ describe("closeStripeTestAccount with a fake Stripe client", () => {
           });
         }),
       });
+
       const report = vi.fn<(line: string) => void>();
 
       await expect(
@@ -83,6 +89,7 @@ describe("closeStripeTestAccount with a fake Stripe client", () => {
 
   it("still fails when the retrieve step carries the refusal code", async () => {
     const original = stripeError({ code: DOCUMENTED_CLOSE_REFUSAL });
+
     const { client, accounts } = fakeClient({
       retrieve: vi.fn<Accounts["retrieve"]>(async () => {
         throw original;
@@ -102,6 +109,7 @@ describe("closeStripeTestAccount with a fake Stripe client", () => {
       code: "resource_missing",
       requestId: "req_retrieve",
     });
+
     const { client, accounts } = fakeClient({
       retrieve: vi.fn<Accounts["retrieve"]>(async () => {
         throw original;
@@ -126,6 +134,7 @@ describe("closeStripeTestAccount with a fake Stripe client", () => {
       code: "configs_must_match_to_close",
       requestId: "req_close",
     });
+
     const { client } = fakeClient({
       close: vi.fn<Accounts["close"]>(async () => {
         throw original;
@@ -144,6 +153,7 @@ describe("closeStripeTestAccount with a fake Stripe client", () => {
 
   it("leaves out Stripe fields the error does not carry", async () => {
     const original = new Error("socket hang up");
+
     const { client } = fakeClient({
       close: vi.fn<Accounts["close"]>(async () => {
         throw original;

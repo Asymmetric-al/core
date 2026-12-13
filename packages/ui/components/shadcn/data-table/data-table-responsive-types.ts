@@ -105,8 +105,10 @@ export interface DataTableResponsiveProps<TData extends RowData, TValue> {
 
 export const EMPTY_RESPONSIVE_FILTER_FIELDS: DataTableFilterField<unknown>[] =
   [];
+
 export const EMPTY_ADVANCED_FILTER_FIELDS: FilterFieldDefinition[] = [];
 export const EMPTY_RESPONSIVE_DATA_TABLE_CONFIG: DataTableConfig = {};
+
 export const EMPTY_RESPONSIVE_INITIAL_STATE: NonNullable<
   DataTableResponsiveProps<RowData, unknown>["initialState"]
 > = {};

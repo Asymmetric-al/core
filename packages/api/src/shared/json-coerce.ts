@@ -27,6 +27,7 @@ export function asString(value: unknown): string | null {
 export function coerceString(value: unknown): string | null {
   if (typeof value === "string") {
     const trimmed = value.trim();
+
     return trimmed.length > 0 ? trimmed : null;
   }
 
@@ -48,6 +49,7 @@ export function findFirstString(
 ): string | null {
   for (const key of keys) {
     const value = coerceString(record[key]);
+
     if (value) {
       return value;
     }
@@ -82,6 +84,7 @@ export function timestampOrDefault(value: string | null): string {
   }
 
   const timestamp = new Date(value);
+
   if (Number.isNaN(timestamp.getTime())) {
     return DEFAULT_TIMESTAMP;
   }

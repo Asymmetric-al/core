@@ -103,10 +103,13 @@ function commandRefusal(error: { message?: string; code?: string }): Error {
         : "Forbidden: this assignment cannot create CRM notes.",
     );
   }
+
   const refusal = error.code ? COMMAND_REFUSALS[error.code] : undefined;
+
   if (refusal) {
     return new ApiHttpError(refusal[0], refusal[1]);
   }
+
   return new Error(error.message ?? "Failed to save CRM note.");
 }
 
@@ -141,9 +144,11 @@ function readCommandResult(data: unknown): {
   duplicate: boolean;
 } {
   const parsed = createCrmNoteReplySchema.safeParse(data);
+
   if (!parsed.success) {
     throw new ApiHttpError(500, "Failed to save CRM note.");
   }
+
   return {
     commandLogId: parsed.data.commandLogId,
     duplicate: parsed.data.duplicate,
@@ -162,6 +167,7 @@ async function loadNotesPage(
   }
 
   const parsed = crmNotesPageSchema.safeParse(data);
+
   if (!parsed.success) {
     throw new ApiHttpError(500, "Failed to load CRM notes.");
   }
@@ -175,6 +181,7 @@ export async function listMissionControlCrmNotes(
   assertCrmTenantAccess(options.actor);
 
   const offset = options.params.cursor?.offset ?? 0;
+
   const page = await loadNotesPage(options.supabase, {
     p_tenant_id: options.actor.tenantId,
     p_search: options.params.search,
@@ -183,13 +190,17 @@ export async function listMissionControlCrmNotes(
     p_offset: offset,
     p_limit: options.params.limit,
   });
+
   const pageRows = page.rows.map((record) => {
     const row = mapCrmNoteRow(record);
+
     if (!row) {
       throw new ApiHttpError(500, "Failed to load CRM notes.");
     }
+
     return row;
   });
+
   const nextOffset = offset + page.rows.length;
   const hasMore = nextOffset < page.totalCount;
 
@@ -244,6 +255,7 @@ export async function createMissionControlCrmNote(
 
   const result = readCommandResult(data);
   const note = mapCrmNoteRow(result.note);
+
   if (!note) {
     throw new ApiHttpError(500, "Failed to save CRM note.");
   }

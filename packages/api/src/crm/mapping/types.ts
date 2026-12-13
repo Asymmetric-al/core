@@ -15,6 +15,7 @@ export interface CrmRelatedLinkReference {
 }
 
 export type DuplicateConfidence = "none" | "low" | "medium" | "high";
+
 export type DuplicateRecommendation =
   | "ignore"
   | "merge_candidate"

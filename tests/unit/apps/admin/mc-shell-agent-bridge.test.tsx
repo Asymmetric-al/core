@@ -12,12 +12,15 @@ const shell = vi.hoisted(() => ({
   pathname: "/feed",
   bridgeProps: [] as unknown[],
 }));
+
 vi.mock("@asym/ui/components/primitives/agent-bridge", () => ({
   AgentBridge: (props: unknown) => {
     shell.bridgeProps.push(props);
+
     return <span data-testid="agent-bridge" />;
   },
 }));
+
 vi.mock("@asym/lib/mission-control/context", () => ({
   MCProvider: ({ children }: PropsWithChildren) => children,
   useMC: () => ({
@@ -28,6 +31,7 @@ vi.mock("@asym/lib/mission-control/context", () => ({
     signOut: vi.fn(),
   }),
 }));
+
 vi.mock("next/navigation", () => ({
   usePathname: () => shell.pathname,
   useRouter: () => ({ push: vi.fn() }),
@@ -45,6 +49,7 @@ beforeEach(() => {
     dispatchEvent: () => false,
   }));
 });
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -79,6 +84,7 @@ describe("Mission Control agent bridge", () => {
 
   it("leaves Web Studio's bridge to the Payload layout, which serves those routes outside this shell", () => {
     shell.pathname = "/web-studio/collections/pages";
+
     const view = render(
       <MCShell>
         <h1>Content</h1>

@@ -26,9 +26,12 @@ import {
 } from "../shared/realstack-step";
 
 const STEP_DOC = "docs/database/email-normalization.md";
+
 const REALSTACK =
   "tests/unit/acceptance/issue-2254/identity.realstack.acceptance.test.ts";
+
 const flat = (s: string) => s.replace(/\s+/g, " ");
+
 /** Lists the patterns missing from text (keeps failure output short). */
 const missing = (text: string, pats: (string | RegExp)[]) =>
   pats
@@ -39,6 +42,7 @@ describe("#2254 migration text", () => {
   it("criterion 2 + In 1 + Q1: UTF8 assertion, inlined pre-check, then function and DDL in order", () => {
     const sql = migrationSql();
     let pos = 0;
+
     const order = [
       /pg_encoding_to_char\s*\(\s*encoding\s*\)/i,
       INLINE,
@@ -50,8 +54,10 @@ describe("#2254 migration text", () => {
       /INSERT\s+INTO\s+public\.field_policies\b/i,
     ].map((re) => {
       const i = pos < 0 ? -1 : sql.slice(pos).search(re);
+
       return (pos = i < 0 ? -1 : pos + i + 1);
     });
+
     expect(order, "all statements present, in this order").not.toContain(-1);
     expect(sql).toMatch(/current_database\s*\(\s*\)/i);
     expect(sql).toMatch(/'UTF8'/);
@@ -75,6 +81,7 @@ describe("#2254 migration text", () => {
     expect(sql).toMatch(
       /FUNCTION public\.normalize_email\s*\(\s*raw text\s*\)\s*RETURNS text/i,
     );
+
     for (const attr of [
       /LANGUAGE sql/i,
       /\bIMMUTABLE\b/i,
@@ -105,6 +112,7 @@ describe("#2254 migration text", () => {
   });
   it("criterion 4: no write to email_verified_at in supabase/migrations, seed, packages or apps", () => {
     const own = `${MIGRATIONS}/${migrationFile()}`;
+
     const files = spawnSync(
       "git",
       [
@@ -120,12 +128,14 @@ describe("#2254 migration text", () => {
     )
       .stdout.split("\n")
       .filter((f) => /\.(sql|ts|tsx|js|mjs|cjs)$/.test(f));
+
     const hits = files.filter(
       (f) =>
         f !== own &&
         f !== "packages/database/types/database.ts" &&
         read(f).includes("email_verified_at"),
     );
+
     expect(hits).toEqual([]);
   });
   it("criterion 11 + Q7: no receipt table, no donations trigger, no merged_into_donor_id (merge-candidates test byte pin retired per #2706)", () => {
@@ -145,7 +155,9 @@ describe("#2254 migration text", () => {
         .stdout.split("\n")
         .filter(Boolean),
     ];
+
     expect(files).toContain(`${MIGRATIONS}/${migrationFile()}`);
+
     for (const f of files) {
       const text = read(f);
       expect(text, f).not.toMatch(
@@ -193,11 +205,13 @@ describe("#2254 criterion 9: census evidence", () => {
       "ca922ac896858c16597826e3f81e30f1c74f6903e466b5e053c891fd4b8b3296",
     );
     const manifest = JSON.parse(read(`${FP}/manifest.json`));
+
     const pins = Object.fromEntries(
       (manifest.pinned_sources as { path: string; sha256: string }[]).map(
         (p) => [p.path, p.sha256],
       ),
     );
+
     expect(
       pins["supabase/migrations/20260702090000_donation_stripe_refund_ids.sql"],
     ).toBe("2fd5fe0c396d9662e5595b1f24879c4b3dc5404b9ab24b7c0ff60c144d1b9bda");
@@ -345,6 +359,7 @@ describe("#2254 criteria 12 + 13: docs", () => {
     const q = [...read(DOC).matchAll(/```sql\n([\s\S]*?)```/gi)]
       .map((m) => m[1]!)
       .find((b) => INLINE.test(b) && /HAVING\s+count\s*\(/i.test(b));
+
     expect(q, "preflight block").toBeDefined();
     expect(/normalize_email/i.test(q!), "no normalize_email call").toBe(false);
     expect(missing(q!, ["profile_id", "tenant_id"])).toEqual([]);

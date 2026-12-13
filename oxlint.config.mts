@@ -22,19 +22,24 @@ import parity from "./tooling/quality/parity-rules.json" with { type: "json" };
 
 const source = "**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}";
 const typescript = "**/*.{ts,tsx,mts,cts}";
+
 const apps = ["admin", "donor", "factory-console", "missionary"].map(
   (app) => `apps/${app}`,
 );
+
 const e2e = [
   "tests/e2e",
   "tests/fixtures/base-ui-compliance/specs",
   "apps/factory-console/tests/e2e",
 ].map((dir) => `${dir}/**/*.{spec,test}.{ts,tsx,js,jsx,mts,cts,mjs,cjs}`);
+
 const tests = ["**/tests/**", "**/__tests__/**", "**/*.{test,spec}.*"];
 const framework = ["apps", "packages", "tests"];
 const configName = (rule: string) => rule.replace(/^eslint\//, "");
+
 const fullName = (rule: string) =>
   rule.includes("/") ? rule : `eslint/${rule}`;
+
 const off = (names: Iterable<string>) =>
   Object.fromEntries(
     Array.from(names, (name): [string, "off"] => [configName(name), "off"]),
@@ -201,21 +206,26 @@ export const parityOptions: Record<string, DummyRule> = {
     },
   ],
 };
+
 export const parityRules = new Set<string>();
 export const parityPaths = new Map<string, string[]>();
 const parityGroups: OxlintOverride[] = [];
+
 for (const { files, rules } of parity) {
   const settings: DummyRuleMap = {};
+
   for (const name of rules) {
     if (parityRules.has(name) || files.length === 0)
       throw new Error(`Duplicate or unscoped parity rule: ${name}`);
     parityRules.add(name);
     parityPaths.set(name, files);
+
     if (name !== "eslint/no-restricted-imports") {
       const id = configName(name);
       settings[id] = parityOptions[id] ?? "error";
     }
   }
+
   parityGroups.push({
     files,
     excludeFiles: ["**/*.config.mjs"],
@@ -516,6 +526,7 @@ const jsxRule = (name: string) =>
   /^(jsx-a11y\/|react-perf\/|react\/(?:jsx-|button-has-type|checked-requires-onchange-or-readonly|forbid-(?:component-props|dom-props|elements)|iframe-missing-sandbox|no-(?:danger|children-prop|string-refs|unescaped-entities|unknown-property)|self-closing-comp|style-prop-object|void-dom-elements))/.test(
     name,
   );
+
 const queryRules: DummyRuleMap = Object.fromEntries(
   [
     "exhaustive-deps",
@@ -525,6 +536,7 @@ const queryRules: DummyRuleMap = Object.fromEntries(
     "mutation-property-order",
   ].map((rule) => [`query/${rule}`, "error"]),
 );
+
 const playwrightRules: DummyRuleMap = {
   ...Object.fromEntries(
     Object.entries(playwright.configs["flat/recommended"].rules ?? {})
@@ -539,7 +551,9 @@ const playwrightRules: DummyRuleMap = {
   ],
   "playwright/no-skipped-test": ["error", { allowConditional: true }],
 };
+
 const vitestRules = vitest.overrides[0]?.rules ?? {};
+
 const profiles: DummyRuleMap[] = [
   { ...core.rules, ...antiSlop.rules },
   {
@@ -552,6 +566,7 @@ const profiles: DummyRuleMap[] = [
   queryRules,
   playwrightRules,
 ];
+
 const enabled = (rules: DummyRuleMap) =>
   Object.entries(rules)
     .filter(
@@ -559,16 +574,20 @@ const enabled = (rules: DummyRuleMap) =>
         value && (Array.isArray(value) ? value[0] : value) !== "off",
     )
     .map(([name]) => fullName(name));
+
 const presetOn = new Set(enabled({ ...core.rules, ...antiSlop.rules }));
 const scopedPresetOn = new Set(profiles.slice(1).flatMap(enabled));
+
 export const presetParityRules = new Set(
   [...parityRules].filter((rule) => presetOn.has(rule)),
 );
+
 export const scopedPresetParityRules = new Set(
   [...parityRules].filter(
     (rule) => !presetOn.has(rule) && scopedPresetOn.has(rule),
   ),
 );
+
 const parityOnlyRules = [...parityRules].filter(
   (rule) => !presetOn.has(rule) && !scopedPresetOn.has(rule),
 );
@@ -579,6 +598,7 @@ export const policyRules = new Set([
 ]);
 
 const fixtureDirectory = "tests/fixtures/base-ui-compliance";
+
 const typedRules = [
   "await-thenable",
   "consistent-return",
@@ -658,11 +678,14 @@ const jsSyntaxRules = new Set([
   "typescript/prefer-ts-expect-error",
   "typescript/triple-slash-reference",
 ]);
+
 const jsRules: Record<string, "off"> = {};
+
 for (const rule of Object.keys({ ...core.rules, ...antiSlop.rules })) {
   if (rule.startsWith("typescript/") && !jsSyntaxRules.has(rule))
     jsRules[rule] = "off";
 }
+
 for (const rule of [
   "no-chained-type-assertions",
   "no-known-value-widening",
@@ -677,6 +700,7 @@ for (const rule of [
   jsRules[`anti-slop/${rule}`] = "off";
 
 const pendingGroups = new Map<string, OxlintOverride>();
+
 for (const { rule, workspace } of process.env.CORE_LINT_AUDIT_PENDING === "1"
   ? []
   : readPending()) {
@@ -689,15 +713,18 @@ for (const { rule, workspace } of process.env.CORE_LINT_AUDIT_PENDING === "1"
       `Refusing to disable non-policy rule or parity rule on its parity paths: ${rule}`,
     );
   const key = workspace ?? "*";
+
   const group = pendingGroups.get(key) ?? {
     files: [workspace && workspace !== "(root)" ? `${workspace}/**` : source],
     ...(workspace === "(root)" ? { excludeFiles: ["*/**"] } : {}),
   };
+
   group.rules = { ...group.rules, [configName(rule)]: "off" };
   pendingGroups.set(key, group);
 }
 
 const { ignorePatterns: presetIgnores, ...corePolicy } = core;
+
 const generatedNames = new Set([
   "**/_generated",
   "**/*.gen.*",
@@ -905,9 +932,11 @@ const scoped: Reasoned[] = [
     "Design L10: keep the tenant navigation helpers, adapter links and cache rules of each workspace.",
     Object.entries(tenantNavigationScopes).map(([area, helpers]) => {
       const [block] = tenantNavigationConfig({ workspace: area });
+
       if (block === undefined)
         throw new Error(`Missing tenant navigation policy for ${area}`);
       const rules: DummyRuleMap = {};
+
       for (const [name, [severity, ...options]] of Object.entries(
         block.rules,
       )) {
@@ -915,6 +944,7 @@ const scoped: Reasoned[] = [
           throw new Error(`Expected an error for ${name}`);
         rules[name] = ["error", ...options];
       }
+
       return {
         files: [`${area}/${source}`],
         excludeFiles: [

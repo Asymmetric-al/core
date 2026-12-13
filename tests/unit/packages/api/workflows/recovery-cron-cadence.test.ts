@@ -21,25 +21,34 @@ function getSingleCronTrigger(
       "cron" in trigger &&
       typeof (trigger as { cron?: unknown }).cron === "string",
   );
+
   expect(crons).toHaveLength(1);
+
   return crons[0]!.cron;
 }
 
 function runsPer31Days(cron: string): number {
   const everyNMinutes = /^\*\/(\d+) \* \* \* \*$/.exec(cron);
+
   if (everyNMinutes) {
     const minutes = Number(everyNMinutes[1]);
     expect(minutes).toBeGreaterThan(0);
+
     return Math.floor(MINUTES_IN_31_DAYS / minutes);
   }
+
   const hourly = /^\d+ \* \* \* \*$/.exec(cron);
+
   if (hourly) {
     return 31 * 24;
   }
+
   const daily = /^\d+ \d+ \* \* \*$/.exec(cron);
+
   if (daily) {
     return 31;
   }
+
   throw new Error(`Unsupported recovery cron expression in test: ${cron}`);
 }
 
@@ -87,6 +96,7 @@ describe("workflow recovery cron cadence (free-tier execution budget)", () => {
   it("keeps the 31-day total including receipt-file scheduling and daily media purge at 7,471 executions, below the free-plan cap", () => {
     const totalExecutions = scans.reduce((sum, scan) => {
       const cron = getSingleCronTrigger(scan.fn.opts.triggers);
+
       return sum + runsPer31Days(cron) * (scan.stepsPerRun + 1);
     }, 0);
 

@@ -21,9 +21,11 @@ describe("a CRM page cursor beyond the database's integer range reads as the fir
       expect(
         decodeCrmRelationshipCursor(encodeCrmRelationshipCursor({ offset })),
       ).toBeNull();
+
       const after = new URLSearchParams({
         after: encodeCrmNoteCursor({ offset }),
       });
+
       expect(parseAdminCrmNotesParams(after).cursor).toBeNull();
       expect(parseAdminCrmRelationshipsParams(after).cursor).toBeNull();
     },

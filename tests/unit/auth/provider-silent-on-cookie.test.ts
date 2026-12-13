@@ -14,6 +14,7 @@ const h = vi.hoisted(() => ({
   signOut: vi.fn(),
   handlerSignOut: vi.fn(),
 }));
+
 vi.mock("@asym/database/supabase/config", () => ({
   getSupabasePublicConfig: () => ({
     url: "http://local-db.example",
@@ -21,12 +22,14 @@ vi.mock("@asym/database/supabase/config", () => ({
     keyType: "anon",
   }),
 }));
+
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({
     rpc: h.rpc,
     auth: { getUser: h.proxyRead, signOut: h.signOut },
   }),
 }));
+
 vi.mock("@asym/database/supabase/server", () => ({
   createClient: async () => ({
     auth: {
@@ -37,6 +40,7 @@ vi.mock("@asym/database/supabase/server", () => ({
 }));
 
 const { proxy } = await import("../../../apps/missionary/proxy");
+
 const { POST: signOutOthers } =
   await import("../../../packages/api/src/auth/other-sessions");
 
@@ -129,9 +133,12 @@ const requests = [
 
 async function throughProxy(request: NextRequest): Promise<Response> {
   const response = await proxy(request);
+
   if (response.headers.get("x-middleware-next") !== "1") return response;
+
   if (request.nextUrl.pathname === "/api/auth/other-sessions")
     return signOutOthers(request);
+
   return new Response("handler", { status: 299 });
 }
 
@@ -181,9 +188,11 @@ describe("a page with a session cookie", () => {
     "gets the answer the session check gives when the provider is down: %s",
     async (_silence, read) => {
       h.proxyRead.mockImplementation(read);
+
       const response = await proxy(
         new NextRequest(`${ORIGIN}/tasks`, { headers: { cookie } }),
       );
+
       expect(response.status).toBe(503);
       expect(await response.json()).toEqual({ code: "SESSION_UNAVAILABLE" });
       expect(response.headers.get("cache-control")).toBe(

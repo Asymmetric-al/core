@@ -11,10 +11,12 @@ export function parseDisplayDate(value: string | number | Date): Date {
 
   if (typeof value === "string") {
     const match = LOCAL_CALENDAR_DATE.exec(value);
+
     if (match) {
       const year = Number(match[1]);
       const monthIndex = Number(match[2]) - 1;
       const day = Number(match[3]);
+
       return new globalThis.Date(year, monthIndex, day);
     }
   }

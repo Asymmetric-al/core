@@ -39,6 +39,7 @@ function isLoopbackVerificationRequest(request: Request): boolean {
   }
 
   const hostname = new URL(request.url).hostname;
+
   return (
     hostname === "localhost" ||
     hostname.endsWith(".localhost") ||
@@ -54,8 +55,10 @@ const WRITE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
 function sanitizeEveAuthRequest(request: Request): Request {
   const headers = new Headers(request.headers);
+
   for (const name of [...headers.keys()]) {
     const lower = name.toLowerCase();
+
     if (
       lower.startsWith("x-asym-") &&
       !API_SCOPE_CLAIM_HEADERS.includes(lower)
@@ -63,11 +66,13 @@ function sanitizeEveAuthRequest(request: Request): Request {
       headers.delete(name);
     }
   }
+
   return new Request(request.url, { method: request.method, headers });
 }
 
 export const adminEveRouteAuth: AuthFn<Request> = async (request) => {
   const loopbackEval = isLoopbackVerificationRequest(request);
+
   if (
     !loopbackEval &&
     !isOperationsAddress(
@@ -98,9 +103,12 @@ export const adminEveRouteAuth: AuthFn<Request> = async (request) => {
 
   try {
     const sanitized = sanitizeEveAuthRequest(request);
+
     const { identity, sessionClient } =
       await authorizeEveAdminRouteRequestWithSession(sanitized);
+
     const snapshot = toEveSessionAuthSnapshot(identity);
+
     if (sessionClient) {
       bindAdminSnapshotClient(snapshot, {
         client: sessionClient,
@@ -108,6 +116,7 @@ export const adminEveRouteAuth: AuthFn<Request> = async (request) => {
         userId: identity.actorId,
       });
       const routeSessionId = getEveSessionIdFromRoute(sanitized);
+
       if (routeSessionId) {
         bindAdminSessionClient({
           client: sessionClient,
@@ -117,6 +126,7 @@ export const adminEveRouteAuth: AuthFn<Request> = async (request) => {
         });
       }
     }
+
     return snapshot;
   } catch (error) {
     if (!(error instanceof EveRouteAuthError)) {
@@ -146,6 +156,7 @@ export const adminEveSessionEvents: EveChannelEvents = {
     const identity = identityFromEveSessionAuthSnapshot(
       context.session.auth.current,
     );
+
     const sessionClient = identity
       ? (getAdminSnapshotClient(context.session.auth.current, {
           tenantId: identity.tenantId,
@@ -157,6 +168,7 @@ export const adminEveSessionEvents: EveChannelEvents = {
           userId: identity.actorId,
         }))
       : undefined;
+
     await claimEveSessionFromAuthSnapshot({
       auth: context.session.auth.current,
       sessionClient,
@@ -173,13 +185,16 @@ function wrapRouteForSessionClaim(
   claimAlways: boolean,
 ): HttpRouteDefinition {
   const originalHandler = route.handler;
+
   return {
     ...route,
     handler(request, args) {
       const originalSend = args.send;
+
       const send: SendFn = async (input, options) => {
         const session = await originalSend(input, options);
         const identity = identityFromEveSessionAuthSnapshot(options.auth);
+
         const boundClient = identity
           ? (getAdminSnapshotClient(options.auth, {
               tenantId: identity.tenantId,
@@ -191,6 +206,7 @@ function wrapRouteForSessionClaim(
               userId: identity.actorId,
             }))
           : undefined;
+
         if (boundClient && identity) {
           bindAdminSessionClient({
             client: boundClient,
@@ -199,6 +215,7 @@ function wrapRouteForSessionClaim(
             userId: identity.actorId,
           });
         }
+
         if (claimAlways || session.id !== args.params.sessionId) {
           await claimEveSessionFromAuthSnapshot({
             auth: options.auth,
@@ -206,8 +223,10 @@ function wrapRouteForSessionClaim(
             sessionId: session.id,
           });
         }
+
         return session;
       };
+
       return originalHandler(request, {
         ...args,
         send,
@@ -221,12 +240,15 @@ export function withAdminSessionCreationClaim(channel: EveChannel): EveChannel {
     if (route.transport === "websocket" || route.method !== "POST") {
       return route;
     }
+
     if (route.path === SESSION_CREATE_ROUTE_PATH) {
       return wrapRouteForSessionClaim(route, true);
     }
+
     if (route.path === SESSION_CONTINUE_ROUTE_PATH) {
       return wrapRouteForSessionClaim(route, false);
     }
+
     return route;
   });
 

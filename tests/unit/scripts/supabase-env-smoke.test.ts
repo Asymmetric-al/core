@@ -13,14 +13,17 @@ const supabase = vi.hoisted(() => ({
 }));
 
 vi.mock("dotenv", () => ({ config: vi.fn() }));
+
 vi.mock("@supabase/supabase-js", () => ({
   createClient: (_url: string, key: string) => {
     const client = { key, selects: [] as unknown[][] };
     supabase.clients.push(client);
+
     return {
       from: (table: string) => ({
         select: (...args: unknown[]) => {
           client.selects.push([table, ...args]);
+
           return Object.assign(Promise.resolve(supabase.serviceHead), {
             limit: async () => supabase.anonProbe,
           });
@@ -47,6 +50,7 @@ beforeEach(() => {
   logs = [];
   errors = [];
   vi.resetModules();
+
   for (const name of [
     "SUPABASE_SERVICE_ROLE_KEY",
     "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY",
@@ -82,6 +86,7 @@ afterEach(() => {
 async function runSmoke(): Promise<number | undefined> {
   try {
     await import("../../../scripts/supabase-env-smoke.mjs");
+
     return undefined;
   } catch (e) {
     if (e instanceof Exit) return e.code;

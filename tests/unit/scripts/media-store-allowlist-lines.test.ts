@@ -14,14 +14,18 @@ describe("#2773 (WP6 rest, pull request 2): the media store's allowlist entry po
         "utf8",
       ),
     ) as { entries: Array<{ file: string; count: number; lines: number[] }> };
+
     const entry = allowlist.entries.find((item) => item.file === MEDIA_STORE);
     expect(entry).toBeDefined();
+
     const source = readFileSync(path.join(root, MEDIA_STORE), "utf8").split(
       "\n",
     );
+
     const acquisitions = source.flatMap((line, index) =>
       /\bgetAdminClient\(\)/.test(line) ? [index + 1] : [],
     );
+
     expect(acquisitions).toHaveLength(entry!.count);
     expect(entry!.lines).toEqual(acquisitions);
   });

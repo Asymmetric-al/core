@@ -41,15 +41,21 @@ vi.mock("@asym/auth/context", () => ({
 
 const { redirectInTenant, permanentRedirectInTenant } =
   await import("../../../packages/auth/tenant-server");
+
 const { chooseWebStudioOrganization } =
   await import("../../../apps/admin/app/(auth)/web-studio/organization/actions");
+
 const { isSameOriginWrite, sameOriginWrites, CROSS_ORIGIN_WRITE_MESSAGE } =
   await import("../../../apps/admin/src/cms/web-studio-api-route");
+
 const { POST: sharedSignOut } =
   await import("../../../packages/api/src/auth/signout");
+
 const { POST: adminSignOut } = await import("../../../apps/admin/lib/sign-out");
+
 const { webStudioCookie, clearedWebStudioCookie, WEB_STUDIO_TENANT_COOKIE } =
   await import("../../../packages/auth/web-studio");
+
 const { requestOrigin, trustedMutationSource } =
   await import("../../../packages/auth/request-headers");
 
@@ -87,7 +93,9 @@ afterEach(() => {
 
 function form(fields: Record<string, string>) {
   const data = new FormData();
+
   for (const [k, v] of Object.entries(fields)) data.set(k, v);
+
   return data;
 }
 
@@ -98,6 +106,7 @@ async function catchRedirect(fn: () => Promise<never>): Promise<string> {
     if (err instanceof RedirectThrown) return err.target;
     throw err;
   }
+
   throw new Error("expected redirect");
 }
 
@@ -125,6 +134,7 @@ describe("Item 6b: server redirects (Server Component, JS action, no-JS MPA acti
       "next-action": "action-hash-123",
       "x-asym-name-tenant": TA,
     });
+
     const jsTarget = await catchRedirect(() =>
       chooseWebStudioOrganization(
         form({
@@ -134,11 +144,13 @@ describe("Item 6b: server redirects (Server Component, JS action, no-JS MPA acti
         }),
       ),
     );
+
     expect(jsTarget).toBe("/web-studio/collections/pages");
     expect(state.setCookies[0]?.path).toBe("/admin/web-studio");
 
     state.setCookies = [];
     state.requestHeaders = new Headers({ "x-asym-name-tenant": TA });
+
     const mpaTarget = await catchRedirect(() =>
       chooseWebStudioOrganization(
         form({
@@ -148,15 +160,18 @@ describe("Item 6b: server redirects (Server Component, JS action, no-JS MPA acti
         }),
       ),
     );
+
     expect(mpaTarget).toBe("/admin/web-studio/collections/pages");
     expect(state.setCookies[0]?.path).toBe("/admin/web-studio");
 
     state.signedIn = { kind: "signed_out" };
+
     const mpaSignedOut = await catchRedirect(() =>
       chooseWebStudioOrganization(
         form({ tenant: TA, assignment: ROW_A, next: "/web-studio" }),
       ),
     );
+
     expect(mpaSignedOut).toBe(
       `/admin/login?next=${encodeURIComponent("/web-studio/organization?next=%2Fweb-studio")}`,
     );
@@ -180,6 +195,7 @@ describe("Item 6b: server redirects (Server Component, JS action, no-JS MPA acti
       organizationNames: new Map(),
     };
     state.setCookies = [];
+
     const offMpaTarget = await catchRedirect(() =>
       chooseWebStudioOrganization(
         form({
@@ -189,6 +205,7 @@ describe("Item 6b: server redirects (Server Component, JS action, no-JS MPA acti
         }),
       ),
     );
+
     expect(offMpaTarget).toBe("/web-studio/collections/pages");
     expect(state.setCookies[0]?.path).toBe("/web-studio");
   });
@@ -202,6 +219,7 @@ describe("WP7 item zero (#2839, 27 November 09:54): the organization choice mark
     for (const on of [true, false]) {
       vi.stubEnv("CORE_SERVE_UNDER_PATHS", on ? "1" : "0");
       vi.stubEnv("CORE_APP_BASE_PATH", on ? "/admin" : "");
+
       for (const headers of [
         { "next-action": "action-hash-123", "x-asym-name-tenant": TA },
         { "x-asym-name-tenant": TA },
@@ -252,6 +270,7 @@ describe("Item 6h: Web Studio API and sign-out origin checks use requestOrigin w
         },
       },
     );
+
     expect(isSameOriginWrite(stampedSame)).toBe(true);
 
     const localHttpSame = new Request(
@@ -264,6 +283,7 @@ describe("Item 6h: Web Studio API and sign-out origin checks use requestOrigin w
         },
       },
     );
+
     expect(isSameOriginWrite(localHttpSame)).toBe(true);
 
     const stampedForeign = new Request(
@@ -277,6 +297,7 @@ describe("Item 6h: Web Studio API and sign-out origin checks use requestOrigin w
         },
       },
     );
+
     expect(isSameOriginWrite(stampedForeign)).toBe(false);
 
     const handler = sameOriginWrites(async () => new Response("ok"));
@@ -296,6 +317,7 @@ describe("Item 6h: Web Studio API and sign-out origin checks use requestOrigin w
         },
       },
     );
+
     expect(isSameOriginWrite(invalidHost)).toBe(false);
   });
 
@@ -313,6 +335,7 @@ describe("Item 6h: Web Studio API and sign-out origin checks use requestOrigin w
         },
       ),
     );
+
     expect(stampedOk.status).toBe(200);
 
     const stampedForeign = await sharedSignOut(
@@ -328,6 +351,7 @@ describe("Item 6h: Web Studio API and sign-out origin checks use requestOrigin w
         },
       ),
     );
+
     expect(stampedForeign.status).toBe(403);
 
     const invalidHost = await sharedSignOut(
@@ -339,11 +363,13 @@ describe("Item 6h: Web Studio API and sign-out origin checks use requestOrigin w
         },
       }),
     );
+
     expect(invalidHost.status).toBe(404);
   });
 
   it("ignores a forged x-asym-front-origin header when switch is OFF and derives origin from Host", async () => {
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "0");
+
     const forged = new Request("https://admin.asymmetric.al/api/auth/signout", {
       method: "POST",
       headers: {
@@ -352,6 +378,7 @@ describe("Item 6h: Web Studio API and sign-out origin checks use requestOrigin w
         "x-asym-front-origin": "https://evil.example",
       },
     });
+
     expect(requestOrigin(forged)).toBe("https://admin.asymmetric.al");
     expect(trustedMutationSource(forged)).toBe(false);
     expect(isSameOriginWrite(forged)).toBe(false);
@@ -380,16 +407,20 @@ describe("Item 7: Web Studio cookie path and clearing across all three sign-outs
         },
       }),
     );
+
     expect(donorOrMissionaryRes.status).toBe(200);
+
     const sharedCleared = donorOrMissionaryRes.headers
       .getSetCookie()
       .filter((c) => c.startsWith(`${WEB_STUDIO_TENANT_COOKIE}=`));
+
     expect(sharedCleared).toHaveLength(1);
     expect(sharedCleared[0]).toMatch(
       /^asym_web_studio_tenant=; Path=\/admin\/web-studio; Max-Age=0; HttpOnly; SameSite=[Ss]trict/,
     );
 
     vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
+
     const adminRes = await adminSignOut(
       new Request(
         "https://admin-internal.example.test/admin/api/auth/signout",
@@ -403,10 +434,13 @@ describe("Item 7: Web Studio cookie path and clearing across all three sign-outs
         },
       ),
     );
+
     expect(adminRes.status).toBe(200);
+
     const adminCleared = adminRes.headers
       .getSetCookie()
       .filter((c) => c.startsWith(`${WEB_STUDIO_TENANT_COOKIE}=`));
+
     expect(adminCleared).toHaveLength(1);
     expect(adminCleared[0]).toMatch(
       /^asym_web_studio_tenant=; Path=\/admin\/web-studio; Max-Age=0; HttpOnly; SameSite=[Ss]trict/,
@@ -426,6 +460,7 @@ describe("Item 7: Web Studio cookie path and clearing across all three sign-outs
         headers: { origin: "http://localhost:3000" },
       }),
     );
+
     expect(donorRes.status).toBe(200);
     expect(donorRes.headers.getSetCookie().join("\n")).not.toContain(
       WEB_STUDIO_TENANT_COOKIE,
@@ -437,6 +472,7 @@ describe("Item 7: Web Studio cookie path and clearing across all three sign-outs
         headers: { origin: "http://localhost:3030" },
       }),
     );
+
     expect(adminRes.status).toBe(200);
     expect(
       adminRes.headers

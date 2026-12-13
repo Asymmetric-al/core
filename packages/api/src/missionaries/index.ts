@@ -31,6 +31,7 @@ export const GET = withOperation(
     if (error) throw toApiHttpError(error, error.message);
 
     const rows = (Array.isArray(data) ? data : []) as unknown as DirectoryRow[];
+
     const missionaries = rows.map((row) => ({
       id: row.id,
       profile: row.linked_user_id ? { id: row.linked_user_id } : null,

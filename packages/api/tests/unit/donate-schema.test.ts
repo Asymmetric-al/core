@@ -12,6 +12,7 @@ describe("donatePostSchema", () => {
     const result = donatePostSchema.safeParse(validPayload);
 
     expect(result.success).toBe(true);
+
     if (!result.success) {
       return;
     }
@@ -28,6 +29,7 @@ describe("donatePostSchema", () => {
     });
 
     expect(result.success).toBe(true);
+
     if (!result.success) {
       return;
     }
@@ -43,6 +45,7 @@ describe("donatePostSchema", () => {
     });
 
     expect(result.success).toBe(true);
+
     if (!result.success) {
       return;
     }
@@ -57,6 +60,7 @@ describe("donatePostSchema", () => {
     });
 
     expect(result.success).toBe(true);
+
     if (!result.success) {
       throw new Error("Expected donate payload extra keys to be stripped");
     }
@@ -95,6 +99,7 @@ describe("donatePostSchema", () => {
     });
 
     expect(result.success).toBe(true);
+
     if (!result.success) {
       return;
     }

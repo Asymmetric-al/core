@@ -8,6 +8,7 @@ const MiB = 1024 * 1024;
 function fileOfSize(name: string, type: string, size: number) {
   const file = new File(["x"], name, { type });
   Object.defineProperty(file, "size", { value: size });
+
   return file;
 }
 

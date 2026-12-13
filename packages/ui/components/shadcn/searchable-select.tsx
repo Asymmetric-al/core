@@ -78,6 +78,7 @@ function SearchableSelect({
       }),
     [items],
   );
+
   const controlName = typeof label === "string" ? label : ariaLabel;
 
   return (

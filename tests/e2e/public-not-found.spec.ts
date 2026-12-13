@@ -32,9 +32,11 @@ test("a mistyped address on Core's own name answers 404 with the application's n
       address,
     ).toBeVisible();
   }
+
   const home = page
     .getByRole("main")
     .getByRole("link", { name: "Go to the home page" });
+
   await expect(home).toHaveAttribute("href", "/");
   await home.focus();
   await page.keyboard.press("Enter");

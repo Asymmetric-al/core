@@ -2,9 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const auth = vi.hoisted(() => ({ getClaims: vi.fn(), getUser: vi.fn() }));
 const createClient = vi.hoisted(() => vi.fn(async () => ({ auth })));
+
 const connection = vi.hoisted(() =>
   vi.fn(async (): Promise<void> => undefined),
 );
+
 const redirectInTenant = vi.hoisted(() =>
   vi.fn(async (url: string): Promise<never> => {
     throw new Error(`redirect:${url}`);
@@ -14,12 +16,15 @@ const redirectInTenant = vi.hoisted(() =>
 vi.mock("@asym/database/supabase/server", () => ({
   createClient,
 }));
+
 vi.mock("next/server", () => ({ connection }));
+
 vi.mock("next/navigation", () => ({
   redirect: (url: string) => {
     throw new Error(`redirect:${url}`);
   },
 }));
+
 vi.mock("../../../packages/auth/tenant-server", () => ({
   redirectInTenant,
 }));
@@ -36,6 +41,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(NOW_MS);
 });
+
 afterEach(() => {
   vi.useRealTimers();
   vi.clearAllMocks();

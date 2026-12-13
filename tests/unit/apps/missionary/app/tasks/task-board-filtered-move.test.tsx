@@ -17,6 +17,7 @@ import type { TaskKanbanBoard } from "@asym/missionary/components/task-kanban-bo
 
 // jsdom has no matchMedia; the page picks its first view from screen width.
 const media = vi.hoisted(() => ({ phone: false }));
+
 vi.stubGlobal("matchMedia", (query: string) => ({
   matches: media.phone && query.includes("max-width"),
   media: query,
@@ -32,6 +33,7 @@ const hooks = vi.hoisted(() => ({
   tasks: [] as Task[],
   moveTask: vi.fn(),
 }));
+
 const board = vi.hoisted(() => ({ result: null as boolean | null }));
 
 vi.mock("@asym/lib/hooks", () => ({
@@ -56,6 +58,7 @@ vi.mock("@asym/lib/hooks", () => ({
     refresh: vi.fn(),
   }),
 }));
+
 vi.mock("@asym/missionary/components/task-kanban-board", () => ({
   TaskKanbanBoard: ({
     tasks,
@@ -76,6 +79,7 @@ vi.mock("@asym/missionary/components/task-kanban-board", () => ({
     </div>
   ),
 }));
+
 vi.mock("@asym/env", () => ({
   clientEnv: { NEXT_PUBLIC_VIEW_TRANSITIONS_ENABLED: false },
 }));
@@ -92,6 +96,7 @@ beforeEach(() => {
     created_at: "2026-10-05T00:00:00Z",
     updated_at: "2026-10-05T00:00:00Z",
   };
+
   hooks.tasks = [
     base,
     {
@@ -107,6 +112,7 @@ beforeEach(() => {
   hooks.moveTask.mockReset();
   board.result = null;
 });
+
 afterEach(cleanup);
 
 it.each([
@@ -138,6 +144,7 @@ it.each([
         }),
       );
     }
+
     await waitFor(() =>
       expect(
         screen.getByRole("status", { name: "Shown task IDs" }).textContent,

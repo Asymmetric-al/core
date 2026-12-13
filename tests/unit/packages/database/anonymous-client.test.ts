@@ -10,6 +10,7 @@ const doubles = vi.hoisted(() => ({
 vi.mock("@supabase/supabase-js", () => ({
   createClient: doubles.createClient,
 }));
+
 vi.mock("next/headers", () => ({ cookies: doubles.cookies }));
 
 import { createAnonymousClient } from "../../../../packages/database/supabase/server";

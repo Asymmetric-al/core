@@ -128,6 +128,7 @@ describe("donor portal empty states use the live organization website host", () 
     expect(
       screen.queryByRole("link", { name: "Support our ministry" }),
     ).toBeNull();
+
     for (const anchor of screen.queryAllByRole("link")) {
       expect(anchor.getAttribute("href") ?? "").not.toMatch(
         /\/workers|givehope\.org/,
@@ -139,6 +140,7 @@ describe("donor portal empty states use the live organization website host", () 
 describe("readOrganizationGivingHost qualifies the donor portal giving destination", () => {
   const LIVE_HOST = "harbor.example.org";
   const request = new Request("https://core.example.org/api/donor/portal");
+
   const auth = {
     tenantId: "00000000-0000-4000-8000-000000000001",
     userId: "00000000-0000-4000-8000-000000000002",
@@ -148,12 +150,14 @@ describe("readOrganizationGivingHost qualifies the donor portal giving destinati
     isAuthenticated: true,
     memberships: [],
   } as unknown as AuthenticatedContext;
+
   const admittedHome = async () => ({
     kind: "admitted" as const,
     tenantId: auth.tenantId,
     releaseId: "00000000-0000-4000-8000-000000000099",
     listed: true,
   });
+
   const eligibleFund = [
     {
       id: "00000000-0000-4000-8000-000000000055",

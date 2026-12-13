@@ -65,10 +65,12 @@ describe("InvitationDoorway", () => {
     await waitFor(() => {
       expect(fetchSpy).toHaveBeenCalledTimes(1);
     });
+
     const [calledUrl, calledInit] = fetchSpy.mock.calls[0] as [
       string,
       RequestInit,
     ];
+
     expect(calledUrl).toBe("/api/invitations/accept");
     expect(calledInit.method).toBe("POST");
     expect(calledInit.credentials).toBe("same-origin");
@@ -184,9 +186,11 @@ describe("InvitationDoorway", () => {
         onNavigate={navigateSpy}
       />,
     );
+
     const button = await screen.findByRole("button", {
       name: /accept invitation/i,
     });
+
     await waitFor(() =>
       expect((button as HTMLButtonElement).disabled).toBe(false),
     );
@@ -206,13 +210,16 @@ describe("InvitationDoorway", () => {
 
   it("a request that cannot reach the server or a navigation that throws shows the server sentence, re-enables Accept, and the next click posts again (guard)", async () => {
     window.history.replaceState(null, "", `/invite/${SELECTOR}#${VERIFIER}`);
+
     const navigateSpy = vi
       .fn<(path: string) => void>()
       .mockImplementationOnce(() => {
         throw new Error("navigation refused");
       });
+
     const accepted = () =>
       Response.json({ tenant_id: TENANT, redirectPath: `/${TENANT}` });
+
     fetchSpy
       .mockRejectedValueOnce(new TypeError("Failed to fetch"))
       .mockResolvedValueOnce(accepted())
@@ -256,6 +263,7 @@ describe("InvitationDoorway", () => {
 
   it("preserves the stripped verifier under React.StrictMode and accepts a verifier added via hashchange", async () => {
     window.history.replaceState(null, "", "/invite/sel-strict#ver-strict");
+
     const first = render(
       <StrictMode>
         <InvitationDoorway
@@ -273,6 +281,7 @@ describe("InvitationDoorway", () => {
     first.unmount();
 
     window.history.replaceState(null, "", "/invite/sel-hash");
+
     const view = render(
       <StrictMode>
         <InvitationDoorway
@@ -281,9 +290,11 @@ describe("InvitationDoorway", () => {
         />
       </StrictMode>,
     );
+
     const secondBtn = view.getByRole("button", {
       name: "Accept invitation",
     });
+
     expect((secondBtn as HTMLButtonElement).disabled).toBe(true);
     window.location.hash = "#ver-from-hashchange";
     window.dispatchEvent(new HashChangeEvent("hashchange"));
@@ -334,6 +345,7 @@ describe("InvitationDoorway", () => {
     const reloaded = render(
       <InvitationDoorway selector={SELECTOR} surfaceName="Mission Control" />,
     );
+
     await waitFor(() => {
       expect(reloaded.getByText(/invitation link is incomplete/i)).toBeTruthy();
     });

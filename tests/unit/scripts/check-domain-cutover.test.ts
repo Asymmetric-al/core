@@ -7,6 +7,7 @@ it("checks a fully qualified --host against its canonical TXT record", async () 
   const digest = createHash("sha256").update("control-proof").digest("hex");
   const resolveTxt = vi.fn(async () => ["control-proof"]);
   const inspect = health.inspectCutover;
+
   const inspectSpy = vi
     .spyOn(health, "inspectCutover")
     .mockImplementation((input) =>
@@ -23,8 +24,10 @@ it("checks a fully qualified --host against its canonical TXT record", async () 
         }),
       }),
     );
+
   const log = vi.spyOn(console, "log").mockImplementation(() => {});
   const { argv, exitCode } = process;
+
   try {
     process.argv = [
       ...argv.slice(0, 2),

@@ -26,6 +26,7 @@ describe.skipIf(!ADMIN_URL)(
   () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
     const id = fixtureIds();
+
     const x = Object.fromEntries(
       ["UQ", "UQ2", "UR", "pQ1", "pQ2", "mQ1", "mQ2"].map((k) => [
         k,
@@ -65,6 +66,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function within<T>(body: () => Promise<T>): Promise<T> {
       await db.query("savepoint r3");
+
       try {
         return await body();
       } finally {
@@ -74,11 +76,14 @@ describe.skipIf(!ADMIN_URL)(
 
     async function failure(sql: string, params: unknown[] = []) {
       await db.query("savepoint probe");
+
       try {
         await db.query(sql, params);
+
         return null;
       } catch (e) {
         const err = e as { code?: string; message?: string };
+
         return { code: err.code ?? "?", message: err.message ?? "" };
       } finally {
         await db.query("rollback to savepoint probe");
@@ -105,6 +110,7 @@ describe.skipIf(!ADMIN_URL)(
     ) {
       const rowId = randomUUID();
       await db.query(INSERT[table], [rowId, tenant, profile]);
+
       return rowId;
     }
 
@@ -113,7 +119,9 @@ describe.skipIf(!ADMIN_URL)(
         `select ministry_assignment_id as a from public.${table} where id = $1`,
         [rowId],
       );
+
       expect(result.rows, `${table} ${rowId}`).toHaveLength(1);
+
       return result.rows[0].a as string | null;
     }
 
@@ -135,10 +143,12 @@ describe.skipIf(!ADMIN_URL)(
         "select public.atomic_create_post_with_audit(p_tenant_id => $1, p_missionary_id => $2, p_content => 'acc2678r3') as r",
         [id.TA, id.UM],
       );
+
       const task = await db.query(
         "select id from public.missionary_task_write($1, $2, $3, 'create', null, $4::jsonb)",
         [id.UM, id.TA, id.mM, JSON.stringify({ title: "acc2678r3" })],
       );
+
       return {
         post: await keyOf("posts", post.rows[0].r.post_id as string),
         task: await keyOf("missionary_tasks", task.rows[0].id as string),
@@ -157,10 +167,12 @@ describe.skipIf(!ADMIN_URL)(
            values ($1, public.donor_party_for_insert($1, $2, null, null), $2, '{}'::jsonb, 0)`,
           [id.TA, giver],
         );
+
         const saga = await db.query(
           "select id from public.donors where tenant_id = $1 and profile_id = $2",
           [id.TA, giver],
         );
+
         const written = await liveWrites();
         expect({
           ...written,
@@ -206,6 +218,7 @@ describe.skipIf(!ADMIN_URL)(
           [x.UR, id.mA, null],
           [null, id.mA, null],
         ];
+
         for (const table of TABLES)
           for (const [profile, supplied, derived] of cases) {
             const row = randomUUID();
@@ -230,9 +243,11 @@ describe.skipIf(!ADMIN_URL)(
           "insert into public.parties (id, tenant_id, display_name) values ($1, $2, 'Donor moved to B')",
           [partyB, id.TB],
         );
+
         for (const table of TABLES) {
           const row = await child(table, id.TA, id.UM);
           expect(await keyOf(table, row), `${table} insert`).toBe(id.mA);
+
           if (table === "donors")
             await db.query(
               "update public.donors set tenant_id = $2, party_id = $3 where id = $1",
@@ -255,6 +270,7 @@ describe.skipIf(!ADMIN_URL)(
             [row, id.UM],
           );
           expect(await keyOf(table, row), `${table} P back`).toBe(derived);
+
           for (const byHand of [derived === id.mA ? id.mB : id.mA, null]) {
             await db.query(
               `update public.${table} set ministry_assignment_id = $2 where id = $1`,
@@ -272,20 +288,24 @@ describe.skipIf(!ADMIN_URL)(
       await within(async () => {
         const before = await readReport(db);
         const rows: Record<string, string> = {};
+
         for (const table of TABLES) {
           rows[`${table} absent`] = await child(table, id.TA, x.UR);
           rows[`${table} ambiguous`] = await child(table, id.TA, x.UQ);
           rows[`${table} unowned`] = await child(table, id.TA, null);
           rows[`${table} sole`] = await child(table, id.TA, id.UM);
+
           if (["posts", "follows"].includes(table))
             rows[`${table} null tenant`] = await child(table, null, id.UM);
         }
+
         for (const [label, row] of Object.entries(rows)) {
           const [table] = label.split(" ") as [Table];
           expect(await keyOf(table, row), label).toBe(
             label.endsWith("sole") ? id.mA : null,
           );
         }
+
         const parties = [randomUUID(), randomUUID()];
         await db.query(
           "insert into public.parties (id, tenant_id, display_name) values ($1, $3, 'R one'), ($2, $3, 'R two')",
@@ -303,6 +323,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(Object.keys(after).sort()).toEqual(
           [...TABLES, "missionaries"].sort(),
         );
+
         for (const table of TABLES) {
           const nullTenant = ["posts", "follows"].includes(table) ? 1 : 0;
           expect(delta(after, before, table), table).toEqual({
@@ -323,6 +344,7 @@ describe.skipIf(!ADMIN_URL)(
           ).toBe(row.total);
           expect(row.asymmetric!).toBeLessThanOrEqual(row.invalid!);
         }
+
         expect(delta(after, before, "missionaries")).toMatchObject({
           total: 2,
           ambiguous: 1,
@@ -332,10 +354,13 @@ describe.skipIf(!ADMIN_URL)(
 
     async function raisedBy(cause: string, fresh: string) {
       await db.query("savepoint cause");
+
       try {
         const parts = cause.replaceAll("{fresh}", fresh).split("; ");
+
         for (const part of parts.slice(0, -1)) await db.query(part);
         await db.query(parts.at(-1)!, [id.TA, id.UM]);
+
         return null;
       } catch (e) {
         return (e as { code?: string }).code;
@@ -364,20 +389,24 @@ describe.skipIf(!ADMIN_URL)(
             await raisedBy(cause, ""),
             "the cause raises the code on its own",
           ).toBe(code);
+
           const before = (
             await db.query(
               "select (select count(*) from public.posts where tenant_id = $1 and content = 'acc2678r3')::int posts, (select count(*) from public.missionary_tasks where tenant_id = $1 and title = 'acc2678r3')::int tasks",
               [id.TA],
             )
           ).rows[0];
+
           const post = await failure(
             "select public.atomic_create_post_with_audit(p_tenant_id => $1, p_missionary_id => $2, p_content => 'acc2678r3')",
             [id.TA, id.UM],
           );
+
           const task = await failure(
             "select id from public.missionary_task_write($1, $2, $3, 'create', null, $4::jsonb)",
             [id.UM, id.TA, id.mM, JSON.stringify({ title: "acc2678r3" })],
           );
+
           expect({ post: post?.code, task: task?.code }).toEqual({
             post: code,
             task: code,
@@ -434,20 +463,27 @@ describe.skipIf(!ADMIN_URL)(
       await within(async () => {
         const ofP = {} as Record<Table, string>;
         const ofR = {} as Record<Table, string>;
+
         for (const table of TABLES) {
           ofP[table] = await child(table, id.TA, id.UM);
           ofR[table] = await child(table, id.TA, x.UR);
         }
+
         const keys = async (rows: Record<Table, string>) => {
           const out: Record<string, string | null> = {};
+
           for (const table of TABLES)
             out[table] = await keyOf(table, rows[table]);
+
           return out;
         };
+
         const all = (value: string | null) =>
           Object.fromEntries(TABLES.map((table) => [table, value]));
+
         const versions = async () => {
           const out: string[] = [];
+
           for (const table of TABLES)
             out.push(
               ...(
@@ -456,6 +492,7 @@ describe.skipIf(!ADMIN_URL)(
                 )
               ).rows.map((row: { v: string }) => `${table}:${row.v}`),
             );
+
           return out;
         };
 
@@ -517,6 +554,7 @@ describe.skipIf(!ADMIN_URL)(
         ])
           await db.query(sql, [id.mA]);
         expect(await keys(ofR), "MA deleted").toEqual(all(null));
+
         for (const table of TABLES)
           expect(
             (
@@ -541,6 +579,7 @@ describe.skipIf(!ADMIN_URL)(
           "nothing to repair before the plant",
         ).toEqual([]);
         const expected: Record<string, unknown>[] = [];
+
         for (const table of TABLES) {
           const row = await child(table, id.TA, id.UM);
           await plant(table, row, id.mB);
@@ -552,6 +591,7 @@ describe.skipIf(!ADMIN_URL)(
             new_assignment_id: id.mA,
           });
         }
+
         const pending = await child("posts", id.TA, id.UM);
         await plant("posts", pending, null);
         expected.push({
@@ -561,16 +601,20 @@ describe.skipIf(!ADMIN_URL)(
           old_assignment_id: null,
           new_assignment_id: id.mA,
         });
+
         const order = (rows: Record<string, unknown>[]) =>
           [...rows].sort((a, b) =>
             `${a.table_name}${a.row_id}`.localeCompare(
               `${b.table_name}${b.row_id}`,
             ),
           );
+
         const repaired = await db.query(
           "select * from private.repair_ministry_assignment_ids()",
         );
+
         expect(order(repaired.rows)).toEqual(order(expected));
+
         for (const table of TABLES)
           expect(
             (
@@ -595,6 +639,7 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(
           `grant execute on function private.repair_ministry_assignment_ids(), private.ministry_assignment_key_report() to ${fresh}`,
         );
+
         for (const [call, message] of [
           [
             "select * from private.repair_ministry_assignment_ids()",
@@ -606,6 +651,7 @@ describe.skipIf(!ADMIN_URL)(
           ],
         ] as const) {
           await db.query("savepoint refused");
+
           try {
             await db.query(`set local role ${fresh}`);
             const refused = await failure(call);
@@ -621,19 +667,24 @@ describe.skipIf(!ADMIN_URL)(
       await within(async () => {
         const before = await readReport(db);
         const planted = {} as Record<Table, string>;
+
         for (const table of TABLES) {
           planted[table] = await child(table, id.TA, id.UM);
           await plant(table, planted[table], id.mB);
         }
+
         const fresh = `acc2678r3_${randomUUID().replaceAll("-", "")}`;
         await db.query(`create role ${fresh} nologin`);
         await db.query(
           `alter function private.derive_ministry_assignment_id() owner to ${fresh}`,
         );
+
         const repaired = await db.query(
           "select * from private.repair_ministry_assignment_ids()",
         );
+
         const stored: Record<string, unknown>[] = [];
+
         for (const table of TABLES)
           stored.push({
             table_name: table,
@@ -642,10 +693,12 @@ describe.skipIf(!ADMIN_URL)(
             old_assignment_id: id.mB,
             new_assignment_id: await keyOf(table, planted[table]),
           });
+
         const order = (rows: Record<string, unknown>[]) =>
           [...rows].sort((a, b) =>
             String(a.table_name).localeCompare(String(b.table_name)),
           );
+
         expect(order(repaired.rows)).toEqual(order(stored));
         expect(stored.map((row) => row.new_assignment_id)).toEqual(
           TABLES.map(() => null),
@@ -658,9 +711,11 @@ describe.skipIf(!ADMIN_URL)(
           ).rows,
           "a second run changes no stored key, so it reports nothing",
         ).toEqual([]);
+
         for (const table of TABLES)
           expect(await keyOf(table, planted[table]), table).toBeNull();
         const after = await readReport(db);
+
         for (const table of TABLES)
           expect(delta(after, before, table), table).toMatchObject({
             total: 1,
@@ -673,6 +728,7 @@ describe.skipIf(!ADMIN_URL)(
     it("7. the count names every planted key: a missing parent, another tenant's worker, another profile's worker and a parent that is not the sole row are each invalid, and a key with no profile is asymmetric (red: 42883)", async () => {
       await within(async () => {
         const before = await readReport(db);
+
         const planted: [string | null, string][] = [
           [id.UM, randomUUID()],
           [id.UM, id.mB],
@@ -680,10 +736,12 @@ describe.skipIf(!ADMIN_URL)(
           [x.UQ, x.mQ1],
           [null, id.mA],
         ];
+
         for (const [profile, key] of planted) {
           const row = await child("posts", id.TA, profile);
           await plant("posts", row, key);
         }
+
         expect(delta(await readReport(db), before, "posts")).toEqual({
           total: 5,
           unowned: 0,
@@ -704,19 +762,24 @@ describe.skipIf(!ADMIN_URL)(
           "select id from public.missionary_task_write($1, $2, $3, 'create', null, $4::jsonb)",
           [id.UM, id.TA, id.mM, JSON.stringify({ title: "acc2678r3" })],
         );
+
         const task = created.rows[0].id as string;
+
         const listed = await db.query(
           "select id, ministry_assignment_id from public.missionary_owned_tasks($1, $2, $3)",
           [id.UM, id.TA, id.mM],
         );
+
         expect(listed.rows).toContainEqual({
           id: task,
           ministry_assignment_id: id.mA,
         });
+
         const updated = await db.query(
           "select id, title, ministry_assignment_id from public.missionary_task_write($1, $2, $3, 'update', $4, $5::jsonb)",
           [id.UM, id.TA, id.mM, task, JSON.stringify({ title: "acc2678r3 2" })],
         );
+
         expect(updated.rows).toEqual([
           { id: task, title: "acc2678r3 2", ministry_assignment_id: id.mA },
         ]);
@@ -749,10 +812,12 @@ describe.skipIf(!ADMIN_URL)(
             }),
           ],
         );
+
         expect(created.rows).toEqual([
           { id: expect.any(String), ministry_assignment_id: id.mA },
         ]);
         const task = created.rows[0].id as string;
+
         const updated = await db.query(
           "select id, title, ministry_assignment_id from public.missionary_task_write($1, $2, $3, 'update', $4, $5::jsonb)",
           [
@@ -766,6 +831,7 @@ describe.skipIf(!ADMIN_URL)(
             }),
           ],
         );
+
         expect(updated.rows).toEqual([
           {
             id: task,
@@ -788,12 +854,14 @@ describe.skipIf(!ADMIN_URL)(
             ).rows[0].ok,
             `${role} on ${fn}`,
           ).toBe(false);
+
       const shape = await db.query(
         `select p.oid::regprocedure::text as fn, p.proowner::regrole::text as owner, p.proacl::text[] as acl,
                 p.prosecdef as definer, p.proconfig as config, p.provolatile as volatility, l.lanname::text as lang
            from pg_proc p join pg_language l on l.oid = p.prolang where p.oid = any($1::regprocedure[]) order by 1`,
         [FUNCTIONS],
       );
+
       expect(shape.rows).toEqual(
         [
           ["private.derive_ministry_assignment_id()", true, "v"],
@@ -810,6 +878,7 @@ describe.skipIf(!ADMIN_URL)(
           lang: "plpgsql",
         })),
       );
+
       const triggers = await db.query(
         `select c.relname as t, e.event, max(g.tgname) as last
            from pg_trigger g join pg_class c on c.oid = g.tgrelid
@@ -819,6 +888,7 @@ describe.skipIf(!ADMIN_URL)(
           group by 1, 2 order by 1, 2`,
         [TABLES],
       );
+
       expect(triggers.rows).toEqual(
         [...TABLES].sort().flatMap((t) =>
           t === "posts"
@@ -832,15 +902,18 @@ describe.skipIf(!ADMIN_URL)(
               ],
         ),
       );
+
       const parent = await db.query(
         `select g.tgname, g.tgenabled, pg_get_triggerdef(g.oid) as def from pg_trigger g
           where g.tgrelid = 'public.missionaries'::regclass and not g.tgisinternal and g.tgname like 'wp5_assignment_children_%' order by 1`,
       );
+
       expect(parent.rows.map((row: { tgname: string }) => row.tgname)).toEqual([
         "wp5_assignment_children_after_delete",
         "wp5_assignment_children_after_insert",
         "wp5_assignment_children_after_update",
       ]);
+
       const keyed = await db.query(
         `select c.conrelid::regclass::text as t, c.conname from pg_constraint c
            join pg_attribute a on a.attrelid = c.conrelid and a.attnum = any(c.conkey)
@@ -850,6 +923,7 @@ describe.skipIf(!ADMIN_URL)(
            join pg_attribute a on a.attrelid = i.indrelid and a.attnum = any(i.indkey)
           where a.attname = 'ministry_assignment_id' and i.indisunique`,
       );
+
       expect(
         keyed.rows
           .map((r: { t: string; conname: string }) => `${r.t} ${r.conname}`)
@@ -865,10 +939,12 @@ describe.skipIf(!ADMIN_URL)(
         "publish_intents publish_intents_missionary_fkey",
         "site_releases site_releases_missionary_fkey",
       ]);
+
       const columns = await db.query(
         `select table_name, data_type, is_nullable, column_default from information_schema.columns
           where table_schema = 'public' and column_name = 'ministry_assignment_id' order by 1`,
       );
+
       expect(columns.rows).toEqual(
         [
           ...TABLES,
@@ -892,12 +968,15 @@ describe.skipIf(!ADMIN_URL)(
             column_default: null,
           })),
       );
+
       const indexes = await db.query(
         `select indexdef from pg_indexes where schemaname = 'public' and tablename = any($1::text[])
             and (indexdef like '%(tenant_id, ministry_assignment_id)' or indexdef like '%(tenant_id, missionary_id)') order by 1`,
         [TABLES],
       );
+
       expect(indexes.rows).toHaveLength(10);
+
       const census = spawnSync(
         process.execPath,
         ["scripts/verify/field-policy-census.mjs"],
@@ -907,11 +986,14 @@ describe.skipIf(!ADMIN_URL)(
           timeout: 120_000,
         },
       );
+
       expect(census.status, census.stdout + census.stderr).toBe(0);
+
       const policies = await db.query(
         `select surface, visible, editable, exportable, sensitivity_category::text as category from public.field_policies
           where record_type = 'donors' and field_key = 'ministry_assignment_id' and tenant_id is null order by 1`,
       );
+
       expect(policies.rows).toEqual(
         ["donor", "export", "mission_control", "missionary", "public"].map(
           (surface) => ({

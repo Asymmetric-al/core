@@ -58,12 +58,16 @@ import type { FormEvent } from "react";
 
 const CODE_LENGTH = 6;
 const VERIFIED_TEXT = "Your session is verified with a second factor.";
+
 const REFUSED_TEXT =
   "The database did not confirm your operator session. Sign out and sign in again.";
+
 const ENROLMENT_TEXT =
   "Operator actions need a second factor. Scan this code with an authenticator app, or enter the key by hand.";
+
 const LOST_TEXT =
   "Ask the release owner to remove the lost factor and end your other sessions. You then set up a new authenticator here.";
+
 const REMOVE_TEXT =
   "You will no longer be able to sign in to the operator area with this authenticator.";
 
@@ -80,6 +84,7 @@ const RAW_SVG_PREFIX = "data:image/svg+xml;utf-8,";
 function qrImageSource(qrCode: string): string {
   if (!qrCode.startsWith(RAW_SVG_PREFIX)) return qrCode.trim();
   const svg = qrCode.slice(RAW_SVG_PREFIX.length).trim();
+
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
 
@@ -89,6 +94,7 @@ function groupsOfFour(secret: string): string {
 
 function addedOn(createdAt: string): string {
   const date = new Date(createdAt);
+
   return Number.isNaN(date.getTime())
     ? createdAt
     : new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(date);
@@ -136,15 +142,18 @@ function useAlive() {
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
+
     return () => {
       alive.current = false;
     };
   }, []);
+
   return alive;
 }
 
 function FailureAlert({ message }: { message: string | null }) {
   if (!message) return null;
+
   return (
     <Alert variant="destructive">
       <AlertDescription>{message}</AlertDescription>
@@ -175,9 +184,12 @@ function EnrolmentPanel({
     inFlight.current = true;
     setPending(true);
     setMessage(null);
+
     try {
       const result = await startEnrolment();
+
       if (!alive.current) return;
+
       if (result.ok) {
         setCode("");
         setEnrolment({
@@ -198,13 +210,17 @@ function EnrolmentPanel({
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+
     if (!enrolment || inFlight.current || code.length !== CODE_LENGTH) return;
     inFlight.current = true;
     setPending(true);
     setMessage(null);
+
     try {
       const result = await verifyCode(enrolment.factorId, code);
+
       if (!alive.current) return;
+
       if (result.ok) {
         setEnrolment(null);
         setCode("");
@@ -231,11 +247,15 @@ function EnrolmentPanel({
     setCode("");
     setMessage(null);
     setPending(true);
+
     try {
       const result = await removeFactor(factorId);
+
       if (!alive.current) return;
+
       if (!result.ok) {
         if (result.message) setMessage(result.message);
+
         if (result.reread) onReread();
       }
     } finally {
@@ -364,28 +384,39 @@ function ChallengePanel({
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+
     if (inFlight.current || code.length !== CODE_LENGTH || gone()) return;
     inFlight.current = true;
     setPending(true);
     setMessage(null);
+
     try {
       let failure: string | null = null;
+
       for (const factorId of factorIds) {
         if (gone()) return;
         const result = await verifyCode(factorId, code);
+
         if (gone()) return;
+
         if (result.ok) {
           setCode("");
           onVerified();
+
           return;
         }
+
         if (result.reread) {
           onReread();
+
           return;
         }
+
         failure = result.message;
+
         if (!result.mismatch) break;
       }
+
       if (gone()) return;
       setCode("");
       setMessage(failure);
@@ -476,10 +507,13 @@ function AreaPanel({
     setDialogOpen(false);
     setMessage(null);
     const result = await removeFactor(id);
+
     if (result.ok || result.reread) {
       settleRemoval(true);
+
       return;
     }
+
     settleRemoval(false);
     setMessage(result.message);
   }
@@ -636,10 +670,12 @@ export function OperatorAreaClient() {
     void readFactorState().then((nextView) => {
       if (turn !== reads.current) return;
       const lock = removal.current;
+
       if (lock && lock.settledAt !== null && turn >= lock.settledAt) {
         removal.current = null;
         setRemovalLocked(false);
       }
+
       setView(nextView);
     });
   }, []);
@@ -648,6 +684,7 @@ export function OperatorAreaClient() {
     if (removal.current) return false;
     removal.current = { settledAt: null };
     setRemovalLocked(true);
+
     return true;
   }, []);
 
@@ -656,8 +693,10 @@ export function OperatorAreaClient() {
       if (!changed) {
         removal.current = null;
         setRemovalLocked(false);
+
         return;
       }
+
       removal.current = { settledAt: reads.current + 1 };
       reread();
     },
@@ -674,6 +713,7 @@ export function OperatorAreaClient() {
     signingOutRef.current = true;
     flushSync(() => setSigningOut(true));
     const result = await signOutClientSession();
+
     if (!result.ok || !result.redirected) {
       signingOutRef.current = false;
       setSigningOut(false);
@@ -681,6 +721,7 @@ export function OperatorAreaClient() {
   }
 
   const loading = view.kind === "loading";
+
   return (
     <div className="flex max-w-xl flex-col gap-6">
       <div className={loading ? "invisible" : undefined}>

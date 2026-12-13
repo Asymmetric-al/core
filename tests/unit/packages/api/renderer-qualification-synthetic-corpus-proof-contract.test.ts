@@ -43,6 +43,7 @@ function replaceProofClaims(
 describe("renderer qualification synthetic-corpus proof contract", () => {
   it("does not accept caller-supplied fixture digests on synthetic=true alone", () => {
     const input = buildFixtureContestInput();
+
     const open_corpus = input.open_corpus.map((item) =>
       item.case_id === "O01"
         ? {
@@ -70,6 +71,7 @@ describe("renderer qualification synthetic-corpus proof contract", () => {
 
   it("freezes a complete custodian-attested proof and ignores corpus ordering", () => {
     const input = buildFixtureContestInput();
+
     const reordered = {
       ...input,
       open_corpus: [...input.open_corpus].reverse(),
@@ -86,6 +88,7 @@ describe("renderer qualification synthetic-corpus proof contract", () => {
     const missing = structuredClone(
       buildFixtureContestInput(),
     ) as unknown as Record<string, unknown>;
+
     delete missing.synthetic_corpus_proof;
 
     expect(() =>
@@ -98,10 +101,12 @@ describe("renderer qualification synthetic-corpus proof contract", () => {
     ).toContain("corpus_synthetic_proof_invalid");
 
     const input = buildFixtureContestInput();
+
     const proofWithSourcePath = {
       ...input.synthetic_corpus_proof,
       source_path: "tenant-export.json",
     };
+
     expect(
       issueCodes({
         ...input,
@@ -125,6 +130,7 @@ describe("renderer qualification synthetic-corpus proof contract", () => {
     "rejects %s even when its proof digest is recomputed",
     (_label, changes) => {
       const input = buildFixtureContestInput();
+
       const changed = replaceProofClaims(
         input,
         changes as Partial<Omit<SyntheticCorpusProof, "proof_digest">>,
@@ -136,6 +142,7 @@ describe("renderer qualification synthetic-corpus proof contract", () => {
 
   it("rejects proof-body tampering under the old proof digest", () => {
     const input = buildFixtureContestInput();
+
     const tampered = {
       ...input,
       synthetic_corpus_proof: {
@@ -152,6 +159,7 @@ describe("renderer qualification synthetic-corpus proof contract", () => {
 
   it("binds proof changes into the charter manifest", () => {
     const input = buildFixtureContestInput();
+
     const changed = replaceProofClaims(input, {
       generation_evidence_digest: syntheticDigest(
         "replacement-synthetic-generation-evidence",
@@ -167,16 +175,19 @@ describe("renderer qualification synthetic-corpus proof contract", () => {
     const charter = structuredClone(
       freezeRendererQualificationCharter(buildFixtureContestInput()),
     );
+
     charter.synthetic_corpus_proof.attested_by = "operator-prince";
     charter.synthetic_corpus_proof.proof_digest = digestSyntheticCorpusProof(
       charter.synthetic_corpus_proof,
     );
+
     const {
       schema_version,
       serializer_version,
       manifest_digest: _oldManifestDigest,
       ...frozenFields
     } = charter;
+
     charter.manifest_digest = digestQualificationValue({
       schema_version,
       serializer_version,
@@ -186,6 +197,7 @@ describe("renderer qualification synthetic-corpus proof contract", () => {
     const result = verifyRendererQualificationCharter(
       charter as FrozenRendererQualificationCharter,
     );
+
     expect(result.valid).toBe(false);
     expect(result.failures.map((failure) => failure.code)).toContain(
       "structure_invalid",
@@ -196,11 +208,13 @@ describe("renderer qualification synthetic-corpus proof contract", () => {
     const charter = freezeRendererQualificationCharter(
       buildFixtureContestInput(),
     );
+
     const packet = loadCandidateWorkPacket(
       charter,
       "P18-R-P",
       "operator-prince",
     );
+
     const serialized = JSON.stringify(packet);
 
     expect(serialized).not.toContain("synthetic_corpus_proof");

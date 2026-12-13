@@ -37,6 +37,7 @@ export function mapRoleToMCRole(role: string | null | undefined): Role {
     member_care: "member_care",
     events: "events",
   };
+
   return roleMap[role ?? ""] || "staff";
 }
 
@@ -51,6 +52,7 @@ export function createMCBootstrapState(
   input: CreateMCBootstrapStateInput,
 ): MCBootstrapState {
   const role = mapRoleToMCRole(input.role);
+
   const tenant =
     input.tenant ??
     (input.tenantId

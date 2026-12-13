@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 
 const repoRoot = process.cwd();
 const packSource = "emilkowalski/skills";
+
 const runtimeRoots = [
   "docs/ai/skills",
   ".agents/skills",
@@ -31,8 +32,10 @@ const upstreamFiles = {
 
 function listFiles(root: string, relativeRoot = ""): string[] {
   const directory = path.join(root, relativeRoot);
+
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
     const relativePath = path.join(relativeRoot, entry.name);
+
     return entry.isDirectory()
       ? listFiles(root, relativePath)
       : [relativePath.replaceAll("\\", "/")];
@@ -54,11 +57,13 @@ describe("emilkowalski skill pack", () => {
   it("keeps every canonical file byte-identical in all three runtime mirrors", () => {
     for (const [skillName, requiredFiles] of Object.entries(upstreamFiles)) {
       const typedSkillName = skillName as keyof typeof upstreamFiles;
+
       const canonicalRoot = path.join(
         repoRoot,
         "docs/ai/skills",
         typedSkillName,
       );
+
       const canonicalFiles = listFiles(canonicalRoot).sort();
 
       expect(canonicalFiles).toEqual(
@@ -89,6 +94,7 @@ describe("emilkowalski skill pack", () => {
         { source?: string; sourceType?: string; skillPath?: string }
       >;
     };
+
     const skillRouting = readFileSync(
       path.join(repoRoot, "docs/ai/rules/agent-skill-routing.md"),
       "utf8",
@@ -100,6 +106,7 @@ describe("emilkowalski skill pack", () => {
         skillName as keyof typeof upstreamFiles,
         "SKILL.md",
       );
+
       expect(skill).toMatch(/^---\r?\n/);
       expect(skill).toContain(`\nname: ${skillName}\n`);
       expect(skill).toMatch(/\ndescription: .+\n/);
@@ -133,14 +140,17 @@ describe("emilkowalski skill pack", () => {
       skillPath: "skills/mobile-native/SKILL.md",
     });
     expect(skillRouting).toContain("docs/ai/skills/mobile-native/SKILL.md");
+
     const mobileNative = readSkillFile(
       "docs/ai/skills",
       "mobile-native",
       "SKILL.md",
     );
+
     const mobileFrontmatter = mobileNative.match(
       /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/u,
     )?.[1];
+
     expect(mobileFrontmatter).toMatch(/^disable-model-invocation:\s*true$/mu);
     expect(readSkillFile("docs/ai/skills", "animate", "SKILL.md")).toContain(
       "disable-model-invocation: true",
@@ -160,21 +170,25 @@ describe("emilkowalski skill pack", () => {
       "animation-vocabulary",
       "SKILL.md",
     );
+
     const appleDesign = readSkillFile(
       "docs/ai/skills",
       "apple-design",
       "SKILL.md",
     );
+
     const audit = readSkillFile(
       "docs/ai/skills",
       "improve-animations",
       "AUDIT.md",
     );
+
     const planTemplate = readSkillFile(
       "docs/ai/skills",
       "improve-animations",
       "PLAN-TEMPLATE.md",
     );
+
     const standards = readSkillFile(
       "docs/ai/skills",
       "review-animations",
@@ -208,6 +222,7 @@ describe("emilkowalski skill pack", () => {
       ),
       "utf8",
     );
+
     const askSonner = readFileSync(
       path.join(repoRoot, "docs/ai/skills/ask-sonner/SKILL.md"),
       "utf8",
@@ -227,6 +242,7 @@ describe("emilkowalski skill pack", () => {
       "pick-ui-library",
       "SKILL.md",
     );
+
     expect(picker).toContain("Do not install Zustand");
     expect(picker).not.toContain("https://zustand.docs.pmnd.rs");
     expect(picker).not.toMatch(/→ zustand\./);
@@ -234,11 +250,13 @@ describe("emilkowalski skill pack", () => {
 
   it("keeps animate and prototype overlays from installing libraries or public prototype routes", () => {
     const animate = readSkillFile("docs/ai/skills", "animate", "SKILL.md");
+
     const prototype = readSkillFile(
       "docs/ai/skills",
       "emil-prototype",
       "SKILL.md",
     );
+
     const refreshScript = readFileSync(
       path.join(repoRoot, "scripts/refresh-upstream-skills.mjs"),
       "utf8",
@@ -269,11 +287,13 @@ describe("emilkowalski skill pack", () => {
     expect(askSonner).not.toContain("!text-red-900");
     expect(askSonner).not.toContain("toasterId");
     expect(askSonner).not.toContain("layout.tsx");
+
     const picker = readSkillFile(
       "docs/ai/skills",
       "pick-ui-library",
       "SKILL.md",
     );
+
     expect(picker).toContain("Do not add another `cmdk` tree");
     expect(picker).toContain("InputOTP");
     expect(picker).not.toContain("https://cmdk.paco.me");

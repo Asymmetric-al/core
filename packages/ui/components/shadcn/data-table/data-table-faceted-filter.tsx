@@ -38,6 +38,7 @@ export function DataTableFacetedFilter<TData extends RowData, TValue>({
   const searchRef = useRef<HTMLInputElement>(null);
   const facets = column?.getFacetedUniqueValues();
   const selectedValues = new Set(column?.getFilterValue() as string[]);
+
   const items = useMemo(
     () =>
       createComboboxItems(options, {
@@ -46,6 +47,7 @@ export function DataTableFacetedFilter<TData extends RowData, TValue>({
       }),
     [options],
   );
+
   const searchLabel = title
     ? `Search ${title.toLowerCase()}`
     : "Search filters";

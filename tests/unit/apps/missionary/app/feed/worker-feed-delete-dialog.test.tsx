@@ -15,10 +15,13 @@ import { renderWithDrafts } from "../../../../fixtures/retained-drafts";
 const mocks = vi.hoisted(() => ({
   toast: { error: vi.fn(), success: vi.fn(), info: vi.fn() },
 }));
+
 vi.mock("sonner", () => ({ toast: mocks.toast }));
+
 vi.mock("@asym/database/hooks", () => ({
   refreshPendingFollowRequestCount: vi.fn(),
 }));
+
 // The editor loads lazily and is not what these tests are about.
 vi.mock("next/dynamic", () => ({
   default: () =>
@@ -26,6 +29,7 @@ vi.mock("next/dynamic", () => ({
       return null;
     },
 }));
+
 vi.mock(
   "../../../../../../apps/missionary/app/feed/feed-follow-requests",
   () => ({ FollowerRequestsCard: () => null }),
@@ -55,14 +59,17 @@ function json(status: number, body: unknown) {
 }
 
 const fetchMock = vi.fn<typeof fetch>();
+
 const published = [
   post("post-1", "New classroom"),
   post("post-2", "Clean water"),
 ];
+
 const drafts = [
   post("draft-1", "Harvest plans", "draft"),
   post("draft-2", "Prayer for rain", "draft"),
 ];
+
 let deleteResponse: () => Promise<Response> = async () => json(200, {});
 
 beforeEach(() => {
@@ -83,12 +90,16 @@ beforeEach(() => {
   fetchMock.mockImplementation(async (input, init) => {
     const url = String(input);
     const method = init?.method ?? "GET";
+
     if (url.startsWith("/api/posts?status=published"))
       return json(200, { posts: published });
+
     if (url.startsWith("/api/posts?status=draft"))
       return json(200, { posts: drafts });
+
     if (url.startsWith("/api/follower-requests?"))
       return json(200, { requests: [] });
+
     if (url.startsWith("/api/posts/") && method === "DELETE")
       return deleteResponse();
     throw new Error(`unexpected ${method} ${url}`);
@@ -108,17 +119,21 @@ async function openDeleteFor(title: string) {
   const trigger = await screen.findByRole("button", {
     name: `Update actions for ${title}`,
   });
+
   trigger.focus();
   fireEvent.click(trigger);
   fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
+
   const dialog = await screen.findByRole("alertdialog", {
     name: `Delete ${title}?`,
   });
+
   return { dialog, trigger };
 }
 
 it("keeps the dialog open while deleting, then focuses the next update’s actions", async () => {
   let respond = (_response: Response) => {};
+
   deleteResponse = () =>
     new Promise<Response>((resolve) => {
       respond = resolve;

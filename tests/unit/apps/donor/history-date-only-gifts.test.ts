@@ -10,9 +10,11 @@ import {
 // first-of-the-month gift lands in the previous month west of UTC, and a
 // 1 January gift in the previous year.
 const originalTz = process.env.TZ;
+
 beforeAll(() => {
   process.env.TZ = "America/Los_Angeles";
 });
+
 afterAll(() => {
   if (originalTz === undefined) {
     delete process.env.TZ;
@@ -30,6 +32,7 @@ describe("date-only gift dates west of UTC", () => {
       ],
       "2026",
     );
+
     expect(series[0]).toEqual({ month: "Jan", amount: 50 });
     expect(series[1]).toEqual({ month: "Feb", amount: 30 });
   });
@@ -41,6 +44,7 @@ describe("date-only gift dates west of UTC", () => {
       } as never,
       new Date(2026, 5, 15),
     );
+
     expect(total.totals).toEqual([
       { currency: "USD", paidUnits: 5000, processingUnits: 0 },
     ]);
@@ -48,6 +52,7 @@ describe("date-only gift dates west of UTC", () => {
 
   it("lists a missionary whose only gift this year was on 1 January", () => {
     const missionary = { id: "m-1", name: "Ana Diaz", avatarUrl: null };
+
     const people = supportedMissionaries(
       {
         recurringGifts: [],
@@ -63,6 +68,7 @@ describe("date-only gift dates west of UTC", () => {
       } as never,
       new Date(2026, 5, 15),
     );
+
     expect(people).toEqual([missionary]);
   });
 });

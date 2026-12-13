@@ -26,14 +26,17 @@ export function passwordRecoveryStartedAt(
   }
 
   let latest: number | null = null;
+
   for (const entry of amr as unknown[]) {
     if (!entry || typeof entry !== "object") {
       continue;
     }
+
     const { method, timestamp } = entry as {
       method?: unknown;
       timestamp?: unknown;
     };
+
     if (
       method === "recovery" &&
       typeof timestamp === "number" &&
@@ -53,9 +56,11 @@ export function passwordRecoverySecondsLeft(
   nowSeconds: number,
 ): number | null {
   const latest = passwordRecoveryStartedAt(amr, nowSeconds);
+
   if (latest === null) {
     return null;
   }
+
   return Math.min(
     PASSWORD_RECOVERY_WINDOW_SECONDS,
     latest + PASSWORD_RECOVERY_WINDOW_SECONDS - nowSeconds,

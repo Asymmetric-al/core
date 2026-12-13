@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const requestHeaders = vi.hoisted(() => new Map<string, string>());
+
 const redirect = vi.hoisted(() =>
   vi.fn((target: string) => {
     throw new Error(`NEXT_REDIRECT ${target}`);
   }),
 );
+
 const permanentRedirect = vi.hoisted(() =>
   vi.fn((target: string) => {
     throw new Error(`NEXT_PERMANENT_REDIRECT ${target}`);
@@ -18,6 +20,7 @@ vi.mock("next/headers", () => ({
     has: (name: string) => requestHeaders.has(name),
   }),
 }));
+
 vi.mock("next/navigation", () => ({
   redirect,
   permanentRedirect,
@@ -44,6 +47,7 @@ function authFor(
     staffRole,
     isTenantAdmin: false,
   };
+
   return {
     userId: USER,
     email: null,
@@ -61,6 +65,7 @@ function authFor(
 function onName(prefix: string | null) {
   requestHeaders.set("x-asym-name-tenant", TA);
   requestHeaders.set("x-asym-name-generation", "7");
+
   if (prefix !== null) requestHeaders.set("x-asym-address-prefix", prefix);
 }
 
@@ -124,6 +129,7 @@ describe("on, on an organization's name: the document scope", () => {
 
 function onCore(prefix: string | null) {
   requestHeaders.set("x-asym-name-tenant", "core");
+
   if (prefix !== null) requestHeaders.set("x-asym-address-prefix", prefix);
 }
 

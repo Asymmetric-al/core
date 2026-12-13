@@ -41,10 +41,12 @@ export async function traceEveControlDecision(
   input: EveControlDecisionInput,
 ): Promise<EveAuditEventRecord> {
   let store = null;
+
   if (input.sessionClient) {
     if (!input.identity.tenantId) {
       throw new Error("Eve session audit requires a tenant id.");
     }
+
     store = createSessionEveAuditStore(
       input.sessionClient,
       input.identity.tenantId,
@@ -52,9 +54,11 @@ export async function traceEveControlDecision(
   } else if (input.supabaseAdmin) {
     store = createEveAuditStore(input.supabaseAdmin);
   }
+
   if (!store) {
     throw new Error("Eve audit store client is unavailable.");
   }
+
   return traceEveAuditEvent({
     store,
     event: {

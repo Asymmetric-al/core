@@ -62,6 +62,7 @@ describe("renderer qualification operational contract", () => {
       (input: RendererQualificationCharterInput) => {
         const repeatability = input.operational_suites
           .repeatability as MutableRecord;
+
         repeatability.run_override = "implementation_defined";
       },
     ],
@@ -147,6 +148,7 @@ describe("renderer qualification operational contract", () => {
       (input: RendererQualificationCharterInput) => {
         const staircase = input.operational_suites
           .concurrency_staircase as MutableRecord;
+
         staircase.stop_override = "implementation_defined";
       },
     ],
@@ -162,6 +164,7 @@ describe("renderer qualification operational contract", () => {
       (input: RendererQualificationCharterInput) => {
         const recovery = input.operational_suites
           .outage_recovery as MutableRecord;
+
         recovery.pipeline_override = "cross_engine";
       },
     ],

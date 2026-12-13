@@ -32,6 +32,7 @@ describe("yearSummary", () => {
       "2026",
       "2026",
     );
+
     expect(summary).toBe(
       "3 gifts to Jordan Hale and Nairobi Water Wells so far this year.",
     );

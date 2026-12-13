@@ -89,6 +89,7 @@ function seal(plain: string, key: Buffer, context: LinkContext): Buffer {
   const cipher = createCipheriv("aes-256-gcm", key, iv);
   cipher.setAAD(associatedData(context));
   const body = Buffer.concat([cipher.update(plain, "utf8"), cipher.final()]);
+
   return Buffer.concat([iv, cipher.getAuthTag(), body]);
 }
 
@@ -98,14 +99,17 @@ function open(
   context: LinkContext,
 ): string | null {
   if (sealed.length <= IV_BYTES + TAG_BYTES) return null;
+
   try {
     const decipher = createDecipheriv(
       "aes-256-gcm",
       key,
       sealed.subarray(0, IV_BYTES),
     );
+
     decipher.setAAD(associatedData(context));
     decipher.setAuthTag(sealed.subarray(IV_BYTES, IV_BYTES + TAG_BYTES));
+
     return Buffer.concat([
       decipher.update(sealed.subarray(IV_BYTES + TAG_BYTES)),
       decipher.final(),
@@ -133,6 +137,7 @@ export function openWithVerifier(
   context: LinkContext,
 ): string | null {
   if (!isLinkSecret(verifier)) return null;
+
   return open(
     sealed,
     sealKey(verifier, context.selector, VERIFIER_SEAL),
@@ -154,5 +159,6 @@ export function openWithLanding(
   context: LinkContext,
 ): string | null {
   if (!isLinkSecret(landingId)) return null;
+
   return open(sealed, sealKey(landingId, "landing", LANDING_SEAL), context);
 }

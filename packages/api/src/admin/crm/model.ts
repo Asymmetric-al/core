@@ -28,6 +28,7 @@ type DonorRow = {
 function toNumber(value: number | string | null | undefined): number {
   if (value == null) return 0;
   const n = typeof value === "number" ? value : Number(value);
+
   return Number.isFinite(n) ? n : 0;
 }
 
@@ -37,6 +38,7 @@ function previewNotes(
 ): string | null {
   if (!notes?.trim()) return null;
   const t = notes.trim();
+
   return t.length <= max ? t : `${t.slice(0, max)}…`;
 }
 
@@ -46,6 +48,7 @@ export function buildCrmGridRow(
   ownerAssignmentId: string | null,
 ): CrmGridRow {
   const linked = donor.profile_id != null && donor.profile_id.length > 0;
+
   return {
     id: donor.id,
     recordType: donor.type,

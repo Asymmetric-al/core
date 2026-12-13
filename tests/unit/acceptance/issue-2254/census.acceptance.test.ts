@@ -42,10 +42,12 @@ import { FP, MIGRATIONS, NEW_ROWS, ROOT, migrationFile } from "./harness";
 import { NEW_ROWS as V3_ROWS } from "../issue-2256/harness";
 
 type Row = Record<string, unknown>;
+
 type Manifest = {
   record_types: Record<string, Record<string, Record<string, unknown>>>;
   derived_record_types: Record<string, Record<string, Record<string, unknown>>>;
 };
+
 type Catalog = {
   relations: string[];
   columns: Row[];
@@ -53,6 +55,7 @@ type Catalog = {
   rows: Row[];
   anon_readable: Row[];
 };
+
 type Gate = {
   loadManifest(root?: string): Manifest;
   manifestProblems(m: Manifest, options?: { root?: string }): string[];
@@ -61,19 +64,23 @@ type Gate = {
 
 const temps: string[] = [];
 let gate: Gate;
+
 beforeAll(async () => {
   gate = (await import(
     pathToFileURL(path.join(ROOT, "scripts/verify/field-policy-census.mjs"))
       .href
   )) as Gate;
 });
+
 afterAll(() =>
   temps.forEach((d) => rmSync(d, { recursive: true, force: true })),
 );
+
 const json = (file: string) => JSON.parse(readFileSync(file, "utf8"));
 
 const isWorkerId = (r: Row) =>
   r.record_type === "missionaries" && r.field_key === "id";
+
 const isWorkerSocialLinks = (r: Row) =>
   r.record_type === "missionaries" && r.field_key === "social_links";
 
@@ -81,11 +88,13 @@ const isWorkerSocialLinks = (r: Row) =>
 function oracle(): Catalog {
   const census = json(path.join(ROOT, FP, "census-v1.json"));
   const v1 = json(path.join(ROOT, FP, "repository-supplement-v1.json")).column;
+
   const live = census.relations
     .filter((r: { disposition: string }) => r.disposition === "present")
     .flatMap((r: { record_type: string; columns: Row[] }) =>
       r.columns.map((c) => ({ recordType: r.record_type, ...c })),
     );
+
   const rows = [
     ...[...live, v1].flatMap((c: Row) =>
       census.surfaces.map((surface: string) => ({
@@ -117,6 +126,7 @@ function oracle(): Catalog {
           }
         : r,
   );
+
   const column = (
     record_type: string,
     field_key: string,
@@ -132,6 +142,7 @@ function oracle(): Catalog {
     generated,
     default: defaultValue,
   });
+
   const columns = [
     ...live.map((c: Row) =>
       column(
@@ -166,6 +177,7 @@ function oracle(): Catalog {
     column("missionaries", "person_id", "uuid", true),
     column("profiles", "person_id", "uuid", true),
   ];
+
   return {
     relations: [...new Set(columns.map((c) => c.record_type))].sort(),
     columns,
@@ -181,19 +193,24 @@ type Mutate = (dir: string, m: Manifest, db: Catalog) => void;
 function align(m: Manifest, db: Catalog) {
   m.derived_record_types = {};
   const key = (t: unknown, c: unknown) => `${t}.${c}`;
+
   const inOracle = new Set(
     db.columns.map((c) => key(c.record_type, c.field_key)),
   );
+
   for (const [t, columns] of Object.entries(m.record_types)) {
     for (const c of Object.keys(columns))
       if (!inOracle.has(key(t, c))) delete columns[c];
+
     if (!Object.keys(columns).length) delete m.record_types[t];
   }
+
   const inManifest = new Set(
     Object.entries(m.record_types).flatMap(([t, columns]) =>
       Object.keys(columns).map((c) => key(t, c)),
     ),
   );
+
   db.columns = db.columns.filter((c) =>
     inManifest.has(key(c.record_type, c.field_key)),
   );
@@ -204,16 +221,19 @@ function align(m: Manifest, db: Catalog) {
     ...new Set(db.columns.map((c) => String(c.record_type))),
   ].sort();
 }
+
 /** Runs the gate's checks on a temp copy of the files it reads. */
 function runGate(mutate: Mutate = () => {}) {
   const dir = mkdtempSync(path.join(os.tmpdir(), "acc-2254-gate-"));
   temps.push(dir);
+
   for (const rel of [FP, MIGRATIONS])
     cpSync(path.join(ROOT, rel), path.join(dir, rel), { recursive: true });
   const manifest = structuredClone(gate.loadManifest(ROOT));
   const db = oracle();
   align(manifest, db);
   mutate(dir, manifest, db);
+
   return [
     ...gate.manifestProblems(manifest, { root: dir }),
     ...gate.catalogProblems(manifest, db),

@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 
 const repoRoot = process.cwd();
 const sourceExtensions = new Set([".ts", ".tsx", ".js", ".jsx", ".mjs"]);
+
 const bannedAppPatterns = [
   /@asym\/api\/crm\/client/,
   /packages\/api\/src\/crm\/client/,
@@ -12,6 +13,7 @@ const bannedAppPatterns = [
   /TWENTY_WEBHOOK_SECRET/,
   /NEXT_PUBLIC_TWENTY_/,
 ];
+
 const retiredTwentyExports = [
   "./admin/crm/gateway",
   "./admin/crm/twenty-health",
@@ -21,6 +23,7 @@ const retiredTwentyExports = [
   "./admin/crm/sync/reconcile",
   "./health/crm",
 ];
+
 const retiredTwentyPaths = [
   "packages/api/src/crm/client/index.ts",
   "packages/api/src/crm/gateway.ts",
@@ -62,10 +65,12 @@ function collectSourceFiles(directoryPath: string): string[] {
   return readdirSync(directoryPath, { withFileTypes: true }).flatMap(
     (entry) => {
       const entryPath = path.join(directoryPath, entry.name);
+
       if (entry.isDirectory()) {
         if (entry.name === ".next" || entry.name === "node_modules") {
           return [];
         }
+
         return collectSourceFiles(entryPath);
       }
 
@@ -109,6 +114,7 @@ describe("Twenty CRM package and app boundary", () => {
     const violations = collectSourceFiles(path.join(repoRoot, "apps"))
       .flatMap((filePath) => {
         const source = readFileSync(filePath, "utf8");
+
         return bannedAppPatterns
           .filter((pattern) => pattern.test(source))
           .map(

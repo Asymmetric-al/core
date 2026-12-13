@@ -9,6 +9,7 @@ import { GET } from "../../../../../packages/api/src/admin/workflows/summaries";
 describe("workflow summary notification overrides", () => {
   it("rejects failed policy reads without disclosing database details (D-18: AL-2677 WP4b Wave 3: summaries are read on the caller's session)", async () => {
     const eq = vi.fn(() => query);
+
     const query = {
       select: () => query,
       eq,
@@ -17,6 +18,7 @@ describe("workflow summary notification overrides", () => {
         error: { message: "private database details" },
       }),
     };
+
     const rpc = vi.fn();
     const handler = GET as unknown as (context: unknown) => Promise<unknown>;
     await expect(
@@ -37,6 +39,7 @@ describe("workflow summary notification overrides", () => {
       eq: () => query,
       maybeSingle: async () => ({ data: null, error: null }),
     };
+
     const rpc = vi.fn(async () => ({
       data: [
         {
@@ -54,16 +57,20 @@ describe("workflow summary notification overrides", () => {
       ],
       error: null,
     }));
+
     const handler = GET as unknown as (context: unknown) => Promise<Response>;
+
     const response = await handler({
       sessionClient: { from: () => query, rpc },
       auth: { tenantId: "tenant-1" },
     });
 
     expect(rpc).toHaveBeenCalledWith("admin_workflow_run_summaries");
+
     const body = (await response.json()) as {
       summaries: Array<Record<string, unknown>>;
     };
+
     expect(body.summaries[0]).toMatchObject({
       dispatchRequestId: "dispatch-1",
       workflowName: "receipt",

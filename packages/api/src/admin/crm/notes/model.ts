@@ -4,6 +4,7 @@ type CrmNoteRecord = Record<string, unknown>;
 
 export function previewBody(body: string): string {
   const singleLine = body.replace(/\s+/g, " ").trim();
+
   if (singleLine.length <= 160) {
     return singleLine;
   }

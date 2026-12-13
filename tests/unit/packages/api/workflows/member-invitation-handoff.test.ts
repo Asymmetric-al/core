@@ -9,9 +9,13 @@ import {
 } from "../../../../../packages/api/src/identity/auth-mail-store";
 import { MEMBER_INVITATION_EVENT } from "../../../../../packages/api/src/workflows/events";
 import * as ledger from "../../../../../packages/api/src/workflows/ledger";
+
 const admin = vi.hoisted(() => vi.fn());
+
 vi.mock("@asym/database/supabase/admin", () => ({ getAdminClient: admin }));
+
 afterEach(() => vi.restoreAllMocks());
+
 it.each(["read", "claim", "send"])(
   "reports a deferred %s using only the dispatch ID",
   async (failure) => {
@@ -20,6 +24,7 @@ it.each(["read", "claim", "send"])(
       tenantId: randomUUID(),
       invitationId: randomUUID(),
     };
+
     const client = strictTableClient(
       {
         workflow_dispatch_requests: [
@@ -44,8 +49,10 @@ it.each(["read", "claim", "send"])(
           }
         : {},
     );
+
     admin.mockReturnValue({ client, error: null });
     const dispatch = vi.spyOn(ledger, "dispatchWithWorkClaim");
+
     if (failure === "claim")
       dispatch.mockRejectedValue(new Error("private diagnostic"));
     else
@@ -69,13 +76,16 @@ it("returns host_remapped when mint returns 42501 for a live unminted invitation
     tenantId: randomUUID(),
     invitationId: randomUUID(),
   };
+
   const inviter = randomUUID();
+
   const rpc = vi.fn(async (fn: string) => {
     if (fn === "mint_member_invitation")
       return {
         data: null,
         error: { code: "42501", message: "permission denied" },
       };
+
     if (fn === "read_member_invitation_dispatch")
       return {
         data: {
@@ -87,8 +97,10 @@ it("returns host_remapped when mint returns 42501 for a live unminted invitation
         },
         error: null,
       };
+
     return { data: null, error: { message: `unexpected ${fn}` } };
   });
+
   admin.mockReturnValue({ client: { rpc }, error: null });
   expect(await mintDispatchedInvitation(ref, 1)).toEqual({
     outcome: "host_remapped",
@@ -118,16 +130,20 @@ it.each([
     tenantId: randomUUID(),
     invitationId: randomUUID(),
   };
+
   const rpc = vi.fn(async (fn: string) => {
     if (fn === "mint_member_invitation")
       return {
         data: null,
         error: { code: "42501", message: "permission denied" },
       };
+
     if (fn === "read_member_invitation_dispatch")
       return { data: rereadData, error: null };
+
     return { data: null, error: { message: `unexpected ${fn}` } };
   });
+
   admin.mockReturnValue({ client: { rpc }, error: null });
   expect(await mintDispatchedInvitation(ref, 1)).toBeNull();
 });
@@ -138,14 +154,17 @@ it("throws AuthMailStoreUnavailableError when rereading after a 42501 mint refus
     tenantId: randomUUID(),
     invitationId: randomUUID(),
   };
+
   const rpc = vi.fn(async (fn: string) => {
     if (fn === "mint_member_invitation")
       return {
         data: null,
         error: { code: "42501", message: "permission denied" },
       };
+
     return { data: null, error: { message: "db temporarily down" } };
   });
+
   admin.mockReturnValue({ client: { rpc }, error: null });
   await expect(mintDispatchedInvitation(ref, 1)).rejects.toBeInstanceOf(
     AuthMailStoreUnavailableError,
@@ -158,7 +177,9 @@ it("recovers and mints when a live unminted invitation remaps A -> B -> A betwee
     tenantId: randomUUID(),
     invitationId: randomUUID(),
   };
+
   const inviter = randomUUID();
+
   const mintedPayload = {
     outcome: "minted" as const,
     tenant_id: ref.tenantId,
@@ -172,17 +193,22 @@ it("recovers and mints when a live unminted invitation remaps A -> B -> A betwee
     verifier: "v".repeat(43),
     expires_at: "2030-01-01T00:00:00Z",
   };
+
   let mintCalls = 0;
+
   const rpc = vi.fn(async (fn: string) => {
     if (fn === "mint_member_invitation") {
       mintCalls += 1;
+
       if (mintCalls === 1)
         return {
           data: null,
           error: { code: "42501", message: "permission denied" },
         };
+
       return { data: mintedPayload, error: null };
     }
+
     if (fn === "read_member_invitation_dispatch")
       return {
         data: {
@@ -194,8 +220,10 @@ it("recovers and mints when a live unminted invitation remaps A -> B -> A betwee
         },
         error: null,
       };
+
     return { data: null, error: { message: `unexpected ${fn}` } };
   });
+
   admin.mockReturnValue({ client: { rpc }, error: null });
   expect(await mintDispatchedInvitation(ref, 1)).toEqual(mintedPayload);
   expect(mintCalls).toBe(2);
@@ -207,16 +235,20 @@ it("returns host_remapped when a flapping host remaps A -> B -> A -> B across th
     tenantId: randomUUID(),
     invitationId: randomUUID(),
   };
+
   const inviter = randomUUID();
   let readCalls = 0;
+
   const rpc = vi.fn(async (fn: string) => {
     if (fn === "mint_member_invitation")
       return {
         data: null,
         error: { code: "42501", message: "permission denied" },
       };
+
     if (fn === "read_member_invitation_dispatch") {
       readCalls += 1;
+
       return {
         data: {
           status: "dispatched",
@@ -228,8 +260,10 @@ it("returns host_remapped when a flapping host remaps A -> B -> A -> B across th
         error: null,
       };
     }
+
     return { data: null, error: { message: `unexpected ${fn}` } };
   });
+
   admin.mockReturnValue({ client: { rpc }, error: null });
   expect(await mintDispatchedInvitation(ref, 1)).toEqual({
     outcome: "host_remapped",
@@ -245,6 +279,7 @@ it.each(["pending", "dispatched", "failed"] as const)(
       tenantId: randomUUID(),
       invitationId: randomUUID(),
     };
+
     type DispatchRow = {
       id: string;
       tenant_id: string;
@@ -255,6 +290,7 @@ it.each(["pending", "dispatched", "failed"] as const)(
       status: string;
       last_error_code: string | null;
     };
+
     const rows: DispatchRow[] = [
       {
         id: ref.id,
@@ -287,23 +323,29 @@ it.each(["pending", "dispatched", "failed"] as const)(
         last_error_code: "invitation_sender_unready",
       },
     ];
+
     const client = {
       from: (table: string) => {
         expect(table).toBe("workflow_dispatch_requests");
+
         return {
           update: (patch: Partial<DispatchRow>) => {
             const filters: Array<(row: DispatchRow) => boolean> = [];
+
             const query = {
               eq: (col: keyof DispatchRow, value: unknown) => {
                 filters.push((row) => row[col] === value);
+
                 return query;
               },
               in: (col: keyof DispatchRow, values: readonly unknown[]) => {
                 filters.push((row) => values.includes(row[col]));
+
                 return query;
               },
               is: (col: keyof DispatchRow, value: unknown) => {
                 filters.push((row) => row[col] === value);
+
                 return query;
               },
               then: (
@@ -314,14 +356,17 @@ it.each(["pending", "dispatched", "failed"] as const)(
                   if (filters.every((keep) => keep(row)))
                     Object.assign(row, patch);
                 }
+
                 return Promise.resolve({ error: null }).then(resolve, reject);
               },
             };
+
             return query;
           },
         };
       },
     };
+
     admin.mockReturnValue({ client, error: null });
     await recordInvitationFailure(ref, "invitation_reissue_required");
     expect(rows[0]!.last_error_code).toBe("invitation_reissue_required");

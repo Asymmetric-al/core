@@ -7,11 +7,13 @@ import { fileURLToPath } from "node:url";
 export function realPath(file) {
   const missing = [];
   let current = path.resolve(file);
+
   for (;;) {
     try {
       return path.join(realpathSync(current), ...missing.reverse());
     } catch {
       const parent = path.dirname(current);
+
       if (parent === current) return path.resolve(file);
       missing.push(path.basename(current));
       current = parent;
@@ -22,9 +24,12 @@ export function realPath(file) {
 export const HOOK_ROOT = realPath(
   fileURLToPath(new URL("../../", import.meta.url)),
 );
+
 const LINTED =
   /^(?:(?:apps|packages|tooling|scripts|tests)\/.+|[^/]+)\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs)$/;
+
 const NEVER_SEGMENTS = new Set([".git", ".next", ".turbo", "node_modules"]);
+
 const NEVER_PREFIXES = [
   ".agents/",
   ".agent/",
@@ -35,6 +40,7 @@ const NEVER_PREFIXES = [
   ".cursor/skills/",
   "vendor/",
 ];
+
 const NEVER_FILES = new Set(["apps/admin/payload-types.ts"]);
 const SUMMARY_PROBLEMS = 8;
 export const HOOK_BUDGET_MS = 100_000;
@@ -43,6 +49,7 @@ const MIN_TOOL_MS = 5_000;
 function parseJson(text) {
   try {
     const value = JSON.parse(text);
+
     return value && typeof value === "object" ? value : null;
   } catch {
     return null;
@@ -51,6 +58,7 @@ function parseJson(text) {
 
 function resolveFrom(base, file) {
   if (typeof file !== "string" || file.trim() === "") return null;
+
   return path.resolve(typeof base === "string" ? base : process.cwd(), file);
 }
 
@@ -62,42 +70,54 @@ function patchedFiles(command) {
   const files = [];
   let state = "before";
   let movable = null;
+
   for (const line of text.split(/\r?\n/)) {
     if (state === "before") {
       if (line.trim() === "*** Begin Patch") state = "patch";
       continue;
     }
+
     if (state === "ended") break;
     const header = state === "update" ? line.trimEnd() : line.trim();
+
     if (header === "*** End Patch") {
       state = "ended";
       continue;
     }
+
     const match = PATCH_HEADER.exec(header);
+
     if (match) {
       const [, kind, file] = match;
+
       if (kind !== "Delete File") files.push(file);
       movable = kind === "Update File" ? files.length - 1 : null;
       state = kind === "Update File" ? "update" : "patch";
       continue;
     }
+
     if (state !== "update") continue;
     const move = movable === null ? null : MOVE_HEADER.exec(header);
+
     if (move) files[movable] = move[1];
     movable = null;
   }
+
   return files;
 }
 
 export function parsePayload(harness, text) {
   const payload = parseJson(text);
+
   if (!payload) return [];
   let files = [];
   let base = payload.cwd;
+
   if (harness === "claude") files = [payload.tool_input?.file_path];
   else if (harness === "codex") {
     if (payload.tool_name !== "apply_patch") return [];
     const command = payload.tool_input?.command;
+
     if (command === undefined || command === null) return [];
     files = patchedFiles(command);
   } else if (harness === "cursor") {
@@ -106,6 +126,7 @@ export function parsePayload(harness, text) {
       ? payload.workspace_roots[0]
       : undefined;
   } else return [];
+
   return [
     ...new Set(
       files
@@ -130,12 +151,15 @@ function relativeName(root, file) {
 function normalizedReportPath(root, filename) {
   if (!filename) return "";
   const cleaned = filename.replace(/^\.\//, "");
+
   if (path.isAbsolute(cleaned)) return relativeName(root, cleaned);
+
   return cleaned.split(path.sep).join("/");
 }
 
 export function classifyEdit(root, file, exists = isFile, real = realPath) {
   const relative = relativeName(real(root), real(file));
+
   if (
     relative === "" ||
     relative === ".." ||
@@ -143,13 +167,16 @@ export function classifyEdit(root, file, exists = isFile, real = realPath) {
     path.isAbsolute(relative)
   )
     return { action: "skip", reason: "outside the checkout" };
+
   if (
     relative.split("/").some((segment) => NEVER_SEGMENTS.has(segment)) ||
     NEVER_PREFIXES.some((prefix) => relative.startsWith(prefix)) ||
     NEVER_FILES.has(relative)
   )
     return { action: "skip", reason: "generated, mirrored or vendored" };
+
   if (!exists(file)) return { action: "skip", reason: "deleted" };
+
   return { action: LINTED.test(relative) ? "lint-and-format" : "format" };
 }
 
@@ -173,9 +200,11 @@ export function buildCommands({ root, edits, node, tools, lint = true }) {
       cwd: root,
     },
   ];
+
   const linted = edits
     .filter((edit) => edit.action === "lint-and-format")
     .map((edit) => edit.file);
+
   if (lint && tools.oxlint && linted.length > 0)
     commands.push({
       tool: "oxlint",
@@ -189,12 +218,14 @@ export function buildCommands({ root, edits, node, tools, lint = true }) {
       ],
       cwd: root,
     });
+
   return commands;
 }
 
 export function oxlintResults(output) {
   try {
     const parsed = JSON.parse(output);
+
     return parsed &&
       typeof parsed === "object" &&
       Array.isArray(parsed.diagnostics)
@@ -208,6 +239,7 @@ export function oxlintResults(output) {
 export function summarizeOxlint(output, root) {
   const diagnostics = oxlintResults(output) ?? [];
   const byFile = new Map();
+
   for (const diagnostic of diagnostics) {
     if (
       !diagnostic ||
@@ -220,12 +252,15 @@ export function summarizeOxlint(output, root) {
     list.push(diagnostic);
     byFile.set(file, list);
   }
+
   const lines = [];
+
   for (const [file, problems] of byFile) {
     const count = problems.length;
     lines.push(
       `${file}: ${count} Oxlint problem${count === 1 ? "" : "s"} (fix or run bun run fix -- ${file} before staging):`,
     );
+
     for (const problem of problems.slice(0, SUMMARY_PROBLEMS)) {
       const span = problem.labels?.[0]?.span;
       const line = span?.line ?? 0;
@@ -234,9 +269,11 @@ export function summarizeOxlint(output, root) {
       const message = String(problem.message ?? "").split("\n")[0];
       lines.push(`  ${line}:${column} ${code}${message}`);
     }
+
     if (count > SUMMARY_PROBLEMS)
       lines.push(`  …and ${count - SUMMARY_PROBLEMS} more`);
   }
+
   return lines;
 }
 
@@ -275,6 +312,7 @@ function formatErrors(result) {
 
 function oxlintReport(result, command, root) {
   const reason = outputLines(result.stderr)[0];
+
   if (result.status === 2) {
     return notChecked(
       root,
@@ -282,15 +320,19 @@ function oxlintReport(result, command, root) {
       `Oxlint failed${reason ? ` (${reason})` : ""}`,
     );
   }
+
   const diagnostics = oxlintResults(result.stdout);
+
   if (diagnostics === null)
     return notChecked(root, command, "Oxlint printed no readable results");
+
   return summarizeOxlint(result.stdout, root);
 }
 
 export function hookResponse(harness, lines) {
   if (lines.length === 0) return { exit: 0, stdout: "", stderr: "" };
   const text = lines.join("\n");
+
   if (harness === "claude" || harness === "codex")
     return {
       exit: 0,
@@ -302,11 +344,13 @@ export function hookResponse(harness, lines) {
       }),
       stderr: "",
     };
+
   return { exit: 0, stdout: "", stderr: `${text}\n` };
 }
 
 function installedTools(root) {
   const oxlintBin = process.platform === "win32" ? "oxlint.exe" : "oxlint";
+
   return {
     oxlint:
       isFile(path.join(root, "tooling", "quality", "lint.mts")) &&
@@ -350,13 +394,16 @@ export function afterEdit({
 }) {
   const deadline = clock() + budgetMs;
   const mode = env.ASYM_EDIT_HOOK ?? "";
+
   if (mode === "off") return hookResponse(harness, []);
+
   const edits = parsePayload(harness, input)
     .map((file) => ({
       file: realPath(file),
       ...classifyEdit(root, file, exists),
     }))
     .filter((edit) => edit.action !== "skip");
+
   if (edits.length === 0) return hookResponse(harness, []);
   const lines = [];
   const unreadable = new Set();
@@ -391,6 +438,7 @@ export function afterEdit({
       );
       continue;
     }
+
     const result = run(command, left);
     const name = command.tool === "oxlint" ? "Oxlint" : "Oxfmt";
 
@@ -416,6 +464,7 @@ export function afterEdit({
       );
       continue;
     }
+
     if (result.error || result.signal) {
       lines.push(
         ...notChecked(
@@ -428,6 +477,7 @@ export function afterEdit({
       );
       continue;
     }
+
     if (command.tool === "oxlint")
       lines.push(...oxlintReport(result, command, root));
     else if (result.status !== 0) {
@@ -440,6 +490,7 @@ export function afterEdit({
 
 function main() {
   let response;
+
   try {
     response = afterEdit({
       harness: process.argv[2],
@@ -448,13 +499,17 @@ function main() {
   } catch {
     response = { exit: 0, stdout: "", stderr: "" };
   }
+
   if (response.stdout) process.stdout.write(response.stdout);
+
   if (response.stderr) process.stderr.write(response.stderr);
+
   return response.exit;
 }
 
 function invokedDirectly() {
   if (!process.argv[1]) return false;
+
   try {
     return (
       realpathSync(path.resolve(process.argv[1])) ===

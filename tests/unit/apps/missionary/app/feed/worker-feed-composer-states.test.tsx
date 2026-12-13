@@ -37,27 +37,33 @@ const view = vi.hoisted(() => ({
 vi.mock("next/dynamic", async () => {
   const { LegacyRichTextEditor } =
     await import("../../../../../../packages/ui/components/shadcn/rich-text-editor/legacy-rich-text-editor");
+
   return {
     default: () =>
       function EditorStandIn(
         props: React.ComponentProps<typeof LegacyRichTextEditor>,
       ) {
         view.editorProps = props;
+
         return <LegacyRichTextEditor {...props} />;
       },
   };
 });
+
 vi.mock(
   "../../../../../../apps/missionary/app/feed/feed-follow-requests",
   () => ({ FollowerRequestsCard: () => null }),
 );
+
 vi.mock(
   "../../../../../../apps/missionary/app/feed/use-worker-feed-page-view",
   async () => {
     const { useState } = await import("react");
+
     return {
       useWorkerFeedPageView: () => {
         const [editingPostId, setEditingPostId] = useState(view.editingPostId);
+
         return {
           canRead: true,
           canWrite: view.canWrite,
@@ -140,6 +146,7 @@ function renderReadOnly() {
   render(<WorkerFeed />);
   const notice = screen.getByText(/Your updates are read-only/);
   expect(notice.id).not.toBe("");
+
   return notice;
 }
 
@@ -157,9 +164,11 @@ it("sets the read-only notice in the composer's content, in the card's muted sma
 
 it("makes the title read-only and says why when write access is revoked", () => {
   const notice = renderReadOnly();
+
   const title = screen.getByRole<HTMLInputElement>("textbox", {
     name: "Title",
   });
+
   expect(title.readOnly).toBe(true);
   expect(title.value).toBe("Clinic opening");
   expect(describedBy(title)).toContain(notice.id);
@@ -169,6 +178,7 @@ it("disables the type of update when write access is revoked", () => {
   renderReadOnly();
   const group = screen.getByRole("group", { name: "Type of update" });
   const chips = within(group).getAllByRole<HTMLButtonElement>("button");
+
   for (const chip of chips) expect(chip.disabled).toBe(true);
   fireEvent.click(chips[1]!);
   expect(view.setPostType).not.toHaveBeenCalled();
@@ -176,9 +186,11 @@ it("disables the type of update when write access is revoked", () => {
 
 it("shows the kept draft read-only at full strength, described by the notice", async () => {
   const notice = renderReadOnly();
+
   const editor = await screen.findByRole("textbox", {
     name: "Ministry post content",
   });
+
   expect(editor.textContent).toBe("The clinic opens on Monday.");
   expect(editor.getAttribute("aria-readonly")).toBe("true");
   expect(editor.getAttribute("contenteditable")).toBe("false");
@@ -194,11 +206,13 @@ it("keeps Save draft and Publish in the read-only editor, reachable but unusable
   await screen.findByRole("textbox", { name: "Ministry post content" });
   // A read-only editor drops its formatting controls; its actions row stays.
   expect(screen.queryByRole("toolbar", { name: "Text formatting" })).toBeNull();
+
   for (const name of ["Save draft", "Publish"]) {
     const [action, ...extra] = screen.getAllByRole<HTMLButtonElement>(
       "button",
       { name, exact: true },
     );
+
     expect(extra).toHaveLength(0);
     expect(action!.closest('[data-slot="editor-toolbar"]')).not.toBeNull();
     expect(action!.getAttribute("aria-disabled")).toBe("true");
@@ -208,6 +222,7 @@ it("keeps Save draft and Publish in the read-only editor, reachable but unusable
     expect(document.activeElement).toBe(action);
     fireEvent.click(action!);
   }
+
   expect(view.handlePost).not.toHaveBeenCalled();
 });
 
@@ -268,6 +283,7 @@ it("keeps the audience and photo controls focusable but unusable, and says why",
   const audience = screen.getByRole<HTMLButtonElement>("button", {
     name: /Who can see this/,
   });
+
   expect(audience.getAttribute("aria-disabled")).toBe("true");
   expect(audience.disabled).toBe(false);
   expect(describedBy(audience)).toContain(notice.id);
@@ -280,6 +296,7 @@ it("keeps the audience and photo controls focusable but unusable, and says why",
   const remove = screen.getByRole<HTMLButtonElement>("button", {
     name: "Remove attached photo 1",
   });
+
   expect(remove.getAttribute("aria-disabled")).toBe("true");
   expect(remove.disabled).toBe(false);
   expect(describedBy(remove)).toContain(notice.id);
@@ -292,16 +309,20 @@ it("leaves the composer usable and undescribed while write access holds", async 
   view.selectedMedia = [{ url: "/test-photo.png", type: "image" }];
   render(<WorkerFeed />);
   expect(screen.queryByText(/read-only/)).toBeNull();
+
   const title = screen.getByRole<HTMLInputElement>("textbox", {
     name: "Title",
   });
+
   expect(title.readOnly).toBe(false);
   expect(title.hasAttribute("aria-describedby")).toBe(false);
   expect(view.editorProps.disabled).toBeFalsy();
   expect(view.editorProps.readOnly).toBeFalsy();
+
   const editor = await screen.findByRole("textbox", {
     name: "Ministry post content",
   });
+
   expect(editor.hasAttribute("aria-describedby")).toBe(false);
   const audience = screen.getByRole("button", { name: /Who can see this/ });
   expect(audience.hasAttribute("aria-disabled")).toBe(false);
@@ -318,6 +339,7 @@ it("leaves the composer usable and undescribed while write access holds", async 
 it("says in the composer that a save went through and the update needs a refresh, with a button that refreshes it, and keeps the writing (WP7 1b fix round, V1)", () => {
   const message =
     "Your last save went through. Refresh this update before you edit it again.";
+
   view.editingPostId = "draft-1";
   view.postContent = "<p>Two</p>";
   view.saveHold = { message, refreshing: false };
@@ -342,6 +364,7 @@ it("says in the composer that a save went through and the update needs a refresh
 it("keeps the hold's status region in the composer before any hold, so the hold's words are announced when they arrive (WP7 1d, item 18)", () => {
   const message =
     "Your last save went through. Refresh this update before you edit it again.";
+
   view.editingPostId = "draft-1";
   const { rerender } = render(<WorkerFeed />);
   const region = screen.getByTestId("save-hold-status");
@@ -397,10 +420,12 @@ it.each([false, true])(
       changed,
     };
     render(<WorkerFeed />);
+
     for (const name of ["Save draft", /^Publish/]) {
       const button = screen.getByRole<HTMLButtonElement>("button", { name });
       expect(button.disabled, String(name)).toBe(true);
     }
+
     expect(
       (
         screen.getByRole("button", {

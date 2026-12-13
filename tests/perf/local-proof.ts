@@ -18,13 +18,17 @@ async function proveWithdrawal() {
     throw new Error("Use the local public release runner.");
   const world: ReleaseWorld = JSON.parse(readFileSync(0, "utf8"));
   assert.match(world.host, /^gg[0-9a-f]+-site-a\.localhost$/);
+
   const db = new pg.Client({
     connectionString: process.env.PUBLIC_RELEASE_E2E_DB_URL,
   });
+
   await db.connect();
+
   try {
     const marker = await db.query("SELECT platform.environment_kind() AS kind");
     assert.equal(marker.rows[0]?.kind, "disposable");
+
     const report = await runLoad(
       db,
       {
@@ -35,6 +39,7 @@ async function proveWithdrawal() {
       },
       () => withdrawPath(db, world, directoryPath),
     );
+
     console.log(JSON.stringify(report));
     assert.equal(report.thumbnails, 24);
     assert.equal(report.unexpected404, 0);
@@ -46,4 +51,5 @@ async function proveWithdrawal() {
     await db.end();
   }
 }
+
 await proveWithdrawal();

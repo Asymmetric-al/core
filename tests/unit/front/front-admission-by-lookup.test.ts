@@ -44,6 +44,7 @@ vi.mock("@supabase/supabase-js", () => ({
       if (fn !== "resolve_verified_host") throw new Error(fn);
       state.lookups.push(args.p_host);
       const answer = state.answer(args.p_host);
+
       return { abortSignal: () => Promise.resolve(answer) };
     },
   }),
@@ -191,6 +192,7 @@ describe("on: the front admits a dashboard on Core's name only, with no lookup",
   it("drops a client x-asym-name-generation on a dashboard's exempt API path (base: present at the handler)", async () => {
     vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
     vi.stubEnv("FRONT_STAMP_KEY", adminKey);
+
     const response = await adminModule.proxy(
       new NextRequest(
         `${ADMIN_INTERNAL}/admin/api/webhooks/stripe-payment-events`,
@@ -201,6 +203,7 @@ describe("on: the front admits a dashboard on Core's name only, with no lookup",
         },
       ),
     );
+
     expect(response.headers.get("x-middleware-next")).toBe("1");
     expect(forwarded(response, GENERATION)).toBeNull();
   });

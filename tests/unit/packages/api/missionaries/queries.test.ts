@@ -16,6 +16,7 @@ function createSingleChainMock(result: {
         }),
     },
   });
+
   const table = supabase.from("missionaries");
   const query = table.select("id");
   const projection: { select: (columns: "id") => typeof query } = table;

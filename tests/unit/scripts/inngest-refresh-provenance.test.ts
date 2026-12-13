@@ -8,6 +8,7 @@ const repoRoot = process.cwd();
 const roots: string[] = [];
 const coreRef = "082798a627bbe9c3ed3a6638a9f56116a035f122";
 const codexRef = "c6fb94699c9ead893170cc510721fdcf3471460a";
+
 const coreNames = [
   "inngest-setup",
   "inngest-events",
@@ -17,6 +18,7 @@ const coreNames = [
   "inngest-middleware",
   "inngest-realtime",
 ];
+
 const codexNames = [
   "inngest-brownfield-audit",
   "inngest-agents",
@@ -24,7 +26,9 @@ const codexNames = [
   "inngest-api",
   "inngest-api-cli",
 ];
+
 const names = [...coreNames, ...codexNames];
+
 const agentExample = [
   "When starting a durable support or tool-calling agent from scratch, inspect the",
   "companion example at `../../examples/durable-agent`. It shows the expected",
@@ -32,11 +36,14 @@ const agentExample = [
   "Inngest function, step-scoped context loading, human approval with",
   "`step.waitForEvent`, and durable side effects after approval.",
 ].join("\n");
+
 const cloudRoute =
   "For Cloud operations with connected MCP tools, use `inngest-cloud` first.";
+
 function url(repo: string, ref: string, source: string) {
   return "https://raw.githubusercontent.com/" + repo + "/" + ref + "/" + source;
 }
+
 async function fixture() {
   await mkdir(path.join(repoRoot, ".tmp"), { recursive: true });
   const root = await mkdtemp(path.join(repoRoot, ".tmp/inngest-provenance-"));
@@ -47,6 +54,7 @@ async function fixture() {
     path.join(root, "scripts/refresh-inngest-skills.mjs"),
   );
   const sources: Record<string, string> = {};
+
   for (const name of names) {
     const core = coreNames.includes(name);
     sources[
@@ -66,6 +74,7 @@ async function fixture() {
           : "Synthetic skill guidance.") +
       "\n";
   }
+
   for (const source of [
     "skills/references/expressions.md",
     "skills/inngest-durable-functions/references/step-execution.md",
@@ -109,17 +118,21 @@ globalThis.fetch = async (source) => {
 };
 `,
   );
+
   const reference = path.join(
     root,
     "docs/ai/skills/inngest/references/upstream.md",
   );
+
   await mkdir(path.dirname(reference), { recursive: true });
   await cp(
     path.join(repoRoot, "docs/ai/skills/inngest/references/upstream.md"),
     reference,
   );
+
   return { root, reference };
 }
+
 function refresh(root: string) {
   const result = spawnSync(
     process.execPath,
@@ -133,23 +146,29 @@ function refresh(root: string) {
       ),
     },
   );
+
   expect(result.status, result.stdout + result.stderr).toBe(0);
 }
+
 afterEach(async () => {
   for (const root of roots.splice(0))
     await rm(root, { recursive: true, force: true });
 });
+
 describe("Inngest generated provenance", () => {
   it("keeps the generated router grounded in Core's installed runtime", async () => {
     const { root } = await fixture();
     refresh(root);
+
     const router = await readFile(
       path.join(root, "docs/ai/skills/inngest/SKILL.md"),
       "utf8",
     );
+
     expect(router).toContain(
       "Core already uses Inngest as a runtime dependency",
     );
+
     for (const owner of [
       "packages/api/package.json",
       "packages/api/src/workflows/inngest/client.ts",
@@ -160,9 +179,11 @@ describe("Inngest generated provenance", () => {
       expect(router).toContain(owner);
       expect(await readFile(path.join(repoRoot, owner), "utf8")).not.toBe("");
     }
+
     const apiPackage = JSON.parse(
       await readFile(path.join(repoRoot, "packages/api/package.json"), "utf8"),
     ) as { dependencies: Record<string, string> };
+
     expect(apiPackage.dependencies.inngest).toBeTruthy();
     expect(router).not.toContain("not an app runtime");
     expect(router).not.toContain("planned or referenced in this repo");
@@ -191,26 +212,32 @@ describe("Inngest generated provenance", () => {
     expect(first).toContain("Cloud OAuth");
     expect(first).toContain("../../inngest-api-cli/references/cli-commands.md");
     expect(first).not.toContain("It applies one repo overlay");
+
     for (const name of names) {
       const skill = await readFile(
         path.join(root, "docs/ai/skills", name, "SKILL.md"),
         "utf8",
       );
+
       expect(skill).toContain("## Repository Workflow");
       expect(skill).toContain("../inngest/references/expressions.md");
+
       if (name === "inngest-api" || name === "inngest-api-cli") {
         expect(skill).toContain(
           "prefer available connected Inngest Cloud MCP tools",
         );
         expect(skill).not.toContain(cloudRoute);
       }
+
       if (name === "inngest-agents")
         expect(skill).toContain("plugins/inngest/examples/durable-agent");
     }
+
     const rest = await readFile(
       path.join(root, "docs/ai/skills/inngest-api/references/rest-api-v2.md"),
       "utf8",
     );
+
     expect(rest).toContain(
       "../../inngest-api-cli/references/cli-commands.md#insights-sql-over-execution-data",
     );

@@ -26,6 +26,7 @@ describe("donor high-complexity extraction contracts", () => {
       source.indexOf("function ProfileTab() {"),
       source.indexOf("function PreferenceSwitch("),
     );
+
     expect(profileTab).toContain("buildProfileFormState({");
     expect(profileTab).toContain("<TabLoading");
     expect(profileTab).toContain("<TabError");

@@ -130,6 +130,7 @@ export interface TableSelectionSource<TValue> {
  * const pagination = useSelector(table.atoms.pagination);
  */
 export { useSelector } from "@tanstack/react-store";
+
 export type { UseSelectorOptions } from "@tanstack/react-store";
 
 export {

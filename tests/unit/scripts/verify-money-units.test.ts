@@ -31,6 +31,7 @@ type Run = {
 };
 
 const dirs: string[] = [];
+
 afterAll(() => {
   for (const dir of dirs.splice(0))
     rmSync(dir, { recursive: true, force: true });
@@ -42,6 +43,7 @@ async function run(
   withUrl = true,
 ): Promise<Run> {
   const requests: Run["requests"] = [];
+
   const server = createServer((req, res) => {
     requests.push({
       path: req.url ?? "",
@@ -51,6 +53,7 @@ async function run(
     res.writeHead(200, { "content-type": "application/json" });
     res.end("[]");
   });
+
   await new Promise<void>((resolve) =>
     server.listen(0, "127.0.0.1", () => resolve()),
   );
@@ -58,6 +61,7 @@ async function run(
 
   const cwd = mkdtempSync(path.join(tmpdir(), "verify-money-units-"));
   dirs.push(cwd);
+
   for (const [name, content] of Object.entries(files))
     writeFileSync(path.join(cwd, name), content);
 
@@ -66,6 +70,7 @@ async function run(
     HOME: cwd,
     ...env,
   };
+
   if (withUrl) childEnv.NEXT_PUBLIC_SUPABASE_URL = `http://127.0.0.1:${port}`;
 
   try {
@@ -76,6 +81,7 @@ async function run(
         shell: false,
         stdio: ["ignore", "pipe", "pipe"],
       });
+
       let stdout = "";
       let stderr = "";
       child.stdout.on("data", (d: Buffer) => (stdout += d.toString("utf8")));
@@ -134,10 +140,12 @@ describe("verify-money-units: SUPABASE_SERVICE_ROLE_KEY is required", () => {
     const r = await run({ [KEY]: SERVICE_VALUE, [ANON]: ANON_VALUE });
     expect(r.status).toBe(0);
     expect(r.requests).toHaveLength(8);
+
     for (const q of r.requests) {
       expect(q.apikey).toBe(SERVICE_VALUE);
       expect(q.authorization).toBe(`Bearer ${SERVICE_VALUE}`);
     }
+
     const out = `${r.stdout}${r.stderr}`;
     expect(out).not.toContain(SERVICE_VALUE);
     expect(out).not.toContain(ANON_VALUE);

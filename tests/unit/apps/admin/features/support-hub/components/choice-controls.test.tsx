@@ -14,20 +14,24 @@ import { LabelForm } from "../../../../../../../apps/admin/features/support-hub/
 import { LayoutToggle } from "../../../../../../../apps/admin/features/support-hub/components/toolbar/LayoutToggle";
 
 const save = vi.hoisted(() => vi.fn().mockResolvedValue({}));
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-mutations",
   () => ({
     useSaveSupportLabel: () => ({ mutateAsync: save, isPending: false }),
   }),
 );
+
 afterEach(cleanup);
 
 describe("Support Hub choice controls", () => {
   it("uses one tab stop and arrow navigation for the selected inbox layout", async () => {
     function Layout() {
       const [value, setValue] = useState<"board" | "table">("board");
+
       return <LayoutToggle value={value} onValueChange={setValue} />;
     }
+
     render(<Layout />);
     const board = screen.getByRole("button", { name: "Board" });
     const table = screen.getByRole("button", { name: "Table" });

@@ -44,6 +44,7 @@ class RedirectError extends Error {
     super(`NEXT_REDIRECT:${target}`);
   }
 }
+
 vi.mock("next/navigation", () => ({
   redirect: (target: string) => {
     throw new RedirectError(target);
@@ -65,6 +66,7 @@ function staff(id: string, tenantId: string, membershipRole = "staff") {
     isTenantAdmin: false,
   };
 }
+
 const A = staff("00000000-0000-4000-8000-0000000000a1", TA);
 const B = staff("00000000-0000-4000-8000-0000000000b1", TB);
 
@@ -87,6 +89,7 @@ async function redirectOf(pathname = "/web-studio/collections/pages") {
     if (error instanceof RedirectError) return error.target;
     throw error;
   }
+
   throw new Error("expected a redirect");
 }
 
@@ -124,6 +127,7 @@ describe("requireWebStudioAccess", () => {
       ...staff("00000000-0000-4000-8000-0000000000b2", TB),
       staffRole: "finance",
     };
+
     state.signedIn = signedIn([A, B, finance]);
     state.cookie = await signWebStudioSelection(
       { tenantId: TB, assignmentId: finance.assignmentId },
@@ -140,6 +144,7 @@ describe("requireWebStudioAccess", () => {
   it("reads the row the cookie selects for a server function, or why there is none", async () => {
     const { readWebStudioSelection } =
       await import("../../../../apps/admin/src/cms/web-studio-access");
+
     state.cookie = await signWebStudioSelection(
       { tenantId: TB, assignmentId: B.assignmentId },
       "unit-test-payload-secret",
@@ -203,6 +208,7 @@ describe("requireWebStudioAccess", () => {
   it("reads no row for a server function without a usable choice, or without a session (JC2)", async () => {
     const { readWebStudioSelection } =
       await import("../../../../apps/admin/src/cms/web-studio-access");
+
     await expect(readWebStudioSelection()).resolves.toEqual({ kind: "none" });
 
     // Last read of the first release, L3 (JR2's rule in Web Studio): rows

@@ -79,6 +79,7 @@ export function DonorTasks({
     deleteTask,
     refresh,
   } = useTasks({ donorId, askAgain: !paused });
+
   React.useEffect(() => {
     if (notSetUp) onNotSetUp?.();
   }, [notSetUp, onNotSetUp]);
@@ -95,10 +96,12 @@ export function DonorTasks({
   const deletionInFlight = React.useRef(false);
   const deleteActionRefs = React.useRef(new Map<string, HTMLElement>());
   const checkboxRefs = React.useRef(new Map<string, HTMLElement>());
+
   const completionFocus = React.useRef<{
     taskId: string;
     fallbackId: string | null;
   } | null>(null);
+
   const [completionFocusRequest, setCompletionFocusRequest] = React.useState(0);
   const deleteReturnFocus = React.useRef<HTMLElement | null>(null);
   const cancelDeleteRef = React.useRef<HTMLButtonElement | null>(null);
@@ -107,6 +110,7 @@ export function DonorTasks({
   const activeTasks = filteredTasks.filter(
     (task) => task.status !== "completed" && task.status !== "deferred",
   );
+
   const completedTasks = filteredTasks.filter(
     (task) => task.status === "completed",
   );
@@ -116,26 +120,32 @@ export function DonorTasks({
   // each request once: Activity re-runs effects when the page is shown again.
   React.useEffect(() => {
     const pending = completionFocus.current;
+
     if (!pending) return;
     completionFocus.current = null;
     const current = document.activeElement;
+
     if (current && current !== document.body && current.isConnected) return;
+
     const target =
       checkboxRefs.current.get(pending.taskId) ??
       (pending.fallbackId
         ? checkboxRefs.current.get(pending.fallbackId)
         : undefined) ??
       addTaskRef.current;
+
     target?.focus();
   }, [completionFocusRequest]);
 
   const handleComplete = async (task: Task) => {
     const index = activeTasks.findIndex(({ id }) => id === task.id);
     const fallback = activeTasks[index + 1] ?? activeTasks[index - 1] ?? null;
+
     const changed =
       task.status === "completed"
         ? await reopenTask(task.id)
         : await completeTask(task.id);
+
     if (changed) {
       completionFocus.current = {
         taskId: task.id,
@@ -180,6 +190,7 @@ export function DonorTasks({
     deletionInFlight.current = true;
     setDeletePending(true);
     setDeleteError(null);
+
     return deleteTask(taskToDelete.id)
       .then((deleted) => {
         if (deleted === true || deleted === "not_set_up") setTaskToDelete(null);
@@ -215,6 +226,7 @@ export function DonorTasks({
           onOpenChange={(open) => {
             if (open && loading) return;
             setTaskDialogOpen(open);
+
             if (!open) {
               setEditingTask(null);
             }
@@ -290,10 +302,13 @@ export function DonorTasks({
         open={taskToDelete !== null && !notSetUp && !paused}
         onOpenChange={(open, details) => {
           if (open) return;
+
           if (deletionInFlight.current) {
             details.cancel();
+
             return;
           }
+
           setTaskToDelete(null);
         }}
       >
@@ -371,13 +386,16 @@ function ActiveDonorTasks({
       {activeTasks.map((task, index) => {
         const typeConfig =
           TASK_TYPE_CONFIG[task.task_type] ?? TASK_TYPE_CONFIG.to_do;
+
         if (!typeConfig) {
           return null;
         }
 
         const Icon = typeConfig.icon;
+
         const isOverdue =
           task.due_date && makeDisplayDate(task.due_date) < makeDisplayDate();
+
         const isDueToday =
           task.due_date &&
           makeDisplayDate(task.due_date).toDateString() ===
@@ -501,6 +519,7 @@ function CompletedDonorTasks({
       {completedTasks.slice(0, 5).map((task, index) => {
         const typeConfig =
           TASK_TYPE_CONFIG[task.task_type] ?? TASK_TYPE_CONFIG.to_do;
+
         if (!typeConfig) {
           return null;
         }

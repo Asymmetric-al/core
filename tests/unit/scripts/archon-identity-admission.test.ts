@@ -55,6 +55,7 @@ vi.mock("node:fs", async (original) => ({
     }),
   writeFileSync: (...args: unknown[]) => state.write(...args),
 }));
+
 vi.mock(
   "../../../scripts/archon-factory/pack/.shared/config.mjs",
   async (original) => ({
@@ -62,6 +63,7 @@ vi.mock(
     loadConfig: () => state.config,
   }),
 );
+
 vi.mock(
   "../../../scripts/archon-factory/pack/.shared/identity.mjs",
   async (original) => ({
@@ -70,6 +72,7 @@ vi.mock(
     verifyNativeIdentity: (...args: unknown[]) => state.verify(...args),
   }),
 );
+
 vi.mock(
   "../../../scripts/archon-factory/pack/.shared/archon.mjs",
   async (original) => ({
@@ -83,24 +86,29 @@ vi.mock(
     }),
   }),
 );
+
 vi.mock("../../../scripts/archon-factory/pack/.shared/round.mjs", () => ({
   policyRevision: () => ({ policyRevision: "c".repeat(64) }),
   sha256: () => "d".repeat(64),
 }));
+
 vi.mock("../../../scripts/archon-factory/pack/.shared/github.mjs", () => ({
   githubToken: async () => "fixture-token",
   createGitHub: () => ({}),
 }));
+
 vi.mock(
   "../../../scripts/archon-factory/pack/select/scripts/admission-observations.mjs",
   () => ({ observeAdmission: (...args: unknown[]) => state.observe(...args) }),
 );
+
 vi.mock(
   "../../../scripts/archon-factory/pack/.shared/storage-policy.mjs",
   () => ({
     checkFactoryStorage: (...args: unknown[]) => state.storage(...args),
   }),
 );
+
 vi.mock("../../../scripts/archon-factory/pack/.shared/proc.mjs", () => ({
   cleanEnvironment: () => ({}),
   runProcess: async () => ({
@@ -112,6 +120,7 @@ vi.mock("../../../scripts/archon-factory/pack/.shared/proc.mjs", () => ({
     }),
   }),
 }));
+
 vi.mock(
   "../../../scripts/archon-factory/pack/select/scripts/intake-logic.mjs",
   () => ({
@@ -140,6 +149,7 @@ beforeEach(() => {
   });
   vi.spyOn(process.stdout, "write").mockImplementation(() => true);
 });
+
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
@@ -171,6 +181,7 @@ describe("selector admission binding", () => {
     async (code) => {
       const { NativeIdentityRefusal } =
         await import("../../../scripts/archon-factory/pack/.shared/identity.mjs");
+
       if (code === "identity-run-binding-missing")
         state.read.mockImplementation(() => {
           throw new NativeIdentityRefusal(code);

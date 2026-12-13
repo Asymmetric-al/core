@@ -48,6 +48,7 @@ vi.mock("@supabase/ssr", () => ({
     auth: {
       getUser: async () => {
         state.sessionReads += 1;
+
         return { data: { user: null } };
       },
     },
@@ -60,15 +61,18 @@ vi.mock("@supabase/ssr", () => ({
 vi.mock("@supabase/supabase-js", () => ({
   createClient: () => {
     state.lookupClients += 1;
+
     return {
       rpc: (fn: string, args: { p_host: string }) => {
         if (fn === "admit_public_request_v2") {
           state.admissionReads += 1;
           throw new Error("no admission read while the switch is off");
         }
+
         if (fn !== "resolve_verified_host") throw new Error(fn);
         state.lookups.push(args.p_host);
         const answer = state.answer(args.p_host, state.lookups.length);
+
         return { abortSignal: () => Promise.resolve(answer) };
       },
     };
@@ -88,9 +92,11 @@ const SAME_ORIGIN_POST: Init = {
 
 async function loadProxy(givingOpen: boolean) {
   vi.resetModules();
+
   for (const [key, value] of Object.entries(GIVING_ENV)) {
     vi.stubEnv(key, givingOpen ? value : undefined);
   }
+
   return (await import("../../../../apps/donor/proxy")).proxy;
 }
 
@@ -128,6 +134,7 @@ describe.each([
       vi.stubEnv("CORE_SERVE_UNDER_PATHS", paths);
       const res = await proxy(donorRequest(host, path, init));
       const label = `${init.method ?? "GET"} ${host}${path}`;
+
       if (expected === "pass") {
         expect(res.status, label).toBe(200);
         expect(res.headers.get("x-middleware-next"), label).toBe("1");
@@ -139,6 +146,7 @@ describe.each([
       } else {
         await expectRefused(res, label, expected);
       }
+
       expect(state.admissionReads, label).toBe(0);
       expect(state.sessionReads, label).toBe(0);
     }
@@ -208,6 +216,7 @@ describe.each([
       const proxy = await loadProxy(true);
       vi.stubEnv("PUBLIC_RELEASES_ENABLED", releases);
       vi.stubEnv("CORE_SERVE_UNDER_PATHS", paths);
+
       for (const host of [SITE_A, UNKNOWN]) {
         const res = await proxy(donorRequest(host, "/api/media/x"));
         expect(res.status, host).toBe(200);
@@ -217,6 +226,7 @@ describe.each([
         expect(forwarded(res, NAME), host).toBeNull();
         expect(forwarded(res, "x-asym-release-id"), host).toBeNull();
       }
+
       expect(state.lookups).toEqual([]);
       expect(state.admissionReads).toBe(0);
       expect(state.sessionReads).toBe(0);

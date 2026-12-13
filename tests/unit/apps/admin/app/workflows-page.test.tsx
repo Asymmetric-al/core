@@ -135,10 +135,12 @@ describe("Workflow runs page", () => {
     );
     render(<WorkflowsPageClient />);
     expect(await screen.findByText("2 urgent runs")).toBeTruthy();
+
     // The callout must not give held emails as a reason for urgency.
     const callout = screen
       .getByText("2 urgent runs")
       .closest('[role="alert"], [data-slot="alert"]');
+
     expect(callout?.textContent ?? "").not.toMatch(/held email/i);
     // The routing-review card names its own subset, not "waiting on staff".
     expect(screen.getByText("Held for routing review")).toBeTruthy();
@@ -178,6 +180,7 @@ describe("Workflow runs page", () => {
           counts: { urgent: 0, visible: 0 },
         }),
       });
+
     vi.stubGlobal("fetch", fetchMock);
 
     render(<WorkflowsPageClient />);
@@ -201,9 +204,11 @@ describe("Workflow runs page", () => {
   it("moves focus to the status filter when Show urgent runs removes itself", async () => {
     respond([run("a", "failed", "urgent", "Refund notice")], 1);
     const view = render(<WorkflowsPageClient />);
+
     const show = await screen.findByRole("button", {
       name: "Show urgent runs",
     });
+
     act(() => show.focus());
     fireEvent.click(show);
     const filter = screen.getByRole("combobox", { name: "Filter by status" });
@@ -229,6 +234,7 @@ describe("Workflow runs page", () => {
 
   it("keeps focus on the reload from Retry through to the loaded runs", async () => {
     let finish: (value: unknown) => void = () => {};
+
     const fetchMock = vi
       .fn()
       .mockResolvedValueOnce(new Response(null, { status: 503 }))
@@ -237,15 +243,18 @@ describe("Workflow runs page", () => {
           finish = resolve;
         }),
       );
+
     vi.stubGlobal("fetch", fetchMock);
 
     render(<WorkflowsPageClient />);
     const retry = await screen.findByRole("button", { name: "Retry" });
     act(() => retry.focus());
     fireEvent.click(retry);
+
     const loading = screen.getByRole("status", {
       name: "Loading workflow summaries",
     });
+
     expect(document.activeElement).toBe(loading);
 
     await act(async () => {
@@ -257,9 +266,11 @@ describe("Workflow runs page", () => {
         }),
       });
     });
+
     const summary = await screen.findByText(
       /Showing the latest 1 run, up to 50/,
     );
+
     expect(document.activeElement).toBe(summary);
   });
 
@@ -275,21 +286,27 @@ describe("Workflow runs page", () => {
     // one: the commit asks for a paint, so the scheduler yields first. Press
     // Retry between the two, from the microtask that follows the commit.
     let pressed: (active: Element | null) => void = () => {};
+
     const focusAfterPress = new Promise<Element | null>((resolve) => {
       pressed = resolve;
     });
+
     const observer = new MutationObserver(() => {
       const retry = screen.queryByRole("button", { name: "Retry" });
+
       if (!retry) return;
       observer.disconnect();
       retry.focus();
       fireEvent.click(retry);
       pressed(document.activeElement);
     });
+
     observer.observe(document.body, { childList: true, subtree: true });
     let timer: ReturnType<typeof setTimeout> | undefined;
+
     try {
       render(<WorkflowsPageClient />);
+
       const active = await Promise.race([
         focusAfterPress,
         new Promise<never>((_, reject) => {
@@ -299,6 +316,7 @@ describe("Workflow runs page", () => {
           );
         }),
       ]);
+
       expect(active).toBe(
         screen.getByRole("status", { name: "Loading workflow summaries" }),
       );
@@ -312,6 +330,7 @@ describe("Workflow runs page", () => {
     const fetchMock = vi
       .fn()
       .mockResolvedValue(new Response(null, { status: 503 }));
+
     vi.stubGlobal("fetch", fetchMock);
 
     render(<WorkflowsPageClient />);
@@ -328,6 +347,7 @@ describe("Workflow runs page", () => {
 
   it("leaves focus alone when the person moved on while the runs reloaded", async () => {
     let finish: (value: unknown) => void = () => {};
+
     const fetchMock = vi
       .fn()
       .mockResolvedValueOnce(new Response(null, { status: 503 }))
@@ -336,6 +356,7 @@ describe("Workflow runs page", () => {
           finish = resolve;
         }),
       );
+
     vi.stubGlobal("fetch", fetchMock);
     render(
       <>

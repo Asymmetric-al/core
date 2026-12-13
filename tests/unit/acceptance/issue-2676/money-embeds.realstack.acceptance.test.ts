@@ -15,9 +15,11 @@ const MONEY_TABLES = [
   "staged_gift_allocations",
   "donation_saga_outbox",
 ] as const;
+
 type MoneyTable = (typeof MONEY_TABLES)[number];
 
 const TARGET_TABLES = ["funds", "missionaries"] as const;
+
 type TargetTable = (typeof TARGET_TABLES)[number];
 
 const FK_COLUMNS = ["fund_id", "missionary_id"] as const;
@@ -28,6 +30,7 @@ const SEVEN_TABLES = new Set<string>([...MONEY_TABLES, ...TARGET_TABLES]);
 const FK_COL_SET = new Set<string>(FK_COLUMNS);
 
 const MONEY_PREFIX_RE = MONEY_TABLES.join("|");
+
 const FK_CONSTRAINT_RE = new RegExp(
   `^(?:${MONEY_PREFIX_RE})_[A-Za-z0-9_]*(?:fkey|fk)$`,
 );
@@ -44,8 +47,10 @@ const RESOLVE_EXTS = ["", ".ts", ".tsx", ".mts", ".mjs", ".js", "/index.ts"];
 
 const VIOLATION_REMEDY =
   "embed funds or missionaries by table name with no hint; a column or key-name hint resolves on one side of 20261120130004 only";
+
 const INVENTORY_REMEDY =
   "list it with its root (and ensure it is hint-free and table-named)";
+
 const DYNAMIC_REMEDY = "use a literal table name";
 
 type Direction = "money->target" | "target->money";
@@ -87,10 +92,13 @@ const FIXTURE_EXEMPTIONS: Exemption[] = [
 function resourceNameOf(embed: string): string {
   const withoutParen = embed.replace(/\($/, "");
   const withoutSpread = withoutParen.replace(/^\.\.\./, "");
+
   const withoutAlias = withoutSpread.includes(":")
     ? withoutSpread.slice(withoutSpread.indexOf(":") + 1)
     : withoutSpread;
+
   const bang = withoutAlias.indexOf("!");
+
   return bang >= 0 ? withoutAlias.slice(0, bang) : withoutAlias;
 }
 
@@ -104,15 +112,21 @@ function hintsOf(embed: string): string[] {
 
 function directionOf(root: string | null, resource: string): Direction | null {
   if (root === null || root === DYNAMIC_ROOT) return null;
+
   if (MONEY_SET.has(root) && TARGET_SET.has(resource)) return "money->target";
+
   if (TARGET_SET.has(root) && MONEY_SET.has(resource)) return "target->money";
+
   return null;
 }
 
 function isRelationshipChoosingViolation(embed: string): boolean {
   const resource = resourceNameOf(embed);
+
   if (FK_COL_SET.has(resource) || FK_CONSTRAINT_RE.test(resource)) return true;
+
   if (SEVEN_TABLES.has(resource) && hintsOf(embed).length > 0) return true;
+
   return false;
 }
 
@@ -149,6 +163,7 @@ function evaluateEmbeds(
           !SEVEN_TABLES.has(slot.ex.parent) &&
           slot.ex.parent === match.root,
       );
+
       if (hit) {
         hit.used = true;
       } else {
@@ -156,10 +171,12 @@ function evaluateEmbeds(
           `${match.file} (root=${match.root ?? "unbound"}): ${match.embed} — ${VIOLATION_REMEDY}`,
         );
       }
+
       continue;
     }
 
     const resource = resourceNameOf(match.embed);
+
     if (directionOf(match.root, resource) !== null) {
       inventoryMatches.push(match);
     }
@@ -175,6 +192,7 @@ function evaluateEmbeds(
 
 function unwrapExpr(expr: ts.Expression): ts.Expression {
   let cur = expr;
+
   for (;;) {
     if (ts.isParenthesizedExpression(cur)) cur = cur.expression;
     else if (ts.isAsExpression(cur)) cur = cur.expression;
@@ -187,6 +205,7 @@ function unwrapExpr(expr: ts.Expression): ts.Expression {
 
 function setOrDynamic(map: Map<string, string>, name: string, value: string) {
   const prev = map.get(name);
+
   if (prev === undefined) map.set(name, value);
   else if (prev !== value) map.set(name, DYNAMIC_ROOT);
 }
@@ -196,12 +215,15 @@ function resolveTableArg(
   stringConsts: Map<string, string>,
 ): string {
   const expr = unwrapExpr(arg);
+
   if (ts.isStringLiteral(expr) || ts.isNoSubstitutionTemplateLiteral(expr)) {
     return expr.text;
   }
+
   if (ts.isIdentifier(expr)) {
     return stringConsts.get(expr.text) ?? DYNAMIC_ROOT;
   }
+
   return DYNAMIC_ROOT;
 }
 
@@ -211,29 +233,39 @@ function findFromRootInChain(
   varFromRoots: Map<string, string>,
 ): string | null {
   let cur: ts.Expression = unwrapExpr(receiver);
+
   while (ts.isCallExpression(cur)) {
     const callee = unwrapExpr(cur.expression);
+
     if (!ts.isPropertyAccessExpression(callee)) return null;
+
     if (callee.name.text === "from" && cur.arguments.length >= 1) {
       return resolveTableArg(cur.arguments[0]!, stringConsts);
     }
+
     cur = unwrapExpr(callee.expression);
   }
+
   if (ts.isIdentifier(cur)) {
     return varFromRoots.get(cur.text) ?? null;
   }
+
   return null;
 }
 
 function collectIdentifiers(node: ts.Node, out: Set<string>): void {
   if (ts.isIdentifier(node)) {
     out.add(node.text);
+
     return;
   }
+
   if (ts.isPropertyAccessExpression(node)) {
     collectIdentifiers(node.expression, out);
+
     return;
   }
+
   ts.forEachChild(node, (child) => collectIdentifiers(child, out));
 }
 
@@ -243,14 +275,17 @@ function resolveModuleFile(
   sources: Map<string, string>,
 ): string | null {
   const candidates: string[] = [];
+
   if (specifier.startsWith(".")) {
     const base = path.posix.normalize(
       path.posix.join(path.posix.dirname(fromFile), specifier),
     );
+
     candidates.push(base);
   } else if (specifier.startsWith("@asym/")) {
     const rest = specifier.slice("@asym/".length);
     const slash = rest.indexOf("/");
+
     if (slash > 0) {
       const pkg = rest.slice(0, slash);
       const sub = rest.slice(slash + 1);
@@ -259,12 +294,15 @@ function resolveModuleFile(
       candidates.push(`packages/${rest}/src/index`, `packages/${rest}/index`);
     }
   }
+
   for (const base of candidates) {
     for (const ext of RESOLVE_EXTS) {
       const full = base + ext;
+
       if (sources.has(full)) return full;
     }
   }
+
   return null;
 }
 
@@ -283,14 +321,17 @@ function indexFile(file: string, text: string): FileIndex {
   const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
   const stringSpans: [number, number][] = [];
   const inlineSelectSpans: { start: number; end: number; root: string }[] = [];
+
   const varDecls = new Map<
     string,
     { spans: [number, number][]; referencedIds: Set<string> }
   >();
+
   const imports = new Map<
     string,
     { specifier: string; importedName: string }
   >();
+
   const selectRefs: { name: string; root: string }[] = [];
   const stringConsts = new Map<string, string>();
   const varFromRoots = new Map<string, string>();
@@ -305,12 +346,14 @@ function indexFile(file: string, text: string): FileIndex {
     ) {
       stringSpans.push([node.getStart(sf), node.getEnd()]);
     }
+
     if (
       ts.isImportDeclaration(node) &&
       ts.isStringLiteral(node.moduleSpecifier)
     ) {
       const specifier = node.moduleSpecifier.text;
       const bindings = node.importClause?.namedBindings;
+
       if (bindings && ts.isNamedImports(bindings)) {
         for (const el of bindings.elements) {
           imports.set(el.name.text, {
@@ -320,6 +363,7 @@ function indexFile(file: string, text: string): FileIndex {
         }
       }
     }
+
     if (
       ts.isVariableDeclaration(node) &&
       ts.isIdentifier(node.name) &&
@@ -327,16 +371,19 @@ function indexFile(file: string, text: string): FileIndex {
     ) {
       const name = node.name.text;
       const init = unwrapExpr(node.initializer);
+
       if (
         ts.isStringLiteral(init) ||
         ts.isNoSubstitutionTemplateLiteral(init)
       ) {
         setOrDynamic(stringConsts, name, init.text);
       }
+
       const entry = varDecls.get(name) ?? {
         spans: [],
         referencedIds: new Set<string>(),
       };
+
       entry.spans.push([
         node.initializer.getStart(sf),
         node.initializer.getEnd(),
@@ -349,17 +396,21 @@ function indexFile(file: string, text: string): FileIndex {
         stringConsts,
         varFromRoots,
       );
+
       if (fromRoot !== null) {
         setOrDynamic(varFromRoots, name, fromRoot);
       }
     }
+
     ts.forEachChild(node, pass1);
   }
+
   pass1(sf);
 
   function pass2(node: ts.Node): void {
     if (ts.isCallExpression(node) && node.arguments.length >= 1) {
       const callee = unwrapExpr(node.expression);
+
       if (
         ts.isPropertyAccessExpression(callee) &&
         callee.name.text === "select"
@@ -369,6 +420,7 @@ function indexFile(file: string, text: string): FileIndex {
           stringConsts,
           varFromRoots,
         );
+
         if (root !== null) {
           const arg0 = node.arguments[0]!;
           inlineSelectSpans.push({
@@ -378,14 +430,17 @@ function indexFile(file: string, text: string): FileIndex {
           });
           const ids = new Set<string>();
           collectIdentifiers(arg0, ids);
+
           for (const id of ids) {
             selectRefs.push({ name: id, root });
           }
         }
       }
     }
+
     ts.forEachChild(node, pass2);
   }
+
   pass2(sf);
 
   return { stringSpans, inlineSelectSpans, varDecls, imports, selectRefs };
@@ -394,20 +449,25 @@ function indexFile(file: string, text: string): FileIndex {
 function scanSources(sources: Map<string, string>): FoundEmbed[] {
   const files = [...sources.keys()].sort();
   const indices = new Map<string, FileIndex>();
+
   for (const file of files) {
     indices.set(file, indexFile(file, sources.get(file)!));
   }
 
   const varRoots = new Map<string, Set<string>>();
+
   const addVarRoot = (file: string, name: string, root: string): boolean => {
     const key = `${file}\0${name}`;
     let set = varRoots.get(key);
+
     if (!set) {
       set = new Set<string>();
       varRoots.set(key, set);
     }
+
     if (set.has(root)) return false;
     set.add(root);
+
     return true;
   };
 
@@ -417,13 +477,18 @@ function scanSources(sources: Map<string, string>): FoundEmbed[] {
     root: string,
   ): boolean => {
     const idx = indices.get(callerFile);
+
     if (!idx) return false;
+
     if (idx.varDecls.has(name)) {
       return addVarRoot(callerFile, name, root);
     }
+
     const imp = idx.imports.get(name);
+
     if (imp) {
       const targetFile = resolveModuleFile(callerFile, imp.specifier, sources);
+
       if (
         targetFile &&
         indices.get(targetFile)?.varDecls.has(imp.importedName)
@@ -431,6 +496,7 @@ function scanSources(sources: Map<string, string>): FoundEmbed[] {
         return addVarRoot(targetFile, imp.importedName, root);
       }
     }
+
     return false;
   };
 
@@ -441,16 +507,21 @@ function scanSources(sources: Map<string, string>): FoundEmbed[] {
   }
 
   let changed = true;
+
   while (changed) {
     changed = false;
+
     for (const [key, roots] of [...varRoots.entries()]) {
       const sep = key.indexOf("\0");
       const file = key.slice(0, sep);
       const name = key.slice(sep + 1);
       const decl = indices.get(file)?.varDecls.get(name);
+
       if (!decl) continue;
+
       for (const refId of decl.referencedIds) {
         if (refId === name) continue;
+
         for (const root of roots) {
           if (resolveAndBind(file, refId, root)) changed = true;
         }
@@ -459,13 +530,17 @@ function scanSources(sources: Map<string, string>): FoundEmbed[] {
   }
 
   const found: FoundEmbed[] = [];
+
   for (const file of files) {
     const text = sources.get(file)!;
     const idx = indices.get(file)!;
+
     for (const match of text.matchAll(EMBED)) {
       const pos = match.index;
       const inString = idx.stringSpans.some(([s, e]) => pos >= s && pos < e);
+
       if (!inString) continue;
+
       if (/!\s*$/.test(text.slice(Math.max(0, pos - 16), pos))) continue;
 
       const embed = match[0].replace(/\s+/g, "");
@@ -473,6 +548,7 @@ function scanSources(sources: Map<string, string>): FoundEmbed[] {
       const inlineHits = idx.inlineSelectSpans
         .filter((s) => pos >= s.start && pos < s.end)
         .sort((a, b) => a.end - a.start - (b.end - b.start));
+
       if (inlineHits.length > 0) {
         found.push({ file, root: inlineHits[0]!.root, embed });
         continue;
@@ -480,17 +556,21 @@ function scanSources(sources: Map<string, string>): FoundEmbed[] {
 
       const boundRoots = new Set<string>();
       let ambiguousSameName = false;
+
       for (const [name, decl] of idx.varDecls.entries()) {
         if (decl.spans.some(([s, e]) => pos >= s && pos < e)) {
           const roots = varRoots.get(`${file}\0${name}`);
+
           if (roots && roots.size > 0) {
             if (decl.spans.length > 1 && roots.size > 1) {
               ambiguousSameName = true;
             }
+
             for (const root of roots) boundRoots.add(root);
           }
         }
       }
+
       if (ambiguousSameName) {
         found.push({ file, root: DYNAMIC_ROOT, embed });
       } else if (boundRoots.size > 0) {
@@ -502,6 +582,7 @@ function scanSources(sources: Map<string, string>): FoundEmbed[] {
       }
     }
   }
+
   return found;
 }
 
@@ -532,15 +613,19 @@ function sourceFiles(): string[] {
 }
 
 let cachedRepoEvaluation: Evaluation | null = null;
+
 function repoEvaluation(): Evaluation {
   if (cachedRepoEvaluation) return cachedRepoEvaluation;
   const sources = new Map<string, string>();
+
   for (const file of [...new Set(sourceFiles())].sort()) {
     try {
       sources.set(file, readFileSync(file, "utf8"));
     } catch {}
   }
+
   cachedRepoEvaluation = evaluateEmbeds(scanSources(sources), EXEMPTIONS);
+
   return cachedRepoEvaluation;
 }
 
@@ -552,12 +637,14 @@ describe("money-table embeds of funds and missionaries (round M M1, round N F1, 
 
   it("every declared exemption names an unaltered parent table and matches an actual select in apps/ and packages/ (AL-2680: GraphQL createPost and its posts select are removed, so handler.ts holds two; D-18, AL-2677 WP4b PR 9: D-07 retires the donor GraphQL endpoint, so handler.ts and its one posts exemption are gone and none remains)", () => {
     expect(EXEMPTIONS).toEqual([]);
+
     for (const ex of EXEMPTIONS) {
       expect(
         SEVEN_TABLES.has(ex.parent),
         `${ex.file}: exempt parent ${ex.parent} must not be altered by 20261120130004`,
       ).toBe(false);
     }
+
     const result = repoEvaluation();
     expect(result.unusedExemptions, "remove stale exemptions").toEqual([]);
     expect(result.usedExemptions).toBe(EXEMPTIONS.length);
@@ -568,12 +655,14 @@ describe("money-table embeds of funds and missionaries (round M M1, round N F1, 
     expect(result.inventoryMatches, INVENTORY_REMEDY).toEqual(
       INVENTORY.map(({ file, root, embed }) => ({ file, root, embed })),
     );
+
     for (const site of INVENTORY) {
       expect(
         directionOf(site.root, resourceNameOf(site.embed)),
         `${site.file}: ${site.note}`,
       ).toBe(site.direction);
     }
+
     expect(INVENTORY).toEqual([]);
     expect(directionOf("donations", "missionaries")).toBe("money->target");
   });
@@ -587,6 +676,7 @@ describe("negative scanner cases (round N F1, round O A)", () => {
         `client.from("donors").select("id, donations(id, missionary:missionaries!missionary_id(*))");`,
       ),
     );
+
     expect(res.violations).toHaveLength(1);
     expect(res.violations[0]).toContain(VIOLATION_REMEDY);
   });
@@ -601,6 +691,7 @@ describe("negative scanner cases (round N F1, round O A)", () => {
         `,
       ),
     );
+
     expect(res.violations).toHaveLength(1);
     expect(res.violations[0]).toContain(VIOLATION_REMEDY);
   });
@@ -615,7 +706,9 @@ describe("negative scanner cases (round N F1, round O A)", () => {
         `,
       ),
     );
+
     expect(res.violations).toHaveLength(4);
+
     for (const v of res.violations) expect(v).toContain(VIOLATION_REMEDY);
   });
 
@@ -626,7 +719,9 @@ describe("negative scanner cases (round N F1, round O A)", () => {
         `maybeFetchTenantRow({ table: "donor_pledges", select: "id, fund:fund_id(id), missionary_id(id)" });`,
       ),
     );
+
     expect(helperRes.violations).toHaveLength(2);
+
     for (const v of helperRes.violations) expect(v).toContain(VIOLATION_REMEDY);
 
     const directRes = evaluateEmbeds(
@@ -635,6 +730,7 @@ describe("negative scanner cases (round N F1, round O A)", () => {
         `client.from("donations").select("id, fund:fund_id(id), missionary_id(id)");`,
       ),
     );
+
     expect(directRes.violations).toHaveLength(2);
   });
 
@@ -646,6 +742,7 @@ describe("negative scanner cases (round N F1, round O A)", () => {
       ),
       FIXTURE_EXEMPTIONS,
     );
+
     expect(res.violations).toHaveLength(1);
     expect(res.violations[0]).toContain(VIOLATION_REMEDY);
     expect(res.usedExemptions).toBe(0);
@@ -663,7 +760,9 @@ describe("negative scanner cases (round N F1, round O A)", () => {
         `,
       ),
     );
+
     expect(res.violations).toHaveLength(4);
+
     for (const v of res.violations) expect(v).toContain(VIOLATION_REMEDY);
   });
 
@@ -678,6 +777,7 @@ describe("negative scanner cases (round N F1, round O A)", () => {
         `,
       ),
     );
+
     expect(dynamicRes.violations).toHaveLength(1);
     expect(dynamicRes.violations[0]).toContain(DYNAMIC_REMEDY);
 
@@ -697,6 +797,7 @@ describe("negative scanner cases (round N F1, round O A)", () => {
       ),
       FIXTURE_EXEMPTIONS,
     );
+
     expect(reusedBuilder.violations).toHaveLength(1);
     expect(reusedBuilder.violations[0]).toContain(DYNAMIC_REMEDY);
     expect(reusedBuilder.usedExemptions).toBe(0);
@@ -711,6 +812,7 @@ describe("positive scanner controls (round O, A)", () => {
         `client.from("donations").select("*, donor:donors(id, profile:profiles!profile_id(*)), missionary:missionaries(*, profile:profiles!profile_id(*))");`,
       ),
     );
+
     expect(res.violations).toEqual([]);
     expect(res.inventoryMatches).toEqual([
       {
@@ -728,6 +830,7 @@ describe("positive scanner controls (round O, A)", () => {
         `client.from("donations").select("id, ...funds(name)");`,
       ),
     );
+
     expect(res.violations).toEqual([]);
     expect(res.inventoryMatches).toEqual([
       { file: "fixture.ts", root: "donations", embed: "...funds(" },
@@ -741,6 +844,7 @@ describe("positive scanner controls (round O, A)", () => {
         `client.from("funds").select("id, donations!inner(id)");`,
       ),
     );
+
     expect(res.violations).toEqual([]);
     expect(res.inventoryMatches).toEqual([
       { file: "fixture.ts", root: "funds", embed: "donations!inner(" },
@@ -760,6 +864,7 @@ describe("positive scanner controls (round O, A)", () => {
       ),
       FIXTURE_EXEMPTIONS,
     );
+
     expect(res.violations).toEqual([]);
     expect(res.usedExemptions).toBe(1);
     expect(res.unusedExemptions).toEqual([]);
@@ -775,6 +880,7 @@ describe("positive scanner controls (round O, A)", () => {
       export const el = <p>donations (pending)</p>;
       `,
     );
+
     expect(matches).toEqual([]);
     expect(evaluateEmbeds(matches).violations).toEqual([]);
   });
@@ -795,6 +901,7 @@ describe.skipIf(!ADMIN_URL)(
       ...new Map(
         INVENTORY.map((site) => {
           const target = resourceNameOf(site.embed);
+
           return [`${site.root}>${target}`, [site.root, target] as const];
         }),
       ).values(),
@@ -824,6 +931,7 @@ describe.skipIf(!ADMIN_URL)(
                 and a.conkey <@ pk.conkey and b.conkey <@ pk.conkey) as junctions`,
           [`public.${root}`, target],
         );
+
         expect(rows[0]).toEqual({
           target_is_table: true,
           direct: 1,
@@ -864,6 +972,7 @@ describe.skipIf(!ADMIN_URL)(
                 and a.conkey <@ pk.conkey and b.conkey <@ pk.conkey) as junctions`,
           [`public.${money}`, `public.${target}`],
         );
+
         expect(rows[0]).toEqual({
           direct: LINE_KEYED.has(`${money}>${target}`) ? 2 : 1,
           single_col_fks: 0,

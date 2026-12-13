@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 const repoRoot = process.cwd();
 const tempRoots: string[] = [];
+
 const isolatedGitEnv = Object.fromEntries(
   Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")),
 );
@@ -29,6 +30,7 @@ function verifyTempEnv(tmpRoot: string): NodeJS.ProcessEnv {
 async function createIsolatedTmpRoot() {
   const tmpRoot = await mkdtemp(path.join(os.tmpdir(), "skills-verify-tmp-"));
   tempRoots.push(tmpRoot);
+
   return tmpRoot;
 }
 
@@ -37,6 +39,7 @@ async function createTempRepo(prefix: string) {
   await mkdir(testRoot, { recursive: true });
   const tempRoot = await mkdtemp(path.join(testRoot, `${prefix}-`));
   tempRoots.push(tempRoot);
+
   return tempRoot;
 }
 
@@ -73,6 +76,7 @@ function combinedExecError(error: unknown) {
 
   const stderr =
     "stderr" in error && typeof error.stderr === "string" ? error.stderr : "";
+
   const stdout =
     "stdout" in error && typeof error.stdout === "string" ? error.stdout : "";
 
@@ -130,6 +134,7 @@ async function createSyncedVerifyRepo() {
   });
 
   expect(gitStatusPorcelain(tempRoot)).toBe("");
+
   return tempRoot;
 }
 
@@ -143,13 +148,16 @@ describe("verify-skills-sync drift reporting", () => {
   it("prints the drifted relative path and kind, then leaves no verify temp dirs", async () => {
     const tempRoot = await createSyncedVerifyRepo();
     const isolatedTmp = await createIsolatedTmpRoot();
+
     const driftedPath = path.join(
       tempRoot,
       ".agents/skills/sample-skill/SKILL.md",
     );
+
     await writeFile(driftedPath, "# Drifted skill\n");
 
     let failed = false;
+
     try {
       runNodeScript(
         tempRoot,
@@ -178,6 +186,7 @@ describe("verify-skills-sync drift reporting", () => {
     await writeFile(orphanPath, "# Orphan skill\n");
 
     let failed = false;
+
     try {
       runNodeScript(
         tempRoot,
@@ -202,9 +211,11 @@ describe("verify-skills-sync drift reporting", () => {
   it("does not treat leftover verify temp dirs outside this test as leftovers", async () => {
     const tempRoot = await createSyncedVerifyRepo();
     const isolatedTmp = await createIsolatedTmpRoot();
+
     const outsider = await mkdtemp(
       path.join(os.tmpdir(), "core-skills-verify-"),
     );
+
     tempRoots.push(outsider);
 
     runNodeScript(

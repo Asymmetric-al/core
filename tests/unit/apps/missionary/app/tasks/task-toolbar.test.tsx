@@ -18,6 +18,7 @@ import type { Task } from "@asym/lib/hooks/use-tasks";
 
 // jsdom has no matchMedia; the page picks its first view from screen width.
 const media = vi.hoisted(() => ({ phone: false }));
+
 vi.stubGlobal("matchMedia", (query: string) => ({
   matches: media.phone && query.includes("max-width"),
   media: query,
@@ -65,6 +66,7 @@ vi.mock("@asym/lib/hooks", () => ({
     },
   }),
 }));
+
 vi.mock("@asym/env", () => ({
   clientEnv: { NEXT_PUBLIC_VIEW_TRANSITIONS_ENABLED: false },
 }));
@@ -92,10 +94,12 @@ it("exposes the selected view while switching the actual task page content", asy
     name: "Board view",
     pressed: true,
   });
+
   const list = screen.getByRole("button", {
     name: "List view",
     pressed: false,
   });
+
   expect(screen.getByRole("heading", { name: "To do 1" })).toBeTruthy();
 
   fireEvent.click(list);

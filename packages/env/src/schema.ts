@@ -81,6 +81,7 @@ const requireCloudinaryWhenEnabled = (variableName: string) =>
     .superRefine((value, ctx) => {
       const cloudinaryEnabled =
         process.env.NEXT_PUBLIC_CLOUDINARY_ENABLED === "true";
+
       if (isProtectedRuntimeDeployment && cloudinaryEnabled && !value) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
@@ -501,6 +502,7 @@ if (
 // already blocks it when NODE_ENV === "production", but protected non-production
 // targets report NODE_ENV !== "production", so gate on deployment identity here too.
 const e2eAuthBypassRaw = process.env.E2E_AUTH_BYPASS?.trim().toLowerCase();
+
 if (
   isProtectedRuntimeDeployment &&
   (e2eAuthBypassRaw === "true" || e2eAuthBypassRaw === "1")
@@ -516,6 +518,7 @@ const turnstileKeyProblem = turnstileTestingKeyProblem({
   TURNSTILE_SECRET_KEY: process.env.TURNSTILE_SECRET_KEY,
   NEXT_PUBLIC_TURNSTILE_SITE_KEY: process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY,
 });
+
 if (!skipValidation && turnstileKeyProblem) {
   throw new Error(turnstileKeyProblem);
 }

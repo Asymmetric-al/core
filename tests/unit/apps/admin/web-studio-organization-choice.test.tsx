@@ -36,13 +36,17 @@ const state = vi.hoisted(() => ({
 vi.mock("@asym/auth/context", () => ({
   getSignedInAssignments: async () => state.signedIn,
 }));
+
 vi.mock("@asym/api/auth/organization-choices", () => ({
   loadWebStudioOrganizationChoices: async () => state.choices,
 }));
+
 vi.mock("@asym/database/supabase/server", () => ({
   readSessionSignal: async () => null,
 }));
+
 vi.mock("next/server", () => ({ connection: async () => undefined }));
+
 vi.mock("next/headers", () => ({
   cookies: async () => ({
     set: (cookie: Record<string, unknown>) => state.set.push(cookie),
@@ -50,11 +54,13 @@ vi.mock("next/headers", () => ({
   // Slice A's redirect reads the proxy's address prefix; Web Studio has none.
   headers: async () => new Headers(),
 }));
+
 class RedirectError extends Error {
   constructor(public readonly target: string) {
     super(`NEXT_REDIRECT:${target}`);
   }
 }
+
 vi.mock("next/navigation", () => ({
   redirect: (target: string) => {
     throw new RedirectError(target);
@@ -63,8 +69,10 @@ vi.mock("next/navigation", () => ({
 
 const { chooseWebStudioOrganization } =
   await import("../../../../apps/admin/app/(auth)/web-studio/organization/actions");
+
 const { OrganizationChooser } =
   await import("../../../../packages/ui/components/auth/organization-chooser");
+
 const { default: WebStudioOrganizationPage } =
   await import("../../../../apps/admin/app/(auth)/web-studio/organization/page");
 
@@ -82,7 +90,9 @@ function row(id: string, tenantId: string, membershipRole = "staff") {
 
 function form(fields: Record<string, string>) {
   const data = new FormData();
+
   for (const [key, value] of Object.entries(fields)) data.set(key, value);
+
   return data;
 }
 
@@ -93,6 +103,7 @@ async function choose(fields: Record<string, string>) {
     if (error instanceof RedirectError) return error.target;
     throw error;
   }
+
   throw new Error("expected a redirect");
 }
 
@@ -135,9 +146,11 @@ async function openChooserPage(params: Record<string, string>) {
   const page = WebStudioOrganizationPage({
     searchParams: Promise.resolve(params),
   }) as React.ReactElement<{ children: React.ReactElement }>;
+
   const choices = page.props.children as React.ReactElement<object> & {
     type: (props: object) => Promise<React.ReactElement>;
   };
+
   try {
     return await choices.type(choices.props);
   } catch (error) {
@@ -188,6 +201,7 @@ describe("choosing an organization inside Web Studio", () => {
         "/web-studio/organization?next=%2Fweb-studio&refused=1",
       );
     }
+
     expect(state.set).toEqual([]);
   });
 
@@ -250,6 +264,7 @@ describe("the chooser page (council C11)", () => {
       next: "/web-studio",
       refused: "1",
     });
+
     render(chooser as React.ReactElement);
     const alert = screen.getByRole("alert");
     expect(alert.textContent).toMatch(/That choice didn’t go through/);
@@ -283,6 +298,7 @@ describe("the chooser page (council C11)", () => {
       next: "/web-studio",
       from: "00000000-0000-0000-0000-000000000009",
     });
+
     render(chooser as React.ReactElement);
     expect(
       screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent),
@@ -318,10 +334,12 @@ describe("the chooser's Web Studio form", () => {
     expect(
       screen.getByText(/Web Studio works in one organization at a time/),
     ).toBeTruthy();
+
     const button = screen.getByRole("button", {
       // Named once, as every chooser option is (slice A, council A13).
       name: /^Open Bravo Mission$/,
     });
+
     const formElement = button.closest("form")!;
     const fields = Object.fromEntries(new FormData(formElement).entries());
     expect(fields).toEqual({
@@ -352,9 +370,11 @@ describe("the chooser's Web Studio form", () => {
         choose={{ action, next: "/web-studio" }}
       />,
     );
+
     const bravo = screen.getByRole<HTMLButtonElement>("button", {
       name: /Bravo Mission/,
     });
+
     expect(bravo.disabled).toBe(false);
     bravo.focus();
     fireEvent.click(bravo);

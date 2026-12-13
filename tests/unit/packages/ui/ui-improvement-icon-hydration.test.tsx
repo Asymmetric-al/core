@@ -14,6 +14,7 @@ import { Activity } from "../../../../packages/ui/node_modules/lucide-react";
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
 let root: Root | undefined;
+
 afterEach(async () => {
   await act(async () => root?.unmount());
   root = undefined;

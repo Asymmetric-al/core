@@ -34,6 +34,7 @@ const DEFAULT_KINDS: SupportReportScopeKind[] = [
   "team",
   "label",
 ];
+
 export function ReportScopeSelect({
   lockKind,
   kinds = DEFAULT_KINDS,
@@ -46,7 +47,9 @@ export function ReportScopeSelect({
 
   const scopeSupported =
     lockKind !== undefined || kinds.includes(state.scopeKind);
+
   const activeKind = lockKind ?? (scopeSupported ? state.scopeKind : "all");
+
   const kindLabel = (kind: SupportReportScopeKind) =>
     kind.charAt(0).toUpperCase() + kind.slice(1);
 
@@ -71,11 +74,14 @@ export function ReportScopeSelect({
   React.useEffect(() => {
     if (!scopeSupported) {
       setState({ scopeKind: "all", scopeId: "" });
+
       return;
     }
+
     if (state.scopeId || !selectedScopeId) {
       return;
     }
+
     setState({ scopeId: selectedScopeId });
   }, [scopeSupported, selectedScopeId, setState, state.scopeId]);
 
@@ -153,6 +159,7 @@ export function ReportScopeSelect({
               if (value === null) {
                 return;
               }
+
               setState({ scopeId: value });
             }}
             label={activeKind.charAt(0).toUpperCase() + activeKind.slice(1)}

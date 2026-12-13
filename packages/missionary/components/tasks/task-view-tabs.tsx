@@ -40,6 +40,7 @@ export function TaskViewTabs({
   counts,
 }: TaskViewTabsProps) {
   const reduceMotion = useReducedMotion();
+
   return (
     <div className="w-full border-b bg-card">
       <div className="container">

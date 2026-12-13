@@ -23,6 +23,7 @@ export function filterableRelationships(
 ): Array<{ name: string; relationTo: string }> {
   return fields.flatMap((raw) => {
     const field = (raw ?? {}) as RelationshipFieldLike;
+
     if (
       field.type !== "relationship" ||
       !field.name ||
@@ -32,6 +33,7 @@ export function filterableRelationships(
     ) {
       return [];
     }
+
     return [{ name: field.name, relationTo: field.relationTo }];
   });
 }
@@ -63,26 +65,33 @@ export async function loadRelationshipFilterOptions({
   const entries = await Promise.all(
     relationships.map(async ({ name, relationTo }) => {
       const titleField = titleFieldOf(relationTo);
+
       const params = new URLSearchParams({
         depth: "0",
         limit: String(OPTION_LIMIT),
         sort: titleField,
         [`select[${titleField}]`]: "true",
       });
+
       try {
         const url = `${apiURL}/${encodeURIComponent(relationTo)}?${params}`;
         const init: RequestInit = { credentials: "include", signal };
+
         const response = await (fetcher
           ? fetcher(url, init)
           : fetch(url, init));
+
         if (!response.ok) return [name, []] as const;
+
         const body = (await response.json()) as {
           docs?: Array<Record<string, unknown>>;
         };
+
         const options: FilterOption[] = (body.docs ?? []).flatMap((doc) => {
           if (doc.id === undefined || doc.id === null) return [];
           const id = String(doc.id);
           const title = doc[titleField];
+
           return [
             {
               label:
@@ -91,12 +100,14 @@ export async function loadRelationshipFilterOptions({
             },
           ];
         });
+
         return [name, options] as const;
       } catch {
         return [name, []] as const;
       }
     }),
   );
+
   return Object.fromEntries(entries);
 }
 
@@ -105,13 +116,16 @@ export function useRelationshipFilterOptions(
   fields: readonly unknown[],
 ): RelationshipFilterOptions {
   const { config, getEntityConfig } = useConfig();
+
   const relationships = useMemo(
     () => filterableRelationships(fields),
     [fields],
   );
+
   const key = relationships
     .map(({ name, relationTo }) => `${name}:${relationTo}`)
     .join(",");
+
   const apiURL = `${config?.serverURL ?? ""}${config?.routes?.api ?? "/api"}`;
   const [options, setOptions] = useState<RelationshipFilterOptions>({});
 
@@ -126,6 +140,7 @@ export function useRelationshipFilterOptions(
         const entity = getEntityConfig?.({ collectionSlug }) as
           | { admin?: { useAsTitle?: string } }
           | undefined;
+
         return entity?.admin?.useAsTitle ?? "id";
       },
       signal,
@@ -138,6 +153,7 @@ export function useRelationshipFilterOptions(
     void loadOptions(apiURL, controller.signal).then((loaded) => {
       if (!controller.signal.aborted) setOptions(loaded);
     });
+
     return () => controller.abort();
   }, [key, apiURL]);
 
@@ -153,11 +169,14 @@ export function relationshipLabel(
   options: readonly FilterOption[] | undefined,
 ): string | null {
   if (!options || value === null || value === undefined) return null;
+
   const id =
     typeof value === "object" && "id" in value
       ? (value as { id: unknown }).id
       : value;
+
   if (id === null || id === undefined) return null;
   const match = options.find((option) => String(option.value) === String(id));
+
   return match ? String(match.label) : null;
 }

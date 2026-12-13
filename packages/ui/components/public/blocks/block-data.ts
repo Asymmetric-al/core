@@ -78,6 +78,7 @@ const DEFAULT_ACTION_LABEL = "Open";
 export function parseHeroBlock(raw: RawBlock): HeroBlockData {
   const label = readText(raw.primaryCtaLabel);
   const href = readPublicLinkAddress(raw.primaryCtaHref);
+
   return {
     eyebrow: readText(raw.eyebrow),
     headline: readText(raw.headline),
@@ -108,6 +109,7 @@ export function parseMediaFeatureBlock(raw: RawBlock): MediaFeatureBlockData {
 
 export function parseCallToActionBlock(raw: RawBlock): CallToActionBlockData {
   const href = readPublicLinkAddress(raw.buttonHref);
+
   return {
     headline: readText(raw.headline),
     copy: readText(raw.copy),

@@ -10,10 +10,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type * as Claims from "../../../../packages/api/src/workflows/claims";
 
 const rpc = vi.hoisted(() => vi.fn());
+
 vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: () => ({ client: { rpc }, error: null }),
   createAdminClient: () => ({ rpc }),
 }));
+
 const client = { rpc };
 
 const A = "11111111-1111-4111-8111-111111111111";
@@ -23,16 +25,21 @@ const ACQ = "acquire_workflow_work_claim";
 const REL = "release_workflow_work_claim";
 const GUARD: string = "../../../../packages/api/src/identity/tenant-guard";
 const CLAIMS: string = "../../../../packages/api/src/workflows/claims";
+
 type Guarded = { rpc(name: string, args?: object): Promise<unknown> };
+
 type GuardModule = {
   withTenant(
     ...a: [unknown, (g: Guarded) => unknown, unknown]
   ): Promise<unknown>;
   TenantGuardError: new (...args: never[]) => Error;
 };
+
 const guard = () => import(/* @vite-ignore */ GUARD) as Promise<GuardModule>;
+
 const run = async (id: unknown, fn: (g: Guarded) => unknown) =>
   (await guard()).withTenant(id, fn, client);
+
 /** The client answers every RPC with this jsonb (or the PostgREST error). */
 const answer = (data: unknown, error: unknown = null) =>
   rpc.mockResolvedValue({ data, error });
@@ -113,6 +120,7 @@ describe("#2250 withTenant fail-closed (criteria 6, 16(ii))", () => {
 describe("#2250 claims routed through withTenant (criterion 10)", () => {
   const claims = () =>
     import(/* @vite-ignore */ CLAIMS) as Promise<typeof Claims>;
+
   const input = (tenantId: string) => ({
     tenantId,
     subject: { type: "t", id: "1" },
@@ -135,11 +143,13 @@ describe("#2250 claims routed through withTenant (criterion 10)", () => {
 
   it("releaseWorkClaim sends the acquiring tenant, reads released from jsonb, and checks the echo", async () => {
     const { releaseWorkClaim } = await claims();
+
     const release = () =>
       releaseWorkClaim(
         client as never,
         { tenantId: A, claimId: CLAIM } as never,
       );
+
     await expect(release()).resolves.toBe(true);
     expect(rpc).toHaveBeenCalledWith(REL, {
       p_tenant_id: A,

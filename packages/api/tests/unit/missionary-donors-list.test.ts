@@ -229,6 +229,7 @@ describe("buildMissionaryDonorRows", () => {
   it("marks a partner as giving monthly only from this missionary's active pledges", () => {
     const monthly = (id: string) =>
       rows.find((row) => row.id === id)?.has_active_pledge;
+
     expect(monthly("donor-B")).toBe(true);
     // The stored flag says yes, but no pledge to this missionary backs it.
     expect(monthly("donor-D")).toBe(false);
@@ -266,6 +267,7 @@ describe("buildMissionaryDonorRows", () => {
         },
       ],
     });
+
     expect(row?.joined_date).toBe("2026-01-05");
   });
 
@@ -276,6 +278,7 @@ describe("buildMissionaryDonorRows", () => {
       activities: [],
       pledges: [],
     });
+
     expect(row?.joined_date).toBe("2026-01-02");
   });
 
@@ -304,6 +307,7 @@ describe("buildMissionaryDonorRows", () => {
     expect(row.activities).toEqual([]);
 
     const serialized = JSON.stringify(row);
+
     for (const fragment of rawFragments) {
       expect(serialized).not.toContain(fragment);
     }
@@ -325,6 +329,7 @@ describe("buildMissionaryDonorRows", () => {
       "Called Ada",
       "follow-up",
     ]);
+
     // Unqualified money is unavailable; non-monetary support stats stay visible (§7.2)
     expect(a.total_given).toBeNull();
     expect(a.last_gift_date).toBe("2026-07-01");
@@ -338,6 +343,7 @@ describe("buildMissionaryDonorRows", () => {
     expect(a.recurring_donations).toEqual([]);
 
     const serialized = JSON.stringify(a);
+
     for (const fragment of [
       "anonymous-sensitive-pledge-id",
       "Sensitive Anonymous ACH",
@@ -571,36 +577,43 @@ class FakeSupabaseQuery {
 
   select(_columns: string) {
     this.operations.push({ method: "select" });
+
     return this;
   }
 
   eq(column: string, value: unknown) {
     this.operations.push({ method: "eq", column, value });
+
     return this;
   }
 
   in(column: string, values: unknown[]) {
     this.operations.push({ method: "in", column, values });
+
     return this;
   }
 
   is(column: string, value: unknown) {
     this.operations.push({ method: "is", column, value });
+
     return this;
   }
 
   order(column: string, options?: unknown) {
     this.operations.push({ method: "order", column, value: options });
+
     return this;
   }
 
   range(from: number, to: number) {
     this.operations.push({ method: "range", from, to });
+
     return this;
   }
 
   limit(value: number) {
     this.operations.push({ method: "limit", value });
+
     return this;
   }
 
@@ -613,6 +626,7 @@ class FakeSupabaseQuery {
     const rangeOperation = this.operations.find(
       (operation) => operation.method === "range",
     );
+
     const data =
       this.result.data && rangeOperation
         ? this.result.data.slice(
@@ -649,6 +663,7 @@ function createFakeSupabaseAdmin(results: Record<string, FakeQueryResult>) {
   const queries: Record<string, FakeSupabaseQuery> = {};
   let activityPage: unknown;
   let partnersRpcArgs: Record<string, unknown> | undefined;
+
   return {
     queries,
     get activityPage() {
@@ -669,24 +684,32 @@ function createFakeSupabaseAdmin(results: Record<string, FakeQueryResult>) {
             }),
           };
         }
+
         if (name === "missionary_own_partners") {
           partnersRpcArgs = args;
           const base = results.donors!;
+
           const pLimit =
             typeof args?.p_limit === "number" ? args.p_limit : undefined;
+
           const pOffset =
             typeof args?.p_offset === "number" ? args.p_offset : 0;
+
           const sliced =
             base.data && pLimit !== undefined
               ? base.data.slice(pOffset, pOffset + pLimit)
               : base.data;
+
           const query = new FakeSupabaseQuery("donors", {
             ...base,
             data: sliced,
           });
+
           queries.donors = query;
+
           return query;
         }
+
         if (name === "missionary_posted_effective_lines") {
           return {
             range: async () => ({
@@ -695,11 +718,13 @@ function createFakeSupabaseAdmin(results: Record<string, FakeQueryResult>) {
             }),
           };
         }
+
         expect(name).toBe("missionary_own_donor_activities");
         activityPage = args?.p_donor_ids;
         expect(args).toEqual({
           p_donor_ids: expect.any(Array),
         });
+
         return this.from("donor_activities");
       },
       from(table: string) {
@@ -708,8 +733,10 @@ function createFakeSupabaseAdmin(results: Record<string, FakeQueryResult>) {
           (table === "field_policies"
             ? { data: MANIFEST_MISSIONARY_DONOR_POLICIES, error: null }
             : undefined);
+
         const query = new FakeSupabaseQuery(table, result!);
         queries[table] = query;
+
         return query;
       },
     },

@@ -15,6 +15,7 @@ export async function generateMetadata(): Promise<Metadata> {
 
 async function RequestHostMetadataMarker() {
   await connection();
+
   return null;
 }
 

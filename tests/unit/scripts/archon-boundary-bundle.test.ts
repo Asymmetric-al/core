@@ -18,6 +18,7 @@ import { afterEach, expect, it } from "vitest";
 const pack = fileURLToPath(
   new URL("../../../scripts/archon-factory/pack", import.meta.url),
 );
+
 const bun =
   process.platform === "win32"
     ? execFileSync("where.exe", ["bun"], { encoding: "utf8" })
@@ -26,6 +27,7 @@ const bun =
     : execFileSync("which", ["bun"], { encoding: "utf8" }).trim();
 
 const roots: string[] = [];
+
 afterEach(() => {
   for (const root of roots.splice(0))
     rmSync(root, { recursive: true, force: true });
@@ -36,6 +38,7 @@ const scripts = () =>
     .filter((entry) => entry.isDirectory() && !entry.name.startsWith("."))
     .flatMap((workflow) => {
       const dir = path.join(pack, workflow.name, "scripts");
+
       return existsSync(dir)
         ? readdirSync(dir)
             .filter((name) => name.endsWith(".ts"))
@@ -48,6 +51,7 @@ it("bundles every trusted pack script with bun, including claim, record, freeze 
   const out = realpathSync(
     mkdtempSync(path.join(os.tmpdir(), "archon-boundary-bundle-")),
   );
+
   roots.push(out);
   const entries = scripts();
 

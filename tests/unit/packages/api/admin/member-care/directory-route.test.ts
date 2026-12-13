@@ -58,6 +58,7 @@ it("preserves the directory array contract and exposes total and cap headers", a
   const response = await GET(
     new NextRequest("https://example.test/api/admin/member-care/directory"),
   );
+
   expect(response.status).toBe(200);
   expect(await response.json()).toEqual([{ id: "member" }]);
   expect(response.headers.get("X-Total-Count")).toBe("290");

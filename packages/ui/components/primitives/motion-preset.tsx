@@ -51,6 +51,7 @@ const motionComponents = m as unknown as Record<
   MotionComponent,
   React.ComponentType<HTMLMotionProps<"div">>
 >;
+
 const EMPTY_MOTION_PROPS: MotionPresetProps["motionProps"] = {};
 
 function mergeTransition(
@@ -61,6 +62,7 @@ function mergeTransition(
   if (reduceMotion) {
     return { ...base, duration: 0, delay: 0 };
   }
+
   return {
     ...base,
     delay: (base?.delay ?? 0) + delay,
@@ -79,6 +81,7 @@ function motionSlideAxis(direction: MotionSlideDirection): "x" | "y" {
       return "x";
     default: {
       const _exhaustive: never = direction;
+
       return _exhaustive;
     }
   }
@@ -97,6 +100,7 @@ function motionSlideHiddenOffset(
       return offset;
     default: {
       const _exhaustive: never = direction;
+
       return _exhaustive;
     }
   }

@@ -63,6 +63,7 @@ function normalizeInitialDesign(
   if (!design) {
     return EMPTY_REACT_EMAIL_DESIGN as unknown as EmailEditorProps["content"];
   }
+
   if (typeof design === "string") {
     try {
       return JSON.parse(design) as EmailEditorProps["content"];
@@ -70,6 +71,7 @@ function normalizeInitialDesign(
       return EMPTY_REACT_EMAIL_DESIGN as unknown as EmailEditorProps["content"];
     }
   }
+
   return design as EmailEditorProps["content"];
 }
 
@@ -89,6 +91,7 @@ function applyLoadedDesign(
 ) {
   const nextDesign =
     typeof design === "string" ? normalizeInitialDesign(design) : design;
+
   editor.commands.setContent(nextDesign as never, { emitUpdate: false });
   // New content starts with a caret at the top: the old selection would
   // otherwise carry over, and a range opens the formatting bubble.
@@ -111,18 +114,22 @@ export const ReactEmailEditor = forwardRef<
   ref,
 ) {
   const editorRef = useRef<EmailEditorRef>(null);
+
   const pendingDesignRef = useRef<Record<string, unknown> | string | null>(
     null,
   );
+
   const [isReady, setIsReady] = useState(false);
   // React Email paints its bubble menu visible before any selection exists,
   // so a formatting bar floated over a blank email. It stays hidden until
   // someone first works in the editor; after that the editor drives it.
   const [hasInteracted, setHasInteracted] = useState(false);
+
   const content = useMemo(
     () => normalizeInitialDesign(initialDesign),
     [initialDesign],
   );
+
   const extensions = useMemo<NonNullable<EmailEditorProps["extensions"]>>(
     () =>
       [
@@ -132,6 +139,7 @@ export const ReactEmailEditor = forwardRef<
             if (node.type.name === "heading") {
               return `Heading ${node.attrs.level}`;
             }
+
             return EMAIL_START_PLACEHOLDER;
           },
           emptyNodeClass: emailPlaceholderClass,
@@ -154,6 +162,7 @@ export const ReactEmailEditor = forwardRef<
     ): Promise<EmailStudioExportResult> => {
       const editor = editorRef.current?.editor;
       const design = asRecord(editorRef.current?.getJSON());
+
       const email = editor
         ? await composeReactEmail({
             editor,
@@ -172,6 +181,7 @@ export const ReactEmailEditor = forwardRef<
       };
 
       onExport?.(result);
+
       return result;
     },
     [onExport],
@@ -180,6 +190,7 @@ export const ReactEmailEditor = forwardRef<
   const saveDesign = useCallback(
     async (options?: EmailStudioExportOptions) => {
       const result = await exportEmail(options);
+
       return result.design;
     },
     [exportEmail],
@@ -187,8 +198,10 @@ export const ReactEmailEditor = forwardRef<
 
   const loadDesign = useCallback((design: Record<string, unknown> | string) => {
     const editor = editorRef.current?.editor;
+
     if (!editor) {
       pendingDesignRef.current = design;
+
       return;
     }
 
@@ -256,11 +269,13 @@ export const ReactEmailEditor = forwardRef<
   const handleReady = useCallback(
     (readyEditor?: EmailEditorRef) => {
       const editor = readyEditor?.editor ?? editorRef.current?.editor;
+
       if (!editor) {
         return;
       }
 
       const pending = pendingDesignRef.current;
+
       if (pending !== null) {
         pendingDesignRef.current = null;
         applyLoadedDesign(editor, pending);
@@ -286,6 +301,7 @@ export const ReactEmailEditor = forwardRef<
     async (file: File) => {
       const formData = new FormData();
       formData.append("file", file);
+
       if (templateId) {
         formData.append("templateId", templateId);
       }

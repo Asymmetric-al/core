@@ -95,6 +95,7 @@ describe.skipIf(!ADMIN_URL)(
       );
       const adminA = await staff(db, fx.A, "admin");
       const financeA = await staff(db, fx.A, "finance");
+
       return { fx, adminA, financeA };
     }
 
@@ -118,11 +119,13 @@ describe.skipIf(!ADMIN_URL)(
         "UPDATE public.staged_gifts SET created_at = '2000-01-01T00:00:00Z'::timestamptz + make_interval(mins => $2) WHERE id = $1",
         [id, minutes],
       );
+
       return id;
     }
 
     async function installFault() {
       await role(db, null);
+
       for (const statement of FAULT) await db.query(statement);
     }
 
@@ -145,6 +148,7 @@ describe.skipIf(!ADMIN_URL)(
       await role(db, "service_role");
       const answer = await attempt(db, sql, params);
       await role(db, null);
+
       return answer;
     }
 
@@ -156,7 +160,9 @@ describe.skipIf(!ADMIN_URL)(
         "SELECT d.id FROM public.money_due_work($1) AS d WHERE d.kind = 'auto_post'",
         [limit],
       );
+
       expect(listed.ok).toBe(true);
+
       return listed.rows.map((r) => r.id as string);
     }
 
@@ -166,6 +172,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function stateOf(giftId: string) {
       await role(db, null);
+
       return (
         await db.query(
           "SELECT status, review_reason, updated_at::text AS updated_at FROM public.staged_gifts WHERE id = $1",
@@ -176,6 +183,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function postedOf(giftId: string) {
       await role(db, null);
+
       return (
         await db.query(
           "SELECT posted_by_mode FROM public.posted_gifts WHERE staged_gift_id = $1",
@@ -186,6 +194,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function sequenceOf(side: Side) {
       await role(db, null);
+
       return (
         await db.query(
           "SELECT next_number::int AS next_number FROM public.legal_entity_receipt_sequences WHERE tenant_id = $1 AND legal_entity_id = $2",
@@ -196,6 +205,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function failuresOf(giftId: string) {
       await role(db, null);
+
       return (
         await db.query(
           "SELECT failed_runs, last_sqlstate FROM private.staged_gift_auto_post_failures WHERE staged_gift_id = $1",
@@ -206,6 +216,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function heldAuditOf(giftId: string) {
       await role(db, null);
+
       return (
         await db.query(
           "SELECT details FROM public.audit_logs WHERE action = 'staged_gift_held' AND resource_id = $1",
@@ -216,6 +227,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function approve(finance: Staff, giftId: string) {
       const rev = (await stateOf(giftId)).updated_at as string;
+
       return asCaller(
         db,
         finance,
@@ -280,6 +292,7 @@ describe.skipIf(!ADMIN_URL)(
         const { fx, adminA } = await world();
         await setting(adminA);
         const gifts: Array<{ id: string; sqlstate: string }> = [];
+
         for (const [index, sqlstate] of TRANSIENT.entries())
           gifts.push({
             id: await paidGift(
@@ -319,6 +332,7 @@ describe.skipIf(!ADMIN_URL)(
             expect(await holdsOf(db, id)).toEqual([]);
             expect(await postedOf(id)).toEqual([]);
           }
+
           expect(await sequenceOf(fx.A)).toEqual(sequence);
           expect(await dueOf(gifts.map((g) => g.id))).toEqual(
             gifts.map((g) => g.id),
@@ -340,6 +354,7 @@ describe.skipIf(!ADMIN_URL)(
             }),
           ]);
         }
+
         expect(await dueOf(gifts.map((g) => g.id))).toEqual([]);
       }));
 
@@ -348,6 +363,7 @@ describe.skipIf(!ADMIN_URL)(
         const { fx, adminA } = await world();
         await setting(adminA);
         const failing: string[] = [];
+
         for (let index = 0; index < 25; index += 1)
           failing.push(
             await paidGift(fx.A, { lines: [{ amount: 1000 + index }] }, index),
@@ -358,6 +374,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const first = await due(25);
         expect(first).toEqual(failing);
+
         for (const id of first) await autoPost(id);
 
         expect(await dueOf([...failing, clean])).toEqual([clean]);
@@ -371,6 +388,7 @@ describe.skipIf(!ADMIN_URL)(
       const fx: Fixture = await seedTwoTenants(db);
       const s1 = new pg.Client({ connectionString: ADMIN_URL });
       const s2 = new pg.Client({ connectionString: ADMIN_URL });
+
       try {
         await db.query(
           "UPDATE public.legal_entities SET tax_id = $2 WHERE id = $1",
@@ -379,17 +397,22 @@ describe.skipIf(!ADMIN_URL)(
         const adminA = await staff(db, fx.A, "admin");
         await db.query("BEGIN");
         await setting(adminA);
+
         const intake = await giftIntake(db, fx.A, {
           lines: [{ amount: 4100 }],
         });
+
         await pay(db, intake);
         await role(db, null);
+
         for (const statement of GUARD_TEST_REVOKES) await db.query(statement);
         await db.query("COMMIT");
         const id = (await giftOf(db, intake.donationId))!.id as string;
+
         for (const statement of FAULT) await db.query(statement);
 
         await Promise.all([s1.connect(), s2.connect()]);
+
         const prepare = async (client: pg.Client) => {
           await client.query("BEGIN");
           await failWith(client, [id], "40001");

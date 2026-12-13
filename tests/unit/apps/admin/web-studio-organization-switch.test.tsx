@@ -34,11 +34,13 @@ vi.mock(
     }),
   }),
 );
+
 vi.mock("../../../../apps/admin/src/cms-ui/web-studio/routing", () => ({
   Link: ({ href, ...props }: React.ComponentProps<"a">) => (
     <a href={href} {...props} />
   ),
 }));
+
 vi.mock("next/navigation", async (importOriginal) => ({
   ...(await importOriginal<typeof import("next/navigation")>()),
   usePathname: () => "/web-studio/collections/pages",
@@ -76,9 +78,11 @@ it("names the organization and offers a switch to a person in more than one", as
   expect(
     within(await screen.findByRole("menu")).getByText("Bravo Mission"),
   ).toBeTruthy();
+
   const item = await screen.findByRole("menuitem", {
     name: /Switch organization/,
   });
+
   expect(item.getAttribute("href")).toBe(
     "/web-studio/organization?next=%2Fweb-studio%2Fcollections%2Fpages",
   );

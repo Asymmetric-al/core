@@ -177,13 +177,19 @@ export function plannedSteps(route: string | null): Set<StepId> {
 
 function combine(states: StepState[]): StepState {
   if (!states.length) return "pending";
+
   if (states.includes("failed")) return "failed";
+
   if (states.includes("running")) return "running";
+
   if (states.every((state) => state === "skipped")) return "skipped";
+
   if (states.every((state) => state === "completed" || state === "skipped"))
     return "completed";
+
   if (states.some((state) => state === "completed" || state === "skipped"))
     return "running";
+
   return "pending";
 }
 
@@ -191,6 +197,7 @@ function earliest(values: (string | null)[]) {
   const sorted = values
     .filter((value): value is string => Boolean(value))
     .sort();
+
   return sorted[0] ?? null;
 }
 
@@ -198,6 +205,7 @@ function latest(values: (string | null)[]) {
   const sorted = values
     .filter((value): value is string => Boolean(value))
     .sort();
+
   return sorted.at(-1) ?? null;
 }
 
@@ -210,11 +218,14 @@ export function deriveSteps(
   detail: RunDetailView | null,
 ): RoundStep[] {
   const planned = plannedSteps(route);
+
   const nodes = new Map(
     detail?.nodes.map((node) => [node.node_id, node]) ?? [],
   );
+
   const role = (name: string, node: string): StepRole => {
     const observed = nodes.get(node);
+
     return {
       name,
       node,
@@ -223,12 +234,16 @@ export function deriveSteps(
       error: observed?.error ?? null,
     };
   };
+
   return ROUND_STEPS.map((definition) => {
     const roles = definition.roles.map((entry) => role(entry.name, entry.node));
+
     const scripts = definition.scripts.map((node) =>
       role("Trusted script", node),
     );
+
     const members = [...roles, ...scripts];
+
     // The engine's evidence overrides the static plan: e.g. a repair round
     // runs Ezra's define when the issue context changed.
     const roleRan = roles.some(
@@ -237,14 +252,17 @@ export function deriveSteps(
         entry.state === "completed" ||
         entry.state === "failed",
     );
+
     const isPlanned = planned.has(definition.id) || roleRan;
     let state: StepState;
+
     if (!detail) state = "unobserved";
     else {
       const seen = members.filter((member) => nodes.has(member.node));
       state = seen.length
         ? combine(seen.map((member) => member.state))
         : "pending";
+
       // A step whose role nodes were all skipped did not happen, even though
       // its trusted script ran to pass the round along.
       if (
@@ -253,9 +271,12 @@ export function deriveSteps(
         roles.every((entry) => entry.state === "skipped")
       )
         state = "skipped";
+
       if (state === "pending" && !isPlanned) state = "not-planned";
     }
+
     let note: string | null = null;
+
     if (
       definition.conditional &&
       roles.every((entry) => entry.state === "skipped")
@@ -287,6 +308,7 @@ export function deriveSteps(
       nodes.get("cooldown")?.state === "running"
     )
       note = "Waiting for the cooldown to elapse";
+
     return {
       id: definition.id,
       label: definition.label,
@@ -329,10 +351,13 @@ const RETURN_TARGETS: Record<string, string> = {
 /** Why a parked issue waits: each reserved area and the issue holding it. */
 export function parkedText(parked: NonNullable<IssueSummary["parked"]>) {
   const areas = parked.areas.length ? parked.areas : ["a shared area"];
+
   const parts = areas.map((area) => {
     const holder = parked.holders[area];
+
     return holder ? `${area} is reserved by #${holder}` : `${area} is reserved`;
   });
+
   return `Parked: ${parts.join("; ")}. It starts when the ${
     areas.length === 1 ? "area is" : "areas are"
   } released.`;
@@ -356,9 +381,11 @@ export function deriveLanes(
     .map((issue) => {
       const runId =
         issue.run?.id ?? (issue.lease?.live ? issue.lease.runId : null);
+
       const detail = runId ? (details[runId] ?? null) : null;
       const previous = issue.history.at(-1) ?? null;
       const route = issue.run?.route ?? issue.route;
+
       const returnedFrom =
         previous &&
         previous.outcome === "continue" &&
@@ -371,7 +398,9 @@ export function deriveLanes(
               summary: previous.summary ?? null,
             }
           : null;
+
       let waiting: string | null = null;
+
       if (!runId)
         waiting =
           issue.control === "hold"
@@ -381,6 +410,7 @@ export function deriveLanes(
               : issue.status === "pending"
                 ? "Admitted; waiting for its first round to start"
                 : `Waiting for the next round (${issue.route ?? "no route"})`;
+
       return {
         issue,
         runId,
@@ -407,6 +437,7 @@ export function focusLanes<Entry extends { runId: string | null }>(
   const ordered = [...lanes].sort(
     (left, right) => Number(right.runId !== null) - Number(left.runId !== null),
   );
+
   return {
     shown: every ? ordered : ordered.slice(0, limit),
     total: ordered.length,

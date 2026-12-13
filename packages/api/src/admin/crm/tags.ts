@@ -4,6 +4,7 @@ import type { RequestSessionClient } from "../../shared/request-session-client";
 
 /** PostgREST returns at most this many rows per request. */
 export const CRM_TAG_SCAN_PAGE_SIZE = 1000;
+
 /** Upper bound on the scan (50,000 records), so one request stays bounded. */
 const CRM_TAG_SCAN_MAX_PAGES = 50;
 
@@ -17,8 +18,10 @@ export async function listAdminCrmTagOptions(
   tenantId: string,
 ): Promise<string[]> {
   const tags = new Set<string>();
+
   for (let page = 0; page < CRM_TAG_SCAN_MAX_PAGES; page += 1) {
     const from = page * CRM_TAG_SCAN_PAGE_SIZE;
+
     const { data, error } = await sessionClient
       .from("donors")
       .select("tags")
@@ -26,17 +29,23 @@ export async function listAdminCrmTagOptions(
       .not("tags", "is", null)
       .order("id", { ascending: true })
       .range(from, from + CRM_TAG_SCAN_PAGE_SIZE - 1);
+
     if (error) {
       throw new ApiHttpError(500, error.message);
     }
+
     const rows = (data ?? []) as Array<{ tags: unknown }>;
+
     for (const row of rows) {
       if (!Array.isArray(row.tags)) continue;
+
       for (const tag of row.tags) {
         if (typeof tag === "string" && tag.trim() !== "") tags.add(tag);
       }
     }
+
     if (rows.length < CRM_TAG_SCAN_PAGE_SIZE) break;
   }
+
   return [...tags].sort((a, b) => a.localeCompare(b));
 }

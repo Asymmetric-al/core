@@ -61,6 +61,7 @@ function moveFocusTarget(
   const card = Array.from(
     board?.querySelectorAll<HTMLElement>("[data-conversation-id]") ?? [],
   ).find((node) => node.dataset.conversationId === conversationId);
+
   // Back to the menu that started a failed move, ready to retry.
   if (failed) {
     return (
@@ -68,6 +69,7 @@ function moveFocusTarget(
       undefined
     );
   }
+
   // A filter or the lane's card cap can keep the moved card off the board.
   return card?.querySelector<HTMLElement>(":scope > button") ?? lane;
 }
@@ -124,11 +126,14 @@ export function SupportBoardView({
   const setStatus = useSetSupportConversationStatus();
   const [snoozeId, setSnoozeId] = React.useState<string | null>(null);
   const boardRef = React.useRef<HTMLDivElement>(null);
+
   const [settledMove, setSettledMove] = React.useState<SettledMove | null>(
     null,
   );
+
   const focusedMove = React.useRef<SettledMove | null>(null);
   const snoozedMove = React.useRef<SettledMove | null>(null);
+
   const saveStatus = async (
     conversationId: string,
     status: SupportConversationStatus,
@@ -141,6 +146,7 @@ export function SupportBoardView({
         ...(snoozedUntil ? { snoozedUntil } : {}),
       });
       const settled = { conversationId, status, failed: false };
+
       if (snoozedUntil) snoozedMove.current = settled;
       setSettledMove(settled);
       setSnoozeId(null);
@@ -149,23 +155,29 @@ export function SupportBoardView({
         error,
         "Couldn’t move the conversation. Try again.",
       );
+
       // A failed snooze keeps its dialog open, and focus, for another try.
       if (!snoozedUntil)
         setSettledMove({ conversationId, status, failed: true });
     }
   };
+
   const moveConversation = (
     conversationId: string,
     status: SupportConversationStatus,
   ) => {
     onMoveStart?.();
+
     if (status === "snoozed") {
       snoozedMove.current = null;
       setSnoozeId(conversationId);
+
       return;
     }
+
     void saveStatus(conversationId, status);
   };
+
   const laneRefs = React.useRef(
     new Map<SupportConversationStatus, HTMLElement>(),
   );
@@ -176,15 +188,19 @@ export function SupportBoardView({
     if (!settledMove || focusedMove.current === settledMove) return;
     const { conversationId, status, failed } = settledMove;
     const current = conversations.find((row) => row.id === conversationId);
+
     // The saved status arrives with the refetch; wait for the card to land.
     if (!failed && current && current.status !== status) return;
     focusedMove.current = settledMove;
+
     const target = moveFocusTarget(
       boardRef.current,
       laneRefs.current.get(status),
       settledMove,
     );
+
     const active = document.activeElement;
+
     // Recover only the focus the move dropped, not focus the user moved since.
     if (
       active &&
@@ -197,6 +213,7 @@ export function SupportBoardView({
 
   const jumpToLane = (status: SupportConversationStatus) => {
     const lane = laneRefs.current.get(status);
+
     if (!lane) return;
     const offset = laneScrollOffset?.() ?? DEFAULT_LANE_SCROLL_OFFSET;
     window.scrollTo({
@@ -207,18 +224,23 @@ export function SupportBoardView({
 
   const groupedByStatus = React.useMemo(() => {
     const result = new Map<SupportConversationStatus, SupportConversation[]>();
+
     for (const status of SUPPORT_CONVERSATION_STATUSES) {
       result.set(status, []);
     }
+
     const sorted = Array.from(conversations).sort((left, right) => {
       if (left.boardOrder === right.boardOrder) {
         return left.id.localeCompare(right.id);
       }
+
       return left.boardOrder - right.boardOrder;
     });
+
     for (const row of sorted) {
       result.get(row.status)?.push(row);
     }
+
     return result;
   }, [conversations]);
 
@@ -255,7 +277,9 @@ export function SupportBoardView({
           // this dialog, so focus follows the card instead of that menu.
           finalFocus={() => {
             const snoozed = snoozedMove.current;
+
             if (!snoozed) return true;
+
             return (
               moveFocusTarget(
                 boardRef.current,
@@ -333,6 +357,7 @@ export function SupportBoardView({
           const dropProps = dnd.getColumnDropProps(column.status);
           const visibleRows = rows.slice(0, BOARD_CARD_PAGE_SIZE);
           const overflow = Math.max(0, rows.length - BOARD_CARD_PAGE_SIZE);
+
           return (
             <BoardColumn
               key={column.status}

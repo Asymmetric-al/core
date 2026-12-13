@@ -14,15 +14,18 @@ const state = vi.hoisted(() => ({
 }));
 
 vi.mock("server-only", () => ({}));
+
 vi.mock("@asym/auth/context", () => ({
   getSignedInAssignments: async () => state.signedIn,
 }));
+
 vi.mock("next/navigation", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   redirect: (to: string) => {
     throw Object.assign(new Error("NEXT_REDIRECT"), { to });
   },
 }));
+
 vi.mock("next/headers", () => ({
   headers: async () => ({
     get: (name: string) => state.headers.get(name) ?? null,
@@ -32,18 +35,22 @@ vi.mock("next/headers", () => ({
 
 const { loadOrganizationChoices } =
   await import("../../../packages/api/src/auth/organization-choices");
+
 const { default: AdminChooserPage } =
   await import("../../../apps/admin/app/(auth)/choose-organization/page");
+
 const { default: MissionaryChooserPage } =
   await import("../../../apps/missionary/app/choose-organization/page");
 
 let n = 0;
+
 function row(
   tenantId: string,
   membershipRole: "staff" | "missionary" | "donor",
   staffRole: string | null,
 ) {
   n += 1;
+
   return {
     assignmentId: `00000000-0000-4000-8000-${n.toString(16).padStart(12, "0")}`,
     userId: USER,
@@ -62,6 +69,7 @@ const P = [
   row(TA, "missionary", null),
   row(TB, "missionary", null),
 ];
+
 const Q = [row(TA, "staff", "member_care")];
 
 function signedIn(assignments: unknown[]) {
@@ -77,6 +85,7 @@ function signedIn(assignments: unknown[]) {
 }
 
 type Page = typeof AdminChooserPage;
+
 async function streamedPart(
   Page: Page,
   params: Record<string, string>,
@@ -89,7 +98,9 @@ async function streamedPart(
       };
     };
   };
+
   const choices = element.props.children;
+
   return choices.type(choices.props);
 }
 
@@ -99,6 +110,7 @@ async function redirectOf(promise: Promise<unknown>) {
   } catch (error) {
     return (error as { to?: string }).to;
   }
+
   throw new Error("expected a redirect");
 }
 
@@ -142,6 +154,7 @@ describe("on: the staff chooser", () => {
       tenantId: TB,
       next: "/~member_care/x",
     });
+
     expect(choices).toMatchObject({
       organizations: [
         {
@@ -187,9 +200,11 @@ describe("on: the staff chooser", () => {
 
   it("renders P's two options as links with no ID", async () => {
     render(await streamedPart(AdminChooserPage, { next: "/gifts" }));
+
     const hrefs = screen
       .getAllByRole("link")
       .map((link) => link.getAttribute("href"));
+
     expect(hrefs).toEqual([
       "/admin/~finance/gifts",
       "/admin/~development/gifts",

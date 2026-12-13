@@ -50,9 +50,11 @@ describe.skipIf(!ADMIN_URL)(
 
     async function code(role: string, sql: string, params: unknown[] = []) {
       await db.query("savepoint probe");
+
       try {
         await db.query(`set local role ${role}`);
         await db.query(sql, params);
+
         return null;
       } catch (e) {
         return (e as { code?: string }).code ?? "?";
@@ -68,9 +70,12 @@ describe.skipIf(!ADMIN_URL)(
           who,
           `select target_type, target_id from public.resolve_external_identifier('legacy_crm', '${ext}')`,
         );
+
         expect(read.code, `${ext}: ${read.message}`).toBeNull();
+
         return read;
       };
+
       expect((await resolve(caller(id, "US", "mS", "TA"), "D-1")).rows).toEqual(
         [{ target_type: "donor", target_id: id.dA }],
       );
@@ -101,6 +106,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("a Party or a fund of the identifier's own organization is accepted and resolves for that organization's staff only", async () => {
       await db.query("savepoint same_org");
+
       try {
         await db.query(
           `insert into public.external_identifiers (tenant_id, source, external_id, target_type, target_id, party_id) values ($1, 'legacy_crm', 'P-1', 'party', $2, $2)`,
@@ -110,21 +116,26 @@ describe.skipIf(!ADMIN_URL)(
           `insert into public.external_identifiers (tenant_id, source, external_id, target_type, target_id, fund_id) values ($1, 'legacy_crm', 'F-1', 'fund', $2, $2)`,
           [id.TA, fundA],
         );
+
         const resolve = async (who: ReturnType<typeof caller>, ext: string) => {
           const read = await queryAs(
             "authenticated",
             who,
             `select target_type, target_id from public.resolve_external_identifier('legacy_crm', '${ext}')`,
           );
+
           expect(read.code, `${ext}: ${read.message}`).toBeNull();
+
           return read;
         };
+
         expect(
           (await resolve(caller(id, "US", "mS", "TA"), "P-1")).rows,
         ).toEqual([{ target_type: "party", target_id: id.pDA }]);
         expect(
           (await resolve(caller(id, "US", "mS", "TA"), "F-1")).rows,
         ).toEqual([{ target_type: "fund", target_id: fundA }]);
+
         for (const ext of ["P-1", "F-1"])
           expect(
             (await resolve(caller(id, "UBS", "mBS", "TB"), ext)).rows,
@@ -144,6 +155,7 @@ describe.skipIf(!ADMIN_URL)(
           ),
           `${role} cross-tenant donor`,
         ).toBe("23503");
+
         for (const [type, column, target] of [
           ["party", "party_id", id.pDAB],
           ["missionary", "missionary_id", id.mB],
@@ -183,6 +195,7 @@ describe.skipIf(!ADMIN_URL)(
           `${role} duplicate`,
         ).toBe("23505");
       }
+
       expect(
         (
           await queryAs(

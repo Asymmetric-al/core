@@ -7,6 +7,7 @@ const { capturedOptions } = vi.hoisted(() => ({
 vi.mock("../../../../../packages/api/src/shared/with-operation", () => ({
   withOperation: (handler: unknown, options: Record<string, unknown>) => {
     capturedOptions.push(options);
+
     return handler;
   },
 }));
@@ -26,6 +27,7 @@ import { POST as setVisibility } from "../../../../../packages/api/src/admin/fun
 const TENANT_ID = "11111111-1111-4111-8111-111111111111";
 const ENTITY_ID = "22222222-2222-4222-8222-222222222222";
 const FUND_ID = "33333333-3333-4333-8333-333333333333";
+
 const R1_MESSAGE =
   "This fund has received a gift. Close this fund and open another to use a different restriction class.";
 
@@ -46,13 +48,17 @@ function makeRpcClient(
   const rpc = vi.fn(async () => result);
   const calls: Array<[string, ...unknown[]]> = [];
   const query: Record<string, unknown> = {};
+
   for (const method of ["select", "eq", "is", "order"]) {
     query[method] = (...args: unknown[]) => {
       calls.push([method, ...args]);
+
       return query;
     };
   }
+
   query.then = (resolve: (value: unknown) => unknown) => resolve(result);
+
   return {
     rpc,
     calls,
@@ -60,6 +66,7 @@ function makeRpcClient(
       rpc,
       from: (table: string) => {
         calls.push(["from", table]);
+
         return query;
       },
     },
@@ -77,6 +84,7 @@ function jsonRequest(method: string, body: unknown) {
 describe("AL-2681 WP8d PR 1: caller-token organization-level fund API handlers", () => {
   it("gates every fund handler with withOperation and contributions.manage_settings", () => {
     expect(capturedOptions).toHaveLength(7);
+
     for (const option of capturedOptions) {
       expect(option).toMatchObject({
         capability: "contributions.manage_settings",
@@ -100,10 +108,12 @@ describe("AL-2681 WP8d PR 1: caller-token organization-level fund API handlers",
       created_at: "2026-12-01T00:00:00Z",
       updated_at: "2026-12-01T00:00:00Z",
     };
+
     const { sessionClient, calls } = makeRpcClient({
       data: [row],
       error: null,
     });
+
     const res = await (listFunds as unknown as HandlerFn)({
       auth: { tenantId: TENANT_ID },
       sessionClient,
@@ -134,10 +144,12 @@ describe("AL-2681 WP8d PR 1: caller-token organization-level fund API handlers",
       is_active: true,
       shortcut_rank: null,
     };
+
     const { sessionClient, rpc } = makeRpcClient({
       data: created,
       error: null,
     });
+
     const res = await (createFund as unknown as HandlerFn)({
       auth: { tenantId: TENANT_ID },
       sessionClient,
@@ -170,6 +182,7 @@ describe("AL-2681 WP8d PR 1: caller-token organization-level fund API handlers",
       "Bad\u0007Name",
     ]) {
       const badClient = makeRpcClient();
+
       const badRes = await (createFund as unknown as HandlerFn)({
         auth: { tenantId: TENANT_ID },
         sessionClient: badClient.sessionClient,
@@ -179,6 +192,7 @@ describe("AL-2681 WP8d PR 1: caller-token organization-level fund API handlers",
         }),
         requestId: "req-bad",
       });
+
       expect(badRes.status, JSON.stringify(badName)).toBe(400);
       expect(badClient.rpc).not.toHaveBeenCalled();
     }
@@ -189,6 +203,7 @@ describe("AL-2681 WP8d PR 1: caller-token organization-level fund API handlers",
       data: null,
       error: { code: "23514", message: R1_MESSAGE },
     });
+
     const res = await (updateFund as unknown as HandlerFn)(
       {
         auth: { tenantId: TENANT_ID },
@@ -223,6 +238,7 @@ describe("AL-2681 WP8d PR 1: caller-token organization-level fund API handlers",
       data: { id: FUND_ID, name: "Renamed Only", public_note: "Kept note" },
       error: null,
     });
+
     const renameRes = await (updateFund as unknown as HandlerFn)(
       {
         auth: { tenantId: TENANT_ID },
@@ -232,6 +248,7 @@ describe("AL-2681 WP8d PR 1: caller-token organization-level fund API handlers",
       },
       { params: Promise.resolve({ fundId: FUND_ID }) },
     );
+
     expect(renameRes.status).toBe(200);
     expect(renameClient.rpc).toHaveBeenCalledWith("update_organization_fund", {
       p_tenant_id: TENANT_ID,
@@ -246,6 +263,7 @@ describe("AL-2681 WP8d PR 1: caller-token organization-level fund API handlers",
       data: { id: FUND_ID, name: "Kept Name", public_note: null },
       error: null,
     });
+
     const clearEmptyRes = await (updateFund as unknown as HandlerFn)(
       {
         auth: { tenantId: TENANT_ID },
@@ -255,6 +273,7 @@ describe("AL-2681 WP8d PR 1: caller-token organization-level fund API handlers",
       },
       { params: Promise.resolve({ fundId: FUND_ID }) },
     );
+
     expect(clearEmptyRes.status).toBe(200);
     expect(clearEmptyClient.rpc).toHaveBeenCalledWith(
       "update_organization_fund",
@@ -272,6 +291,7 @@ describe("AL-2681 WP8d PR 1: caller-token organization-level fund API handlers",
       data: { id: FUND_ID, name: "Kept Name", public_note: "Fresh note" },
       error: null,
     });
+
     const setNoteRes = await (updateFund as unknown as HandlerFn)(
       {
         auth: { tenantId: TENANT_ID },
@@ -281,6 +301,7 @@ describe("AL-2681 WP8d PR 1: caller-token organization-level fund API handlers",
       },
       { params: Promise.resolve({ fundId: FUND_ID }) },
     );
+
     expect(setNoteRes.status).toBe(200);
     expect(setNoteClient.rpc).toHaveBeenCalledWith("update_organization_fund", {
       p_tenant_id: TENANT_ID,
@@ -292,6 +313,7 @@ describe("AL-2681 WP8d PR 1: caller-token organization-level fund API handlers",
     });
 
     const emptyClient = makeRpcClient();
+
     const emptyRes = await (updateFund as unknown as HandlerFn)(
       {
         auth: { tenantId: TENANT_ID },
@@ -301,15 +323,18 @@ describe("AL-2681 WP8d PR 1: caller-token organization-level fund API handlers",
       },
       { params: Promise.resolve({ fundId: FUND_ID }) },
     );
+
     expect(emptyRes.status).toBe(400);
     expect(emptyClient.rpc).not.toHaveBeenCalled();
 
     const a4Message =
       "This fund has received a gift. Close this fund and open another to change what it is for.";
+
     const a4Client = makeRpcClient({
       data: null,
       error: { code: "23514", message: a4Message },
     });
+
     const a4Res = await (updateFund as unknown as HandlerFn)(
       {
         auth: { tenantId: TENANT_ID },
@@ -319,6 +344,7 @@ describe("AL-2681 WP8d PR 1: caller-token organization-level fund API handlers",
       },
       { params: Promise.resolve({ fundId: FUND_ID }) },
     );
+
     expect(a4Res.status).toBe(409);
     expect(await a4Res.json()).toMatchObject({
       error: a4Message,
@@ -331,6 +357,7 @@ describe("AL-2681 WP8d PR 1: caller-token organization-level fund API handlers",
       data: { id: FUND_ID, public_visibility: "listed" },
       error: null,
     });
+
     const visRes = await (setVisibility as unknown as HandlerFn)(
       {
         auth: { tenantId: TENANT_ID },
@@ -343,6 +370,7 @@ describe("AL-2681 WP8d PR 1: caller-token organization-level fund API handlers",
       },
       { params: Promise.resolve({ fundId: FUND_ID }) },
     );
+
     expect(visRes.status).toBe(200);
     expect(visClient.rpc).toHaveBeenCalledWith(
       "set_organization_fund_visibility",
@@ -362,6 +390,7 @@ describe("AL-2681 WP8d PR 1: caller-token organization-level fund API handlers",
       "Bad\u202EReason",
     ]) {
       const badClose = makeRpcClient();
+
       const res = await (closeFund as unknown as HandlerFn)(
         {
           auth: { tenantId: TENANT_ID },
@@ -371,6 +400,7 @@ describe("AL-2681 WP8d PR 1: caller-token organization-level fund API handlers",
         },
         { params: Promise.resolve({ fundId: FUND_ID }) },
       );
+
       expect(res.status, JSON.stringify(badReason)).toBe(400);
       expect(badClose.rpc).not.toHaveBeenCalled();
     }
@@ -384,6 +414,7 @@ describe("AL-2681 WP8d PR 1: caller-token organization-level fund API handlers",
       },
       error: null,
     });
+
     const closeRes = await (closeFund as unknown as HandlerFn)(
       {
         auth: { tenantId: TENANT_ID },
@@ -393,6 +424,7 @@ describe("AL-2681 WP8d PR 1: caller-token organization-level fund API handlers",
       },
       { params: Promise.resolve({ fundId: FUND_ID }) },
     );
+
     expect(closeRes.status).toBe(200);
     expect(closeClient.rpc).toHaveBeenCalledWith("close_organization_fund", {
       p_tenant_id: TENANT_ID,
@@ -408,22 +440,26 @@ describe("AL-2681 WP8d PR 1: caller-token organization-level fund API handlers",
     );
 
     const sevenClient = makeRpcClient();
+
     const sevenRes = await (setShortcuts as unknown as HandlerFn)({
       auth: { tenantId: TENANT_ID },
       sessionClient: sevenClient.sessionClient,
       request: jsonRequest("PUT", { fundIds: ids }),
       requestId: "req-7",
     });
+
     expect(sevenRes.status).toBe(400);
     expect(sevenClient.rpc).not.toHaveBeenCalled();
 
     const dupClient = makeRpcClient();
+
     const dupRes = await (setShortcuts as unknown as HandlerFn)({
       auth: { tenantId: TENANT_ID },
       sessionClient: dupClient.sessionClient,
       request: jsonRequest("PUT", { fundIds: [ids[0], ids[0]] }),
       requestId: "req-dup",
     });
+
     expect(dupRes.status).toBe(400);
     expect(dupClient.rpc).not.toHaveBeenCalled();
 
@@ -431,12 +467,14 @@ describe("AL-2681 WP8d PR 1: caller-token organization-level fund API handlers",
       data: { shortcut_fund_ids: [ids[0], ids[1]], count: 2 },
       error: null,
     });
+
     const okRes = await (setShortcuts as unknown as HandlerFn)({
       auth: { tenantId: TENANT_ID },
       sessionClient: okClient.sessionClient,
       request: jsonRequest("PUT", { fundIds: [ids[0], ids[1]] }),
       requestId: "req-2pins",
     });
+
     expect(okRes.status).toBe(200);
     expect(okClient.rpc).toHaveBeenCalledWith(
       "set_organization_fund_shortcuts",
@@ -450,24 +488,28 @@ describe("AL-2681 WP8d PR 1: caller-token organization-level fund API handlers",
       data: { shortcut_fund_ids: [], count: 0 },
       error: null,
     });
+
     const zeroRes = await (setShortcuts as unknown as HandlerFn)({
       auth: { tenantId: TENANT_ID },
       sessionClient: zeroClient.sessionClient,
       request: jsonRequest("PUT", { fundIds: [] }),
       requestId: "req-0pins",
     });
+
     expect(zeroRes.status).toBe(200);
 
     const pinCapClient = makeRpcClient({
       data: null,
       error: { code: "23514", message: "fund_shortcut_cap_exceeded" },
     });
+
     const pinCapRes = await (pinFund as unknown as HandlerFn)({
       auth: { tenantId: TENANT_ID },
       sessionClient: pinCapClient.sessionClient,
       request: jsonRequest("POST", { fundId: ids[6] }),
       requestId: "req-pin-cap",
     });
+
     expect(pinCapRes.status).toBe(409);
   });
 });

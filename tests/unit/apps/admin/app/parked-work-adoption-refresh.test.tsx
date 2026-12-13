@@ -6,6 +6,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { ParkedWorkQueue } from "../../../../../apps/admin/app/(app)/contributions/parked-work-queue";
 
 vi.mock("@asym/database/own-api", () => ({ ownApiFetch: vi.fn() }));
+
 vi.mock("@asym/database/document-scope", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@asym/database/document-scope")>()),
   useDocumentScope: () => ({
@@ -14,6 +15,7 @@ vi.mock("@asym/database/document-scope", async (importOriginal) => ({
     assignmentId: "assignment",
   }),
 }));
+
 vi.mock("@asym/database/hooks", () => ({
   ADMIN_CRM_RECORD_DETAIL_QUERY_KEY: ["admin", "crm", "records", "detail"],
   ADMIN_CRM_RECORDS_QUERY_KEY: ["admin", "crm", "records"],
@@ -23,14 +25,18 @@ vi.mock("@asym/database/hooks", () => ({
     "needs-attention",
   ],
 }));
+
 afterEach(cleanup);
 
 it("refreshes contribution lists and needs attention after staff adopt a parked payment", async () => {
   const client = getQueryClient();
+
   const list = ["admin", "contributions", "page"],
     attention = ["admin", "mission-control", "needs-attention", "tenant"];
+
   client.setQueryData(list, []);
   client.setQueryData(attention, []);
+
   const item = {
     id: "op",
     kind: "operation",
@@ -41,16 +47,19 @@ it("refreshes contribution lists and needs attention after staff adopt a parked 
     evidenceEventId: "event",
     requiresLines: false,
   };
+
   vi.mocked(ownApiFetch).mockImplementation(async (_url, options) =>
     options?.method === "POST"
       ? Response.json({})
       : Response.json({ items: [item], next: null }),
   );
+
   const ui = render(
     <QueryProvider>
       <ParkedWorkQueue />
     </QueryProvider>,
   );
+
   fireEvent.click(await ui.findByRole("button", { name: "Adopt collection" }));
   fireEvent.change(ui.getByLabelText("Decision reason"), {
     target: { value: "Payment verified" },

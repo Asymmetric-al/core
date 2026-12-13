@@ -102,6 +102,7 @@ describe("payout feature config", () => {
       new URL("../../../../packages/config/index.ts", import.meta.url),
       "utf8",
     );
+
     const payoutReexports = [
       ...configRoot.matchAll(
         /export\s+(type\s+)?(?:\*|\{[\s\S]*?\})\s+from\s+["']\.\/payouts["'];/g,

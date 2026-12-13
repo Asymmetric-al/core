@@ -26,6 +26,7 @@ export function SupportNowProvider({
     const handle = window.setInterval(() => {
       setNowIso(new Date().toISOString());
     }, intervalMs);
+
     return () => window.clearInterval(handle);
   }, [intervalMs]);
 
@@ -43,6 +44,7 @@ export function SupportNowProvider({
  */
 export function useSupportNow(): string {
   const value = React.use(SupportNowContext);
+
   return value ?? FALLBACK_NOW;
 }
 

@@ -30,13 +30,17 @@ import {
 const G = SAME_REPO_GUARD;
 const PROXMOX_JSON = `fromJSON('["self-hosted", "linux", "x64", "proxmox"]')`;
 const HOSTED_FALLBACK = "vars.CI_RUNNER_FALLBACK == 'github-hosted'";
+
 /** Fork PRs, or any event while the GitHub-hosted fallback is on, go to ubuntu-latest. */
 const FORK_AWARE_RUNS_ON = `\${{ ((${FORK_ONLY_STEP_GUARD}) || ${HOSTED_FALLBACK}) && 'ubuntu-latest' || ${PROXMOX_JSON} }}`;
+
 /** Pre-fallback fork-aware ternary: right for forks, but strands same-repo jobs on an offline pool. */
 const NO_FALLBACK_RUNS_ON = `\${{ ${FORK_ONLY_STEP_GUARD} && 'ubuntu-latest' || ${PROXMOX_JSON} }}`;
+
 /** Static self-hosted job (fork events skipped by its if) that honours the fallback. */
 const STATIC_SELF_HOSTED_RUNS_ON = `\${{ ${HOSTED_FALLBACK} && 'ubuntu-latest' || ${PROXMOX_JSON} }}`;
 const INVERTED_RUNS_ON = `\${{ ${FORK_ONLY_STEP_GUARD} && fromJSON('["self-hosted", "linux", "x64", "proxmox"]') || 'ubuntu-latest' }}`;
+
 const REJECT_STEP = {
   name: "Reject fork pull requests",
   if: FORK_ONLY_STEP_GUARD,
@@ -143,6 +147,7 @@ describe("ciGateFailsClosedWhenHeavyNeedsSkippedOnFork", () => {
       needs: ["build", "test-unit"],
       steps: [{ run: 'echo "ci-gate"' }],
     };
+
     expect(ciGateFailsClosedWhenHeavyNeedsSkippedOnFork(echoGate)).toBe(false);
   });
 });
@@ -173,6 +178,7 @@ fi`,
       needs: ["test-e2e-smoke"],
       steps: [{ run: 'echo "ok"' }],
     };
+
     expect(
       hostedGateFailsClosedWhenHeavyNeedsSkipped(echoGate, ["test-e2e-smoke"]),
     ).toBe(false);
@@ -206,6 +212,7 @@ describe("requiredJobFailsClosedOnFork", () => {
         },
       ],
     };
+
     expect(requiredJobFailsClosedOnFork(nameOnly)).toBe(false);
   });
 });
@@ -349,6 +356,7 @@ describe("fork-reject step ordering and job-level secrets", () => {
         REJECT_STEP,
       ],
     });
+
     expect(forkRejectProblems(job).join("\n")).toMatch(/not the first step/);
     expect(forkRejectProblems(job).join("\n")).toMatch(/references secrets/);
     expect(requiredJobFailsClosedOnFork(job)).toBe(false);
@@ -358,6 +366,7 @@ describe("fork-reject step ordering and job-level secrets", () => {
     const job = forkJob({
       steps: [{ uses: "actions/checkout@v4" }, REJECT_STEP],
     });
+
     expect(requiredJobFailsClosedOnFork(job)).toBe(false);
   });
 
@@ -380,6 +389,7 @@ describe("fork-reject step ordering and job-level secrets", () => {
     const job = forkJob({
       steps: [{ ...REJECT_STEP, if: `${FORK_ONLY_STEP_GUARD} || true` }],
     });
+
     expect(requiredJobFailsClosedOnFork(job)).toBe(false);
   });
 
@@ -399,6 +409,7 @@ describe("analyzeSelfHostedForkSafety", () => {
       env: { T: "${{ secrets.TURBO_TOKEN }}" },
       steps: [{ run: "echo hi" }],
     });
+
     expect(report).toEqual({
       forkReachable: false,
       runsForEveryFork: false,
@@ -420,6 +431,7 @@ describe("analyzeSelfHostedForkSafety", () => {
         ...(ifExpr === undefined ? {} : { if: ifExpr }),
         steps: [{ run: "echo hi" }],
       });
+
       expect(report.forkReachable).toBe(true);
       expect(report.problems.join("\n")).toMatch(
         /fork .* runs on \["self-hosted"/,
@@ -433,6 +445,7 @@ describe("analyzeSelfHostedForkSafety", () => {
       if: `\${{ ${G} }}`,
       steps: [{ run: "echo hi" }],
     });
+
     expect(report.forkReachable).toBe(false);
     expect(report.problems.join("\n")).toMatch(
       /same-repo .* with CI_RUNNER_FALLBACK=github-hosted resolves runs-on to \["self-hosted"/,
@@ -444,6 +457,7 @@ describe("analyzeSelfHostedForkSafety", () => {
       "runs-on": NO_FALLBACK_RUNS_ON,
       steps: [REJECT_STEP],
     });
+
     expect(report.problems.join("\n")).toMatch(
       /with CI_RUNNER_FALLBACK=github-hosted resolves runs-on/,
     );
@@ -455,6 +469,7 @@ describe("analyzeSelfHostedForkSafety", () => {
       "runs-on": INVERTED_RUNS_ON,
       steps: [REJECT_STEP],
     });
+
     expect(report.problems.join("\n")).toMatch(/same-repo .* resolves runs-on/);
     expect(report.problems.join("\n")).toMatch(/fork .* runs on/);
   });
@@ -466,6 +481,7 @@ describe("analyzeSelfHostedForkSafety", () => {
       if: `\${{ always() && (needs.a.result == 'success' || (${G})) }}`,
       steps: [{ run: "echo hi" }],
     });
+
     expect(report.forkReachable).toBe(true);
     expect(report.problems.length).toBeGreaterThan(0);
   });
@@ -476,6 +492,7 @@ describe("analyzeSelfHostedForkSafety", () => {
       if: "${{ false }}",
       steps: [{ run: "echo hi" }],
     });
+
     expect(report.problems).toContain("job never runs for a same-repo event");
   });
 });
@@ -503,9 +520,11 @@ describe("isSelfHostedRunsOn with the GitHub-hosted fallback", () => {
 
 describe("CI_RUNNER_FALLBACK uses GitHub's case-insensitive string equality", () => {
   const sameRepo = EVENT_SCENARIOS.find((scenario) => !scenario.fork)!;
+
   const withFallback = (value: string) => {
     const ctx = scenarioContext(sameRepo, {});
     (ctx.contexts.vars as Record<string, string>).CI_RUNNER_FALLBACK = value;
+
     return ctx;
   };
 
@@ -539,6 +558,7 @@ describe("fork safety evaluates job if and discovery under both fallback states"
       if: `\${{ (${G}) || ${HOSTED_FALLBACK} }}`,
       steps: [{ run: "echo hi" }],
     });
+
     expect(report.forkReachable).toBe(true);
     expect(report.problems.join("\n")).toMatch(
       /^fork .* with CI_RUNNER_FALLBACK=github-hosted runs on \["self-hosted"/m,
@@ -551,6 +571,7 @@ describe("fork safety evaluates job if and discovery under both fallback states"
       if: `\${{ ${G} }}`,
       steps: [{ run: "echo hi" }],
     };
+
     expect(isSelfHostedJob(job)).toBe(true);
     expect(analyzeSelfHostedForkSafety(job).problems.join("\n")).toMatch(
       /same-repo .* resolves runs-on to \["ubuntu-latest"\]/,
@@ -563,6 +584,7 @@ describe("fork safety evaluates job if and discovery under both fallback states"
       if: `\${{ ${G} }}`,
       steps: [{ run: "echo hi" }],
     };
+
     expect(isSelfHostedJob(job)).toBe(true);
     expect(analyzeSelfHostedForkSafety(job).problems).toEqual([]);
   });

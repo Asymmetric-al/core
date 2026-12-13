@@ -24,6 +24,7 @@ const {
     donor: Record<string, unknown> | null;
     suppressions: Array<{ suppression_type: string }>;
   } = { donor: null, suppressions: [] };
+
   const hostState: { host: string | null } = { host: null };
 
   const insert = vi.fn().mockResolvedValue({ data: null, error: null });
@@ -38,6 +39,7 @@ const {
     chain.select = vi.fn(() => chain);
     chain.eq = vi.fn((column: string, value: unknown) => {
       filters.push([column, value]);
+
       return chain;
     });
     chain.ilike = vi.fn(() => chain);
@@ -49,6 +51,7 @@ const {
     chain.limit = vi.fn(() => {
       const settled = Promise.resolve(result);
       const rows = Promise.resolve(narrowed(filters));
+
       return {
         maybeSingle: vi.fn(() => settled),
         then: rows.then.bind(rows),
@@ -56,6 +59,7 @@ const {
         finally: rows.finally.bind(rows),
       };
     });
+
     return chain;
   };
 
@@ -63,9 +67,11 @@ const {
     if (table === "email_send_logs") {
       return { insert };
     }
+
     if (table === "email_suppressions") {
       return makeQuery({ data: state.suppressions, error: null });
     }
+
     throw new Error(`Unexpected table: ${table}`);
   });
 
@@ -133,6 +139,7 @@ vi.mock("@asym/email", async () => {
     string,
     unknown
   >;
+
   return {
     ...actual,
     RESEND_ERROR_CODES: {
@@ -203,6 +210,7 @@ function consentTables() {
     email_normalized: RECIPIENT_KEY,
     ...fields,
   });
+
   return strictTableClient({
     tenant_email_settings: [
       { id: "saved-settings", tenant_id: "tenant_1" },
@@ -236,6 +244,7 @@ function createRequest(body: unknown): NextRequest {
 
 describe("api/email/templates/test-send", () => {
   let logs: Array<Record<string, unknown>>;
+
   const rpc =
     vi.fn<
       (
@@ -316,6 +325,7 @@ describe("api/email/templates/test-send", () => {
         sampleMergeTags: { first_name: "Jordan" },
       }),
     );
+
     const body = await response.json();
 
     expect(response.status).toBe(200);
@@ -387,6 +397,7 @@ describe("api/email/templates/test-send", () => {
         text: "Hello",
       }),
     );
+
     const body = await response.json();
 
     expect(response.status).toBe(422);
@@ -412,6 +423,7 @@ describe("api/email/templates/test-send", () => {
         text: "Hello",
       }),
     );
+
     const stored = await POST_STORED_TEMPLATE(
       createRequest({ toEmail: "recipient@example.com" }),
       { params: Promise.resolve({ templateId: "template_1" }) },
@@ -421,6 +433,7 @@ describe("api/email/templates/test-send", () => {
       expect(response.status).toBe(500);
       expect((await response.json()).success).not.toBe(true);
     }
+
     expect(sendEmailMock).not.toHaveBeenCalled();
   });
 
@@ -436,6 +449,7 @@ describe("api/email/templates/test-send", () => {
         text: "Hello",
       }),
     );
+
     const body = await response.json();
 
     expect(response.status).toBe(422);
@@ -456,6 +470,7 @@ describe("api/email/templates/test-send", () => {
     );
 
     websiteHostState.host = "harbor.example.org";
+
     const liveResponse = await POST(
       createRequest({
         toEmail: "recipient@example.com",
@@ -464,11 +479,14 @@ describe("api/email/templates/test-send", () => {
         text: "Site: {{org_website}} Give: {{donate_link}}",
       }),
     );
+
     expect(liveResponse.status).toBe(200);
+
     const liveSent = sendEmailMock.mock.calls[0]?.[1] as {
       html: string;
       text: string;
     };
+
     expect(liveSent.html).toContain('href="https://harbor.example.org"');
     expect(liveSent.html).toContain(
       'href="https://harbor.example.org/#support-our-ministry"',
@@ -481,6 +499,7 @@ describe("api/email/templates/test-send", () => {
 
   it("never emits givehope.org or /donate when no live Site is admitted", async () => {
     websiteHostState.host = null;
+
     const offlineResponse = await POST(
       createRequest({
         toEmail: "recipient@example.com",
@@ -489,11 +508,14 @@ describe("api/email/templates/test-send", () => {
         text: "Site: {{org_website}} Give: {{donate_link}}",
       }),
     );
+
     expect(offlineResponse.status).toBe(200);
+
     const offlineSent = sendEmailMock.mock.calls[0]?.[1] as {
       html: string;
       text: string;
     };
+
     expect(offlineSent.html).not.toContain("givehope.org");
     expect(offlineSent.html).not.toContain("/donate");
     expect(offlineSent.text).not.toContain("givehope.org");
@@ -519,6 +541,7 @@ describe("api/email/templates/test-send", () => {
     "emits zero givehope.org URLs in %s %s test sends",
     async (host, messageType) => {
       websiteHostState.host = host;
+
       const response = await POST(
         createRequest({
           toEmail: "recipient@example.com",
@@ -528,11 +551,14 @@ describe("api/email/templates/test-send", () => {
           text: "{{org_email}} {{org_website}} {{donate_link}} {{unsubscribe_link}} {{view_in_browser}} {{profile_link}} {{preferences_link}}",
         }),
       );
+
       expect(response.status).toBe(200);
+
       const sent = sendEmailMock.mock.calls[0]?.[1] as {
         html: string;
         text: string;
       };
+
       expect(sent.html).not.toContain("givehope.org");
       expect(sent.text).not.toContain("givehope.org");
     },
@@ -549,6 +575,7 @@ describe("api/email/templates/test-send", () => {
     "keeps organization-controlled org_website and donate_link authoritative over caller sampleMergeTags for %s while preserving other caller overrides",
     async (host, expectedWebsite, expectedDonate) => {
       websiteHostState.host = host;
+
       const response = await POST(
         createRequest({
           toEmail: "recipient@example.com",
@@ -562,11 +589,14 @@ describe("api/email/templates/test-send", () => {
           },
         }),
       );
+
       expect(response.status).toBe(200);
+
       const sent = sendEmailMock.mock.calls[0]?.[1] as {
         html: string;
         text: string;
       };
+
       expect(sent.html).toContain("<p>Hi Jordan</p>");
       expect(sent.html).toContain(`href="${expectedWebsite}"`);
       expect(sent.html).toContain(`href="${expectedDonate}"`);

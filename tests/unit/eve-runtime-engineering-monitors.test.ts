@@ -169,6 +169,7 @@ describe("Eve engineering monitor collectors", () => {
       NOW.toISOString(),
       NOW.toISOString(),
     ]);
+
     for (const evidence of findings) {
       expect(() =>
         prepareEveEngineeringFinding({
@@ -185,11 +186,14 @@ describe("Eve engineering monitor collectors", () => {
     const writes: string[] = [];
     let runSummary: Record<string, unknown> | undefined;
     let auditEvent: Record<string, unknown> | undefined;
+
     const insert = async (value: Record<string, unknown>) => {
       writes.push("audit_event");
       auditEvent = value;
+
       return { error: null };
     };
+
     const client = {
       from: (table: string) => {
         if (table === "eve_audit_events") return { insert };
@@ -199,11 +203,14 @@ describe("Eve engineering monitor collectors", () => {
         if (name === "record_eve_governance_decision_for_worker") {
           writes.push("run_summary");
           runSummary = args.p_record as Record<string, unknown>;
+
           return { data: null, error: null };
         }
+
         throw new Error(`Unexpected rpc: ${name}`);
       },
     } as unknown as AdminSupabaseClient;
+
     const runId = "22222222-2222-4222-8222-222222222222";
 
     await auditMonitor({

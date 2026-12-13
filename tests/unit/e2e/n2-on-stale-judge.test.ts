@@ -35,6 +35,7 @@ describe("judging a stale tab's own calls after the generation moved", () => {
       [call("7", 401), call("7", null, { failure: NAVIGATION_ABORT })],
       MOVED,
     );
+
     expect(judged.pending).toEqual([]);
     expect(judged.cancelled).toBe(1);
     expect(judged.transportErrors).toEqual([]);
@@ -53,6 +54,7 @@ describe("judging a stale tab's own calls after the generation moved", () => {
         [call("7", 401), call("7", null, { failure })],
         MOVED,
       );
+
       expect(judged.cancelled).toBe(0);
       expect(judged.transportErrors.map((error) => error.failure)).toEqual([
         failure,
@@ -75,6 +77,7 @@ describe("judging a stale tab's own calls after the generation moved", () => {
       ],
       MOVED,
     );
+
     expect(judged).toEqual({
       pending: [],
       cancelled: 0,

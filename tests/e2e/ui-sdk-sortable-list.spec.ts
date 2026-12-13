@@ -18,9 +18,11 @@ import { expect, test, type Page } from "@playwright/test";
 const root = process.cwd();
 const rootRequire = createRequire(path.join(root, "package.json"));
 const tailwindPostcss = rootRequire("@tailwindcss/postcss");
+
 const postcss = createRequire(rootRequire.resolve("@tailwindcss/postcss"))(
   "postcss",
 );
+
 const fixture = "tests/e2e/fixtures/ui-sdk-sortable-list.tsx";
 let temporaryDirectory: string;
 let javascript: string;
@@ -87,6 +89,7 @@ const webMcpStandIn = () => {
         options?.signal?.addEventListener("abort", () =>
           tools.delete(tool.name),
         );
+
         return Promise.resolve();
       },
     },
@@ -103,22 +106,28 @@ async function mount(page: Page, { webMcp = false } = {}) {
     `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>UI SDK sortable list</title></head><body><div id="root">${serverHtml}</div></body></html>`,
   );
   await page.addStyleTag({ content: css });
+
   if (webMcp) await page.evaluate(webMcpStandIn);
   await page.addScriptTag({ content: javascript });
   await expect(page.locator("html")).toHaveAttribute("data-hydrated", "true");
+
   return errors;
 }
 
 const list = (page: Page) => page.getByRole("list", { name: "Macro actions" });
+
 const handle = (page: Page, name: string) =>
   page.getByRole("button", { name: `Move ${name}`, exact: true });
+
 const saved = (page: Page) => page.getByRole("status", { name: "Saved order" });
+
 const rowText = (page: Page) =>
   list(page)
     .getByRole("listitem")
     .evaluateAll((rows) =>
       rows.map((row) => row.querySelector("[data-step]")?.textContent),
     );
+
 const announced = (page: Page) =>
   page.evaluate(
     () => document.querySelector('[aria-live="assertive"]')?.textContent ?? "",
@@ -196,10 +205,12 @@ for (const width of [375, 1280]) {
     expect(await page.evaluate(() => window.__recoverableErrors ?? [])).toEqual(
       [],
     );
+
     const axe = await new AxeBuilder({ page })
       .include("main")
       .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
       .analyze();
+
     expect(axe.violations).toEqual([]);
     expect(errors).toEqual([]);
   });
@@ -215,12 +226,14 @@ test("reorders by dragging a row's handle with the pointer", async ({
   expect(from && to).toBeTruthy();
   await page.mouse.move(from!.x + from!.width / 2, from!.y + from!.height / 2);
   await page.mouse.down();
+
   for (let step = 1; step <= 12; step += 1) {
     await page.mouse.move(
       from!.x + from!.width / 2,
       from!.y + ((to!.y + to!.height * 0.75 - from!.y) * step) / 12,
     );
   }
+
   await page.mouse.up();
   await expect(saved(page)).toHaveText("label,note,assign,status");
   expect(
@@ -237,21 +250,27 @@ test("keeps each handle a 44px touch target on coarse pointers", async ({
     isMobile: true,
     viewport: { width: 375, height: 800 },
   });
+
   const page = await context.newPage();
+
   try {
     await mount(page);
     expect(
       await page.evaluate(() => matchMedia("(pointer: coarse)").matches),
     ).toBe(true);
+
     const sizes = await list(page)
       .getByRole("button", { name: /^Move / })
       .evaluateAll((handles) =>
         handles.map((element) => {
           const box = element.getBoundingClientRect();
+
           return [box.width, box.height];
         }),
       );
+
     expect(sizes).toHaveLength(4);
+
     for (const [boxWidth, boxHeight] of sizes) {
       expect(boxWidth).toBeGreaterThanOrEqual(44);
       expect(boxHeight).toBeGreaterThanOrEqual(44);
@@ -274,6 +293,7 @@ async function mountWithTools(page: Page) {
       ),
     )
     .toEqual(["act", "query", "snapshot"]);
+
   const call = (name: string, input: unknown) =>
     page.evaluate(
       ([toolName, toolInput]) =>
@@ -282,6 +302,7 @@ async function mountWithTools(page: Page) {
           .execute(toolInput),
       [name, input] as const,
     );
+
   return { errors, call };
 }
 
@@ -302,6 +323,7 @@ test("lets an agent read and reorder the list through WebMCP (stand-in), within 
       steps: [{ ref: "Macro actions", action: "move", args: ["status", 0] }],
     }),
   );
+
   expect(moved).toContain('"ok":true');
   await expect(saved(page)).toHaveText("status,assign,label,note");
   expect(await page.evaluate(() => window.__changes?.at(-1))).toEqual({
@@ -316,6 +338,7 @@ test("lets an agent read and reorder the list through WebMCP (stand-in), within 
       steps: [{ ref: "Macro actions", action: "setValue", args: [[]] }],
     }),
   );
+
   expect(refused).toContain('"ok":false');
   await expect(saved(page)).toHaveText("status,assign,label,note");
   expect(errors).toEqual([]);
@@ -325,13 +348,16 @@ test("names each row for an agent by its label, not by the text it shows run tog
   page,
 }) => {
   const { errors, call } = await mountWithTools(page);
+
   const labels = [
     { value: "assign", label: "Action 1: Assign to agent Support" },
     { value: "label", label: "Action 2: Add label Urgent" },
     { value: "note", label: "Action 3: Add private note Callback" },
     { value: "status", label: "Action 4: Change status Open" },
   ];
+
   type Listed = { label?: string; items?: { value: string; label: string }[] };
+
   const macroList = (entries: unknown) =>
     (entries as Listed[]).find((entry) => entry.label === "Macro actions");
 
@@ -360,6 +386,7 @@ test("names each row for an agent by its label, not by the text it shows run tog
       ],
     }),
   );
+
   expect(moved).toContain('"ok":true');
   await expect(saved(page)).toHaveText("status,assign,label,note");
 
@@ -369,6 +396,7 @@ test("names each row for an agent by its label, not by the text it shows run tog
       { ref: "Macro actions", action: "move", args: ["Add labelUrgent", 0] },
     ],
   })) as { ok: boolean; error?: { message: string } };
+
   expect(refused.ok).toBe(false);
   expect(refused.error?.message).toBe(
     'No row "Add labelUrgent". Rows: "Action 1: Change status Open", "Action 2: Assign to agent Support", "Action 3: Add label Urgent", "Action 4: Add private note Callback".',

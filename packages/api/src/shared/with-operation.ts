@@ -98,6 +98,7 @@ function isNextPrerenderControlFlowError(error: unknown): boolean {
 
   const digest =
     "digest" in error ? (error as { digest?: unknown }).digest : undefined;
+
   if (
     digest === "NEXT_PRERENDER_INTERRUPTED" ||
     digest === "HANGING_PROMISE_REJECTION"
@@ -135,12 +136,14 @@ async function normalizeHandlerErrorResponse(
   }
 
   const contentType = response.headers.get("content-type");
+
   if (!contentType?.includes("application/json")) {
     return response;
   }
 
   try {
     const body = await response.clone().json();
+
     if (!isJsonErrorBody(body) || typeof body.requestId === "string") {
       return response;
     }
@@ -162,10 +165,12 @@ async function normalizeHandlerErrorResponse(
 }
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+
 const MUTATION_MEDIA_TYPES = new Set([
   "application/json",
   "multipart/form-data",
 ]);
+
 const MUTATION_TYPE_REFUSAL = "Check the form and try again.";
 const MUTATION_TYPE_REFUSAL_CODE = "INVALID_INPUT";
 const MUTATION_TYPE_REFUSAL_HEADERS = { "Cache-Control": "no-store" };
@@ -173,6 +178,7 @@ const MUTATION_TYPE_REFUSAL_HEADERS = { "Cache-Control": "no-store" };
 function carriesBody(request: NextRequest): boolean {
   if (request.headers.has("transfer-encoding")) return true;
   const length = request.headers.get("content-length");
+
   return length !== null && length !== "0";
 }
 
@@ -180,10 +186,12 @@ function requireMutationAdmission(request: NextRequest): void {
   if (SAFE_METHODS.has(request.method)) return;
   const origin = request.headers.get("origin");
   const site = request.headers.get("sec-fetch-site");
+
   const nonBrowser =
     origin === null &&
     !request.headers.has("cookie") &&
     getBearerToken(request) !== null;
+
   if (
     (site !== null &&
       site !== "same-origin" &&
@@ -192,7 +200,9 @@ function requireMutationAdmission(request: NextRequest): void {
   ) {
     throw new ApiHttpError(403, "Mutation origin not accepted.");
   }
+
   const type = mutationMediaType(request);
+
   if (
     type === undefined ? carriesBody(request) : !MUTATION_MEDIA_TYPES.has(type)
   ) {
@@ -233,23 +243,28 @@ function authenticatedOperation<
       const authContext = await getAuthContext(request);
       requireAuth(authContext);
       requireMutationAdmission(request);
+
       if (options?.roleClasses) {
         requireRoleClass(authContext, options.roleClasses);
       }
+
       if (options?.capability) {
         requireCapability(authContext, options.capability);
       }
+
       if (options?.tenantAdministrator) {
         requireTenantAdministrator(authContext);
       }
 
       let operatorCheck: Promise<boolean> | null = null;
+
       const isPlatformOperator = () =>
         (operatorCheck ??= confirmPlatformOperator({
           request,
           userId: authContext.userId,
           scope: requestScopeOf(authContext),
         }));
+
       if (options?.platformOperator && !(await isPlatformOperator())) {
         throw new Error(NOT_AN_OPERATOR);
       }
@@ -278,6 +293,7 @@ function authenticatedOperation<
       }
 
       const normalized = toApiHttpError(error, "Internal error");
+
       if (normalized.status >= 500) {
         await reportOperationFailure(
           "withOperation",
@@ -286,6 +302,7 @@ function authenticatedOperation<
           normalized.status,
         );
       }
+
       return markRouteRefusal(
         toErrorResponse(error, "Internal error", requestId),
       );
@@ -306,30 +323,36 @@ export function withOperation<
 ) {
   return authenticatedOperation<RouteContext>(async (context, routeContext) => {
     const scope = requestScopeOf(context.auth);
+
     // Defense in depth: requireAuth above already requires the active assignment.
     if (!scope)
       return NextResponse.json(
         { error: "Active assignment required" },
         { status: 403, headers: SESSION_CACHE_HEADERS },
       );
+
     if (!requestCarriesSupabaseSession(context.request)) {
       return NextResponse.json(
         { error: "A Supabase session is required.", code: "SESSION_REQUIRED" },
         { status: 401, headers: SESSION_CACHE_HEADERS },
       );
     }
+
     const sessionClient = await createRequestSessionClient(
       context.request,
       scope,
     );
+
     if (options?.freshProof) {
       const refusal = await requireFreshProof(
         context.request,
         context.auth,
         sessionClient,
       );
+
       if (refusal) return refusal;
     }
+
     return handler({ ...context, sessionClient }, routeContext);
   }, options);
 }
@@ -342,7 +365,9 @@ export function withPlatformOperation<
 ) {
   return authenticatedOperation<RouteContext>(async (context, routeContext) => {
     const { client: supabaseAdmin, error } = getAdminClient();
+
     if (!supabaseAdmin) return NextResponse.json({ error }, { status: 503 });
+
     return handler({ ...context, supabaseAdmin }, routeContext);
   }, options);
 }

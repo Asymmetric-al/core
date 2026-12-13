@@ -33,8 +33,10 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
   afterAll(() => db.end());
 
   const read = "select * from private.current_receipt_source($1,$2)";
+
   const source = async (tenant: string, gift: string) =>
     (await db.query(read, [tenant, gift])).rows;
+
   const withheld = (decision: string) => [
     { decision, facts_id: null, facts_version: null },
   ];
@@ -44,7 +46,9 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
     await role(db, "service_role");
     const r = await attempt(db, sql, args);
     await role(db, null);
+
     if (!r.ok) throw Error(r.code + " " + r.message);
+
     return r.rows[0].r as Record<string, unknown>;
   }
 
@@ -63,17 +67,21 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
       [side.entity],
     );
     const email = randomUUID() + "@example.test";
+
     const donor = await existingDonor(db, side, {
       name: "Ada " + surname,
       email,
     });
+
     const intake = await giftIntake(db, side, {
       lines: lines ?? (await split(side)),
       contact: { email, first: "Ada", last: surname },
     });
+
     const { pi } = await pay(db, intake);
     const row = (await giftOf(db, intake.donationId))!;
     expect(row.donor_id).toBe(donor);
+
     return {
       side,
       admin,
@@ -83,7 +91,9 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
       stageId: row.id as string,
     };
   }
+
   type Stage = Awaited<ReturnType<typeof stage>>;
+
   async function post(s: Stage) {
     const rev = (
       await db.query(
@@ -91,27 +101,35 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
         [s.stageId],
       )
     ).rows[0].rev;
+
     const result = await asCaller(
       db,
       s.admin,
       "select public.approve_and_post_staged_gift($1,$2,$3,$4,$5) r",
       [s.side.tenant, s.stageId, rev, randomUUID(), "Post receipt fixture"],
     );
+
     expect(result.ok, result.message).toBe(true);
     const gift = result.rows[0].r.posted_gift_id as string;
     expect(gift).toBeTruthy();
+
     return { ...s, gift };
   }
+
   type Gift = Awaited<ReturnType<typeof post>>;
+
   async function fixture(withWorker = false) {
     const { A, B } = await seedTwoTenants(db);
     const missionary = withWorker ? await worker(db, A, "standard") : undefined;
+
     const control = await post(
       await stage(B, "Other", await split(B, undefined, 7000)),
     );
+
     const first = await post(
       await stage(A, "Giver", await split(A, missionary)),
     );
+
     return { ...first, A, B, control, missionary };
   }
 
@@ -129,6 +147,7 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
         : status === "failed"
           ? "refund.failed"
           : "refund.updated";
+
     const event = await storeEvent(db, s.side, {
       type,
       payload: (base) => ({
@@ -146,6 +165,7 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
         },
       }),
     });
+
     const c = await claimEvent(db, event.id);
     expect(
       await rpc("select public.defer_payment_event($1,$2) r", [
@@ -153,9 +173,11 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
         c.attempt,
       ]),
     ).toMatchObject({ outcome: "deferred" });
+
     const claim = await rpc(`select public.claim_deferred_${kind}($1) r`, [
       event.id,
     ]);
+
     expect(claim.claimed).toBe(true);
     expect(
       await rpc(`select public.reduce_deferred_${kind}($1,$2) r`, [
@@ -163,6 +185,7 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
         claim.attempt,
       ]),
     ).toMatchObject({ outcome });
+
     return id;
   }
 
@@ -178,6 +201,7 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
       from public.gift_receipt_facts f where tenant_id=$1 and posted_gift_id=$2 order by facts_version`,
       [s.side.tenant, s.gift],
     );
+
     expect(rows).toHaveLength(version);
     const head = rows[version - 1];
     const total = cents.reduce((n, c) => n + c, 0);
@@ -191,6 +215,7 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
     expect(
       head.lines_snapshot.map((l: { amount_cents: number }) => l.amount_cents),
     ).toEqual(cents);
+
     return head.id as string;
   }
 
@@ -204,8 +229,10 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
     expect(await source(s.side.tenant, s.gift)).toEqual([
       { decision: "current", facts_id: id, facts_version: version },
     ]);
+
     return id;
   }
+
   const gross = [6000, 3900, 100];
 
   it("keeps the read owner-only and returns no file or sending decision", () =>
@@ -214,11 +241,13 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
         await db.query(`select p.prosecdef, p.provolatile, pg_get_userbyid(a.grantee) grantee
       from pg_proc p cross join lateral aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
       where p.oid='private.current_receipt_source(uuid,uuid)'::regprocedure and a.privilege_type='EXECUTE'`);
+
       expect(grants.rows).toEqual([
         { prosecdef: false, provolatile: "s", grantee: "postgres" },
       ]);
       const f = await fixture();
       await current(f, 1, "initial", gross);
+
       for (const who of [
         "anon",
         "authenticated",
@@ -232,6 +261,7 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
         });
         await role(db, null);
       }
+
       for (const id of [f.control.gift, randomUUID()]) {
         expect(await attempt(db, read, [f.A.tenant, id])).toMatchObject({
           ok: false,
@@ -259,6 +289,7 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
       const { A } = await seedTwoTenants(db);
       const s = await stage(A, "Unposted");
       const id = await change(s, "refund", 10000, "succeeded");
+
       for (const status of ["refunded", "needs_review"]) {
         if (status === "needs_review")
           await change(s, "refund", 10000, "failed", id);
@@ -299,6 +330,7 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
       const f = await fixture();
       const first = await current(f, 1, "initial", gross);
       const id = await change(f, "dispute", 5000, "needs_response");
+
       const reserve = async () =>
         (
           await db.query(
@@ -306,6 +338,7 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
             [f.A.tenant, id],
           )
         ).rows;
+
       expect(await reserve()).toEqual([{ status: "open", cents: 5000 }]);
       expect(await current(f, 1, "initial", gross)).toBe(first);
       await change(f, "dispute", 5000, "won", id);
@@ -379,6 +412,7 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
       f.admin,
       "select public.set_contribution_approval_policy('one_approver','{}','{}','Reviewed test policy',true) r",
     );
+
     expect(policy.ok, policy.message).toBe(true);
   }
 
@@ -391,24 +425,31 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
     (kind, amount) =>
       inTx(db, async () => {
         const { A } = await seedTwoTenants(db);
+
         const f = await post(
           await stage(A, "Corrected", [{ amount: 100 }, { amount: 100 }]),
         );
+
         await allowDirectCorrection(f);
+
         const increase = await asCaller(
           db,
           f.admin,
           "select public.correct_posted_gift($1,0,$2,'amount_correction',$3,'Correct posted amount',true) r",
           [f.gift, randomUUID(), { amountCents: 300 }],
         );
+
         expect(increase.rows).toMatchObject([{ r: { status: "applied" } }]);
+
         if (amount === 100) await change(f, "refund", 100, "succeeded");
         const version = amount === 100 ? 4 : 3;
         const before = amount === 100 ? [100, 100] : [150, 150];
+
         const reservation =
           kind === "dispute"
             ? await change(f, kind, amount, "needs_response")
             : undefined;
+
         const prior = amount === 100 ? "refund" : "correction";
         await current(f, version - 1, prior, before);
         const effect = kind === "refund" ? "succeeded" : "lost";
@@ -447,6 +488,7 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
         "update public.parties set public_alias=null, do_not_publish=true where id=(select party_id from public.missionaries where id=$1)",
         [missionary],
       );
+
       const fund = (
         await db.query(
           `insert into public.funds(tenant_id,legal_entity_id,name,missionary_id,public_visibility)
@@ -454,10 +496,13 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
           [A.tenant, A.entity, missionary],
         )
       ).rows[0].id;
+
       const f = await post(
         await stage(A, "Restricted", [{ fund, amount: 2500 }]),
       );
+
       const decisions = [];
+
       for (const [version, reason, cents] of [
         [1, "initial", 2500],
         [2, "refund", 1500],
@@ -466,6 +511,7 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
         if (version > 1)
           await change(f, "refund", version === 2 ? 1000 : 1500, "succeeded");
         const id = await snapshot(f, version, reason, [cents]);
+
         const fact = (
           await db.query(
             `select lines_snapshot->0 as line, exists(select 1 from private.receipt_reissues q
@@ -474,13 +520,16 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
             [id],
           )
         ).rows[0];
+
         expect(fact).toMatchObject({
           line: { fund_id: fund, missionary_id: missionary, label: null },
           pending: version === 2,
         });
         decisions.push(await source(A.tenant, f.gift));
+
         if (version === 1) {
           const { label: _label, ...unlabeled } = fact.line;
+
           for (const line of [unlabeled, { ...fact.line, label: false }]) {
             await db.query("savepoint bad_label");
             await copyInitial(f, { lines_snapshot: [line] });
@@ -491,6 +540,7 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
           }
         }
       }
+
       expect(decisions).toEqual([
         withheld("unsafe_projection"),
         withheld("pending_reissue"),
@@ -503,12 +553,14 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
       const f = await fixture();
       const other = await existingDonor(db, f.A, { name: "Second Donor" });
       await current(f, 1, "initial", gross);
+
       const original = (
         await db.query(
           "select lines_snapshot from public.gift_receipt_facts where posted_gift_id=$1",
           [f.gift],
         )
       ).rows[0];
+
       const versions = [
         null,
         { receipt_number: 87 },
@@ -533,8 +585,10 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
           })),
         },
       ];
+
       for (const middle of versions) {
         await db.query("savepoint history");
+
         if (middle) await copyInitial(f, middle);
         await copyInitial(f, { facts_version: 3 });
         expect
@@ -542,6 +596,7 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
           .toEqual(withheld("inconsistent"));
         await db.query("rollback to history");
       }
+
       await copyInitial(f, {});
       await copyInitial(f, { facts_version: 3 });
       await current(f, 3, "correction", gross);
@@ -551,12 +606,14 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
     inTx(db, async () => {
       const f = await fixture();
       await allowDirectCorrection(f);
+
       const result = await asCaller(
         db,
         f.admin,
         "select public.correct_posted_gift($1,0,$2,'imported_void','{}','Void imported gift',true) r",
         [f.gift, randomUUID()],
       );
+
       expect(result).toMatchObject({ ok: false, code: "22023" });
       await change(f, "refund", 10000, "succeeded");
       await copyInitial(f, { facts_version: 3 });
@@ -569,6 +626,7 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
     inTx(db, async () => {
       const f = await fixture();
       await allowDirectCorrection(f);
+
       for (const outside of [true, false]) {
         const id = randomUUID();
         await db.query(
@@ -594,8 +652,10 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
           [f.A.tenant, id, f.A.entity, f.A.fund],
         );
         expect(await source(f.A.tenant, id)).toEqual(withheld("out_of_scope"));
+
         if (!outside) continue;
         const key = randomUUID();
+
         const voidGift = () =>
           asCaller(
             db,
@@ -603,6 +663,7 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
             "select public.correct_posted_gift($1,0,$2,'imported_void','{}','Void imported gift',true) r",
             [id, key],
           );
+
         const r = await voidGift();
         expect(r.rows).toMatchObject([{ r: { status: "applied" } }]);
         expect((await voidGift()).rows).toEqual(r.rows);
@@ -618,6 +679,7 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
     inTx(db, async () => {
       const { A } = await seedTwoTenants(db);
       const s = await stage(A, "Missing");
+
       if (reason === "issuer_not_supported") {
         await db.query(
           "alter table public.legal_entities drop constraint legal_entities_country_code_check",
@@ -627,11 +689,13 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
           [A.entity],
         );
       }
+
       if (reason === "issuer_tax_id_missing")
         await db.query(
           "update public.legal_entities set tax_id=null where id=$1",
           [A.entity],
         );
+
       if (reason === "donor_legal_name_missing")
         await db.query("update public.donors set name=null where id=$1", [
           s.donor,
@@ -651,6 +715,7 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
   it("16 distinguishes missing eligible facts and a batch outside the online scope", () =>
     inTx(db, async () => {
       const { A } = await seedTwoTenants(db);
+
       for (const batch of [null, randomUUID()]) {
         const s = await stage(A, batch ? "Batch" : "Missing");
         const id = randomUUID();
@@ -681,12 +746,14 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
     inTx(db, async () => {
       const f = await fixture();
       const donor = await existingDonor(db, f.A, { name: "Other Giver" });
+
       const lines = (
         await db.query(
           "select lines_snapshot from public.gift_receipt_facts where posted_gift_id=$1",
           [f.gift],
         )
       ).rows[0].lines_snapshot;
+
       for (const patch of [
         { donor_id: donor },
         { legal_entity_id: f.A.otherEntity },
@@ -718,6 +785,7 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
     inTx(db, async () => {
       const f = await fixture();
       const second = await stage(f.A, "Second");
+
       for (const patch of [
         { donor_id: second.donor },
         { donation_id: randomUUID() },
@@ -735,6 +803,7 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
         );
         await db.query("rollback to mismatch");
       }
+
       await replica(
         db,
         "update public.donations set refund_amount=amount where id=$1",

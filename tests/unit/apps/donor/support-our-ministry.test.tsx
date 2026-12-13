@@ -10,6 +10,7 @@ const state = vi.hoisted(() => ({
   funds: [] as unknown[],
   hosts: [] as string[],
 }));
+
 const loadDocument = vi.hoisted(() => vi.fn());
 
 vi.mock("next/navigation", () => ({
@@ -47,6 +48,7 @@ vi.mock(
   "../../../../packages/database/document-reload",
   async (importOriginal) => {
     const actual = await importOriginal<Record<string, unknown>>();
+
     return { ...actual, loadDocument };
   },
 );
@@ -54,14 +56,17 @@ vi.mock(
 vi.mock("@asym/api/donate/guest/giving-accepted", () => ({
   givableOrganizationFunds: async (host: string) => {
     state.hosts.push(host);
+
     return state.funds;
   },
 }));
 
 const { POLICY_PAGE_PATHS } =
   await import("../../../../packages/auth/policy-pages.mjs");
+
 const { DocumentPolicyBoundary } =
   await import("../../../../packages/auth/tenant-navigation");
+
 const { SupportOurMinistry } =
   await import("../../../../apps/donor/app/(public)/(solid)/[[...cmsSlug]]/support-our-ministry");
 
@@ -86,7 +91,9 @@ afterEach(() => {
 
 async function renderSection(host = HOST) {
   const node = (await SupportOurMinistry({ host })) as ReactNode;
+
   if (node === null) return null;
+
   return render(
     <DocumentPolicyBoundary pages={POLICY_PAGE_PATHS.donor}>
       {node}
@@ -109,9 +116,11 @@ describe("AL-2681 PR 2: Support our ministry lists the organization's own listed
 
     expect(view).not.toBeNull();
     expect(state.hosts).toEqual([HOST]);
+
     const section = screen.getByRole("region", {
       name: "Support our ministry",
     });
+
     expect(section.id).toBe("");
     const list = within(section).getByRole("list");
     const items = within(list).getAllByRole("listitem");
@@ -205,7 +214,9 @@ const PUBLIC_SOURCES = [
 function sourceFiles(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
     const full = path.join(dir, name);
+
     if (statSync(full).isDirectory()) return sourceFiles(full);
+
     return /\.(ts|tsx)$/.test(name) ? [full] : [];
   });
 }
@@ -215,12 +226,15 @@ describe("AL-2681 PR 2, #2857 item 49 (D-18, AL-2680 WP7 4e: the frames and the 
     const files = PUBLIC_SOURCES.flatMap(sourceFiles).filter(
       (file) => !file.split(path.sep).includes("checkout"),
     );
+
     const calls = files.flatMap((file) =>
       [...readFileSync(file, "utf8").matchAll(/\/checkout\?[^`"'\s]*/g)].map(
         (match) => `${path.relative(".", file)}: ${match[0]}`,
       ),
     );
+
     expect(calls.length).toBeGreaterThan(0);
+
     for (const call of calls)
       expect(call).toMatch(
         /: \/checkout\?(fund_id|missionary_id)=\$\{encodeURIComponent\([\w.]+\.(id|fundId|workerId)\)\}$/,
@@ -230,6 +244,7 @@ describe("AL-2681 PR 2, #2857 item 49 (D-18, AL-2680 WP7 4e: the frames and the 
   it("no public call to give names a fund in its address", () => {
     const files = PUBLIC_SOURCES.flatMap(sourceFiles);
     expect(files.length).toBeGreaterThan(0);
+
     for (const file of files) {
       const source = readFileSync(file, "utf8");
       expect(source, file).not.toMatch(

@@ -21,10 +21,12 @@ export async function endUnsentLink(
   kind: string,
 ): Promise<void> {
   let ended = false;
+
   try {
     ended = await endUnsentProtectedLink(link.selector, link.verifierDigest);
   } catch {
     ended = false;
   }
+
   if (!ended) console.error(`[auth] ${kind}_link_not_ended`);
 }

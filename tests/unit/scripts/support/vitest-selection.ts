@@ -27,10 +27,12 @@ export function unitRunnerVitestArgs(
     (_command: string, commandArgs: string[]) => {
       // The last call is Vitest (on Windows the Bun guard comes first).
       vitestArgs = commandArgs.slice(1);
+
       return { status: 0 };
     },
     args,
   );
+
   return vitestArgs;
 }
 
@@ -39,6 +41,7 @@ function resolveOne(args: string[]): Promise<string[]> {
   const env = Object.fromEntries(
     Object.entries(process.env).filter(([name]) => !name.startsWith("VITEST")),
   );
+
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [RESOLVER, JSON.stringify(args)], {
       cwd: REPO_ROOT,
@@ -46,6 +49,7 @@ function resolveOne(args: string[]): Promise<string[]> {
       shell: false,
       stdio: ["ignore", "pipe", "pipe"],
     });
+
     let stdout = "";
     let stderr = "";
     child.stdout.on("data", (chunk) => (stdout += chunk));
@@ -55,6 +59,7 @@ function resolveOne(args: string[]): Promise<string[]> {
       const line = stdout
         .split("\n")
         .find((candidate) => candidate.startsWith(RESULT_MARKER));
+
       if (code !== 0 || line === undefined)
         reject(
           new Error(
@@ -73,6 +78,7 @@ export async function filesVitestRuns(
 ): Promise<string[][]> {
   const results: string[][] = [];
   let next = 0;
+
   const worker = async () => {
     while (next < argumentLists.length) {
       const index = next;
@@ -80,8 +86,10 @@ export async function filesVitestRuns(
       results[index] = await resolveOne(argumentLists[index]!);
     }
   };
+
   await Promise.all(
     Array.from({ length: Math.min(concurrency, argumentLists.length) }, worker),
   );
+
   return results;
 }

@@ -21,7 +21,9 @@ import { DashboardHome } from "../../../../packages/missionary/components/dashbo
 vi.mock("@asym/lib/hooks", async () => {
   const { useLocaleFormat } =
     await import("../../../../packages/lib/hooks/use-locale-format");
+
   const metric = { total: 0, change: null, trend: "neutral", data: [] };
+
   return {
     useAuth: () => ({ profile: { id: "auth-fixture" }, loading: false }),
     useDonationMetrics: () => ({
@@ -38,6 +40,7 @@ vi.mock("@asym/lib/hooks", async () => {
     useLocaleFormat,
   };
 });
+
 vi.mock("@asym/env", () => ({
   clientEnv: { NEXT_PUBLIC_VIEW_TRANSITIONS_ENABLED: false },
 }));
@@ -53,11 +56,13 @@ beforeAll(() => {
       removeEventListener() {},
     }),
   });
+
   class NoopResizeObserver {
     observe() {}
     unobserve() {}
     disconnect() {}
   }
+
   Object.defineProperty(window, "ResizeObserver", {
     configurable: true,
     value: NoopResizeObserver,
@@ -100,9 +105,12 @@ function serve(state: { failing: boolean }) {
           })
         : new Response(JSON.stringify({ portal: snapshot }), { status: 200 });
     }
+
     return new Response(JSON.stringify({ requests: [] }), { status: 200 });
   });
+
   vi.stubGlobal("fetch", fetchMock);
+
   return fetchMock;
 }
 

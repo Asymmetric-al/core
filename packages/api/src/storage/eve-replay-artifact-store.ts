@@ -3,6 +3,7 @@ import { ApiHttpError } from "../shared/api-http-error";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
 const EVE_REPLAY_BUCKET = "eve-replay-artifacts";
+
 const EVE_REPLAY_PATH_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.[a-z0-9]+$/i;
 
@@ -11,6 +12,7 @@ function assertEveReplayPath(
   expectedTenantId?: string,
 ): string {
   const normalized = storagePath.trim();
+
   if (
     normalized.includes("..") ||
     !EVE_REPLAY_PATH_RE.test(normalized) ||
@@ -21,6 +23,7 @@ function assertEveReplayPath(
   ) {
     throw new ApiHttpError(400, "Invalid Eve replay artifact storage path.");
   }
+
   return normalized;
 }
 
@@ -34,12 +37,14 @@ export async function runUploadEveReplayArtifactObject(
   },
 ): Promise<{ error: { message: string } | null }> {
   const path = assertEveReplayPath(input.storagePath, tenantId);
+
   const { error } = await admin.storage
     .from(EVE_REPLAY_BUCKET)
     .upload(path, input.content, {
       contentType: input.contentType,
       upsert: false,
     });
+
   return { error: error ? { message: error.message } : null };
 }
 
@@ -52,6 +57,7 @@ export async function runRemoveEveReplayArtifactObject(
 ): Promise<{ error: { message: string; status?: number } | null }> {
   const path = assertEveReplayPath(input.storagePath, tenantId);
   const { error } = await admin.storage.from(EVE_REPLAY_BUCKET).remove([path]);
+
   return {
     error: error
       ? {
@@ -77,11 +83,14 @@ export async function runCreateEveReplayArtifactSignedUrl(
   if (input.storageBucket !== EVE_REPLAY_BUCKET) {
     throw new ApiHttpError(400, "Invalid Eve replay artifact storage bucket.");
   }
+
   const path = assertEveReplayPath(input.storagePath, tenantId);
   const ttl = Math.min(Math.max(Math.trunc(input.expiresInSeconds), 1), 300);
+
   const { data, error } = await admin.storage
     .from(EVE_REPLAY_BUCKET)
     .createSignedUrl(path, ttl);
+
   return {
     signedUrl: data?.signedUrl ?? null,
     error: error ? { message: error.message } : null,
@@ -98,8 +107,10 @@ export async function runRemoveExpiredEveReplayArtifactObject(
   if (input.storageBucket !== EVE_REPLAY_BUCKET) {
     throw new ApiHttpError(400, "Invalid Eve replay artifact storage bucket.");
   }
+
   const path = assertEveReplayPath(input.storagePath);
   const { error } = await admin.storage.from(EVE_REPLAY_BUCKET).remove([path]);
+
   return {
     error: error
       ? {

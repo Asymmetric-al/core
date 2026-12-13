@@ -37,6 +37,7 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
   ...(await importOriginal<typeof AuthContext>()),
   getAuthContext: async () => {
     const caller = route.caller!;
+
     return {
       userId: caller.userId,
       profileId: caller.userId,
@@ -73,16 +74,20 @@ const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
 
 const BMP = "N";
 const SUPPLEMENTARY = "\u{20000}";
+
 const NOT_TRIMMED = [
   0x001c, 0x0085, 0x180e, 0x200b, 0x200c, 0x200d, 0x2060, 0x3164,
 ];
 
 function codePointsJavaScriptTrims() {
   const trimmed: number[] = [];
+
   for (let cp = 0; cp <= 0x10ffff; cp += 1) {
     if (cp >= 0xd800 && cp <= 0xdfff) continue;
+
     if (String.fromCodePoint(cp).trim() === "") trimmed.push(cp);
   }
+
   return trimmed;
 }
 
@@ -90,22 +95,28 @@ function generatedNames(trimmed: number[]) {
   const edges = [...trimmed, ...NOT_TRIMMED].map((cp) =>
     String.fromCodePoint(cp),
   );
+
   const cores = new Set(["Ann Lee"]);
+
   for (const n of [1, 2, 240, 241]) {
     cores.add(BMP.repeat(n));
     cores.add(SUPPLEMENTARY.repeat(n));
     cores.add(BMP.repeat(n - 1) + SUPPLEMENTARY);
     cores.add(SUPPLEMENTARY.repeat(Math.floor(n / 2)) + BMP.repeat(n % 2));
   }
+
   const names = new Set(["", ...cores]);
+
   for (const edge of edges) {
     names.add(edge);
     names.add(edge + edge);
+
     for (const core of cores) {
       names.add(edge + core);
       names.add(core + edge);
     }
   }
+
   return [...names];
 }
 
@@ -115,9 +126,11 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 );
 
 type Ctx = { userId: string; tenantId: string; assignmentId: string };
+
 type Outcome<T> =
   | { ok: true; rows: T[] }
   | { ok: false; code?: string; message: string };
+
 type Row = Record<string, unknown>;
 
 const OLD_COLUMNS = [
@@ -157,6 +170,7 @@ describe.skipIf(!ADMIN_URL)(
   () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
     let seq = 0;
+
     const id = {
       tenant: randomUUID(),
       entity: randomUUID(),
@@ -187,6 +201,7 @@ describe.skipIf(!ADMIN_URL)(
       requestOther: randomUUID(),
       pledgeOther: randomUUID(),
     };
+
     const ctxA: Ctx = {
       userId: id.userA,
       tenantId: id.tenant,
@@ -214,12 +229,14 @@ describe.skipIf(!ADMIN_URL)(
     ): Promise<Outcome<T>> {
       const sp = `sp_a4b_${++seq}`;
       await db.query(`SAVEPOINT ${sp}`);
+
       try {
         const sessionId = await fixtureSessionId(
           db,
           "authenticated",
           ctx.userId,
         );
+
         await db.query("SET LOCAL ROLE authenticated");
         await db.query(
           "SELECT set_config('request.jwt.claim.sub', $1, true), set_config('request.jwt.claims', $2, true), set_config('request.headers', $3, true)",
@@ -238,22 +255,26 @@ describe.skipIf(!ADMIN_URL)(
         );
         const res = await db.query<T>(sql, params);
         await db.query("RESET ROLE");
+
         if (keep) await db.query(`RELEASE SAVEPOINT ${sp}`);
         else {
           await db.query(`ROLLBACK TO SAVEPOINT ${sp}`);
           await db.query(`RELEASE SAVEPOINT ${sp}`);
         }
+
         return { ok: true, rows: res.rows };
       } catch (err) {
         await db.query(`ROLLBACK TO SAVEPOINT ${sp}`);
         await db.query(`RELEASE SAVEPOINT ${sp}`);
         const e = err as { code?: string; message?: string };
+
         return { ok: false, code: e.code, message: e.message ?? String(err) };
       }
     }
 
     function rowsOf<T>(outcome: Outcome<T>): T[] {
       expect(outcome.ok, outcome.ok ? "" : outcome.message).toBe(true);
+
       return outcome.ok ? outcome.rows : [];
     }
 
@@ -264,6 +285,7 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT * FROM public.missionary_own_tasks()",
         ),
       );
+
       return new Map(rows.map((row) => [row.id as string, row]));
     }
 
@@ -274,6 +296,7 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT * FROM public.missionary_own_follower_requests()",
         ),
       );
+
       return new Map(rows.map((row) => [row.id as string, row]));
     }
 
@@ -286,7 +309,9 @@ describe.skipIf(!ADMIN_URL)(
           false,
         ),
       );
+
       expect(rows, `decide_follower_request(${requestId})`).toHaveLength(1);
+
       return rows[0]!;
     }
 
@@ -300,6 +325,7 @@ describe.skipIf(!ADMIN_URL)(
           donorIds === null ? [] : [donorIds],
         ),
       );
+
       return new Map(rows.map((row) => [row.id as string, row]));
     }
 
@@ -314,16 +340,20 @@ describe.skipIf(!ADMIN_URL)(
 
     async function updateThenRead(patches: unknown[]) {
       await db.query("SAVEPOINT sp_a4b_partner_write");
+
       try {
         const outcomes = [];
+
         for (const patch of patches)
           outcomes.push(await updatePartner(patch, true));
+
         const read = await db.query<{
           name: string | null;
           phone: string | null;
         }>("SELECT name, phone FROM public.donors WHERE id = $1", [
           id.donorNamed,
         ]);
+
         return { outcomes, donor: read.rows[0] };
       } finally {
         await db.query("ROLLBACK TO SAVEPOINT sp_a4b_partner_write");
@@ -332,6 +362,7 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     type Stored = { name: string | null; phone: string | null };
+
     type Entry = { label: string; body: unknown; patch: unknown };
 
     async function storedPartner(): Promise<Stored | undefined> {
@@ -339,11 +370,13 @@ describe.skipIf(!ADMIN_URL)(
         "SELECT name, phone FROM public.donors WHERE id = $1",
         [id.donorNamed],
       );
+
       return read.rows[0];
     }
 
     async function rolledBack<T>(work: () => Promise<T>): Promise<T> {
       await db.query("SAVEPOINT sp_a4b_name_parity");
+
       try {
         return await work();
       } finally {
@@ -366,11 +399,13 @@ describe.skipIf(!ADMIN_URL)(
           if (fn !== "update_missionary_partner")
             throw new Error(`unexpected RPC ${fn}`);
           sent.push(args.p_patch);
+
           const outcome = await asCaller<{ id: string | null }>(
             ctxA,
             "SELECT public.update_missionary_partner($1, $2, $3::jsonb) AS id",
             [args.p_tenant_id, args.p_donor_id, JSON.stringify(args.p_patch)],
           );
+
           return outcome.ok
             ? { data: outcome.rows[0]?.id ?? null, error: null }
             : {
@@ -383,6 +418,7 @@ describe.skipIf(!ADMIN_URL)(
                 },
               };
         };
+
         try {
           const response = await patchPartner(
             new NextRequest(
@@ -399,6 +435,7 @@ describe.skipIf(!ADMIN_URL)(
             ),
             { params: Promise.resolve({ donorId: id.donorNamed }) },
           );
+
           return {
             status: response.status,
             sent,
@@ -412,11 +449,13 @@ describe.skipIf(!ADMIN_URL)(
 
     function nameEntries(): Entry[] {
       const names = generatedNames(codePointsJavaScriptTrims());
+
       const entries: Entry[] = names.map((name) => ({
         label: JSON.stringify(name),
         body: { name },
         patch: { name },
       }));
+
       for (const [label, name] of [
         ["JSON null", null],
         ["a number", 42],
@@ -437,16 +476,20 @@ describe.skipIf(!ADMIN_URL)(
           patch: { phone: null },
         },
       );
+
       return entries;
     }
 
     function expectedName(entry: Entry): string | null {
       const body = entry.body as Record<string, unknown>;
+
       if (!("name" in body)) return identity.named.name;
+
       return typeof body.name === "string" ? body.name.trim() : null;
     }
 
     type ReaderResult = { data: unknown; error: unknown };
+
     type ReaderQuery = Promise<ReaderResult> & {
       select(list: string): ReaderQuery;
       eq(column: string, value: unknown): ReaderQuery;
@@ -483,12 +526,15 @@ describe.skipIf(!ADMIN_URL)(
 
     function readerRpc(fn: string, args: Record<string, unknown> = {}) {
       const reader = READER_SQL[fn];
+
       if (!reader) throw new Error(`unexpected RPC ${fn}`);
       const [sql, params, keep] = reader(args);
       const columns: string[] = [];
       const filters: [string, unknown][] = [];
+
       const result = Promise.resolve().then(async (): Promise<ReaderResult> => {
         const outcome = await asCaller<Row>(ctxA, sql, params, keep);
+
         if (!outcome.ok)
           return {
             data: null,
@@ -499,6 +545,7 @@ describe.skipIf(!ADMIN_URL)(
               hint: null,
             },
           };
+
         const rows = outcome.rows
           .filter((row) =>
             filters.every(([column, value]) => row[column] === value),
@@ -510,15 +557,19 @@ describe.skipIf(!ADMIN_URL)(
                   columns.map((column) => [column, row[column]]),
                 ),
           );
+
         return { data: rows, error: null };
       });
+
       const query: ReaderQuery = Object.assign(result, {
         select(list: string) {
           columns.push(...list.split(",").map((column) => column.trim()));
+
           return query;
         },
         eq(column: string, value: unknown) {
           filters.push([column, value]);
+
           return query;
         },
         order() {
@@ -526,17 +577,20 @@ describe.skipIf(!ADMIN_URL)(
         },
         async maybeSingle(): Promise<ReaderResult> {
           const { data, error } = await result;
+
           return {
             data: Array.isArray(data) ? (data[0] ?? null) : null,
             error,
           };
         },
       });
+
       return query;
     }
 
     async function throughRoutes<T>(work: () => Promise<T>): Promise<T> {
       route.rpc = readerRpc;
+
       try {
         return await work();
       } finally {
@@ -563,6 +617,7 @@ describe.skipIf(!ADMIN_URL)(
     function parityResults() {
       parity ??= (async () => {
         const results = [];
+
         for (const entry of nameEntries()) {
           results.push({
             entry,
@@ -570,20 +625,24 @@ describe.skipIf(!ADMIN_URL)(
             direct: await directEdit(entry.patch),
           });
         }
+
         return results;
       })();
+
       return parity;
     }
 
     const withoutIds = (row: Row | undefined) => {
       expect(row).toBeDefined();
       const { id: _id, donor_id: _donorId, ...rest } = row!;
+
       return rest;
     };
 
     const withoutId = (row: Row | undefined) => {
       expect(row).toBeDefined();
       const { id: _id, ...rest } = row!;
+
       return rest;
     };
 
@@ -598,6 +657,7 @@ describe.skipIf(!ADMIN_URL)(
       donor_giving_preferences: null,
       donor_is_restricted_party: null,
     };
+
     const withheld = {
       donor_named_to_worker: false,
       donor_giving_preferences: null,
@@ -762,9 +822,11 @@ describe.skipIf(!ADMIN_URL)(
 
     it("the task reader names the same donors as before: its own named donor only, with the donor id of every own donor kept", async () => {
       const rows = await tasks();
+
       const identityOf = (taskId: string) => {
         const row = rows.get(taskId);
         expect(row, `task ${taskId}`).toBeDefined();
+
         return {
           donor_id: row?.donor_id,
           donor_name: row?.donor_name,
@@ -772,6 +834,7 @@ describe.skipIf(!ADMIN_URL)(
           donor_avatar_url: row?.donor_avatar_url,
         };
       };
+
       expect(identityOf(id.taskNamed), "(a) own donor, named").toEqual({
         donor_id: id.donorNamed,
         donor_name: identity.named.name,
@@ -817,10 +880,12 @@ describe.skipIf(!ADMIN_URL)(
       expect(naming(rows.get(id.taskRestricted)), "(c)").toEqual(withheld);
       expect(naming(rows.get(id.taskOther)), "(d)").toEqual(withheld);
       expect(naming(rows.get(id.taskNone)), "no donor").toEqual(withheld);
+
       for (const row of rows.values()) {
         for (const column of OLD_COLUMNS) {
           expect(row[column], `${row.id as string}.${column}`).toBeNull();
         }
+
         expect(row.donor_named_to_worker === true).toBe(
           row.donor_name !== null,
         );
@@ -836,9 +901,11 @@ describe.skipIf(!ADMIN_URL)(
 
     it("the follower-request reader names the same donors as before: any named donor, the worker's own or not, and no id for a withheld one", async () => {
       const rows = await requests();
+
       const identityOf = (requestId: string) => {
         const row = rows.get(requestId);
         expect(row, `request ${requestId}`).toBeDefined();
+
         return {
           donor_id: row?.donor_id,
           donor_name: row?.donor_name,
@@ -846,6 +913,7 @@ describe.skipIf(!ADMIN_URL)(
           donor_total_given: row?.donor_total_given,
         };
       };
+
       expect(identityOf(id.requestNamed), "(e) named").toEqual({
         donor_id: id.donorNamed,
         donor_name: identity.named.name,
@@ -861,6 +929,7 @@ describe.skipIf(!ADMIN_URL)(
         donor_avatar_url: identity.other.avatar,
         donor_total_given: "0",
       });
+
       for (const requestId of [id.requestAnon, id.requestRestricted]) {
         expect(identityOf(requestId), "(e) withheld").toEqual({
           donor_id: null,
@@ -877,10 +946,12 @@ describe.skipIf(!ADMIN_URL)(
       expect(naming(rows.get(id.requestOther))).toEqual(named);
       expect(naming(rows.get(id.requestAnon))).toEqual(withheld);
       expect(naming(rows.get(id.requestRestricted))).toEqual(withheld);
+
       for (const row of rows.values()) {
         for (const column of OLD_COLUMNS) {
           expect(row[column], `${row.id as string}.${column}`).toBeNull();
         }
+
         expect(row.donor_named_to_worker === true).toBe(
           row.donor_name !== null,
         );
@@ -896,6 +967,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("deciding a follower request names the same donors as before and returns only the flag: true exactly where it names, both old columns null", async () => {
       const byRequest = new Map<string, Row>();
+
       for (const requestId of [
         id.requestNamed,
         id.requestOther,
@@ -904,6 +976,7 @@ describe.skipIf(!ADMIN_URL)(
       ]) {
         byRequest.set(requestId, await decided(requestId));
       }
+
       expect(byRequest.get(id.requestNamed)).toMatchObject({
         donor_id: id.donorNamed,
         donor_name: identity.named.name,
@@ -917,6 +990,7 @@ describe.skipIf(!ADMIN_URL)(
         donor_avatar_url: identity.other.avatar,
         ...named,
       });
+
       for (const requestId of [id.requestAnon, id.requestRestricted]) {
         expect(byRequest.get(requestId)).toMatchObject({
           donor_id: null,
@@ -926,6 +1000,7 @@ describe.skipIf(!ADMIN_URL)(
           ...withheld,
         });
       }
+
       expect(withoutIds(byRequest.get(id.requestRestricted))).toEqual(
         withoutIds(byRequest.get(id.requestAnon)),
       );
@@ -954,13 +1029,16 @@ describe.skipIf(!ADMIN_URL)(
           WHERE p.oid = ANY ($1::regprocedure[])`,
         [READERS.map((reader) => reader.fn)],
       );
+
       expect(attrs.rows).toHaveLength(READERS.length);
+
       for (const reader of READERS) {
         const row = attrs.rows.find(
           (candidate) =>
             candidate.fn.replace(/^public\./, "") ===
             reader.fn.replace(/^public\./, ""),
         );
+
         expect(row, reader.fn).toBeDefined();
         expect(row).toMatchObject({
           owner: reader.owner,
@@ -1003,6 +1081,7 @@ describe.skipIf(!ADMIN_URL)(
         id.donorRestricted,
         id.donorOther,
       ]);
+
       expect([...rows.keys()].sort()).toEqual(
         [id.donorNamed, id.donorAnon, id.donorRestricted, id.donorOther].sort(),
       );
@@ -1040,6 +1119,7 @@ describe.skipIf(!ADMIN_URL)(
             ? null
             : [id.donorNamed, id.donorAnon, id.donorRestricted, id.donorOther],
         );
+
         const namedIds = [...rows.values()]
           .filter(
             (row) =>
@@ -1049,12 +1129,14 @@ describe.skipIf(!ADMIN_URL)(
               }),
           )
           .map((row) => row.id);
+
         expect(namedIds).toEqual([id.donorNamed]);
       },
     );
 
     it("a donor named to the worker with no name on file stays named: every reader gives the flag true, the donor id and every other identifying column, and no name, and the product shows a named partner with its fallback label, never the anonymous label", async () => {
       await db.query("SAVEPOINT sp_a4b_nameless");
+
       try {
         await db.query("UPDATE public.donors SET name = NULL WHERE id = $1", [
           id.donorNamed,
@@ -1066,12 +1148,14 @@ describe.skipIf(!ADMIN_URL)(
           donor_avatar_url: identity.named.avatar,
           ...named,
         });
+
         const nameless = {
           donor_id: id.donorNamed,
           donor_name: null,
           donor_avatar_url: identity.named.avatar,
           ...named,
         };
+
         expect(
           (await requests()).get(id.requestNamed),
           "follower-request reader",
@@ -1080,6 +1164,7 @@ describe.skipIf(!ADMIN_URL)(
           ...nameless,
           status: "approved",
         });
+
         const partnerRow = {
           name: null,
           email: identity.named.email,
@@ -1087,6 +1172,7 @@ describe.skipIf(!ADMIN_URL)(
           named_to_worker: true,
           donor_is_restricted_party: false,
         };
+
         const listed = (await partners(null)).get(id.donorNamed);
         const byId = (await partners([id.donorNamed])).get(id.donorNamed);
         expect(listed, "partner reader, list").toMatchObject(partnerRow);
@@ -1100,8 +1186,10 @@ describe.skipIf(!ADMIN_URL)(
           tenantId: id.tenant,
           assignmentId: id.memA,
         });
+
         const shownTask = (taskId: string) =>
           shownTasks.find((task) => task.id === taskId)?.donor;
+
         expect(shownTask(id.taskNamed), "task view").toEqual({
           id: id.donorNamed,
           name: "Donor",
@@ -1119,11 +1207,15 @@ describe.skipIf(!ADMIN_URL)(
               headers: routeHeaders,
             }),
           );
+
           expect(response.status).toBe(200);
+
           return ((await response.json()) as { requests: Row[] }).requests;
         });
+
         const shownRequest = (requestId: string) =>
           listedRequests.find((request) => request.id === requestId);
+
         expect(shownRequest(id.requestNamed), "follower list").toMatchObject({
           donor_id: id.donorNamed,
           name: "Unknown Donor",
@@ -1150,9 +1242,12 @@ describe.skipIf(!ADMIN_URL)(
             ),
             { params: Promise.resolve({ requestId: id.requestNamed }) },
           );
+
           expect(response.status).toBe(200);
+
           return ((await response.json()) as { request: Row }).request;
         });
+
         expect(decidedRequest, "follower decision").toMatchObject({
           donor_id: id.donorNamed,
           donor: {
@@ -1172,6 +1267,7 @@ describe.skipIf(!ADMIN_URL)(
             }),
           ).toBe(false);
         }
+
         expect(
           buildMissionaryDonorRows({
             workerId: id.workerA,
@@ -1211,8 +1307,10 @@ describe.skipIf(!ADMIN_URL)(
 
     const described = (entry: Entry) => {
       const name = (entry.body as Record<string, unknown>).name;
+
       if (typeof name !== "string") return entry.label;
       const cps = [...name].map((c) => c.codePointAt(0)!.toString(16));
+
       return `${cps.length} code points, ${name.length} UTF-16 units, first U+${cps[0] ?? "-"}, last U+${cps.at(-1) ?? "-"}`;
     };
 
@@ -1223,11 +1321,14 @@ describe.skipIf(!ADMIN_URL)(
       let decisionsDiffer = 0;
       let storedDiffers = 0;
       const disagreements: string[] = [];
+
       for (const { entry, route: viaRoute, direct } of results) {
         const routeAccepts = viaRoute.status !== 400;
+
         const directId = direct.outcome.ok
           ? direct.outcome.rows[0]?.id
           : undefined;
+
         const agreed =
           routeAccepts === direct.outcome.ok &&
           (routeAccepts
@@ -1238,15 +1339,18 @@ describe.skipIf(!ADMIN_URL)(
               !direct.outcome.ok &&
               direct.outcome.code === "22023" &&
               isDeepStrictEqual(direct.stored, unchanged));
+
         const storedAlike =
           !routeAccepts ||
           (viaRoute.stored?.name === expectedName(entry) &&
             isDeepStrictEqual(viaRoute.stored, direct.stored));
+
         if (agreed && storedAlike) {
           if (routeAccepts) bothAccept += 1;
           else bothRefuse += 1;
           continue;
         }
+
         if (agreed) storedDiffers += 1;
         else decisionsDiffer += 1;
         disagreements.push(
@@ -1257,6 +1361,7 @@ describe.skipIf(!ADMIN_URL)(
           }`,
         );
       }
+
       expect({
         generated: results.length,
         bothAccept,
@@ -1278,10 +1383,12 @@ describe.skipIf(!ADMIN_URL)(
       const results = await parityResults();
       const accepted = results.filter(({ route: r }) => r.status !== 400);
       expect(accepted.length).toBe(597);
+
       const differing = accepted
         .filter(({ entry, route: r }) => {
           const body = entry.body as Record<string, unknown>;
           const sent = r.sent[0] as Record<string, unknown> | undefined;
+
           return !(
             r.status === 200 &&
             r.sent.length === 1 &&
@@ -1290,6 +1397,7 @@ describe.skipIf(!ADMIN_URL)(
           );
         })
         .map(({ entry, route: r }) => `${described(entry)}: ${r.status}`);
+
       expect(differing.slice(0, 6)).toEqual([]);
     }, 600_000);
 
@@ -1311,6 +1419,7 @@ describe.skipIf(!ADMIN_URL)(
         const viaRoute = await routeEdit({ name });
         const direct = await directEdit({ name });
         expect(viaRoute.status).toBe(status);
+
         if (status === 200) {
           expect(rowsOf(direct.outcome)).toEqual([{ id: id.donorNamed }]);
           expect(direct.stored).toEqual({ name: name.trim(), phone: null });
@@ -1357,9 +1466,11 @@ describe.skipIf(!ADMIN_URL)(
         { phone: "555-0100" },
         { phone: null, location: "Lima" },
       ]);
+
       for (const outcome of outcomes) {
         expect(rowsOf(outcome)).toEqual([{ id: id.donorNamed }]);
       }
+
       expect(donor).toEqual({ name: identity.named.name, phone: null });
       const set = await updateThenRead([{ phone: "555-0100" }]);
       expect(set.donor).toEqual({
@@ -1399,6 +1510,7 @@ describe.skipIf(!ADMIN_URL)(
           ],
         ],
       );
+
       expect(attrs.rows).toEqual([
         {
           fn: "missionary_own_partners(uuid[],integer,integer)",

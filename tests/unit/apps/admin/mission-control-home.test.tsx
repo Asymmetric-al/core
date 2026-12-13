@@ -37,7 +37,9 @@ const { workspace, refresh } = vi.hoisted(() => ({
   workspace: { role: "admin", capabilities: ["care.access"] as string[] },
   refresh: vi.fn(),
 }));
+
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
+
 const attention = vi.hoisted(() => ({
   isError: false,
   isLoading: false,
@@ -55,7 +57,9 @@ const attention = vi.hoisted(() => ({
       }
     | undefined,
 }));
+
 const workerReview = vi.hoisted(() => ({ count: 0 }));
+
 vi.mock("@asym/database/hooks", () => ({
   useMissionControlNeedsAttention: () => ({
     data: attention.data,
@@ -70,6 +74,7 @@ vi.mock("@asym/database/hooks", () => ({
     refetch: vi.fn(),
   }),
 }));
+
 vi.mock("@asym/lib/mission-control/context", () => ({
   useMC: () => workspace,
 }));
@@ -98,6 +103,7 @@ describe("Mission Control overview", () => {
     const notice = screen.getByRole("link", {
       name: "Security level unreviewed: 1 worker",
     });
+
     expect(
       directory.compareDocumentPosition(notice) &
         Node.DOCUMENT_POSITION_FOLLOWING,
@@ -129,14 +135,18 @@ describe("Mission Control overview", () => {
   it("shows the whole module directory on wider screens and folds it only on phones", () => {
     render(<MissionControlHome />);
     const directory = screen.getByRole("list", { name: "Workspace modules" });
+
     const count = tiles.filter(
       (tile) => tile.roles.includes("admin") && !tile.unavailableReason,
     ).length;
+
     // Administration's shortcuts were always visible before; no cap hides them.
     expect(within(directory).getAllByRole("listitem")).toHaveLength(count);
+
     const toggle = screen.getByRole("button", {
       name: `Show all ${count} modules`,
     });
+
     expect(toggle.closest(".sm\\:hidden")).not.toBeNull();
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
     expect(toggle.getAttribute("aria-controls")).toBe(directory.id);
@@ -157,6 +167,7 @@ describe("Mission Control overview", () => {
     const groups = within(directory).getAllByRole("group");
     expect(groups.length).toBeGreaterThan(0);
     const viewportRule = /^(sm|md|lg|xl|2xl):/;
+
     for (const group of groups) {
       const actions = group.closest('[data-slot="item-actions"]')!;
       const actionClasses = actions.className.split(" ");
@@ -242,11 +253,14 @@ describe("Mission Control overview", () => {
     workspace.role = role;
     workspace.capabilities = role === "member_care" ? ["care.access"] : [];
     render(<MissionControlHome />);
+
     const section = screen
       .getByRole("heading", { name: "Quick actions" })
       .closest("section")!;
+
     const links = [...section.querySelectorAll("a")];
     expect(links).toHaveLength(4);
+
     const permitted = new Set(
       tiles
         .filter(
@@ -256,6 +270,7 @@ describe("Mission Control overview", () => {
         )
         .flatMap((tile) => tile.quickActions.map((action) => action.href)),
     );
+
     expect(
       links.every((link) => permitted.has(link.getAttribute("href")!)),
     ).toBe(true);
@@ -476,6 +491,7 @@ describe("Mission Control overview", () => {
         screen.getByRole("button", { name: /Show all .* modules/ }),
       );
       const directory = screen.getByRole("list", { name: "Workspace modules" });
+
       const expected = new Set(
         tiles
           .filter(
@@ -492,9 +508,11 @@ describe("Mission Control overview", () => {
           ])
           .map(resolveMissionControlHref),
       );
+
       const hrefs = [...directory.querySelectorAll("a")].map((link) =>
         link.getAttribute("href")!,
       );
+
       expect(new Set(hrefs)).toEqual(expected);
       expect(hrefs).toHaveLength(expected.size);
     },
@@ -507,9 +525,11 @@ describe("Mission Control overview", () => {
       screen.getByRole("button", { name: /Show all .* modules/ }),
     );
     const directory = screen.getByRole("list", { name: "Workspace modules" });
+
     const hrefs = [...directory.querySelectorAll("a")].map((link) =>
       link.getAttribute("href"),
     );
+
     expect(hrefs).toContain("/feed");
     expect(hrefs).toContain("/tasks");
   });
@@ -521,12 +541,15 @@ describe("Mission Control overview", () => {
       screen.getByRole("button", { name: /Show all .* modules/ }),
     );
     const directory = screen.getByRole("list", { name: "Workspace modules" });
+
     const listed = [...directory.querySelectorAll("a")]
       .map((link) => link.getAttribute("href")!)
       .filter((href) => navigation.some((item) => item.href === href));
+
     const sidebar = navigation
       .map((item) => item.href)
       .filter((href) => listed.includes(href));
+
     expect([...new Set(listed)]).toEqual(sidebar);
   });
 
@@ -548,13 +571,17 @@ describe("Mission Control overview", () => {
     fireEvent.click(
       screen.getByRole("button", { name: /Show all .* modules/ }),
     );
+
     const section = screen
       .getByRole("heading", { name: "Your modules" })
       .closest("section")!;
+
     expect(section.textContent).not.toMatch(/in catalog/);
+
     const listed = within(
       screen.getByRole("list", { name: "Workspace modules" }),
     ).getAllByRole("link", { name: /^Open / }).length;
+
     expect(section.textContent).toContain(
       `You can open ${listed} of ${tiles.length} modules.`,
     );
@@ -566,9 +593,11 @@ describe("Mission Control overview", () => {
     const notSetUp = tiles.filter((tile) => tile.unavailableReason).length;
     expect(notSetUp).toBeGreaterThan(0);
     render(<MissionControlHome />);
+
     const section = screen
       .getByRole("heading", { name: "Your modules" })
       .closest("section")!;
+
     expect(section.textContent).not.toMatch(/your role/i);
     expect(section.textContent).toContain(
       notSetUp === 1
@@ -580,22 +609,28 @@ describe("Mission Control overview", () => {
   it("names role limits only for modules the role cannot open", () => {
     workspace.role = "finance";
     workspace.capabilities = [];
+
     const outsideRole = tiles.filter(
       (tile) => !isTileAllowed(tile, "finance", workspace.capabilities),
     ).length;
+
     const notSetUp = tiles.filter(
       (tile) =>
         isTileAllowed(tile, "finance", workspace.capabilities) &&
         tile.unavailableReason,
     ).length;
+
     expect(outsideRole).toBeGreaterThan(1);
     render(<MissionControlHome />);
+
     const section = screen
       .getByRole("heading", { name: "Your modules" })
       .closest("section")!;
+
     expect(section.textContent).toContain(
       `${outsideRole} are not part of your role.`,
     );
+
     if (notSetUp === 0) {
       expect(section.textContent).not.toMatch(/not set up yet/);
     }
@@ -636,10 +671,12 @@ describe("Mission Control overview", () => {
 
   it("uses the same page heading scale as other Mission Control pages", () => {
     render(<MissionControlHome />);
+
     const heading = screen.getByRole("heading", {
       level: 1,
       name: "Mission Control",
     });
+
     // Matches PageShell's compact heading used across admin pages.
     for (const token of ["text-2xl", "sm:text-3xl", "lg:text-4xl"]) {
       expect(heading.className.split(" ")).toContain(token);
@@ -648,22 +685,27 @@ describe("Mission Control overview", () => {
 
   it("presents common tasks as single named links without decorative chrome", () => {
     render(<MissionControlHome />);
+
     const section = screen
       .getByRole("heading", { name: "Common tasks" })
       .closest("section")!;
+
     const links = [...section.querySelectorAll("a")];
     expect(links.length).toBeGreaterThan(0);
+
     for (const workflow of WORKFLOWS.filter((w) =>
       links.some((link) => link.textContent?.includes(w.title)),
     )) {
       const link = screen.getByRole("link", {
         name: new RegExp(workflow.title),
       });
+
       expect(link.textContent).toContain(workflow.description);
       expect(link.getAttribute("href")).toBe(
         resolveMissionControlHref(workflow.route),
       );
     }
+
     expect(section.querySelector('[data-slot="card"]')).toBeNull();
   });
 
@@ -679,6 +721,7 @@ describe("Mission Control overview", () => {
     workspace.role = role;
     workspace.capabilities = role === "member_care" ? ["care.access"] : [];
     render(<MissionControlHome />);
+
     const allowed = new Set(
       tiles
         .filter(
@@ -688,6 +731,7 @@ describe("Mission Control overview", () => {
         )
         .map((tile) => tile.id),
     );
+
     for (const workflow of WORKFLOWS) {
       expect(
         Boolean(
@@ -765,9 +809,11 @@ describe("Mission Control overview", () => {
     };
     render(<MissionControlHome />);
     const section = screen.getByRole("region", { name: "Needs attention" });
+
     const title = within(section)
       .getByText("Receipt")
       .closest('[data-slot="item-title"]');
+
     // At 1440 a trailing badge sat about 1,000px from its title.
     expect(title?.querySelector('[data-slot="badge"]')).not.toBeNull();
   });

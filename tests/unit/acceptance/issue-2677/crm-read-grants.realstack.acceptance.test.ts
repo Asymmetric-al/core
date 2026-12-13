@@ -37,6 +37,7 @@ it.skipIf(!ADMIN_URL)(
   async () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
     await db.connect();
+
     try {
       for (const [table, columns] of Object.entries(readColumns)) {
         const { rows } = await db.query(
@@ -47,6 +48,7 @@ it.skipIf(!ADMIN_URL)(
          order by a.attname`,
           [`public.${table}`],
         );
+
         expect(
           rows.filter((row) => row.readable).map((row) => row.attname),
           table,

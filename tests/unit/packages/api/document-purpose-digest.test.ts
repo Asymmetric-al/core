@@ -31,6 +31,7 @@ function compareCodePoints(left: string, right: string): number {
 
 const LOCALE_CHILD_ENV = "DOCUMENT_PURPOSE_DIGEST_LOCALE_REPORT";
 const localeReportPath = process.env[LOCALE_CHILD_ENV];
+
 // The nested locale matrix spawns one Vitest child per locale. It is skipped
 // only on an explicit, named opt-out, and the reason is logged so a skipped
 // matrix is never silent:
@@ -39,12 +40,14 @@ const localeReportPath = process.env[LOCALE_CHILD_ENV];
 //   the in-process pin to fail, and the children would not load the mutant.
 const SKIP_LOCALE_MATRIX_ENV = "DOCUMENT_PURPOSE_DIGEST_SKIP_LOCALE_MATRIX";
 const MUTATION_RUN_ENV = "ACC_2068_MUTANT_MODULE";
+
 const localeMatrixSkipReason: string | undefined =
   process.env[SKIP_LOCALE_MATRIX_ENV] === "1"
     ? `${SKIP_LOCALE_MATRIX_ENV}=1`
     : process.env[MUTATION_RUN_ENV] !== undefined
       ? `${MUTATION_RUN_ENV} is set (mutation run)`
       : undefined;
+
 if (localeReportPath === undefined && localeMatrixSkipReason !== undefined) {
   console.warn(
     `document-purpose-digest: skipping the locale matrix because ${localeMatrixSkipReason}`,
@@ -58,6 +61,7 @@ describe("canonical serialization and the catalog digest", () => {
       lane: "official_tax",
       approved_data_view: { view_version: 1, view_key: "x", fields: ["a"] },
     };
+
     const ordered = {
       approved_data_view: { fields: ["a"], view_key: "x", view_version: 1 },
       lane: "official_tax",
@@ -99,6 +103,7 @@ describe("canonical serialization and the catalog digest", () => {
           structuredClone(getDocumentPurposeContract(purposeId)),
         ),
     });
+
     expect(recomputed).toBe(digest);
   });
 
@@ -108,6 +113,7 @@ describe("canonical serialization and the catalog digest", () => {
       .map((purposeId) =>
         structuredClone(getDocumentPurposeContract(purposeId)),
       );
+
     const mutated = structuredClone(entries);
     mutated[0].review_floor = "standard";
 
@@ -116,11 +122,13 @@ describe("canonical serialization and the catalog digest", () => {
       serializer_version: "1",
       entries,
     });
+
     const changed = digestDocumentPurposeValue({
       schema_version: DOCUMENT_PURPOSE_CATALOG_SCHEMA_VERSION,
       serializer_version: "1",
       entries: mutated,
     });
+
     expect(changed).not.toBe(base);
   });
 
@@ -137,6 +145,7 @@ describe("canonical serialization and the catalog digest", () => {
     const ids = manifest.entries.map(
       (entry) => `${entry.purpose_key}@${entry.purpose_version}`,
     );
+
     expect(ids).toEqual([...ids].sort(compareCodePoints));
   });
 
@@ -193,6 +202,7 @@ const REPO_ROOT = path.resolve(
   "..",
   "..",
 );
+
 const THIS_FILE = path.relative(REPO_ROOT, fileURLToPath(import.meta.url));
 
 interface LocaleReport {
@@ -217,10 +227,12 @@ function runThisFileUnder(
   reportPath: string,
 ): Promise<{ status: number | null; output: string }> {
   const env: NodeJS.ProcessEnv = {};
+
   for (const [key, value] of Object.entries(process.env)) {
     if (/^(VITEST|TINYPOOL|LC_|LANG)/.test(key)) continue;
     env[key] = value;
   }
+
   Object.assign(env, {
     LANG: lang,
     LC_ALL: lang,
@@ -229,6 +241,7 @@ function runThisFileUnder(
     NO_COLOR: "1",
     FORCE_COLOR: "0",
   });
+
   return new Promise((resolve, reject) => {
     const child = spawn(
       process.execPath,
@@ -242,6 +255,7 @@ function runThisFileUnder(
       ],
       { cwd: REPO_ROOT, env },
     );
+
     let output = "";
     child.stdout.on("data", (chunk) => (output += chunk));
     child.stderr.on("data", (chunk) => (output += chunk));
@@ -263,6 +277,7 @@ describe.skipIf(localeReportPath === undefined)("locale child report", () => {
       digest: getDocumentPurposeCatalogDigest(),
       manifestDigest: buildDocumentPurposeCatalogManifest().digest,
     };
+
     writeFileSync(localeReportPath as string, JSON.stringify(report));
   });
 });
@@ -275,6 +290,7 @@ describe.skipIf(
     async (expected) => {
       const scratch = mkdtempSync(path.join(tmpdir(), "purpose-digest-"));
       const reportPath = path.join(scratch, "report.json");
+
       try {
         const run = await runThisFileUnder(expected.lang, reportPath);
         expect(
@@ -285,6 +301,7 @@ describe.skipIf(
         const report = JSON.parse(
           readFileSync(reportPath, "utf8"),
         ) as LocaleReport;
+
         // Proof the locale was active, so this cannot pass vacuously.
         expect(report.env).toEqual({
           LANG: expected.lang,

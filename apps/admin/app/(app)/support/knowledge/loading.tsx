@@ -1,5 +1,6 @@
 import { PageShell } from "@asym/ui/components/primitives/page-shell";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
+
 export default function Loading() {
   return (
     <PageShell title="Support knowledge">

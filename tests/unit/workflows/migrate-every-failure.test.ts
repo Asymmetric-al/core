@@ -11,6 +11,7 @@ import {
 } from "../helpers/workflow-yaml";
 
 const jobs = loadWorkflowJobs(".github/workflows/ci-integration.yml");
+
 const ids = [
   "migrate",
   "migrate-release",
@@ -18,6 +19,7 @@ const ids = [
   "migrate-program-2675-2679",
   "migrate-program-2680-2689",
 ];
+
 const condition = "${{ !cancelled() && steps.seed.outcome == 'success' }}";
 
 it("requires every database job to succeed before e2e-smoke-gate can pass", () => {
@@ -44,11 +46,14 @@ describe.each(ids)("%s", (id) => {
     );
     const proofs = steps.slice(seed + 1);
     expect(proofs.length).toBeGreaterThan(0);
+
     for (const proof of proofs) {
       expect(proof.if).toBe(condition);
       expect(proof["continue-on-error"]).toBeUndefined();
     }
+
     expect(runJobSteps(steps).result).toBe("success");
+
     for (const failed of proofs) {
       const run = runJobSteps(steps, { failing: [failed] });
       expect(run.result).toBe("failure");
@@ -56,11 +61,13 @@ describe.each(ids)("%s", (id) => {
         proofs.map((s) => (s === failed ? "failure" : "success")),
       );
     }
+
     for (const failed of steps.slice(1, seed + 1)) {
       const run = runJobSteps(steps, { failing: [failed] });
       expect(run.result).toBe("failure");
       expect(proofs.every((s) => run.outcomes.get(s) === "skipped")).toBe(true);
     }
+
     const cancelled = runJobSteps(steps, { cancelled: true });
     expect(cancelled.result).toBe("cancelled");
     expect(proofs.every((s) => cancelled.outcomes.get(s) === "skipped")).toBe(
@@ -71,6 +78,7 @@ describe.each(ids)("%s", (id) => {
 
 const action = "./.github/actions/setup-migration-database";
 const workflow = ".github/workflows/ci-integration.yml";
+
 it.each(ids)(
   "%s keeps fork rejection, checkout and seed around the shared setup",
   (id) => {
@@ -84,6 +92,7 @@ it.each(ids)(
     expect(raw[3]!.id).toBe("seed");
   },
 );
+
 it.each(["removed", "reordered"])(
   "rejects a %s setup step inside the composite",
   (change) => {
@@ -93,11 +102,14 @@ it.each(["removed", "reordered"])(
         jobs.migrate!.steps!.findIndex((s) => s.id === "seed"),
       )
       .map((step) => (step.run ? { ...step, shell: "bash" } : step));
+
     if (change === "removed") setup.splice(0, 1);
     else [setup[0], setup[1]] = [setup[1]!, setup[0]!];
+
     const mutated = {
       runs: { using: "composite", steps: setup as WorkflowStep[] },
     };
+
     expect(() =>
       workflowJobs(loadWorkflowDocument(workflow), workflow, mutated),
     ).toThrow(/setup.*order|setup.*steps/i);

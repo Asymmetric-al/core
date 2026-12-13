@@ -34,10 +34,13 @@ const at = (relative: string) => path.join(ROOT, ...relative.split("/"));
 const always = () => true;
 
 const created: string[] = [];
+
 // Links into this checkout; removed on their own, never recursed into.
 const linked: string[] = [];
+
 afterEach(() => {
   for (const link of linked.splice(0)) rmSync(link, { force: true });
+
   for (const dir of created.splice(0))
     rmSync(dir, { recursive: true, force: true });
 });
@@ -50,6 +53,7 @@ describe("edit hook payloads", () => {
       tool_name: "Edit",
       tool_input: { file_path: at("apps/donor/app/page.tsx") },
     };
+
     expect(parsePayload("claude", JSON.stringify(payload))).toEqual([
       at("apps/donor/app/page.tsx"),
     ]);
@@ -75,12 +79,14 @@ describe("edit hook payloads", () => {
       "*** Move to: packages/api/src/new.ts",
       "*** End Patch",
     ].join("\n");
+
     const payload = {
       hook_event_name: "PostToolUse",
       cwd: ROOT,
       tool_name: "apply_patch",
       tool_input: { command: patch },
     };
+
     expect(parsePayload("codex", JSON.stringify(payload))).toEqual([
       at("docs/new.md"),
       at("apps/admin/lib/a.ts"),
@@ -137,6 +143,7 @@ describe("edit hook payloads", () => {
       "+  *** Delete File: apps/admin/lib/added-content-2.ts",
       "*** End Patch",
     ].join("\n");
+
     expect(patchFiles(patch)).toEqual([
       at("docs/patch-format.md"),
       at("docs/shown.md"),
@@ -167,6 +174,7 @@ describe("edit hook payloads", () => {
       "*** End Patch",
       "*** Update File: apps/admin/lib/after-end.ts",
     ].join("\n");
+
     expect(patchFiles(patch)).toEqual([
       at("docs/indented-add.md"),
       at("apps/admin/lib/after-add.ts"),
@@ -186,6 +194,7 @@ describe("edit hook payloads", () => {
       "+x",
       "*** End Patch",
     ].join("\n");
+
     expect(patchFiles(patch)).toEqual([
       at("packages/api/src/new.ts"),
       at("docs/added.md"),
@@ -220,6 +229,7 @@ describe("edit hook payloads", () => {
 describe("edit hook path decisions", () => {
   it("acts only inside the checkout that holds the hook script", () => {
     expect(HOOK_ROOT).toBe(path.resolve("."));
+
     // Another tree that looks like a checkout (it has the lint runner) is
     // still outside: the hook never runs that tree's tools.
     for (const outside of [
@@ -277,12 +287,15 @@ describe("edit hook path decisions", () => {
       [path.resolve("/link/core")]: ROOT,
       [at("docs/escape")]: path.resolve("/elsewhere"),
     };
+
     const real = (file: string) => {
       for (const [link, target] of Object.entries(links))
         if (file === link || file.startsWith(link + path.sep))
           return target + file.slice(link.length);
+
       return file;
     };
+
     // The checkout reached through a link, on either side.
     expect(
       classifyEdit(
@@ -319,6 +332,7 @@ describe("edit hook commands", () => {
     file: at(relative),
     action,
   });
+
   const tool = (command: { tool: string }) => command.tool;
 
   it("formats every edited file in one run, then lints the source files in one run without fixing", () => {
@@ -327,6 +341,7 @@ describe("edit hook commands", () => {
       edit("docs/ci.md", "format"),
       edit("packages/api/src/donations.ts"),
     ];
+
     const commands = buildCommands({ root: ROOT, edits, node, tools });
     expect(commands.map(tool)).toEqual(["oxfmt", "oxlint"]);
     const [oxfmt, oxlint] = commands;
@@ -343,10 +358,12 @@ describe("edit hook commands", () => {
       ],
       cwd: ROOT,
     });
+
     const linted = [
       at("apps/donor/app/page.tsx"),
       at("packages/api/src/donations.ts"),
     ];
+
     expect(oxlint).toEqual({
       tool: "oxlint",
       files: linted,
@@ -359,6 +376,7 @@ describe("edit hook commands", () => {
       ],
       cwd: ROOT,
     });
+
     for (const command of commands)
       expect(command.args.filter((arg: string) => /^--fix/.test(arg))).toEqual(
         [],
@@ -415,12 +433,14 @@ describe("edit hook commands", () => {
       node,
       tools,
     });
+
     const words = commands.flatMap(
       (command: { command: string; args: string[] }) => [
         command.command,
         ...command.args,
       ],
     );
+
     for (const forbidden of [
       /(?:^|[\\/])next(?:\.js|\.cmd)?$/,
       /^build$/,
@@ -480,6 +500,7 @@ describe("edit hook reports", () => {
         },
       ],
     });
+
     expect(summarizeOxlint(mixed, ROOT)).toEqual([
       "packages/api/src/a.ts: 2 Oxlint problems (fix or run bun run fix -- packages/api/src/a.ts before staging):",
       "  1:1 eslint(no-unused-vars) 'path' is defined but never used.",
@@ -495,6 +516,7 @@ describe("edit hook reports", () => {
       message: "x",
       labels: [{ span: { line: index + 1, column: 1, offset: 0, length: 1 } }],
     }));
+
     const lines = summarizeOxlint(JSON.stringify({ diagnostics }), ROOT);
     expect(lines.length).toBeLessThanOrEqual(10);
     expect(lines.at(-1)).toMatch(/22 more/);
@@ -509,6 +531,7 @@ describe("edit hook reports", () => {
 
   it("sends the summary to the agent the way each harness documents", () => {
     const lines = ["a.ts: 1 ESLint error:", "  1:1 no-undef x"];
+
     for (const harness of ["claude", "codex"]) {
       const response = hookResponse(harness, lines);
       expect(response.exit).toBe(0);
@@ -519,11 +542,13 @@ describe("edit hook reports", () => {
         },
       });
     }
+
     expect(hookResponse("cursor", lines)).toEqual({
       exit: 0,
       stdout: "",
       stderr: `${lines.join("\n")}\n`,
     });
+
     for (const harness of ["claude", "codex", "cursor"])
       expect(hookResponse(harness, [])).toEqual({
         exit: 0,
@@ -544,6 +569,7 @@ describe("edit hook runs and time budget", () => {
     "*** Update File: docs/notes.md",
     "*** End Patch",
   ].join("\n");
+
   const payload = JSON.stringify({
     cwd: ROOT,
     tool_name: "apply_patch",
@@ -551,6 +577,7 @@ describe("edit hook runs and time budget", () => {
   });
 
   const installed = () => ({ oxlint: true, oxfmt: true });
+
   const ok = {
     status: 0,
     stdout: JSON.stringify({ diagnostics: [] }),
@@ -580,8 +607,10 @@ describe("edit hook runs and time budget", () => {
 
     const response = hook((command) => {
       calls.push(command);
+
       return ok;
     });
+
     expect(response).toEqual({ exit: 0, stdout: "", stderr: "" });
     expect(calls.map((command) => command.tool)).toEqual(["oxfmt", "oxlint"]);
     expect(calls[0].files).toHaveLength(6);
@@ -596,6 +625,7 @@ describe("edit hook runs and time budget", () => {
       (_command, timeout) => {
         timeouts.push(timeout);
         now += 30_000;
+
         return ok;
       },
       () => now,
@@ -615,19 +645,24 @@ describe("edit hook runs and time budget", () => {
           }
         : ok,
     );
+
     expect(timedOut.exit).toBe(0);
+
     const context = JSON.parse(timedOut.stdout).hookSpecificOutput
       .additionalContext as string;
+
     expect(context).toMatch(/did not lint packages\/api\/src\/a\.ts, .*e\.ts/);
     expect(context).toMatch(/budget/);
 
     // Oxfmt used up the budget: ESLint is not started at all.
     let now = 0;
     const started: string[] = [];
+
     const late = hook(
       (command) => {
         started.push(command.tool);
         now = HOOK_BUDGET_MS - 1_000;
+
         return ok;
       },
       () => now,
@@ -658,6 +693,7 @@ describe("edit hook runs and time budget", () => {
             }
           : ok,
       );
+
       expect(failed.exit).toBe(0);
       expect(contextOf(failed)).toMatch(
         /did not lint .*Oxlint failed \(Lint launcher failed: bad config/,
@@ -671,6 +707,7 @@ describe("edit hook runs and time budget", () => {
         ? { status: 0, stdout: "{broken", stderr: "" }
         : ok,
     );
+
     expect(unreadable.exit).toBe(0);
     expect(contextOf(unreadable)).toMatch(
       /did not lint .*Oxlint printed no readable results/,
@@ -710,8 +747,10 @@ describe("edit hook runs and time budget", () => {
       const lint = contextOf(
         hook((command) => (command.tool === "oxlint" ? failure : ok)),
       );
+
       expect(lint).toMatch(/did not lint packages\/api\/src\/a\.ts, /);
       expect(lint).toMatch(new RegExp(`Oxlint ${reason.source}`));
+
       const format = contextOf(
         hook((command) => (command.tool === "oxfmt" ? failure : ok)),
       );
@@ -843,6 +882,7 @@ describe("edit hook runs and time budget", () => {
 
   it("starts no tool for files outside its own checkout", () => {
     const calls: Command[] = [];
+
     const response = afterEdit({
       harness: "claude",
       input: JSON.stringify({
@@ -854,9 +894,11 @@ describe("edit hook runs and time budget", () => {
       tools: installed,
       run: (command: Command) => {
         calls.push(command);
+
         return ok;
       },
     });
+
     expect(calls).toEqual([]);
     expect(response.stdout).toBe("");
   });
@@ -876,6 +918,7 @@ describe("edit hook process", () => {
     const planted = mkdtempSync(path.join(os.tmpdir(), "core-edit-hook-"));
     created.push(planted);
     const sentinel = path.join(planted, "ran.txt");
+
     for (const [relative, text] of [
       [
         "tooling/quality/lint.mts",
@@ -897,7 +940,9 @@ describe("edit hook process", () => {
       });
       writeFileSync(path.join(planted, relative), text);
     }
+
     const file = path.join(planted, "apps", "x", "page.tsx");
+
     const result = runHook(
       "claude",
       JSON.stringify({
@@ -906,6 +951,7 @@ describe("edit hook process", () => {
         tool_input: { file_path: file },
       }),
     );
+
     expect(result.status).toBe(0);
     expect(result.stdout).toBe("");
     expect(existsSync(sentinel)).toBe(false);
@@ -920,6 +966,7 @@ describe("edit hook process", () => {
     mkdirSync(path.join(root, "apps", "x"), { recursive: true });
     const file = path.join(root, "apps", "x", "page.tsx");
     writeFileSync(file, "export   const a=1\n");
+
     const result = runHook(
       "claude",
       JSON.stringify({
@@ -928,6 +975,7 @@ describe("edit hook process", () => {
         tool_input: { file_path: file },
       }),
     );
+
     expect(result.status).toBe(0);
     expect(result.stdout).toBe("");
     expect(result.stderr).toBe("");
@@ -947,6 +995,7 @@ describe("edit hook process", () => {
   it("keeps edited files intact and reports unused imports and core/no-comments through Oxlint", () => {
     const root = mkdtempSync(path.join(os.tmpdir(), "core-edit-hook-lint-"));
     created.push(root);
+
     for (const relative of [
       HOOK,
       "oxlint.config.mts",
@@ -968,6 +1017,7 @@ describe("edit hook process", () => {
       mkdirSync(path.dirname(path.join(root, relative)), { recursive: true });
       copyFileSync(relative, path.join(root, relative));
     }
+
     for (const relative of ["node_modules", "scripts/lib"]) {
       mkdirSync(path.dirname(path.join(root, relative)), { recursive: true });
       symlinkSync(
@@ -977,10 +1027,12 @@ describe("edit hook process", () => {
       );
       linked.push(path.join(root, relative));
     }
+
     writeFileSync(
       path.join(root, "package.json"),
       JSON.stringify({ private: true }),
     );
+
     const unused = [
       'import { readFileSync } from "node:fs";',
       'import path from "node:path";',
@@ -988,19 +1040,23 @@ describe("edit hook process", () => {
       'export const probe = (): string => readFileSync("x", "utf8");',
       "",
     ].join("\n");
+
     const commented = [
       "// new comment banned in source",
       "export const count = 1;",
       "",
     ].join("\n");
+
     const write = (relative: string, text: string) => {
       mkdirSync(path.dirname(path.join(root, relative)), {
         recursive: true,
       });
       writeFileSync(path.join(root, relative), text);
     };
+
     write("packages/api/src/hook-unused.ts", unused);
     write("packages/api/src/hook-comment.ts", commented);
+
     const result = spawnSync(
       process.execPath,
       [path.join(root, HOOK), "codex"],
@@ -1022,13 +1078,18 @@ describe("edit hook process", () => {
         timeout: 170_000,
       },
     );
+
     expect(result.status).toBe(0);
+
     const read = (relative: string) =>
       readFileSync(path.join(root, relative), "utf8");
+
     expect(read("packages/api/src/hook-unused.ts")).toBe(unused);
     expect(read("packages/api/src/hook-comment.ts")).toBe(commented);
+
     const context = JSON.parse(result.stdout).hookSpecificOutput
       .additionalContext as string;
+
     expect(context).toMatch(
       /hook-unused\.ts:[^\n]*\n(?:[^\n]*\n)*?\s+2:\d+ \S*no-unused-vars\S* [^\n]*path/,
     );
@@ -1051,8 +1112,10 @@ describe("edit hook process", () => {
     );
     linked.push(path.join(root, "node_modules"));
     mkdirSync(path.join(root, "docs"));
+
     return root;
   }
+
   const unformatted = "#   Title\n\n\n\nSome   text.\n";
   const formatted = "# Title\n\nSome text.\n";
 
@@ -1063,18 +1126,21 @@ describe("edit hook process", () => {
     const link = path.join(via, "core");
     symlinkSync(root, link, "junction");
     linked.push(link);
+
     for (const [script, file] of [
       [path.join(link, HOOK), path.join(link, "docs", "a.md")],
       [path.join(root, HOOK), path.join(link, "docs", "b.md")],
       [path.join(link, HOOK), path.join(root, "docs", "c.md")],
     ]) {
       writeFileSync(file, unformatted);
+
       const result = spawnSync(process.execPath, [script, "claude"], {
         input: JSON.stringify({ tool_input: { file_path: file } }),
         encoding: "utf8",
         env: { ...process.env, ASYM_EDIT_HOOK: "format" },
         timeout: 60_000,
       });
+
       expect(result.status, file).toBe(0);
       expect(readFileSync(file, "utf8"), file).toBe(formatted);
       expect(
@@ -1094,6 +1160,7 @@ describe("edit hook process", () => {
     symlinkSync(outside, escape, "junction");
     linked.push(escape);
     writeFileSync(path.join(outside, "notes.md"), unformatted);
+
     const result = spawnSync(
       process.execPath,
       [path.join(root, HOOK), "claude"],
@@ -1106,6 +1173,7 @@ describe("edit hook process", () => {
         timeout: 60_000,
       },
     );
+
     expect(result.status).toBe(0);
     expect(result.stdout).toBe("");
     expect(readFileSync(path.join(outside, "notes.md"), "utf8")).toBe(
@@ -1119,6 +1187,7 @@ describe("edit hook process", () => {
       JSON.stringify({ tool_input: { file_path: path.resolve("README.md") } }),
       { ASYM_EDIT_HOOK: "off" },
     );
+
     expect(result.status).toBe(0);
     expect(result.stdout).toBe("");
   });
@@ -1128,6 +1197,7 @@ describe("edit hook process", () => {
 // and other hooks may be added beside them.
 describe("harness hook configuration", () => {
   type Entry = { matcher?: string; hooks: Array<Record<string, unknown>> };
+
   const editHooks = (groups: Entry[] = []) =>
     groups.flatMap((group) =>
       group.hooks
@@ -1136,6 +1206,7 @@ describe("harness hook configuration", () => {
         )
         .map((hook) => ({ matcher: group.matcher, hook })),
     );
+
   // The hook stops itself before the harness would kill it.
   const outlastsBudget = (seconds: unknown) =>
     expect(Number(seconds) * 1000).toBeGreaterThan(HOOK_BUDGET_MS);

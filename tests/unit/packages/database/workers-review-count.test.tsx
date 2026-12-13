@@ -34,9 +34,11 @@ describe("AL-2678 r2b1: useUnreviewedWorkersCount", () => {
       status: 200,
       json: async () => ({ count: 4 }),
     });
+
     const { result } = renderHook(() => useUnreviewedWorkersCount(), {
       wrapper,
     });
+
     await waitFor(() => expect(result.current.data).toBe(4));
     expect(String(fetchMock.mock.calls[0]?.[0])).toBe(
       "/api/admin/workers/unreviewed-count",
@@ -45,9 +47,11 @@ describe("AL-2678 r2b1: useUnreviewedWorkersCount", () => {
       "admin",
       "workers",
     ]);
+
     const query = getQueryClient()
       .getQueryCache()
       .find({ queryKey: UNREVIEWED_WORKERS_COUNT_QUERY_KEY });
+
     expect(query?.options).toMatchObject({
       staleTime: 0,
       refetchOnWindowFocus: true,
@@ -60,9 +64,11 @@ describe("AL-2678 r2b1: useUnreviewedWorkersCount", () => {
     [{ ok: true, status: 200, json: async () => ({}) }],
   ])("fails, never reading as 0, on %#", async (response) => {
     fetchMock.mockResolvedValue(response);
+
     const { result } = renderHook(() => useUnreviewedWorkersCount(), {
       wrapper,
     });
+
     await waitFor(() => expect(result.current.isError).toBe(true));
     expect(result.current.data).toBeUndefined();
   });

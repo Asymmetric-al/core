@@ -32,7 +32,9 @@ function request(cookie?: string) {
     host: "give.example.test",
     "content-type": "application/json",
   };
+
   if (cookie) headers.cookie = cookie;
+
   return new Request("https://give.example.test/api/checkout/config", {
     method: "POST",
     headers,
@@ -58,6 +60,7 @@ describe("AL-2681 part 2a fix round F4: the config read is anonymous", () => {
     const withCookie = await POST(
       request("sb-127-auth-token=base64-expired-session; theme=dark"),
     );
+
     const without = await POST(request());
     expect(withCookie.status).toBe(200);
     expect(await withCookie.text()).toBe(await without.text());

@@ -184,6 +184,7 @@ const COLUMNS: DataGridColumnDef<DirectoryPerson>[] = [
     ),
     cell: ({ row }) => {
       const gaps = row.original.careGaps;
+
       return gaps.length === 0 ? (
         <span className="text-sm text-muted-foreground">None</span>
       ) : (
@@ -258,9 +259,11 @@ export function CarePersonnelGrid({
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState<StatusFilter>("all");
   const [region, setRegion] = useState("all");
+
   const [sorting, setSorting] = useState<SortingState>([
     { id: "status", desc: false },
   ]);
+
   const [pagination, setPagination] = useState<PaginationState>({
     pageIndex: 0,
     pageSize,
@@ -281,6 +284,7 @@ export function CarePersonnelGrid({
 
   const rows = useMemo(() => {
     const query = search.trim().toLowerCase();
+
     const due = new Set(
       getPeopleNeedingAttention({
         personnel,
@@ -289,6 +293,7 @@ export function CarePersonnelGrid({
         lastContacts,
       }).map((gap) => gap.personnelId),
     );
+
     return personnel
       .map((person) => ({
         ...person,
@@ -323,6 +328,7 @@ export function CarePersonnelGrid({
     onSortingChange: setSorting,
     onPaginationChange: setPagination,
   });
+
   const filtering =
     search.trim() !== "" || status !== "all" || region !== "all";
 

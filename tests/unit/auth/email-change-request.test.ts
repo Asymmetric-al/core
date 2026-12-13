@@ -26,6 +26,7 @@ vi.mock("next/server", async (importActual) => ({
     h.after.push(task);
   },
 }));
+
 vi.mock("@asym/database/supabase/server", () => ({
   createClient: async () => ({
     auth: {
@@ -39,17 +40,21 @@ vi.mock("@asym/database/supabase/server", () => ({
     },
   }),
 }));
+
 vi.mock("@asym/auth/context", () => ({
   getAuthContext: h.context,
 }));
+
 vi.mock("../../../packages/api/src/auth/password", async (importActual) => ({
   ...(await importActual<Record<string, unknown>>()),
   checkCurrentPassword: h.check,
 }));
+
 vi.mock("../../../packages/api/src/auth/auth-mail", async (importActual) => ({
   ...(await importActual<Record<string, unknown>>()),
   readAuthSender: h.sender,
 }));
+
 vi.mock("../../../packages/api/src/identity/protected-links", () => ({
   takeLinkIssuance: h.take,
   takeLinkIssuanceLease: h.lease,
@@ -60,6 +65,7 @@ vi.mock("../../../packages/api/src/identity/protected-links", () => ({
   readLoginLinkEpoch: h.epoch,
   endUnsentProtectedLink: h.end,
 }));
+
 vi.mock("../../../packages/api/src/identity/auth-mail-store", () => ({
   refuseAuthMail: h.refuse,
   deliverAuthMail: h.deliver,
@@ -77,12 +83,14 @@ import {
 const TENANT = "1f1e2d3c-4b5a-4968-8776-655443322110";
 const USER = "6b2a1c0d-9e8f-4a7b-8c6d-5e4f3a2b1c0d";
 const LEASE = "6f1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
+
 const SENDER = {
   apiKey: "re_fixture",
   fromEmail: "care@a.example.test",
   fromName: "Give Hope",
   replyTo: null,
 };
+
 const CURRENT = "person@example.test";
 const MEMBERSHIP = "b0b0b0b0-0000-4000-8000-0000000000b1";
 const ROLE_OF = { staff: "staff", missionary: "missionary", donor: "donor" };
@@ -130,6 +138,7 @@ beforeEach(() => {
   vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
   h.after.length = 0;
   h.person = { id: USER, email: CURRENT };
+
   for (const fn of [
     h.check,
     h.sender,
@@ -182,6 +191,7 @@ beforeEach(() => {
   h.epoch.mockResolvedValue(0);
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
+
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
@@ -191,6 +201,7 @@ describe("AL-2671 N4 2c (ruling D3), amended by N5 part 2: asking to change a lo
   it("answers 404 and does nothing on an organization's name, in either routing mode (guard)", async () => {
     for (const paths of ["", "1"]) {
       vi.stubEnv("CORE_SERVE_UNDER_PATHS", paths);
+
       const response = await ask(
         {
           currentPassword: "the current phrase",
@@ -198,8 +209,10 @@ describe("AL-2671 N4 2c (ruling D3), amended by N5 part 2: asking to change a lo
         },
         { host: "www.hope-mission.org" },
       );
+
       expect(response.status).toBe(404);
     }
+
     expect(h.context).not.toHaveBeenCalled();
     expect(h.check).not.toHaveBeenCalled();
     expect(h.after).toEqual([]);
@@ -207,15 +220,19 @@ describe("AL-2671 N4 2c (ruling D3), amended by N5 part 2: asking to change a lo
 
   it("is served with the switch off on Core's name, reading the visitor from the forwarded address", async () => {
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
+
     const response = await ask(
       { currentPassword: "the current phrase", newEmail: "next@example.test" },
       { "x-asym-front-visitor": "", "x-forwarded-for": "198.51.100.23" },
     );
+
     expect(response.status).toBe(200);
     await runAfter();
+
     const url = new URL(
       /open this link: (\S+)/.exec(h.send.mock.calls[0]![1].text)![1]!,
     );
+
     expect(url.pathname.startsWith("/auth/link/")).toBe(true);
   });
 
@@ -223,6 +240,7 @@ describe("AL-2671 N4 2c (ruling D3), amended by N5 part 2: asking to change a lo
     expect((await change()).status).toBe(200);
     expect(h.context).toHaveBeenCalledWith(expect.any(Request));
     expect(h.sender).toHaveBeenCalledWith(TENANT);
+
     for (const held of [
       holding("staff", { userId: "someone-else" }),
       holding("donor"),
@@ -234,6 +252,7 @@ describe("AL-2671 N4 2c (ruling D3), amended by N5 part 2: asking to change a lo
       expect(response.status).toBe(403);
       expect(h.admit).not.toHaveBeenCalled();
     }
+
     h.context.mockRejectedValue(new Error("records down"));
     expect((await change()).status).toBe(503);
   });
@@ -248,6 +267,7 @@ describe("AL-2671 N4 2c (ruling D3), amended by N5 part 2: asking to change a lo
       const response = await ask(body);
       expect(response.status, JSON.stringify(body)).toBe(400);
     }
+
     h.person = null;
     expect((await change()).status).toBe(401);
     expect(h.check).not.toHaveBeenCalled();
@@ -302,10 +322,12 @@ describe("AL-2671 N4 2c (ruling D3), amended by N5 part 2: asking to change a lo
     const order: string[] = [];
     h.epoch.mockImplementation(async () => {
       order.push("epoch");
+
       return 4;
     });
     h.check.mockImplementation(async () => {
       order.push("check");
+
       return null;
     });
     const response = await change();
@@ -362,6 +384,7 @@ describe("AL-2671 N4 2c (ruling D3), amended by N5 part 2: asking to change a lo
         /password (can’t be|wasn’t) changed/,
       );
     }
+
     for (const refusal of [
       {
         status: 429,
@@ -384,6 +407,7 @@ describe("AL-2671 N4 2c (ruling D3), amended by N5 part 2: asking to change a lo
         error: refusal.error,
       });
     }
+
     expect(h.after).toEqual([]);
   });
 
@@ -413,15 +437,18 @@ describe("AL-2671 N4 2c (ruling D3), amended by N5 part 2: asking to change a lo
       newEmail: "next@example.test",
     });
     expect(h.send).toHaveBeenCalledTimes(2);
+
     const sends = h.send.mock.calls.map(([request, mail]) => ({
       request,
       mail,
     }));
+
     expect(sends.map((send) => send.request.recipient.email)).toEqual([
       CURRENT,
       "next@example.test",
     ]);
     expect(sends[0]!.request.requestId).toMatch(/^[0-9a-f-]{36}$/);
+
     for (const [index, side] of [
       [0, "current"],
       [1, "fresh"],
@@ -462,6 +489,7 @@ describe("AL-2671 N4 2c (ruling D3), amended by N5 part 2: asking to change a lo
         }),
       ).toBe(ADDRESS_CHANGE_CREDENTIAL);
     }
+
     expect(issued.current.selector).not.toBe(issued.fresh.selector);
     expect(h.release).toHaveBeenCalledWith(CURRENT, LEASE);
   });
@@ -489,6 +517,7 @@ describe("AL-2671 N4 2c (ruling D3), amended by N5 part 2: asking to change a lo
       expect(h.issue, why).not.toHaveBeenCalled();
       expect(h.send, why).not.toHaveBeenCalled();
     }
+
     expect(h.refuse).toHaveBeenCalledWith(
       {
         tenantId: TENANT,
@@ -502,6 +531,7 @@ describe("AL-2671 N4 2c (ruling D3), amended by N5 part 2: asking to change a lo
 
   it("mails the current address alike, and the new address nothing, when the new address is suppressed in the organization or another member's live request holds it; the request is issued so it can never complete (R3)", async () => {
     const currentMails: string[] = [];
+
     for (const [setup, why, deliverNew] of [
       [() => undefined, "an address that can be changed to", true],
       [
@@ -540,9 +570,11 @@ describe("AL-2671 N4 2c (ruling D3), amended by N5 part 2: asking to change a lo
       expect(h.issue.mock.calls[0]![0], why).toMatchObject({ deliverNew });
       const issued = h.issue.mock.calls[0]![0];
       const sends = h.send.mock.calls;
+
       const toCurrent = sends.filter(
         ([request]) => request.recipient.email === CURRENT,
       );
+
       expect(toCurrent, why).toHaveLength(1);
       const mail = toCurrent[0]![1] as { subject: string; text: string };
       currentMails.push(
@@ -557,6 +589,7 @@ describe("AL-2671 N4 2c (ruling D3), amended by N5 part 2: asking to change a lo
         why,
       ).toHaveLength(why === "an address that can be changed to" ? 1 : 0);
     }
+
     expect(new Set(currentMails).size).toBe(1);
     expect(h.refuse).toHaveBeenCalledWith(
       {
@@ -579,6 +612,7 @@ describe("AL-2671 N4 2c (ruling D3), amended by N5 part 2: asking to change a lo
       h.context.mockResolvedValue(holding(ROLE_OF[role]));
       h.admit.mockReset();
       h.admit.mockResolvedValue(false);
+
       const response = await ask(
         {
           currentPassword: "the current phrase",
@@ -586,6 +620,7 @@ describe("AL-2671 N4 2c (ruling D3), amended by N5 part 2: asking to change a lo
         },
         { "x-asym-role-class": role },
       );
+
       expect(response.status, surface).toBe(403);
       expect(await response.json(), surface).toEqual({
         error: `Forbidden: requires a ${role} membership`,
@@ -598,6 +633,7 @@ describe("AL-2671 N4 2c (ruling D3), amended by N5 part 2: asking to change a lo
         CURRENT,
       );
     }
+
     expect(h.check).not.toHaveBeenCalled();
     expect(h.after).toEqual([]);
     h.context.mockResolvedValue(holding("staff"));
@@ -641,8 +677,10 @@ describe("AL-2671 N4 2c (ruling D3), amended by N5 part 2: asking to change a lo
 describe("the same class as the review of pull request 2993: a change-of-address link whose own mail certainly did not go is ended", () => {
   const sideOf = (side: "current" | "fresh") => {
     const link = h.issue.mock.calls.at(-1)![0][side];
+
     return [link.selector, link.verifierDigest];
   };
+
   const answerFor = (statuses: Record<string, string>) =>
     h.deliver.mockImplementation(
       async (request: { recipient: { email: string } }) => ({
@@ -751,6 +789,7 @@ describe("AL-2681 P3b-2a fix 1: a new address is one bare mailbox", () => {
         "EMAIL_CHANGE_INVALID",
       );
     }
+
     await runAfter();
     expect(h.check).not.toHaveBeenCalled();
     expect(h.take).not.toHaveBeenCalled();
@@ -775,6 +814,7 @@ describe("AL-2681 P3b-2a fix 2: the new address mailed is the address the change
         "EMAIL_CHANGE_INVALID",
       );
     }
+
     await runAfter();
     expect(h.check).not.toHaveBeenCalled();
     expect(h.issue).not.toHaveBeenCalled();

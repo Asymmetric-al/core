@@ -27,20 +27,24 @@ function buildClient(handlers: Record<string, () => TableResult>) {
       if (!handlers[table]) {
         throw new Error(`Unexpected table in mock: ${table}`);
       }
+
       calls[table] ??= { eq: [], ilike: [] };
 
       const chain: Record<string, unknown> = {};
       chain.select = vi.fn(() => chain);
       chain.eq = vi.fn((...args: unknown[]) => {
         calls[table].eq.push(args);
+
         return chain;
       });
       chain.ilike = vi.fn((...args: unknown[]) => {
         calls[table].ilike.push(args);
+
         return chain;
       });
       chain.limit = vi.fn(() => {
         const settled = Promise.resolve(handlers[table]());
+
         return {
           maybeSingle: vi.fn(() => settled),
           then: settled.then.bind(settled),
@@ -48,6 +52,7 @@ function buildClient(handlers: Record<string, () => TableResult>) {
           finally: settled.finally.bind(settled),
         };
       });
+
       return chain;
     }),
   };
@@ -59,8 +64,10 @@ const cleanDonor = () => ({
   data: { do_not_email: false, do_not_contact: false },
   error: null,
 });
+
 const noDonor = () => ({ data: null, error: null });
 const noSuppression = () => ({ data: [], error: null });
+
 const suppressedWith =
   (...types: string[]) =>
   () => ({
@@ -75,6 +82,7 @@ describe("evaluateEmailConsent", () => {
         donors: cleanDonor,
         email_suppressions: noSuppression,
       });
+
       const decision = await evaluateEmailConsent({
         supabaseAdmin: client,
         tenantId: "tenant-1",
@@ -82,6 +90,7 @@ describe("evaluateEmailConsent", () => {
         donorId: "donor-1",
         messageType,
       });
+
       expect(decision).toEqual({ allowed: true });
     }
   });
@@ -95,6 +104,7 @@ describe("evaluateEmailConsent", () => {
         }),
         email_suppressions: noSuppression,
       });
+
       const decision = await evaluateEmailConsent({
         supabaseAdmin: client,
         tenantId: "tenant-1",
@@ -102,6 +112,7 @@ describe("evaluateEmailConsent", () => {
         donorId: "donor-1",
         messageType,
       });
+
       expect(decision).toEqual({ allowed: false, reason: "do_not_contact" });
     }
   });
@@ -120,6 +131,7 @@ describe("evaluateEmailConsent", () => {
       donorId: "donor-1",
       messageType: "marketing",
     });
+
     expect(marketing).toEqual({ allowed: false, reason: "do_not_email" });
 
     const transactional = await evaluateEmailConsent({
@@ -130,6 +142,7 @@ describe("evaluateEmailConsent", () => {
       donorId: "donor-1",
       messageType: "transactional",
     });
+
     expect(transactional).toEqual({ allowed: true });
   });
 
@@ -144,6 +157,7 @@ describe("evaluateEmailConsent", () => {
       donorId: "donor-1",
       messageType: "marketing",
     });
+
     expect(marketing).toEqual({
       allowed: false,
       reason: "suppressed",
@@ -160,6 +174,7 @@ describe("evaluateEmailConsent", () => {
       donorId: "donor-1",
       messageType: "transactional",
     });
+
     expect(transactional).toEqual({ allowed: true });
   });
 
@@ -168,6 +183,7 @@ describe("evaluateEmailConsent", () => {
       donors: cleanDonor,
       email_suppressions: suppressedWith("unsubscribe"),
     });
+
     const decision = await evaluateEmailConsent({
       supabaseAdmin: client,
       tenantId: "tenant-1",
@@ -177,6 +193,7 @@ describe("evaluateEmailConsent", () => {
         typeof evaluateEmailConsent
       >[0]["messageType"],
     });
+
     expect(decision, "an unsubscribe must block unclassified mail").toEqual({
       allowed: false,
       reason: "suppressed",
@@ -191,6 +208,7 @@ describe("evaluateEmailConsent", () => {
         donors: cleanDonor,
         email_suppressions: suppressedWith(suppressionType),
       });
+
       const decision = await evaluateEmailConsent({
         supabaseAdmin: client,
         tenantId: "tenant-1",
@@ -198,6 +216,7 @@ describe("evaluateEmailConsent", () => {
         donorId: "donor-1",
         messageType: "transactional",
       });
+
       expect(decision).toEqual({
         allowed: false,
         reason: "suppressed",
@@ -211,6 +230,7 @@ describe("evaluateEmailConsent", () => {
       donors: cleanDonor,
       email_suppressions: suppressedWith("unsubscribe", "bounce"),
     });
+
     const decision = await evaluateEmailConsent({
       supabaseAdmin: client,
       tenantId: "tenant-1",
@@ -218,6 +238,7 @@ describe("evaluateEmailConsent", () => {
       donorId: "donor-1",
       messageType: "transactional",
     });
+
     expect(decision).toEqual({
       allowed: false,
       reason: "suppressed",
@@ -233,6 +254,7 @@ describe("evaluateEmailConsent", () => {
       }),
       email_suppressions: suppressedWith("bounce"),
     });
+
     const decision = await evaluateEmailConsent({
       supabaseAdmin: client,
       tenantId: "tenant-1",
@@ -240,6 +262,7 @@ describe("evaluateEmailConsent", () => {
       donorId: "donor-1",
       messageType: "marketing",
     });
+
     expect(decision).toEqual({ allowed: false, reason: "do_not_contact" });
   });
 
@@ -248,12 +271,14 @@ describe("evaluateEmailConsent", () => {
       donors: noDonor,
       email_suppressions: noSuppression,
     });
+
     const decision = await evaluateEmailConsent({
       supabaseAdmin: client,
       tenantId: "tenant-1",
       email: "stranger@example.com",
       messageType: "marketing",
     });
+
     expect(decision).toEqual({ allowed: true });
   });
 
@@ -310,6 +335,7 @@ describe("evaluateEmailConsent", () => {
       donors: () => ({ data: null, error: { message: "donor boom" } }),
       email_suppressions: noSuppression,
     });
+
     await expect(
       evaluateEmailConsent({
         supabaseAdmin: client,
@@ -329,6 +355,7 @@ describe("evaluateEmailConsent", () => {
         error: { message: "suppression boom" },
       }),
     });
+
     await expect(
       evaluateEmailConsent({
         supabaseAdmin: client,
@@ -345,6 +372,7 @@ describe("evaluateEmailConsent", () => {
       donors: cleanDonor,
       email_suppressions: noSuppression,
     });
+
     await expect(
       evaluateEmailConsent({
         supabaseAdmin: client,

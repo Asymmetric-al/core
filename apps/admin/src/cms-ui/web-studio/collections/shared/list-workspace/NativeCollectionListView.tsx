@@ -79,11 +79,13 @@ export type NativeCollectionListViewProps = {
  */
 export function NativeCollectionListView(props: NativeCollectionListViewProps) {
   const { isInDrawer } = useListDrawerContext();
+
   if (isInDrawer) {
     return (
       <DefaultListView {...(props as ComponentProps<typeof DefaultListView>)} />
     );
   }
+
   return <StudioCollectionListView {...props} />;
 }
 
@@ -116,13 +118,16 @@ function StudioCollectionListView({
   // Studio titles match the rail and breadcrumbs ("Navigation", not
   // Payload's generated "Navigations").
   const title = studioConfig.titlePlural;
+
   const createHref = hasCreatePermission
     ? (createHrefOverride ?? studioConfig.createHref ?? newDocumentURL)
     : null;
+
   const useAsTitle = String(collectionConfig?.admin?.useAsTitle ?? "id");
   const trash = viewType === "trash";
   const trashEnabled = Boolean(collectionConfig?.trash);
   const noun = title.toLowerCase();
+
   // Payload's bulk actions, as its own list view offers them.
   const bulk =
     enableRowSelections && collectionConfig

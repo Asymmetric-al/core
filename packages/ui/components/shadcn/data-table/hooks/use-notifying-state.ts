@@ -25,6 +25,7 @@ export function useNotifyingState<T>(
         typeof action === "function"
           ? (action as (prev: T) => T)(valueRef.current)
           : action;
+
       valueRef.current = next;
       setValue(next);
       onChange?.(next);

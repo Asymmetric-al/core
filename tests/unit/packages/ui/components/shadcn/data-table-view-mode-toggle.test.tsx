@@ -17,6 +17,7 @@ import type { ViewMode } from "../../../../../../packages/ui/components/shadcn/d
 
 function Harness({ onChange }: { onChange: (mode: ViewMode) => void }) {
   const [viewMode, setViewMode] = useState<ViewMode>("table");
+
   return (
     <DataTableViewModeToggle
       viewMode={viewMode}

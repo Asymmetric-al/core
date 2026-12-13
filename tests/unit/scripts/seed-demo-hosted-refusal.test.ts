@@ -23,8 +23,10 @@ import { afterEach, describe, expect, it } from "vitest";
 
 const repoRoot = path.resolve(import.meta.dirname, "../../..");
 const SCRIPT = "scripts/seed-demo.sh";
+
 /** The production-named project the script used to target by default. */
 const HOSTED_REF = "btewedpsxwsjczvmegby";
+
 const HOSTED_ENV = {
   SUPABASE_SERVICE_ROLE_KEY: "test-placeholder-not-a-key",
   SUPABASE_DB_URL: `postgresql://postgres:test-placeholder@db.${HOSTED_REF}.supabase.co:5432/postgres`,
@@ -32,12 +34,14 @@ const HOSTED_ENV = {
 };
 
 const roots: string[] = [];
+
 afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true });
 });
 
 function bashAvailable() {
   const probe = spawnSync("bash", ["-c", "true"], { encoding: "utf8" });
+
   return probe.status === 0;
 }
 
@@ -47,6 +51,7 @@ function bashPath(dir: string) {
     cwd: dir,
     encoding: "utf8",
   });
+
   return result.stdout.trim();
 }
 
@@ -55,17 +60,21 @@ function runSeed(mode: string, env: Record<string, string> = {}) {
   roots.push(root);
   const bin = path.join(root, "bin");
   mkdirSync(bin);
+
   // One log line per call; newlines inside arguments (psql -c SQL) are flattened.
   const stub =
     '#!/usr/bin/env bash\nargs="$*"\nprintf \'%s %s\\n\' "$(basename "$0")" "${args//$\'\\n\'/ }" >> "$WP0_STUB_LOG"\n' +
     // PR #2714 review: each call's PG* environment, one line per call.
     "printf '%s\\n' \"$(env | grep '^PG' | sort | tr '\\n' ' ')\" >> \"$WP0_STUB_LOG.env\"\n";
+
   for (const name of ["bun", "psql"]) {
     writeFileSync(path.join(bin, name), stub);
     chmodSync(path.join(bin, name), 0o755);
   }
+
   const log = path.join(root, "calls.log");
   const bashRoot = bashPath(root);
+
   const result = spawnSync(
     "bash",
     ["-c", 'PATH="$WP0_STUB_BIN:$PATH" exec bash "$0" "$1"', SCRIPT, mode],
@@ -83,15 +92,18 @@ function runSeed(mode: string, env: Record<string, string> = {}) {
       },
     },
   );
+
   const calls = existsSync(log)
     ? readFileSync(log, "utf8").trim().split("\n").filter(Boolean)
     : [];
+
   const environments = existsSync(`${log}.env`)
     ? readFileSync(`${log}.env`, "utf8")
         .split("\n")
         .slice(0, calls.length)
         .map((line) => line.trim())
     : [];
+
   return { status: result.status, stderr: result.stderr, calls, environments };
 }
 
@@ -107,12 +119,14 @@ describe.runIf(bashAvailable())("seed-demo.sh hosted refusal (NA-03)", () => {
 
   it("refuses the hosted seed for any other hosted project and runs nothing", () => {
     const otherRef = "abcdefghijklmnopqrst";
+
     const run = runSeed("hosted", {
       SUPABASE_PROJECT_REF: otherRef,
       SUPABASE_SERVICE_ROLE_KEY: "test-placeholder-not-a-key",
       SUPABASE_DB_URL: `postgresql://postgres:test-placeholder@db.${otherRef}.supabase.co:5432/postgres`,
       NEXT_PUBLIC_SUPABASE_URL: `https://${otherRef}.supabase.co`,
     });
+
     expect(run.status).not.toBe(0);
     expect(run.calls).toEqual([]);
   });
@@ -124,6 +138,7 @@ describe.runIf(bashAvailable())("seed-demo.sh hosted refusal (NA-03)", () => {
         "postgresql://postgres:postgres@127.0.0.1:54322/postgres",
       NEXT_PUBLIC_SUPABASE_URL: "http://127.0.0.1:54321",
     });
+
     expect(run.status).not.toBe(0);
     expect(run.calls).toEqual([]);
   });
@@ -202,12 +217,14 @@ describe.runIf(bashAvailable())("seed-demo.sh hosted refusal (NA-03)", () => {
         PGSERVICE: "hosted",
         PGOPTIONS: "-c role=postgres",
       });
+
       expect(run.status, run.stderr).toBe(0);
       expect(run.environments).toEqual([
         "PGPASSWORD=s3cret-seed",
         "PGPASSWORD=s3cret-seed",
       ]);
       expect(run.calls).toHaveLength(2);
+
       for (const call of run.calls) {
         expect(
           call.startsWith(

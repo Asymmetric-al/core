@@ -65,6 +65,7 @@ function setStaffActor(staffRole: "member_care" | "development" | "finance") {
     isTenantAdmin: staffRole === "development",
     isActive: true,
   };
+
   state.auth = {
     isAuthenticated: true,
     userId: USER_ID,
@@ -92,7 +93,9 @@ function makeReq(
   contentType: string | null = "application/json",
 ) {
   const headers: Record<string, string> = {};
+
   if (contentType) headers["content-type"] = contentType;
+
   return new NextRequest(`http://localhost${path}`, {
     method,
     headers,
@@ -142,6 +145,7 @@ describe("Member Care handlers contract, Zod validation, and static 500 error is
     ]);
 
     setStaffActor("development");
+
     const devResponses = await Promise.all([
       routes[0].GET(makeReq("/api/admin/member-care/dashboard", "GET")),
       routes[1].GET(makeReq("/api/admin/member-care/directory", "GET")),
@@ -203,12 +207,14 @@ describe("Member Care handlers contract, Zod validation, and static 500 error is
         ),
       ),
     ]);
+
     for (const res of devResponses) {
       expect(res.status).toBe(403);
     }
 
     setStaffActor("member_care");
     state.hasSession = false;
+
     const sessionlessResponses = await Promise.all([
       routes[0].GET(makeReq("/api/admin/member-care/dashboard", "GET")),
       routes[3].POST(
@@ -226,6 +232,7 @@ describe("Member Care handlers contract, Zod validation, and static 500 error is
         ),
       ),
     ]);
+
     for (const res of sessionlessResponses) {
       expect(res.status).toBe(401);
       expect(await res.json()).toMatchObject({
@@ -363,12 +370,14 @@ describe("Member Care handlers contract, Zod validation, and static 500 error is
           requestId: expect.any(String),
         });
       }
+
       expect(consoleSpy).not.toHaveBeenCalled();
 
       state.rpcMock.mockResolvedValue({
         data: null,
         error: { code: "22023", message: "SENSITIVE_FIELD_VALUE invalid" },
       });
+
       for (const c of cases) {
         const res = await c.call();
         expect(res.status, `${c.name} 22023`).toBe(422);
@@ -379,12 +388,14 @@ describe("Member Care handlers contract, Zod validation, and static 500 error is
         });
         expect(JSON.stringify(body)).not.toContain("SENSITIVE");
       }
+
       expect(consoleSpy).not.toHaveBeenCalled();
 
       state.rpcMock.mockResolvedValue({
         data: null,
         error: { code: "42501", message: "Forbidden" },
       });
+
       for (const c of cases) {
         const res = await c.call();
         expect(res.status, `${c.name} 42501`).toBe(403);
@@ -397,6 +408,7 @@ describe("Member Care handlers contract, Zod validation, and static 500 error is
   it("rejects malformed RPC rows via Zod in directory reader and care mutations", async () => {
     const { readMemberCareDirectorySnapshot } =
       await import("../../../../../../packages/api/src/reads/member-care");
+
     const { createCareThreadPost } =
       await import("../../../../../../packages/api/src/admin/member-care/mutations");
 
@@ -404,6 +416,7 @@ describe("Member Care handlers contract, Zod validation, and static 500 error is
       data: [{ id: 12345, invalid: true }],
       error: null,
     });
+
     const fakeSession = {
       rpc: state.rpcMock,
       from: state.fromMock,
@@ -456,8 +469,10 @@ describe("Member Care handlers contract, Zod validation, and static 500 error is
         revision: "2026-11-24T00:00:00Z",
       },
     };
+
     const { GET } =
       await import("../../../../../../apps/admin/app/api/admin/member-care/dashboard/route");
+
     const res = await GET(makeReq("/api/admin/member-care/dashboard", "GET"));
     expect(res.status).toBe(403);
   });

@@ -14,6 +14,7 @@ const ISSUED_START = "2026-12-02T00:00:00.654321+00:00";
 
 const OWN_TOKEN = `asym-verify=${"c".repeat(64)}`;
 const ANOTHER_ATTEMPTS_TOKEN = `asym-verify=${"d".repeat(64)}`;
+
 const NOT_OUR_PROOF = [
   ["another attempt's token", [ANOTHER_ATTEMPTS_TOKEN]],
   [
@@ -160,8 +161,10 @@ function adminRpc(): Rpc {
         },
         error: null,
       };
+
     if (fn === "touch_domain_verification_check")
       return { data: { id: ATTEMPT_A }, error: null };
+
     if (fn === "activate_domain")
       return {
         data: {
@@ -174,6 +177,7 @@ function adminRpc(): Rpc {
         },
         error: null,
       };
+
     return { data: null, error: { code: "P0001" } };
   });
 }
@@ -182,6 +186,7 @@ function operatorRpc(): Rpc {
   return vi.fn(async (fn: string) => {
     if (fn === "platform_operator_session")
       return { data: { operator_id: OP_USER }, error: null };
+
     if (fn === "read_operator_domain_onboarding")
       return {
         data: {
@@ -202,8 +207,10 @@ function operatorRpc(): Rpc {
         },
         error: null,
       };
+
     if (fn === "touch_operator_domain_verification_check")
       return { data: { id: ATTEMPT_A }, error: null };
+
     return { data: null, error: { code: "P0001" } };
   });
 }
@@ -284,6 +291,7 @@ beforeEach(() => {
             header: probeHeader,
             keys: { key: probeKey },
           });
+
           return {
             ok: true as const,
             status: verified.ok ? 200 : 404,

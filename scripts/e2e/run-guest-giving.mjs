@@ -22,6 +22,7 @@ export function guestGivingMailEnv(env = process.env) {
 
 export function guestGivingEnvFromStatus(output) {
   const stack = authMailEnvFromStatus(output);
+
   return {
     NEXT_PUBLIC_SUPABASE_URL: stack.NEXT_PUBLIC_SUPABASE_URL,
     NEXT_PUBLIC_SUPABASE_ANON_KEY: stack.NEXT_PUBLIC_SUPABASE_ANON_KEY,
@@ -36,26 +37,34 @@ function main(args) {
     ["scripts/supabase-cli.mjs", ...statusArguments()],
     { cwd: repoRoot, encoding: "utf8", shell: false },
   );
+
   if (status.error || status.status !== 0) {
     console.error(
       `error: could not read the local Supabase stack (\`supabase status\` exit ${status.status ?? status.error?.message}).`,
     );
+
     return 1;
   }
+
   let suiteEnv;
+
   try {
     suiteEnv = guestGivingEnvFromStatus(status.stdout);
   } catch (error) {
     console.error(`error: ${error instanceof Error ? error.message : error}`);
+
     return 1;
   }
+
   const env = {
     ...process.env,
     ...suiteEnv,
     ...guestGivingMailEnv(),
     STRIPE_SECRET_KEY: "",
   };
+
   delete env.GIVING_STRIPE_TEST_PROOF;
+
   const run = spawnSync(
     process.execPath,
     [
@@ -72,6 +81,7 @@ function main(args) {
       shell: false,
     },
   );
+
   return run.status ?? 1;
 }
 

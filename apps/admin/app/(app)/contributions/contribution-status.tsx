@@ -58,7 +58,9 @@ export function ContributionStatusBadge({
   const presentation =
     CONTRIBUTION_STATUS_PRESENTATION[status] ??
     CONTRIBUTION_STATUS_PRESENTATION.pending;
+
   const Icon = presentation.icon;
+
   return (
     <Badge variant={presentation.variant}>
       <Icon aria-hidden="true" />
@@ -87,6 +89,7 @@ export function ContributionReceiptStatus({
 }) {
   const presentation = RECEIPT_PRESENTATION[status];
   const Icon = presentation.icon;
+
   return (
     <span className="inline-flex items-center gap-1.5 text-sm whitespace-nowrap text-foreground">
       <Icon

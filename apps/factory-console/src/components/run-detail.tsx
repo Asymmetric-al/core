@@ -105,10 +105,12 @@ function RefreshButton({
 function RunBody({ run }: { run: string }) {
   const { scope, paused, now } = useConsole();
   const query = useRun(scope, run, paused);
+
   // Measured on the browser clock from when this read arrived.
   const stale = Boolean(
     query.data && now && now - query.dataUpdatedAt > STALE_AFTER_MS,
   );
+
   // Cancel acts on this read, so its own freshness gates it too.
   const viewReason = query.isError
     ? "The latest read of this run failed; refresh before acting."
@@ -117,8 +119,10 @@ function RunBody({ run }: { run: string }) {
       : !query.isFetchedAfterMount
         ? "Re-reading this run…"
         : null;
+
   if (query.isPending)
     return <LoadingRows label="Loading run detail…" rows={4} />;
+
   if (!query.data)
     return (
       <div className="flex min-w-0 flex-col gap-3">
@@ -135,6 +139,7 @@ function RunBody({ run }: { run: string }) {
       </div>
     );
   const detail = query.data;
+
   return (
     <div className="flex min-w-0 flex-col gap-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -174,6 +179,7 @@ function RunBody({ run }: { run: string }) {
 function RunFacts({ detail }: { detail: RunDetailView }) {
   const { snapshot, now } = useConsole();
   const { run } = detail;
+
   const issues =
     snapshot?.factory.state === "available"
       ? linkedIssues(snapshot.factory.data.issues, run.id, {
@@ -181,7 +187,9 @@ function RunFacts({ detail }: { detail: RunDetailView }) {
           recorded: snapshot.runIssues,
         })
       : null;
+
   const span = elapsed(run.started_at, run.completed_at, now);
+
   return (
     <Facts>
       <Fact term="Workflow">{run.workflow_name}</Fact>
@@ -259,8 +267,11 @@ function RunFacts({ detail }: { detail: RunDetailView }) {
 function CancelRun({ run }: { run: Run }) {
   const cancellable =
     CANCELLABLE.has(run.status) && RUN_ID_PATTERN.test(run.id);
+
   const [offered] = useState(cancellable);
+
   if (!offered && !cancellable) return null;
+
   return (
     <div className="flex min-w-0 flex-col gap-2 rounded-lg border p-3">
       <p className="text-sm text-muted-foreground">
@@ -290,10 +301,12 @@ function CancelRun({ run }: { run: Run }) {
 
 function NodeTable({ detail }: { detail: RunDetailView }) {
   const { run, nodes, timings } = detail;
+
   if (!nodes.length)
     return (
       <EmptyNote>The engine reported no node states for this run.</EmptyNote>
     );
+
   return (
     <Table tabIndex={0}>
       <TableCaption>Engine node states</TableCaption>
@@ -312,6 +325,7 @@ function NodeTable({ detail }: { detail: RunDetailView }) {
       <TableBody>
         {nodes.map((node) => {
           const timing = timings[node.node_id] ?? null;
+
           return (
             <TableRow key={node.node_id}>
               <TableHead scope="row">
@@ -429,7 +443,9 @@ function Events({ events }: { events: RunDetailView["events"] }) {
 
 function size(bytes: number) {
   if (bytes < 1024) return `${bytes} B`;
+
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
@@ -437,6 +453,7 @@ function Artifacts({ run }: { run: string }) {
   const { scope } = useConsole();
   const [open, setOpen] = useState(false);
   const query = useArtifacts(scope, run, open);
+
   return (
     <Collapsible
       open={open}
@@ -467,6 +484,7 @@ function Artifacts({ run }: { run: string }) {
 function ArtifactList({ query }: { query: ReturnType<typeof useArtifacts> }) {
   if (query.isPending)
     return <LoadingRows label="Loading the artifact inventory…" rows={2} />;
+
   if (!query.data)
     return (
       <div className="flex min-w-0 flex-col gap-2">
@@ -484,8 +502,10 @@ function ArtifactList({ query }: { query: ReturnType<typeof useArtifacts> }) {
       </div>
     );
   const { files } = query.data;
+
   if (!files.length)
     return <EmptyNote>The engine lists no artifacts for this run.</EmptyNote>;
+
   return (
     <Table>
       <TableCaption>

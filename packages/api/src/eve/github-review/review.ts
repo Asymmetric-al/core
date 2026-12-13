@@ -37,6 +37,7 @@ const reviewOutputSchema = z
 function unwrapJson(value: string): string {
   const trimmed = value.trim();
   const match = /^```(?:json)?\s*([\s\S]*?)\s*```$/iu.exec(trimmed);
+
   return match?.[1] ?? trimmed;
 }
 
@@ -44,6 +45,7 @@ export function parseEveGithubReviewOutput(
   value: string,
 ): EveGithubReviewOutput {
   let parsed: unknown;
+
   try {
     parsed = JSON.parse(unwrapJson(value));
   } catch {
@@ -51,11 +53,14 @@ export function parseEveGithubReviewOutput(
   }
 
   const output = reviewOutputSchema.parse(parsed);
+
   const sensitiveText = [
     output.summary,
     ...output.findings.map((finding) => finding.body),
   ].join("\n");
+
   const exclusions = classifyEveAdminMemoryExclusions(sensitiveText);
+
   if (exclusions.length > 0) {
     throw new Error(
       `Eve GitHub review output was withheld by data-boundary policy: ${exclusions.join(", ")}.`,
@@ -70,11 +75,13 @@ export function detectEveGithubProtectedAreas(
 ): EveGithubProtectedArea[] {
   return changedPaths.flatMap((path) => {
     const parsedPath = pathSchema.parse(path);
+
     const rules = [
       ...new Set(
         scanEveSandboxPath(parsedPath).findings.map((finding) => finding.rule),
       ),
     ].sort();
+
     return rules.length > 0 ? [{ path: parsedPath, rules }] : [];
   });
 }
@@ -95,9 +102,11 @@ export function prepareEveGithubReview(input: {
   rawOutput: string;
 }): EveGithubPreparedReview {
   const output = parseEveGithubReviewOutput(input.rawOutput);
+
   const changedPaths = new Set(
     input.changedPaths.map((path) => pathSchema.parse(path)),
   );
+
   for (const finding of output.findings) {
     if (!changedPaths.has(finding.path)) {
       throw new Error(
@@ -107,6 +116,7 @@ export function prepareEveGithubReview(input: {
   }
 
   const protectedAreas = detectEveGithubProtectedAreas([...changedPaths]);
+
   const protectedSummary =
     protectedAreas.length === 0
       ? "- None detected in the changed-file set."
@@ -116,7 +126,9 @@ export function prepareEveGithubReview(input: {
               `- \`${escapeInlineCode(area.path)}\` — ${area.rules.join(", ")}`,
           )
           .join("\n");
+
   const accountableLogin = normalizeLogin(input.accountableLogin);
+
   const body = [
     "## Eve review",
     "",

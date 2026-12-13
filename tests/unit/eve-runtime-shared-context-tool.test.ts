@@ -60,12 +60,14 @@ describe("Eve specialist shared-context tool", () => {
       await input.authorize({
         targetKey: "shared-context:conflict:conflict-1",
       });
+
       return { resolved: true };
     });
   });
 
   it("exposes the governed conflict-resolution operation", () => {
     const tool = createEveSharedContextTool("code-review");
+
     const schema = tool.inputSchema as {
       safeParse(input: unknown): { success: boolean };
     };
@@ -91,6 +93,7 @@ describe("Eve specialist shared-context tool", () => {
 
   it("executes conflict resolution through the governed root-run path", async () => {
     const tool = createEveSharedContextTool("code-review");
+
     const resolution = {
       conflictId: "63dd3b1c-3e52-4efc-8cf0-3808cd60f825",
       evidence: [

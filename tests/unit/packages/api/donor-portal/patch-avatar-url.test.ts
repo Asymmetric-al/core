@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 type Row = Record<string, unknown>;
+
 const m = vi.hoisted(() => ({
   ctx: {} as Row,
   stored: { profile: null as string | null, donor: null as string | null },
@@ -23,6 +24,7 @@ function fakeAdmin() {
             error: m.writeErrors[table] ?? null,
           }).then(ok),
       };
+
       return q;
     },
   };
@@ -31,6 +33,7 @@ function fakeAdmin() {
 vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: () => ({ client: fakeAdmin(), error: null }),
 }));
+
 vi.mock("@asym/auth/context", () => ({
   getAuthContext: async () => m.ctx,
   requestScopeOf: (ctx: Row) => ({
@@ -44,6 +47,7 @@ vi.mock("@asym/auth/context", () => ({
   requireTenantAdministrator: () => undefined,
   requireRoleClass: () => undefined,
 }));
+
 vi.mock(
   "../../../../../packages/api/src/shared/request-session-client",
   async (importOriginal) => ({
@@ -51,9 +55,11 @@ vi.mock(
     createRequestSessionClient: async () => ({ rpc: m.sessionRpc }),
   }),
 );
+
 vi.mock("@asym/lib/audit/logger", () => ({
   createAuditLogger: () => ({ log: async () => undefined }),
 }));
+
 vi.mock("../../../../../packages/api/src/donor-portal/service", () => ({
   resolveDonorPortalContext: async () => ({
     profile: { id: "p-1", avatar_url: m.stored.profile },
@@ -64,10 +70,12 @@ vi.mock("../../../../../packages/api/src/donor-portal/service", () => ({
   readCurrentDonorAvatarState: async () => ({ state: "none", url: null }),
   getDonorPortalSnapshot: async () => ({}),
 }));
+
 vi.mock(
   "../../../../../packages/api/src/profile/image-url",
   async (importOriginal) => {
     const actual = await importOriginal<typeof ImageUrl>();
+
     return {
       ...actual,
       checkProfileImageUrl: vi.fn(actual.checkProfileImageUrl),
@@ -90,6 +98,7 @@ const OWN = `${P}/avatars/${T}/${U}/x.webp`;
 
 async function patch(body: Row) {
   m.ctx = { userId: U, tenantId: T, profileId: "p-1", role: "donor" };
+
   const res = await PATCH(
     new NextRequest("https://app.test/api/donor/portal", {
       method: "PATCH",
@@ -100,8 +109,10 @@ async function patch(body: Row) {
       body: JSON.stringify(body),
     }),
   );
+
   return { status: res.status, body: (await res.json()) as Row };
 }
+
 const avatarWrites = () =>
   m.writes.filter((w) => "avatar_url" in w.values).map((w) => w.table);
 
@@ -113,29 +124,36 @@ beforeEach(() => {
     if (name === "admit_donor_avatar_finalize") {
       return { data: null, error: null };
     }
+
     if (name === "resolve_signed_in_media_access") {
       return { data: true, error: null };
     }
+
     if (name === "update_donor_portal_profile") {
       const pPatch = (args?.p_profile_patch ?? {}) as Row;
       const dPatch = (args?.p_donor_patch ?? {}) as Row;
+
       if (Object.keys(pPatch).length > 0) {
         m.writes.push({ table: "profiles", values: pPatch });
       }
+
       if (Object.keys(dPatch).length > 0) {
         m.writes.push({ table: "donors", values: dPatch });
       }
+
       if (m.writeErrors.profiles || m.writeErrors.donors) {
         return {
           data: null,
           error: m.writeErrors.profiles ?? m.writeErrors.donors,
         };
       }
+
       return {
         data: { tenant_id: T, donor_id: "d-1", profile_id: "p-1" },
         error: null,
       };
     }
+
     return {
       data: { avatar_url: CUSTODY },
       error: null,
@@ -221,13 +239,16 @@ describe("PATCH /api/donor/portal avatarUrl (#2406)", () => {
       if (name === "admit_donor_avatar_finalize") {
         return { data: null, error: { code: "42501", message: "not owned" } };
       }
+
       return { data: null, error: null };
     });
+
     const r = await patch({
       firstName: "Changed",
       phone: "555-0199",
       avatarUrl: CUSTODY,
     });
+
     expect(r.status).toBe(400);
     expect(m.writes).toEqual([]);
     expect(m.sessionRpc).not.toHaveBeenCalledWith(
@@ -238,11 +259,13 @@ describe("PATCH /api/donor/portal avatarUrl (#2406)", () => {
 
   it("commits profiles, donors and the avatar in one call so a 500 write failure never mutates the avatar", async () => {
     m.writeErrors = { donors: { message: "db failure" } };
+
     const r = await patch({
       firstName: "Changed",
       phone: "555-0199",
       avatarUrl: CUSTODY,
     });
+
     expect(r.status).toBe(500);
     expect(m.writes.map((w) => w.table)).toEqual(["profiles", "donors"]);
     expect(m.sessionRpc).not.toHaveBeenCalledWith(

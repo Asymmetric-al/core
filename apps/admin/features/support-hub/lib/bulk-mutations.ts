@@ -21,9 +21,11 @@ export async function runBulkMutations<T>(
   mutate: (item: T) => Promise<unknown>,
 ): Promise<BulkMutationReport> {
   const results = await Promise.allSettled(items.map((item) => mutate(item)));
+
   const failures = results.filter(
     (result): result is PromiseRejectedResult => result.status === "rejected",
   );
+
   return {
     total: items.length,
     succeeded: results.length - failures.length,
@@ -49,6 +51,7 @@ function mayHaveBeenMade({
   held,
 }: BulkMutationReport) {
   const refused = failed - unknown - held;
+
   return [
     unknown > 0
       ? `The change may have been made to ${conversations(unknown)}: what is stored is being read again, so check before you try again.`
@@ -69,16 +72,20 @@ export function describeBulkReport(
   failureMessage: string,
 ): BulkReportToast | null {
   if (report.total === 0) return null;
+
   if (report.failed === 0) return { tone: "success", message: successMessage };
+
   if (report.unknown > 0 || report.held > 0) {
     return { tone: "warning", message: mayHaveBeenMade(report) };
   }
+
   if (report.succeeded > 0) {
     return {
       tone: "warning",
       message: `${failureMessage} ${report.succeeded}/${report.total} succeeded.`,
     };
   }
+
   return {
     tone: "error",
     message: report.firstError?.message ?? failureMessage,
@@ -87,5 +94,6 @@ export function describeBulkReport(
 
 function toError(reason: unknown): Error | null {
   if (reason === undefined) return null;
+
   return reason instanceof Error ? reason : new Error(String(reason));
 }

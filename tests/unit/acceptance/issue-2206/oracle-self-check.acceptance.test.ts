@@ -32,13 +32,17 @@ import {
 
 function codeUnitCompare(left: string, right: string): number {
   if (left < right) return -1;
+
   if (left > right) return 1;
+
   return 0;
 }
 
 function referenceCanonicalize(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(referenceCanonicalize);
+
   if (typeof value !== "object" || value === null) return value;
+
   return Object.fromEntries(
     Object.entries(value as Record<string, unknown>)
       .filter(([, child]) => child !== undefined)
@@ -64,6 +68,7 @@ describe("issue #2206 oracle self-check", () => {
     const entries = CODE_POINT_PURPOSE_ORDER.map(
       (id) => DOCUMENT_PURPOSE_CATALOG[id],
     );
+
     const canonical = JSON.stringify(
       referenceCanonicalize({
         schema_version: "2",
@@ -71,6 +76,7 @@ describe("issue #2206 oracle self-check", () => {
         entries,
       }),
     );
+
     expect(createHash("sha256").update(canonical).digest("hex")).toBe(
       PINNED_CATALOG_DIGEST,
     );

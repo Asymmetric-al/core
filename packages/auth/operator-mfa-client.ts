@@ -22,6 +22,7 @@ function failure(): OperatorMfaFailure {
 async function answer(request: Promise<Response>): Promise<unknown> {
   try {
     const response = await request;
+
     return (await response.json()) as unknown;
   } catch {
     return null;
@@ -44,7 +45,9 @@ function outcome<T extends { ok: true }>(
   value: unknown,
 ): T | OperatorMfaFailure {
   if (!isRecord(value) || typeof value.ok !== "boolean") return failure();
+
   if (value.ok) return value as T;
+
   return typeof value.message === "string"
     ? (value as unknown as OperatorMfaFailure)
     : failure();
@@ -54,6 +57,7 @@ export async function readFactorState(): Promise<FactorState> {
   const value = await answer(
     ownApiFetch("/api/operator/mfa", { method: "GET" }),
   );
+
   return isRecord(value) && typeof value.kind === "string"
     ? (value as FactorState)
     : { kind: "failed", message: OPERATOR_MFA_MESSAGES.generic };
@@ -86,6 +90,7 @@ export async function readPlatformHistory(): Promise<PlatformHistory> {
   const value = await answer(
     ownApiFetch("/api/operator/history", { method: "GET" }),
   );
+
   return isRecord(value) &&
     (value.kind === "rows" ||
       value.kind === "refused" ||

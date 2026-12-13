@@ -22,6 +22,7 @@ const h = vi.hoisted(() => ({
   from: vi.fn(),
   fetch: vi.fn(),
 }));
+
 vi.mock("@asym/auth/context", async (original) => ({
   ...(await original<object>()),
   getAuthContext: async () => ({
@@ -34,17 +35,22 @@ vi.mock("@asym/auth/context", async (original) => ({
   requireCapability: vi.fn(),
   requestScopeOf: () => ({ tenantId: h.tenant, assignmentId: h.user }),
 }));
+
 vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: () => ({ client: { from: h.from } }),
 }));
+
 vi.mock("../../../../packages/api/src/shared/request-session-client", () => ({
   requestCarriesSupabaseSession: () => true,
   createRequestSessionClient: async () => ({ rpc: h.rpc, from: h.from }),
 }));
+
 vi.mock("@asym/lib/audit/logger", () => ({
   createAuditLogger: () => ({ log: vi.fn() }),
 }));
+
 const domains = createAdminDomainRouteHandlers();
+
 const cases = [
   ["refund", refund, { actionType: "refund", contributionId: h.user }],
   ["role", role, {}],
@@ -77,6 +83,7 @@ beforeEach(() => {
   });
   vi.stubGlobal("fetch", h.fetch);
 });
+
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
@@ -89,6 +96,7 @@ describe.each([false, true])("no fresh proof, path routing %s", (on) => {
     async (label, handler, body) => {
       vi.stubEnv("CORE_SERVE_UNDER_PATHS", on ? "1" : undefined);
       const host = on ? "give-hope-demo.localhost" : "admin.localhost";
+
       const request = new NextRequest("http://" + host + "/api/admin/action", {
         method: label === "tax ID" ? "PATCH" : body ? "POST" : "GET",
         headers: {
@@ -98,6 +106,7 @@ describe.each([false, true])("no fresh proof, path routing %s", (on) => {
         },
         ...(body ? { body: JSON.stringify(body) } : {}),
       });
+
       const answer = await handler(request);
       expect(answer.status).toBe(403);
       expect(await answer.json()).toMatchObject({

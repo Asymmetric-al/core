@@ -4,6 +4,7 @@ const USER = {
   id: "0a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c5d",
   email: "ada@example.test",
 };
+
 const PROFILE = {
   id: "p-1",
   user_id: USER.id,
@@ -27,6 +28,7 @@ const h = vi.hoisted(() => ({
 vi.mock("@asym/database/supabase/server", () => ({
   createClient: async (scope: unknown) => {
     h.clientScopes.push(scope);
+
     return {
       auth: {
         getUser: async () => ({ data: { user: h.user }, error: null }),
@@ -35,10 +37,12 @@ vi.mock("@asym/database/supabase/server", () => ({
     };
   },
 }));
+
 vi.mock("@asym/auth/context", () => ({
   getAuthContext: h.context,
   requestScopeOf: () => null,
 }));
+
 vi.mock("../../../packages/api/src/shared/request-session-client", () => ({
   createRequestSessionClient: h.sessionClient,
 }));

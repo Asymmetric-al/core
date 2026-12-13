@@ -6,12 +6,14 @@ export {
   captureMessage,
   startTransaction,
 } from "./sentry";
+
 export {
   initWebVitals,
   reportWebVitalsToConsole,
   reportWebVitalsToEndpoint,
   type Metric,
 } from "./web-vitals";
+
 export {
   recordSSRTiming,
   getSSRMetrics,

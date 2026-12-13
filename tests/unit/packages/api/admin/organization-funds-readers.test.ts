@@ -40,6 +40,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@asym/auth/context", async (importOriginal) => {
   const original = await importOriginal<typeof AuthModule>();
+
   return {
     ...original,
     getAuthContext: mocks.getAuthContext,
@@ -47,6 +48,7 @@ vi.mock("@asym/auth/context", async (importOriginal) => {
       if (mocks.withheld.has(capability)) {
         throw new Error(`Forbidden: requires ${capability}`);
       }
+
       return original.requireCapability(context, capability);
     },
   };
@@ -76,12 +78,14 @@ import { buildAdminCrmReport } from "../../../../../packages/api/src/admin/crm/r
 async function getSummary(request: NextRequest): Promise<Response> {
   const { GET } =
     await import("../../../../../packages/api/src/admin/funds/summary");
+
   return GET(request);
 }
 
 async function getGifts(request: NextRequest): Promise<Response> {
   const { GET } =
     await import("../../../../../packages/api/src/admin/funds/gifts");
+
   return GET(request);
 }
 
@@ -97,6 +101,7 @@ function makeAuthContext(
     isTenantAdmin: false,
     ...membership,
   };
+
   return {
     userId: "00000000-0000-4000-8000-0000000000b1",
     email: "staff@example.test",
@@ -246,6 +251,7 @@ describe("AL-2681 WP8d PR 2: the organization-funds summary (Home strip and Mod+
 
     const response = await getSummary(summaryRequest());
     expect(response.status).toBe(200);
+
     const body = (await response.json()) as {
       funds: SummaryFund[];
       completeness: { complete: boolean };
@@ -263,6 +269,7 @@ describe("AL-2681 WP8d PR 2: the organization-funds summary (Home strip and Mod+
     expect(body.funds.map((fund) => fund.shortcutRank)).toEqual([1, 2, null]);
 
     const report = await orgReport(createCallerClient(givingTables()));
+
     for (const fund of body.funds.filter(
       (fund) => fund.currencies.length <= 1,
     )) {
@@ -277,6 +284,7 @@ describe("AL-2681 WP8d PR 2: the organization-funds summary (Home strip and Mod+
       SummaryFund,
       SummaryFund,
     ];
+
     expect(general).toMatchObject({
       name: "General Fund",
       restrictionClass: "unrestricted",
@@ -349,10 +357,12 @@ describe("AL-2681 WP8d PR 2: the organization-funds summary (Home strip and Mod+
     mocks.createRequestSessionClient.mockResolvedValue(client);
 
     const response = await getSummary(summaryRequest("?dateFrom=2026-05-02"));
+
     const body = (await response.json()) as {
       filters: { dateFrom: string | null };
       funds: SummaryFund[];
     };
+
     expect(body.filters.dateFrom).toBe("2026-05-02");
     expect(body.funds[0]).toMatchObject({
       id: ORG_GENERAL,
@@ -402,6 +412,7 @@ describe("AL-2681 WP8d PR 2: the gift set behind /contributions?fundId= and the 
       makeAuthContext({ staffRole: "finance" }, tenantId),
     );
     mocks.createRequestSessionClient.mockResolvedValue(client);
+
     return client;
   }
 
@@ -432,6 +443,7 @@ describe("AL-2681 WP8d PR 2: the gift set behind /contributions?fundId= and the 
       (await orgReport(createCallerClient(givingTables()))).rows,
       ORG_GENERAL,
     );
+
     expect(body.giftCount).toBe(row?.giftCount);
     expect(body.netGivingCents).toBe(row?.amountCents);
 
@@ -479,6 +491,7 @@ describe("AL-2681 WP8d PR 2: the gift set behind /contributions?fundId= and the 
         (await orgReport(createCallerClient(givingTables()))).rows,
         fundId,
       );
+
       expect(body.giftCount).toBe(row?.giftCount);
     },
   );

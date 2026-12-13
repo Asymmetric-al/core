@@ -18,6 +18,7 @@ afterEach(() => vi.unstubAllGlobals());
 it("reads every offset, including the empty page after an exact multiple", async () => {
   const fetchMock = vi.fn(async (url: string) => {
     const offset = Number(new URLSearchParams(url.split("?")[1]).get("offset"));
+
     return Response.json({
       missionaries:
         offset < 400
@@ -25,6 +26,7 @@ it("reads every offset, including the empty page after an exact multiple", async
           : [],
     });
   });
+
   vi.stubGlobal("fetch", fetchMock);
   const signal = new AbortController().signal;
   const rows = await fetchStudioMissionaries(signal);

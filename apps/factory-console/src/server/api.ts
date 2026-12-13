@@ -71,6 +71,7 @@ async function body(request: Request) {
   if (Number(request.headers.get("content-length") ?? 0) > 40_000)
     throw new BackendError("Request too large", 413);
   const text = await readLimited(request.body, 40_000);
+
   try {
     return JSON.parse(text) as unknown;
   } catch {
@@ -87,61 +88,82 @@ export async function dispatch(
   factory: Factory,
 ): Promise<Response> {
   const url = new URL(request.url);
+
   const path = url.pathname
     .slice("/api/console/".length)
     .split("/")
     .filter(Boolean)
     .map((part) => decodeURIComponent(part));
+
   const [head, second, third] = path;
+
   try {
     if (request.method === "GET") {
       if (path.length === 1 && head === "snapshot") {
         const offset = Number(url.searchParams.get("offset") ?? "0");
+
         if (!Number.isInteger(offset) || offset < 0 || offset > 100_000)
           throw new BackendError("Invalid page offset", 400);
+
         return json(await factory.snapshot(offset));
       }
+
       if (path.length === 2 && head === "issues") {
         const issue = Number(second);
+
         if (!/^[1-9][0-9]{0,7}$/.test(second ?? ""))
           throw new BackendError("Invalid issue number", 400);
+
         return json(await factory.issue(issue));
       }
+
       if (path.length === 2 && head === "runs")
         return json(await factory.runDetail(second ?? ""));
+
       if (path.length === 3 && head === "runs" && third === "artifacts")
         return json(await factory.runArtifacts(second ?? ""));
+
       if (path.length === 1 && head === "chat")
         return json(await factory.chat());
+
       if (path.length === 2 && head === "chat")
         return json(await factory.conversation(second));
+
       if (path.length === 1 && head === "ledger")
         return json(
           await factory.ledger(
             ledgerQuery.parse(Object.fromEntries(url.searchParams)),
           ),
         );
+
       if (path.length === 1 && head === "performance")
         return json(await factory.performance());
+
       if (path.length === 2 && head === "analysis")
         return json(await factory.report(second));
       throw new BackendError("Unavailable Console capability", 404);
     }
+
     if (request.method === "POST") {
       if (path.length === 1 && head === "request-ids") {
         return json({ requestId: factory.mintRequestId() });
       }
+
       const parsed = await body(request);
+
       if (path.length === 1 && head === "controls") {
         const input = bodies.control.parse(parsed);
+
         return json(
           await factory.execute(input.action, input.requestId, {
             confirmed: input.confirmed === true,
           }),
         );
       }
+
       if (path.length === 2 && head === "chat" && second === "ask") {
         const input = bodies.ask.parse(parsed);
+
         return json(
           await factory.ask(
             input.requestId,
@@ -150,8 +172,10 @@ export async function dispatch(
           ),
         );
       }
+
       if (path.length === 2 && head === "chat" && second === "apply") {
         const input = bodies.apply.parse(parsed);
+
         return json(
           await factory.apply(
             input.conversation,
@@ -161,19 +185,24 @@ export async function dispatch(
           ),
         );
       }
+
       throw new BackendError(
         "Unavailable Console operation; no fallback is performed",
         404,
       );
     }
+
     throw new BackendError("Method not allowed", 405);
   } catch (error) {
     if (error instanceof BackendError)
       return json({ error: error.message }, error.status);
+
     if (error instanceof StateUnavailable)
       return json({ error: error.message }, 503);
+
     if (error instanceof z.ZodError)
       return json({ error: "Invalid Console request" }, 400);
+
     return json(
       {
         error:

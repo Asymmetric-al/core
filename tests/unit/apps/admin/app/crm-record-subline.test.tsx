@@ -35,6 +35,7 @@ describe("CRM record subline separators", () => {
         subline="High school chemistry teacher"
       />,
     );
+
     const found = separators(container);
     expect(found).toHaveLength(2);
     found.forEach(expectMarginSpaced);
@@ -49,6 +50,7 @@ describe("CRM record subline separators", () => {
         stacked
       />,
     );
+
     // The title has its own line on a card, so only type and owner share one.
     const found = separators(container);
     expect(found).toHaveLength(1);
@@ -59,6 +61,7 @@ describe("CRM record subline separators", () => {
     const { container } = render(
       <CrmRecordSubline recordType={null} owner={null} subline="Teacher" />,
     );
+
     expect(separators(container)).toHaveLength(0);
   });
 });

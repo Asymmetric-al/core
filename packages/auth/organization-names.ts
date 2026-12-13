@@ -18,22 +18,27 @@ export async function readOrganizationNames(
   client: OrganizationNamesRpcClient,
 ): Promise<ReadonlyMap<string, string>> {
   const { data, error } = await client.rpc("current_user_organizations");
+
   if (error) {
     throw new OrganizationNamesReadError("current_user_organizations failed", {
       cause: error,
     });
   }
+
   if (!Array.isArray(data)) {
     throw new OrganizationNamesReadError(
       "current_user_organizations returned a non-array result",
     );
   }
+
   const names = new Map<string, string>();
+
   for (const row of data as unknown[]) {
     const { tenant_id: tenantId, name } = (row ?? {}) as Record<
       string,
       unknown
     >;
+
     if (
       typeof tenantId !== "string" ||
       !CANONICAL_UUID.test(tenantId) ||
@@ -43,7 +48,9 @@ export async function readOrganizationNames(
         "current_user_organizations returned a malformed row",
       );
     }
+
     names.set(tenantId, name);
   }
+
   return names;
 }

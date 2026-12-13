@@ -16,6 +16,7 @@ describe("prebuilt preview delivery", () => {
       status: 0,
       stdout: "https://admin-test.vercel.app\n",
     }));
+
     const remove = vi.fn();
     expect(
       deployPrebuiltPreview({
@@ -42,20 +43,24 @@ describe("prebuilt preview delivery", () => {
     );
     expect(run.mock.calls[2][1]).toContain("--prebuilt");
     expect(run.mock.calls[2][1]).toContain("--target=preview");
+
     for (const call of run.mock.calls) {
       expect(call[1]).not.toContain("--token");
       expect(call[1]).not.toContain(env.VERCEL_TOKEN);
       expect(call[2].env.VERCEL_TOKEN).toBe(env.VERCEL_TOKEN);
     }
+
     expect(remove).toHaveBeenCalledTimes(2);
   });
 
   it("cleans transient state and withholds credential-bearing output on failure", () => {
     const remove = vi.fn();
+
     const run = vi.fn(() => ({
       status: 1,
       stderr: "test-token other-private-value",
     }));
+
     expect(() =>
       deployPrebuiltPreview({ app: "admin", env, run, remove }),
     ).toThrow("Preview pull failed for admin");
@@ -112,16 +117,20 @@ describe("prebuilt preview delivery", () => {
     "reports bounded failure diagnostics without exposing child output ($expected)",
     ({ result, expected }) => {
       const remove = vi.fn();
+
       const run = vi
         .fn()
         .mockReturnValueOnce({ status: 0, stdout: "pulled" })
         .mockReturnValueOnce(result);
+
       let failure: unknown;
+
       try {
         deployPrebuiltPreview({ app: "admin", env, run, remove });
       } catch (error) {
         failure = error;
       }
+
       expect(failure).toBeInstanceOf(Error);
       const message = failure instanceof Error ? failure.message : "";
       expect(message).toContain(expected);
@@ -163,9 +172,11 @@ describe("prebuilt preview delivery", () => {
         .fn()
         .mockReturnValueOnce({ status: 0, stdout: "pulled" })
         .mockReturnValueOnce({ status: 1, stderr });
+
       expect(() =>
         deployPrebuiltPreview({ app: "admin", env, run, remove: vi.fn() }),
       ).toThrow(`categories=${category}`);
+
       try {
         deployPrebuiltPreview({
           app: "admin",

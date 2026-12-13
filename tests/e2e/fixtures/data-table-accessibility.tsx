@@ -26,10 +26,12 @@ const people: Person[] = [
   { id: "5", name: "Eli", city: "Tokyo" },
   { id: "6", name: "Frida", city: "Berlin" },
 ];
+
 const columns: ColumnDef<Person>[] = [
   { accessorKey: "name", header: "Name", meta: { label: "Name" } },
   { accessorKey: "city", header: "City", meta: { label: "City" } },
 ];
+
 const pageSizes = [2, 4, 6];
 
 function DataTableAccessibilityFixture() {
@@ -37,14 +39,18 @@ function DataTableAccessibilityFixture() {
     pageIndex: 0,
     pageSize: 2,
   });
+
   const [columnFilters, setColumnFilters] = React.useState<ColumnFiltersState>(
     [],
   );
+
   const [columnVisibility, setColumnVisibility] =
     React.useState<ColumnVisibilityState>({});
+
   const [pending, setPending] = React.useState(false);
   const [refreshes, setRefreshes] = React.useState(0);
   const [exports, setExports] = React.useState(0);
+
   const table = useTable({
     features: dataTableFeatures,
     data: people,

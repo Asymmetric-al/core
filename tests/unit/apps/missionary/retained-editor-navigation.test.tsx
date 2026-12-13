@@ -23,6 +23,7 @@ import {
 vi.mock("sonner", () => ({
   toast: { error: vi.fn(), success: vi.fn(), info: vi.fn() },
 }));
+
 const fetchMock = vi.fn<typeof fetch>();
 let profile: ReturnType<typeof useProfilePageView>;
 let feed: ReturnType<typeof useWorkerFeedPageView>;
@@ -32,6 +33,7 @@ function ProfileEditor() {
   useLayoutEffect(() => {
     profile = view;
   }, [view]);
+
   return (
     <input
       aria-label="Profile location"
@@ -40,11 +42,13 @@ function ProfileEditor() {
     />
   );
 }
+
 function Composer() {
   const view = useWorkerFeedPageView();
   useLayoutEffect(() => {
     feed = view;
   }, [view]);
+
   return (
     <input
       aria-label="Post content"
@@ -53,6 +57,7 @@ function Composer() {
     />
   );
 }
+
 function response(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
     status,
@@ -72,6 +77,7 @@ beforeEach(() => {
       : response({ posts: [], requests: [] }),
   );
 });
+
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
@@ -174,6 +180,7 @@ it("does not autosave on rights regain after eviction, but rearms after an expli
     media: [],
     updated_at: "one",
   };
+
   fetchMock.mockImplementation(async (input, init) =>
     init?.method === "PATCH"
       ? response({
@@ -184,6 +191,7 @@ it("does not autosave on rights regain after eviction, but rearms after an expli
           requests: [],
         }),
   );
+
   function AccessView({
     writable = true,
     away = false,
@@ -197,6 +205,7 @@ it("does not autosave on rights regain after eviction, but rearms after an expli
       </RetainedDraftProvider>
     );
   }
+
   const view = render(<AccessView />);
   await waitFor(() => expect(feed.isLoadingDrafts).toBe(false));
   act(() => feed.handleEditDraft(feed.drafts[0]!));
@@ -236,12 +245,14 @@ it("restores missionary profile edits after five routes and a failed save", asyn
       <ProfileEditor />
     </QueryProvider>,
   );
+
   await waitFor(() => expect(profile.isLoading).toBe(false));
   fireEvent.change(screen.getByLabelText("Profile location"), {
     target: { value: "Paris" },
   });
   fetchMock.mockResolvedValueOnce(response({ error: "Conflict" }, 409));
   await act(async () => profile.handleSave());
+
   for (let route = 1; route <= 5; route += 1)
     view.rerender(<p>Route {route}</p>);
   view.rerender(
@@ -283,6 +294,7 @@ it("retains composer context and newer writing across eviction during a save", a
   act(() => {
     pending = feed.handlePost("draft");
   });
+
   for (let route = 1; route <= 5; route += 1)
     view.rerender(<p>Route {route}</p>);
   view.rerender(<Composer />);
@@ -327,6 +339,7 @@ it("saves the retained revision when an old profile drain continues after remoun
       <ProfileEditor />
     </QueryProvider>
   );
+
   const view = renderWithDrafts(editor);
   await waitFor(() => expect(profile.isLoading).toBe(false));
   let resolveFirst!: (value: Response) => void;
@@ -334,10 +347,12 @@ it("saves the retained revision when an old profile drain continues after remoun
   fetchMock.mockImplementation(async (_input, init) => {
     if (init?.method === "PATCH") {
       patches.push(JSON.parse(String(init.body)));
+
       if (patches.length === 1)
         return new Promise<Response>((resolve) => {
           resolveFirst = resolve;
         });
+
       return response({
         profile: {
           first_name: "Ada",
@@ -345,6 +360,7 @@ it("saves the retained revision when an old profile drain continues after remoun
         },
       });
     }
+
     return response({
       profile: { first_name: "Ada", missionary: { location: "London" } },
     });
@@ -379,15 +395,18 @@ it("does not dispatch a queued publish after the composer is discarded", async (
     status: "draft",
     updated_at: "v1",
   };
+
   let resolveAutosave!: (value: Response) => void;
   const patches: Record<string, unknown>[] = [];
   fetchMock.mockImplementation(async (input, init) => {
     if (init?.method === "PATCH") {
       patches.push(JSON.parse(String(init.body)));
+
       return new Promise<Response>((resolve) => {
         resolveAutosave = resolve;
       });
     }
+
     return response({
       posts: String(input).includes("status=draft") ? [draft] : [],
       requests: [],

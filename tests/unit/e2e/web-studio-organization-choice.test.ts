@@ -19,22 +19,28 @@ function fakeChooserPage() {
   const otherFrame = { url: () => `${ORIGIN}/web-studio` };
   const clicks: string[] = [];
   const pending = new Set<Promise<unknown>>();
+
   function tracked<T>(call: Promise<T>) {
     pending.add(call);
     call.then(
       () => pending.delete(call),
       () => pending.delete(call),
     );
+
     return call;
   }
+
   let cardShown = false;
   let showCard!: () => void;
+
   const failureCard = new Promise<void>((resolve) => {
     showCard = resolve;
   });
+
   let lookHeld: Promise<void> | undefined;
   let readyStateHeld: Promise<void> | undefined;
   const readyStateChecks: Array<() => boolean> = [];
+
   const locator = {
     or: () => locator,
     first: () => locator,
@@ -42,13 +48,16 @@ function fakeChooserPage() {
     isVisible: () =>
       tracked((lookHeld ?? Promise.resolve()).then(() => cardShown)),
   };
+
   const page = {
     on: (name: string, listener: (...args: unknown[]) => void) => {
       events.on(name, listener);
+
       return page;
     },
     off: (name: string, listener: (...args: unknown[]) => void) => {
       events.off(name, listener);
+
       return page;
     },
     mainFrame: () => mainFrame,
@@ -63,9 +72,11 @@ function fakeChooserPage() {
     getByText: () => locator,
     waitForFunction: (predicate: () => boolean) => {
       readyStateChecks.push(predicate);
+
       return tracked(readyStateHeld ?? Promise.resolve());
     },
   };
+
   const request = (url: string, navigation: boolean, frame: object) => ({
     url: () => url,
     method: () => "GET",
@@ -73,13 +84,16 @@ function fakeChooserPage() {
     frame: () => frame,
     headers: () => ({ referer: `${ORIGIN}/web-studio` }),
   });
+
   const navigate = (pathname: string) => {
     events.emit("request", request(`${ORIGIN}${pathname}`, true, mainFrame));
   };
+
   const commit = (pathname: string) => {
     committed = `${ORIGIN}${pathname}`;
     events.emit("framenavigated", mainFrame);
   };
+
   return {
     page: page as unknown as Page,
     clicks,
@@ -101,6 +115,7 @@ function fakeChooserPage() {
       lookHeld = new Promise<void>((resolve) => {
         release = resolve;
       });
+
       return () => {
         lookHeld = undefined;
         release();
@@ -111,6 +126,7 @@ function fakeChooserPage() {
       readyStateHeld = new Promise<void>((resolve) => {
         release = resolve;
       });
+
       return release;
     },
     report(text: string) {
@@ -154,6 +170,7 @@ function track(promise: Promise<unknown>) {
       state.error = error;
     },
   );
+
   return state;
 }
 
@@ -372,14 +389,17 @@ describe("chooseOrganization", () => {
   it("does not return while the case's whileChoosing steps are still running", async () => {
     const chooser = fakeChooserPage();
     let release!: () => void;
+
     const held = new Promise<void>((resolve) => {
       release = resolve;
     });
+
     const choice = track(
       chooseOrganization(chooser.page, TENANTS.second, {
         whileChoosing: () => held,
       }),
     );
+
     await flush();
     chooser.requestDocument("/web-studio");
     chooser.load();
@@ -396,9 +416,11 @@ describe("chooseOrganization", () => {
     const chooser = fakeChooserPage();
     const steps: string[] = [];
     let release!: () => void;
+
     const held = new Promise<void>((resolve) => {
       release = resolve;
     });
+
     const choice = track(
       chooseOrganization(chooser.page, TENANTS.second, {
         whileChoosing: async () => {
@@ -408,6 +430,7 @@ describe("chooseOrganization", () => {
         },
       }),
     );
+
     await flush();
     expect(steps).toEqual(["clicked 1"]);
 
@@ -462,6 +485,7 @@ describe("chooseOrganization", () => {
 
 const CHOICE_HELPER = "tests/e2e/helpers/web-studio.ts";
 const SWITCH_ON_PROOF = /(?:^|\/)n2-on-[^/]*\.spec\.ts$/;
+
 const ORGANIZATION_OPTION =
   /`\^?Open \$\{|\/\^Open |ORGANIZATION_NAME|organizationLabel|tenantNames|"Open (?:Harbor Light Mission|GiveHope Demo Organization)/;
 
@@ -479,22 +503,28 @@ function lineOf(source: string, index: number) {
 
 function chooserClicks(source: string) {
   const lines: number[] = [];
+
   for (const match of source.matchAll(
     /getByRole\(\s*"button"\s*,\s*\{\s*name:/g,
   )) {
     const end = source.indexOf(";", match.index);
     const statement = source.slice(match.index, end === -1 ? undefined : end);
+
     if (!ORGANIZATION_OPTION.test(statement)) continue;
+
     const kept = /\b(?:const|let)\s+(\w+)\s*=[\w.\s]*$/.exec(
       source.slice(Math.max(0, match.index - 200), match.index),
     )?.[1];
+
     const clickedLater =
       kept !== undefined &&
       new RegExp(`\\b${kept}\\s*\\.click\\(`).test(source.slice(match.index));
+
     if (statement.includes(".click(") || clickedLater) {
       lines.push(lineOf(source, match.index));
     }
   }
+
   return lines;
 }
 
@@ -507,33 +537,41 @@ describe("the Web Studio chooser in browser specs", () => {
       "await option.click();",
       'await expect(page.getByRole("button", { name: /^Open / })).toBeVisible();',
     ].join("\n");
+
     expect(chooserClicks(source)).toEqual([1, 3]);
   });
 
   it("is chosen on only through the helper that waits for the reload, in every tracked spec on either path spelling", () => {
     const offenders: string[] = [];
+
     for (const file of e2eSources()) {
       if (file === CHOICE_HELPER || SWITCH_ON_PROOF.test(file)) continue;
+
       for (const line of chooserClicks(readFileSync(file, "utf8"))) {
         offenders.push(`${file}:${line}`);
       }
     }
+
     expect(offenders).toEqual([]);
   });
 
   it("awaits every choice, so nothing runs between the click and the reload but the case's whileChoosing steps", () => {
     const offenders: string[] = [];
+
     for (const file of e2eSources()) {
       const source = readFileSync(file, "utf8");
+
       for (const match of source.matchAll(
         /\b(?:chooseOrganization|chooseNamedOrganization|switchOrganization)\(/g,
       )) {
         const before = source.slice(0, match.index);
+
         if (!/(?:\bawait|\bfunction)\s*$/.test(before)) {
           offenders.push(`${file}:${lineOf(source, match.index)}`);
         }
       }
     }
+
     expect(offenders).toEqual([]);
   });
 });

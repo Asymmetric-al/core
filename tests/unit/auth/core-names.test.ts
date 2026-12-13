@@ -74,8 +74,10 @@ describe("isCoreName: the one rule for names Core controls", () => {
 
   it("the old two predicates agree with it on every case", () => {
     const saved = { ...process.env };
+
     try {
       Object.assign(process.env, env);
+
       for (const [host, expected] of CASES) {
         expect(isLegacyPlatformHost(host, env), host).toBe(expected);
         expect(isCoreSessionHost(host), host).toBe(expected);

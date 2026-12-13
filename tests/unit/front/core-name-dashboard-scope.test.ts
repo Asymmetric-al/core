@@ -41,6 +41,7 @@ vi.mock("@supabase/ssr", () => ({
     },
     from: (table: string) => {
       if (table !== "profiles") throw new Error(table);
+
       return {
         select: () => ({
           eq: () => ({
@@ -84,13 +85,17 @@ vi.mock("@asym/database/supabase/server", async (importOriginal) => ({
 
 const adminModule = await import("../../../apps/admin/proxy");
 const missionaryModule = await import("../../../apps/missionary/proxy");
+
 const { readDocumentScope } =
   await import("../../../packages/auth/tenant-server");
+
 const { getAuthContext } = await import("../../../packages/auth/context");
+
 const { stripTenantAddress } =
   await import("../../../packages/auth/tenant-address");
 
 const FRONT_ORIGIN = "https://one.asymmetric.al";
+
 const HOSTS = {
   admin: "https://admin-internal.asymmetric.al",
   missionary: "https://missionary-internal.asymmetric.al",
@@ -116,8 +121,10 @@ async function visit(app: "admin" | "missionary", path: string) {
   vi.stubEnv("FRONT_STAMP_KEY", key);
   const proxy = app === "admin" ? adminModule.proxy : missionaryModule.proxy;
   let current = path;
+
   for (let hop = 0; hop < 4; hop += 1) {
     const stamp = await signFrontStamp(FRONT_ORIGIN, base, key);
+
     const response = await proxy(
       new NextRequest(`${HOSTS[app]}${base}${current}`, {
         headers: {
@@ -128,22 +135,28 @@ async function visit(app: "admin" | "missionary", path: string) {
         nextConfig: { basePath: base },
       }),
     );
+
     const location = response.headers.get("location");
+
     if (location && response.status >= 300 && response.status < 400) {
       const next = new URL(location, FRONT_ORIGIN).pathname;
       expect(next.startsWith(base), location).toBe(true);
       current = next.slice(base.length) || "/";
       continue;
     }
+
     expect(response.status, current).toBe(200);
     state.forwarded = new Map();
+
     for (const [name, value] of response.headers) {
       if (name.startsWith("x-middleware-request-")) {
         state.forwarded.set(name.slice("x-middleware-request-".length), value);
       }
     }
+
     return current;
   }
+
   throw new Error(`${app} ${path} did not settle`);
 }
 
@@ -173,6 +186,7 @@ describe("with the switch on, Mission Control and the missionary workspace rende
 
   it("a staff member with several assignments picks one and its page's layout has that organization's scope", async () => {
     state.rows = [staffRow(ROW_FINANCE, TA), staffRow(ROW_B_FINANCE, TB)];
+
     for (const [tenantId, rowId] of [
       [TA, ROW_FINANCE],
       [TB, ROW_B_FINANCE],

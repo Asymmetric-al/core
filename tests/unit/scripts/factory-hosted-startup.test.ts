@@ -17,13 +17,16 @@ const audit = vi.hoisted(() => ({
 vi.mock("node:fs", async () => {
   const actual = await vi.importActual<typeof import("node:fs")>("node:fs");
   const wrapped: Record<string, unknown> = { ...actual };
+
   const mutations =
     /^(?:appendFile|writeFile|write|writev|mkdir|mkdtemp|rename|rm|rmdir|unlink|copyFile|cp|link|symlink|chmod|chown|lchmod|lchown|fchmod|fchown|truncate|ftruncate|utimes|lutimes|futimes)(?:Sync)?$/;
+
   for (const [name, value] of Object.entries(actual)) {
     if (typeof value !== "function") continue;
     wrapped[name] = (...args: unknown[]) => {
       if (audit.active) {
         const flags = args[1];
+
         const writingOpen =
           /^open(?:Sync)?$/.test(name) &&
           (typeof flags === "string"
@@ -37,6 +40,7 @@ vi.mock("node:fs", async () => {
                   actual.constants.O_TRUNC |
                   actual.constants.O_APPEND),
               ));
+
         if (
           mutations.test(name) ||
           writingOpen ||
@@ -45,13 +49,17 @@ vi.mock("node:fs", async () => {
           audit.writes.push(name);
           throw new Error(`Unexpected filesystem mutation: ${name}`);
         }
+
         if (String(args[0]).startsWith(audit.activeHome))
           audit.activeHomeReads.push(`${name}: ${String(args[0])}`);
       }
+
       return Reflect.apply(value, actual, args);
     };
   }
+
   wrapped.promises = (await import("node:fs/promises")).default;
+
   return { ...wrapped, default: wrapped };
 });
 
@@ -60,7 +68,9 @@ vi.mock("node:fs/promises", async () => {
     await vi.importActual<typeof import("node:fs/promises")>(
       "node:fs/promises",
     );
+
   const wrapped: Record<string, unknown> = { ...actual };
+
   for (const name of [
     "appendFile",
     "writeFile",
@@ -85,6 +95,7 @@ vi.mock("node:fs/promises", async () => {
         audit.writes.push(`promises.${name}`);
         throw new Error(`Unexpected filesystem mutation: ${name}`);
       }
+
       return Reflect.apply(
         actual[name as keyof typeof actual] as (...args: unknown[]) => unknown,
         actual,
@@ -92,6 +103,7 @@ vi.mock("node:fs/promises", async () => {
       );
     };
   }
+
   // A hosted validator has no reason to obtain write-capable FileHandles.
   wrapped.open = (...args: unknown[]) => {
     if (
@@ -103,10 +115,13 @@ vi.mock("node:fs/promises", async () => {
       audit.writes.push("promises.open");
       throw new Error("Unexpected write-capable open");
     }
+
     if (audit.active && String(args[0]).startsWith(audit.activeHome))
       audit.activeHomeReads.push(`promises.open: ${String(args[0])}`);
+
     return Reflect.apply(actual.open, actual, args);
   };
+
   for (const name of [
     "readFile",
     "stat",
@@ -119,9 +134,11 @@ vi.mock("node:fs/promises", async () => {
     wrapped[name] = (...args: unknown[]) => {
       if (audit.active && String(args[0]).startsWith(audit.activeHome))
         audit.activeHomeReads.push(`promises.${name}: ${String(args[0])}`);
+
       return Reflect.apply(actual[name], actual, args);
     };
   }
+
   return { ...wrapped, default: wrapped };
 });
 
@@ -141,7 +158,9 @@ vi.mock("node:child_process", async () => {
     await vi.importActual<typeof import("node:child_process")>(
       "node:child_process",
     );
+
   const wrapped = { ...actual };
+
   for (const name of [
     "spawn",
     "spawnSync",
@@ -160,20 +179,25 @@ vi.mock("node:child_process", async () => {
       },
     });
   }
+
   return { ...wrapped, default: wrapped };
 });
 
 const roles = ["samson", "ezra", "bezalel", "micaiah", "luke", "agabus"];
+
 const nativeTools = [
   "collaboration.spawn_agent",
   "collaboration.followup_task",
   "collaboration.wait_agent",
   "update_plan",
 ];
+
 const skillRelative = "docs/ai/skills/samson-factory/SKILL.md";
 const protocolRelative = "docs/ai/skills/samson-factory/references/protocol.md";
+
 const policy =
   "<!-- BEGIN Samson coordination policy -->\nSamson alone coordinates; specialists report their own role.\n<!-- END Samson coordination policy -->\n";
+
 const roots: string[] = [];
 
 function fixture(consumption: "retained" | "mirror" = "retained") {
@@ -181,30 +205,39 @@ function fixture(consumption: "retained" | "mirror" = "retained") {
   const root = fs.mkdtempSync(
     path.join(process.cwd(), ".factory-hosted-test-"),
   );
+
   roots.push(root);
   const sourceRoot = path.join(root, "retained");
   const home = path.join(root, "personal");
   const workspaceRoot = path.join(root, "workspace");
   const activeHome = path.join(root, "runtime");
+
   const consumedRoleRoot =
     consumption === "retained"
       ? path.join(sourceRoot, ".codex/agents")
       : path.join(root, "observed-handoff-mirror");
+
   function put(file: string, bytes: string | Uint8Array) {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, bytes);
   }
+
   function pair(relative: string, bytes: string) {
     put(path.join(sourceRoot, relative), bytes);
+
     if (relative.startsWith(".codex/agents/")) {
       put(path.join(consumedRoleRoot, path.basename(relative)), bytes);
+
       return;
     }
+
     const installed = relative.startsWith("docs/")
       ? relative.replace("docs/ai/skills/", ".agents/skills/")
       : relative;
+
     put(path.join(home, installed), bytes);
   }
+
   pair(
     skillRelative,
     "---\nname: samson-factory\ndescription: Coordinator-only hosted startup guidance.\n---\n# Samson\nValidate retained assets read-only.\n",
@@ -213,6 +246,7 @@ function fixture(consumption: "retained" | "mirror" = "retained") {
     protocolRelative,
     "# Native handoffs\nUse fresh own-role prompts and normal returns.\n",
   );
+
   for (const role of roles) {
     const identity = role[0].toUpperCase() + role.slice(1);
     pair(
@@ -220,11 +254,13 @@ function fixture(consumption: "retained" | "mirror" = "retained") {
       `model = "gpt-6.1-sol"\nmodel_reasoning_effort = "high"\ndeveloper_instructions = "You are ${identity}. Your only role is the assigned task."\n`,
     );
   }
+
   put(path.join(sourceRoot, ".codex/factory-AGENTS.md"), policy);
   put(
     path.join(workspaceRoot, "AGENTS.md"),
     `Personal workspace instructions\n${policy}`,
   );
+
   // No package.json/config.toml/.node-version exists in the retained package.
   return {
     root,
@@ -248,17 +284,21 @@ async function invoke(
 ) {
   const { validateHostedStartup } =
     await import("../../../scripts/factory/validate-hosted-startup.mjs");
+
   const actualProcess =
     await vi.importActual<typeof import("node:child_process")>(
       "node:child_process",
     );
+
   const { unavailable, parserFailure, ...optionsOverride } = overrides;
+
   const execute = (
     command: string,
     args: string[],
     options: Record<string, unknown>,
   ) => {
     audit.processes.push([command, ...args].join(" "));
+
     if (command === unavailable)
       return {
         status: null,
@@ -266,6 +306,7 @@ async function invoke(
         stderr: "",
         error: new Error("ENOENT"),
       };
+
     if (
       (command === "python3" &&
         args.includes("-B") &&
@@ -278,11 +319,13 @@ async function invoke(
     ) {
       if (parserFailure?.command === command)
         return { status: 1, stdout: "", stderr: parserFailure.stderr };
+
       return actualProcess.spawnSync(command, args, {
         ...options,
         shell: false,
       });
     }
+
     const versions: Record<string, string> = {
       bash: "GNU bash, version 5.2.0\n",
       git: "git version 2.43.0\n",
@@ -291,13 +334,17 @@ async function invoke(
       bun: "1.4.0\n",
       python3: "Python 3.11.0\n",
     };
+
     if (args.length !== 1 || args[0] !== "--version" || !(command in versions))
       throw new Error(`Uninspected process invocation: ${command}`);
+
     return { status: 0, stdout: versions[command], stderr: "" };
   };
+
   audit.activeHome = f.activeHome;
   vi.stubEnv("CODEX_HOME", f.activeHome);
   audit.active = true;
+
   try {
     return await validateHostedStartup({
       ...f,
@@ -314,6 +361,7 @@ async function invoke(
 
 afterEach(() => {
   audit.active = false;
+
   try {
     expect(audit.writes).toEqual([]);
     expect(audit.activeHomeReads).toEqual([]);
@@ -330,8 +378,10 @@ afterEach(() => {
         0;
     audit.installerCalls = 0;
     vi.unstubAllEnvs();
+
     for (const root of roots.splice(0)) {
       const runtime = path.join(root, "runtime");
+
       if (fs.existsSync(runtime)) fs.chmodSync(runtime, 0o755);
       fs.rmSync(root, { recursive: true, force: true });
     }
@@ -342,10 +392,12 @@ it.each(["absent", "read-only"])(
   "validates hosted startup with %s active CODEX_HOME without touching it",
   async (mode) => {
     const f = fixture();
+
     if (mode === "read-only") {
       fs.mkdirSync(f.activeHome);
       fs.chmodSync(f.activeHome, 0o555);
     }
+
     // The audit, rather than permissions/root privileges, proves zero attempts.
     await invoke(f);
   },
@@ -357,10 +409,13 @@ it.each(["retained", "mirror"] as const)(
     const f = fixture(consumption);
     expect(fs.existsSync(path.join(f.home, ".codex/agents"))).toBe(false);
     const result = await invoke(f);
+
     const roleAssets = result.assets.filter((asset: { path: string }) =>
       asset.path.endsWith(".toml"),
     );
+
     expect(roleAssets).toHaveLength(6);
+
     for (const role of roles) {
       expect(roleAssets).toContainEqual({
         path: path.join(f.sourceRoot, ".codex/agents", `${role}.toml`),
@@ -372,6 +427,7 @@ it.each(["retained", "mirror"] as const)(
         model_reasoning_effort: "high",
       });
     }
+
     expect(result.roleInstructions).toEqual({
       samson: "You are Samson. Your only role is the assigned task.",
       ezra: "You are Ezra. Your only role is the assigned task.",
@@ -395,10 +451,12 @@ it.each([undefined, "", "   ", 17])(
 
 it("returns the exact parsed handoff instructions and hash of the consumed bytes", async () => {
   const f = fixture("mirror");
+
   // Independently fixed SHA-256 of this literal TOML, including its final newline.
   // The handoff preserves the parsed instruction's trailing spaces and newline.
   const bytes =
     'model = "gpt-6.1-sol"\nmodel_reasoning_effort = "high"\ndeveloper_instructions = """\nYou are Ezra.\nKeep exact handoff whitespace.  \n"""\n';
+
   f.pair(".codex/agents/ezra.toml", bytes);
   const result = await invoke(f);
   expect(result.roleInstructions.ezra).toBe(
@@ -413,6 +471,7 @@ it("returns the exact parsed handoff instructions and hash of the consumed bytes
 
 it("ignores stale personal roles that explicit handoffs do not consume", async () => {
   const f = fixture("mirror");
+
   for (const role of roles)
     f.put(
       path.join(f.home, ".codex/agents", `${role}.toml`),
@@ -422,6 +481,7 @@ it("ignores stale personal roles that explicit handoffs do not consume", async (
   expect(result.roleInstructions.ezra).toBe(
     "You are Ezra. Your only role is the assigned task.",
   );
+
   for (const role of roles)
     expect(
       fs.readFileSync(
@@ -434,6 +494,7 @@ it("ignores stale personal roles that explicit handoffs do not consume", async (
 it("compares personal roles when the supported loader actually consumes that directory", async () => {
   const f = fixture("mirror");
   const personalRoleRoot = path.join(f.home, ".codex/agents");
+
   for (const role of roles)
     f.put(
       path.join(personalRoleRoot, `${role}.toml`),
@@ -465,10 +526,12 @@ it.each([skillRelative, protocolRelative])(
       "mismatch",
     ]) {
       const f = fixture();
+
       const installed = path.join(
         f.home,
         relative.replace("docs/ai/skills/", ".agents/skills/"),
       );
+
       if (invalid === "missing-source")
         fs.rmSync(path.join(f.sourceRoot, relative));
       else if (invalid === "missing-personal") fs.rmSync(installed);
@@ -552,12 +615,14 @@ it.each(roles)(
     for (const target of ["source", "consumed"])
       for (const defect of ["missing", "drift", "empty", "invalid-utf8"]) {
         const f = fixture("mirror");
+
         const file = path.join(
           target === "source"
             ? path.join(f.sourceRoot, ".codex/agents")
             : f.consumedRoleRoot,
           `${role}.toml`,
         );
+
         if (defect === "missing") fs.rmSync(file);
         else if (defect === "empty") f.put(file, " \n");
         else if (defect === "invalid-utf8") f.put(file, Uint8Array.of(0xff));
@@ -579,6 +644,7 @@ it.each(roles)(
       model_reasoning_effort: '"high"',
       developer_instructions: `"You are ${role}. Your only role is the assigned task."`,
     };
+
     const invalid: (string | Uint8Array)[] = [
       'model = "unterminated',
       "",
@@ -586,12 +652,14 @@ it.each(roles)(
       Uint8Array.of(0xff),
       'model = "gpt-6.1-sol"\nmodel_reasoning_effort = "high"\ndeveloper_instructions = "You are SomeoneElse."\n',
     ];
+
     for (const key of Object.keys(valid)) {
       for (const value of [undefined, '""', '"   "', "17", "true", "[]"]) {
         const fields: Record<string, string | undefined> = {
           ...valid,
           [key]: value,
         };
+
         invalid.push(
           Object.entries(fields)
             .filter(([, entry]) => entry !== undefined)
@@ -600,6 +668,7 @@ it.each(roles)(
         );
       }
     }
+
     for (const bytes of invalid) {
       const f = fixture("mirror");
       f.put(path.join(f.sourceRoot, ".codex/agents", `${role}.toml`), bytes);
@@ -699,6 +768,7 @@ it.each(["python3", "bun"] as const)(
   async (command) => {
     const f = fixture();
     const marker = "PRIVATE_RETAINED_INPUT_FIXTURE_1955";
+
     if (command === "bun")
       f.pair(
         skillRelative,
@@ -709,6 +779,7 @@ it.each(["python3", "bun"] as const)(
         ".codex/agents/samson.toml",
         `model = "gpt-6.1-sol"\nmodel_reasoning_effort = "high"\ndeveloper_instructions = "You are Samson. ${marker}"\n`,
       );
+
     async function message(stderr: string) {
       try {
         await invoke(f, { parserFailure: { command, stderr } });
@@ -717,14 +788,19 @@ it.each(["python3", "bun"] as const)(
         const text = (error as Error).message;
         expect(text).toMatch(/BLOCKED/);
         expect(text).toContain(command);
+
         return text;
       }
+
       throw new Error("Expected hosted startup to block on parser failure");
     }
+
     const generic = await message("Parser failed\n");
+
     const privateInput = await message(
       `Parser failed while reading description: ${marker}\n`,
     );
+
     expect(privateInput).not.toContain(marker);
     expect(privateInput).toBe(generic);
   },
@@ -753,6 +829,7 @@ it.each(["missing", "malformed", "mismatch"])(
   async (invalid) => {
     const f = fixture();
     const file = path.join(f.workspaceRoot, "AGENTS.md");
+
     if (invalid === "missing") fs.rmSync(file);
     else
       f.put(

@@ -67,6 +67,7 @@ function FormExample() {
 
 function PendingFormExample({ onSubmit }: { onSubmit: () => Promise<void> }) {
   const form = useAsymForm({ defaultValues: { name: "Conrad" }, onSubmit });
+
   return (
     <form.AppForm>
       <form
@@ -91,6 +92,7 @@ afterEach(cleanup);
 
 function SwitchExample() {
   const form = useAsymForm({ defaultValues: { inspector: true } });
+
   return (
     <form.AppForm>
       <form.AppField name="inspector">
@@ -122,9 +124,11 @@ describe("shared form accessible relationships", () => {
   it("keeps a switch's description under its label, with the switch beside them", () => {
     render(<SwitchExample />);
     const control = screen.getByRole("switch", { name: "Inspector" });
+
     const description = screen.getByText(
       "Show document state beside the form.",
     );
+
     const label = screen.getByText("Inspector");
     const content = description.closest('[data-slot="field-content"]');
     expect(content).toBeTruthy();
@@ -135,19 +139,23 @@ describe("shared form accessible relationships", () => {
 
   it("natively disables pending submit controls and suppresses repeat clicks and form submissions", async () => {
     let complete!: () => void;
+
     const onSubmit = vi.fn(
       () =>
         new Promise<void>((resolve) => {
           complete = resolve;
         }),
     );
+
     render(<PendingFormExample onSubmit={onSubmit} />);
     const button = screen.getByRole("button", { name: "Save changes" });
     button.focus();
     fireEvent.click(button);
+
     const pending = await screen.findByRole("button", {
       name: "Saving changes",
     });
+
     expect(pending.getAttribute("aria-disabled")).not.toBe("true");
     expect(pending.hasAttribute("disabled")).toBe(true);
     fireEvent.click(pending);
@@ -174,6 +182,7 @@ describe("shared form accessible relationships", () => {
     // Base UI Switch labels both its focusable root and hidden form input.
     expect(screen.getAllByLabelText(name)).toContain(control);
     expect(control.id).not.toBe("");
+
     if (name === "Amount") expect(control.id).toBe("custom-amount");
   });
 

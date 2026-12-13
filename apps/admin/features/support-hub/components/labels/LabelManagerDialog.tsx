@@ -59,11 +59,13 @@ export function LabelManagerDialog({
 function LabelManagerDialogBody({ onDone }: { onDone: () => void }) {
   const { data: labels } = useSupportLabels();
   const deleteLabel = useDeleteSupportLabel();
+
   const [editing, setEditing] = React.useState<SupportLabel | "new" | null>(
     null,
   );
 
   const confirm = useConfirm();
+
   const handleDelete = async (label: SupportLabel) => {
     await confirm({
       title: `Delete the ${label.name} label?`,
@@ -89,6 +91,7 @@ function LabelManagerDialogBody({ onDone }: { onDone: () => void }) {
   const isFormOpen = editing !== null;
   const newLabelRef = React.useRef<HTMLButtonElement>(null);
   const editButtonRefs = React.useRef(new Map<string, HTMLButtonElement>());
+
   // The form's Save or Cancel goes with it, and the dialog would send focus
   // back to its top: return it to what opened the form.
   const closeForm = () => {

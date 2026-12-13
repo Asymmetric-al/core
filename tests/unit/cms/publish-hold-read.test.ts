@@ -12,6 +12,7 @@ describe("AL-2680 WP7 3b item 15: the delete guard reads the publish hold or ref
     const from = vi.fn(() => {
       throw new Error("the guard must not read a table in place of the hold");
     });
+
     await expect(readHasLiveSiteHead({ from } as never, input)).resolves.toBe(
       "unreadable",
     );
@@ -36,10 +37,12 @@ describe("AL-2680 WP7 3b item 15: the delete guard reads the publish hold or ref
         p_doc_id: input.docId,
       });
     }
+
     const failing = vi.fn(async () => ({
       data: null,
       error: { code: "42501", message: "refused" },
     }));
+
     await expect(
       readHasLiveSiteHead({ rpc: failing, from: vi.fn() } as never, input),
     ).resolves.toBe("unreadable");

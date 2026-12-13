@@ -48,16 +48,22 @@ vi.mock("@asym/database/hooks", async () => ({
 }));
 
 const repoRoot = process.cwd();
+
 type ReportsPageComponent =
   typeof import("../../../../../apps/admin/app/(app)/reports/page-client").default;
+
 type ReportsPageViewComponent =
   typeof import("../../../../../apps/admin/app/(app)/reports/page-client").ReportsPageView;
+
 type DeriveReportKpis =
   typeof import("../../../../../apps/admin/app/(app)/reports/report-model").deriveReportKpis;
+
 type DescribeReportPeriod =
   typeof import("../../../../../apps/admin/app/(app)/reports/report-model").describeReportPeriod;
+
 type DeriveGivingByFund =
   typeof import("../../../../../apps/admin/app/(app)/reports/report-model").deriveGivingByFund;
+
 type DeriveDonorsByFund =
   typeof import("../../../../../apps/admin/app/(app)/reports/report-model").deriveDonorsByFund;
 
@@ -183,8 +189,10 @@ describe("apps/admin/app/(app)/reports/page-client", () => {
     ) {
       const pageClient =
         await import("../../../../../apps/admin/app/(app)/reports/page-client");
+
       const reportModel =
         await import("../../../../../apps/admin/app/(app)/reports/report-model");
+
       ReportsPage = pageClient.default;
       ReportsPageView = pageClient.ReportsPageView;
       deriveReportKpis = reportModel.deriveReportKpis;
@@ -213,6 +221,7 @@ describe("apps/admin/app/(app)/reports/page-client", () => {
         })}
       />,
     );
+
     expect(view.getByRole("note").textContent).toContain(
       "only the most recent 50000 gifts",
     );
@@ -227,6 +236,7 @@ describe("apps/admin/app/(app)/reports/page-client", () => {
 
   it("keeps the page up when a response has no completeness, and says it can't confirm the totals", () => {
     const { completeness: _omitted, ...withoutCompleteness } = createReport();
+
     const view = render(
       <ReportsPageView
         isLoading={false}
@@ -234,6 +244,7 @@ describe("apps/admin/app/(app)/reports/page-client", () => {
         report={withoutCompleteness as AdminCrmReportResponse}
       />,
     );
+
     expect(view.getByRole("note").textContent).toContain(
       "Couldn’t confirm that these totals include every gift in this period.",
     );
@@ -319,10 +330,12 @@ describe("apps/admin/app/(app)/reports/page-client", () => {
       isLoading: false,
       isUpdating: false,
     });
+
     const view = renderWithUrl(
       <ReportsPage />,
       "?group=regions&period=forever",
     );
+
     expect(useAdminCrmReportMock).toHaveBeenLastCalledWith("funds", {
       dateFrom: null,
       dateTo: null,
@@ -464,9 +477,11 @@ describe("apps/admin/app/(app)/reports/page-client", () => {
     );
 
     const funds = view.getByRole("region", { name: "Funds" });
+
     const water = within(funds)
       .getByText("Clean Water Initiative")
       .closest("tr")!;
+
     expect(within(water).getByText("$5,000.00")).toBeTruthy();
     expect(within(water).getByText("62.5%")).toBeTruthy();
     expect(within(water).getByText("20")).toBeTruthy();
@@ -500,6 +515,7 @@ describe("apps/admin/app/(app)/reports/page-client", () => {
         report={emptyReport}
       />,
     );
+
     expect(view.queryByRole("link", { name: "Jump to funds" })).toBeNull();
   });
 
@@ -509,6 +525,7 @@ describe("apps/admin/app/(app)/reports/page-client", () => {
       configurable: true,
       value: 390,
     });
+
     try {
       const view = render(
         <ReportsPageView
@@ -518,6 +535,7 @@ describe("apps/admin/app/(app)/reports/page-client", () => {
           report={createReport()}
         />,
       );
+
       const name = view.getByText("Clean Water Initiative");
       expect(name.closest("tr")).toBeNull();
       expect(name.className).not.toContain("truncate");
@@ -534,6 +552,7 @@ describe("apps/admin/app/(app)/reports/page-client", () => {
   it("describes the funds list in the order it is sorted", async () => {
     const { fundsSortDescription } =
       await import("../../../../../apps/admin/app/(app)/reports/funds-grid");
+
     expect(fundsSortDescription([{ id: "amountCents", desc: true }])).toBe(
       "Every fund with completed giving, largest giving first.",
     );
@@ -563,6 +582,7 @@ describe("apps/admin/app/(app)/reports/page-client", () => {
         report={createReport()}
       />,
     );
+
     expect(
       view.getByText("Every fund with net giving, largest giving first."),
     ).toBeTruthy();
@@ -571,17 +591,22 @@ describe("apps/admin/app/(app)/reports/page-client", () => {
   it("keys summary lines by position, so repeated lines do not collide", async () => {
     const { GivingSummaryDialog } =
       await import("../../../../../apps/admin/app/(app)/reports/giving-summary-dialog");
+
     const consoleError = vi
       .spyOn(console, "error")
       .mockImplementation(() => {});
+
     try {
       const view = render(
         <GivingSummaryDialog text={"Giving summary\nSame line\nSame line"} />,
       );
+
       fireEvent.click(view.getByRole("button", { name: "Summary" }));
+
       const dialog = await view.findByRole("dialog", {
         name: "Giving summary",
       });
+
       expect(within(dialog).getAllByText("Same line")).toHaveLength(2);
       expect(
         consoleError.mock.calls.some((call) =>
@@ -604,6 +629,7 @@ describe("apps/admin/app/(app)/reports/page-client", () => {
       metadata: {},
       status: null,
     }));
+
     const view = render(
       <ReportsPageView
         hasLoadedData
@@ -658,6 +684,7 @@ describe("apps/admin/app/(app)/reports/page-client", () => {
 
   it("offers Retry when the report fails to load", () => {
     const onRetry = vi.fn();
+
     const view = render(
       <ReportsPageView
         errorMessage="Unable to reach reports"
@@ -668,6 +695,7 @@ describe("apps/admin/app/(app)/reports/page-client", () => {
         report={null}
       />,
     );
+
     view.getByRole("button", { name: "Retry" }).click();
     expect(onRetry).toHaveBeenCalledTimes(1);
   });
@@ -698,6 +726,7 @@ describe("apps/admin/app/(app)/reports/page-client", () => {
     const summary = within(
       view.getByRole("region", { name: "Giving summary" }),
     );
+
     expect(summary.getByText("Net giving")).toBeTruthy();
     expect(summary.getByText("$8,000.00")).toBeTruthy();
     expect(summary.getByText("Gifts")).toBeTruthy();
@@ -716,6 +745,7 @@ describe("apps/admin/app/(app)/reports/page-client", () => {
   it("builds a plain-text giving summary with exact amounts and the top fund", async () => {
     const { buildGivingSummaryText } =
       await import("../../../../../apps/admin/app/(app)/reports/report-model");
+
     expect(buildGivingSummaryText(createReport())).toBe(
       [
         "Giving summary, all time",
@@ -734,6 +764,7 @@ describe("apps/admin/app/(app)/reports/page-client", () => {
       configurable: true,
       value: { writeText },
     });
+
     const view = render(
       <ReportsPageView
         hasLoadedData
@@ -770,11 +801,13 @@ describe("apps/admin/app/(app)/reports/page-client", () => {
         report={emptyReport}
       />,
     );
+
     expect(view.queryByRole("button", { name: "Summary" })).toBeNull();
   });
 
   it("places the giving trend after the funds list, so the list is not pushed down, whatever the report state", () => {
     const trend = <section aria-label="Net giving by month">Trend</section>;
+
     const view = render(
       <ReportsPageView
         hasLoadedData
@@ -784,9 +817,11 @@ describe("apps/admin/app/(app)/reports/page-client", () => {
         givingTrend={trend}
       />,
     );
+
     const trendRegion = view.getByRole("region", {
       name: "Net giving by month",
     });
+
     const byFund = view.getByRole("region", { name: "Giving by fund" });
     const funds = view.getByRole("heading", { name: "Funds", level: 2 });
     expect(
@@ -831,11 +866,13 @@ describe("apps/admin/app/(app)/reports/page-client", () => {
       isLoading: true,
       report: null,
     });
+
     const view = renderWithUrl(
       <ReportsPage
         givingTrend={<p data-testid="giving-trend">Trend slot</p>}
       />,
     );
+
     expect(view.getByTestId("giving-trend")).toBeTruthy();
   });
 
@@ -886,6 +923,7 @@ describe("apps/admin/app/(app)/reports/page-client", () => {
 it("keeps capped and unknown completeness warnings in copied giving summaries", async () => {
   const { buildGivingSummaryText } =
     await import("../../../../../apps/admin/app/(app)/reports/report-model");
+
   const report = createReport();
   report.completeness = {
     ...report.completeness,

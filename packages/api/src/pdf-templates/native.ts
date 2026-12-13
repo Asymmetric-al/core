@@ -40,10 +40,12 @@ export const POST_NATIVE_PREVIEW = withOperation(
   async ({ auth, request, sessionClient }) => {
     const body = previewRequestSchema.parse(await ensureJsonBody(request));
     const template = DocumentTemplateV1Schema.parse(body.template);
+
     const adapter = createCorePdfStudioAdapter({
       auth,
       client: sessionClient,
     });
+
     const result = await adapter.previewTemplate({
       context: createCorePdfSecurityContext(auth),
       dataContext: body.dataContext,
@@ -63,10 +65,12 @@ export const POST_NATIVE_RENDER = withOperation(
   async ({ auth, request, sessionClient }) => {
     const body = renderRequestSchema.parse(await ensureJsonBody(request));
     const template = DocumentTemplateV1Schema.parse(body.template);
+
     const adapter = createCorePdfStudioAdapter({
       auth,
       client: sessionClient,
     });
+
     const result = await adapter.renderTemplate({
       context: createCorePdfSecurityContext(auth),
       dataContext: body.dataContext,
@@ -87,9 +91,11 @@ export const POST_NATIVE_MIGRATION_REPORT = withOperation(
     const body = migrationReportRequestSchema.parse(
       await ensureJsonBody(request),
     );
+
     const unsupportedFeatures = unsupportedFeaturesSchema.parse(
       body.unsupportedFeatures,
     );
+
     const row = await readPdfTemplate(
       sessionClient,
       auth.tenantId,

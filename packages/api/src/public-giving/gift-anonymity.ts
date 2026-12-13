@@ -15,8 +15,10 @@
  */
 
 const CENTS_PER_DOLLAR = 100;
+
 /** Shown for a redacted (anonymous) donor — never a real name. */
 const ANONYMOUS_DONOR_DISPLAY = "Anonymous";
+
 /** Shown for a non-anonymous donor with no usable public name. */
 const DEFAULT_DONOR_DISPLAY = "A generous donor";
 
@@ -75,18 +77,21 @@ export interface ReceiptIdentitySnapshot {
 
 function nonEmpty(value: string | null | undefined): string | null {
   const trimmed = value?.trim();
+
   return trimmed && trimmed.length > 0 ? trimmed : null;
 }
 
 /** Whole dollars (floored) — the public-wall display convention. */
 function centsToDollars(cents: number | null | undefined): number {
   if (cents == null || !Number.isFinite(cents) || cents <= 0) return 0;
+
   return Math.floor(cents / CENTS_PER_DOLLAR);
 }
 
 /** Exact, clamped integer cents — the reconciliation/audit truth. */
 function exactCentsOrNull(cents: number | null | undefined): number | null {
   if (cents == null || !Number.isFinite(cents) || cents < 0) return null;
+
   return Math.trunc(cents);
 }
 
@@ -107,16 +112,20 @@ export function isIdentityPrivilegedScope(scope: GiftViewerScope): boolean {
 /** Real donor name from the raw row (display name, else "First Last"), else null. */
 function realDonorName(raw: RawGiftForView): string | null {
   const display = nonEmpty(raw.donorDisplayName);
+
   if (display) return display;
+
   const parts = [nonEmpty(raw.donorFirstName), nonEmpty(raw.donorLastName)]
     .filter((p): p is string => Boolean(p))
     .join(" ");
+
   return parts.length > 0 ? parts : null;
 }
 
 /** Public display label: "Anonymous" for anonymous gifts, else the real name / fallback. */
 export function donorPublicDisplay(raw: RawGiftForView): string {
   if (isGiftAnonymous(raw)) return ANONYMOUS_DONOR_DISPLAY;
+
   return realDonorName(raw) ?? DEFAULT_DONOR_DISPLAY;
 }
 
@@ -134,6 +143,7 @@ export function projectGiftForViewer(
   if (isIdentityPrivilegedScope(scope)) {
     // Finance/admin see exact money (no floor) for receipts/reconciliation/audit.
     const amountCents = exactCentsOrNull(raw.amountCents);
+
     return {
       id: raw.id,
       donorName: realDonorName(raw),

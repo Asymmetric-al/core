@@ -141,6 +141,7 @@ describe.each(overlays)(
           </Root>
         </div>,
       );
+
       const trigger = screen.getByRole("button", { name: "Open overlay" });
       trigger.focus();
       fireEvent.click(trigger);

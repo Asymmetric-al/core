@@ -40,6 +40,7 @@ export function requesterOf(
   donor: FollowerRequestDonor[] | FollowerRequestDonor | null | undefined,
 ): { donor: FollowerRequestDonor | null; shown: boolean } {
   const resolved = (Array.isArray(donor) ? donor[0] : donor) ?? null;
+
   return {
     donor: resolved,
     shown: resolved !== null && !isWithheldFromWorker(resolved.named_to_worker),

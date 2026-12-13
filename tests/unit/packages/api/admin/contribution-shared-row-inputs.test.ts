@@ -139,6 +139,7 @@ describe("admin/contribution-shared/row-inputs", () => {
       donation,
       effectiveByDonationId,
     );
+
     expect(effectiveDonation.amount).toBe(30_000);
     expect(effectiveDonation.fund_id).toBe("fund-2");
 
@@ -146,6 +147,7 @@ describe("admin/contribution-shared/row-inputs", () => {
       { ...donation, id: "donation-unknown" },
       effectiveByDonationId,
     );
+
     expect(untouched.amount).toBe(25_000);
   });
 
@@ -323,7 +325,9 @@ describe("admin/contribution-shared/row-inputs", () => {
 
   it("keeps the Contributions Hub service-client queries and worker names, read through the worker's account link (AL-2678 WP5), tenant-scoped", async () => {
     type ChainCall = [method: string, args: unknown[]];
+
     const chainsByTable = new Map<string, ChainCall[][]>();
+
     const resultsByTable = new Map<string, unknown[]>([
       ["missionaries", [{ id: "missionary-9", party_id: "party-9" }]],
       ["account_links", [{ party_id: "party-9", user_id: "login-9" }]],
@@ -364,18 +368,22 @@ describe("admin/contribution-shared/row-inputs", () => {
       const builder = {
         select: (...args: unknown[]) => {
           calls.push(["select", args]);
+
           return builder;
         },
         eq: (...args: unknown[]) => {
           calls.push(["eq", args]);
+
           return builder;
         },
         in: (...args: unknown[]) => {
           calls.push(["in", args]);
+
           return builder;
         },
         order: (...args: unknown[]) => {
           calls.push(["order", args]);
+
           return builder;
         },
         then: (
@@ -387,6 +395,7 @@ describe("admin/contribution-shared/row-inputs", () => {
             error: null,
           }).then(resolve, reject),
       };
+
       return builder;
     }
 
@@ -401,9 +410,11 @@ describe("admin/contribution-shared/row-inputs", () => {
     });
 
     expect(hub.missionaryLabelsById.get("missionary-9")).toBe("Hub worker");
+
     const expectTenantScoped = (table: string) => {
       const chains = chainsByTable.get(table);
       expect(chains, `expected a query against ${table}`).toBeDefined();
+
       for (const calls of chains ?? []) {
         expect(
           calls.some(
@@ -419,8 +430,10 @@ describe("admin/contribution-shared/row-inputs", () => {
 
     expectTenantScoped("contribution_corrections");
     expectTenantScoped("contribution_correction_requests");
+
     const correctionRequestChains =
       chainsByTable.get("contribution_correction_requests") ?? [];
+
     for (const calls of correctionRequestChains) {
       expect(
         calls.some(
@@ -430,6 +443,7 @@ describe("admin/contribution-shared/row-inputs", () => {
         "expected correction requests to filter pending status only",
       ).toBe(true);
     }
+
     expectTenantScoped("contribution_adjustments");
     expectTenantScoped("staged_gift_allocations");
     expectTenantScoped("funds");
@@ -447,11 +461,13 @@ describe("admin/contribution-shared/row-inputs", () => {
     // lines fall back to fund.missionary_id, so the missionary query must
     // include ids discovered through the funds fetch.
     const missionaryChains = chainsByTable.get("missionaries") ?? [];
+
     const missionaryInIds = missionaryChains.flatMap((calls) =>
       calls
         .filter(([method]) => method === "in")
         .flatMap(([, args]) => args[1] as string[]),
     );
+
     expect(missionaryInIds).toContain("missionary-9");
   });
 
@@ -461,12 +477,14 @@ describe("admin/contribution-shared/row-inputs", () => {
       allocationRows: Array<Record<string, unknown>>,
     ) => {
       const selectedByTable = new Map<string, string[]>();
+
       const makeBuilder = (table: string) => {
         const builder = {
           select: (cols: string) => {
             const list = selectedByTable.get(table) ?? [];
             list.push(cols);
             selectedByTable.set(table, list);
+
             return builder;
           },
           eq: () => builder,
@@ -482,11 +500,14 @@ describe("admin/contribution-shared/row-inputs", () => {
                 : table === "staged_gift_allocations"
                   ? allocationRows
                   : [];
+
             return Promise.resolve({ data, error: null }).then(resolve, reject);
           },
         };
+
         return builder;
       };
+
       return {
         selectedByTable,
         client: {
@@ -573,6 +594,7 @@ describe("admin/contribution-shared/row-inputs", () => {
         stagedGifts: [],
       },
     );
+
     expect(unseededLoaded.fundNamesById.get("fund-1")).toBe(
       "Clean Water Initiative",
     );
@@ -594,6 +616,7 @@ describe("CRM and Hub display parity through the shared assembly path (#256)", (
       receipt_status: "sent",
       crm_post_status: "posted",
     };
+
     const allocationsByStagedGiftId = new Map<
       string,
       DesignationAllocationInput[]
@@ -627,6 +650,7 @@ describe("CRM and Hub display parity through the shared assembly path (#256)", (
         correctionRequests: [{ donation_id: "donation-1", status: "pending" }],
         adjustments: [appliedAmountAdjustment],
       });
+
     const designationSetByDonationId = buildSharedContributionDesignationSets({
       donations: [donation],
       stagedGifts: [stagedGift],
@@ -635,6 +659,7 @@ describe("CRM and Hub display parity through the shared assembly path (#256)", (
       funds,
       missionaries,
     });
+
     const fundNamesById = new Map(
       Array.from(funds.values()).map((fund) => [fund.id, fund.name]),
     );
@@ -661,6 +686,7 @@ describe("CRM and Hub display parity through the shared assembly path (#256)", (
       },
       effectiveByDonationId,
     );
+
     const hubRow = buildContributionGridRow({
       donation: hubDonation,
       donor: {
@@ -698,6 +724,7 @@ describe("CRM and Hub display parity through the shared assembly path (#256)", (
 
     // CRM gift history assembly (mirrors getAdminCrmDonorDetail).
     const effective = effectiveByDonationId.get("donation-1")!.effective;
+
     const crmRow = buildCrmGiftHistoryRow({
       designationSet: designationSetByDonationId.get("donation-1"),
       donation: {

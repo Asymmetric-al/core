@@ -96,9 +96,11 @@ function useSupportHubEmailSearch(
   const appliedEmailRef = useRef<string | null>(null);
   useEffect(() => {
     const email = emailParam?.trim();
+
     if (!email || email === appliedEmailRef.current) {
       return;
     }
+
     appliedEmailRef.current = email;
     onFiltersChange((current) => withCrmSearch(current, email));
   }, [emailParam, onFiltersChange]);
@@ -128,8 +130,10 @@ function useCrmUrlStateSync({
   const sync = useEffectEvent(() => {
     if (urlKey === stateKey) {
       syncedKeyRef.current = stateKey;
+
       return;
     }
+
     if (stateKey !== syncedKeyRef.current) {
       syncedKeyRef.current = stateKey;
       const query = writeCrmUrlState(searchParams, state).toString();
@@ -143,8 +147,10 @@ function useCrmUrlStateSync({
         "",
         query ? `${address}?${query}` : address,
       );
+
       return;
     }
+
     syncedKeyRef.current = urlKey;
     apply(urlState);
   });
@@ -163,32 +169,41 @@ export default function MissionControlCRM() {
   const [view, setView] = useState<CrmView>(initialUrlState.view);
   const donorParam = searchParams.get("donor");
   const giftParam = searchParams.get("gift");
+
   const selectedGiftParam = isContributionGiftParam(giftParam)
     ? giftParam
     : null;
+
   const hasInvalidGiftParam = giftParam != null && selectedGiftParam == null;
+
   const [donorSelection, setDonorSelection] = useState({
     donorParam,
     donorId: donorParam,
   });
+
   const [giftSelection, setGiftSelection] = useState({
     giftParam,
     donationId: selectedGiftParam,
   });
+
   if (donorSelection.donorParam !== donorParam) {
     setDonorSelection({ donorParam, donorId: donorParam });
   }
+
   if (giftSelection.giftParam !== giftParam) {
     setGiftSelection({ giftParam, donationId: selectedGiftParam });
   }
+
   const selectedDonorId =
     donorSelection.donorParam === donorParam
       ? donorSelection.donorId
       : donorParam;
+
   const openGiftId =
     giftSelection.giftParam === giftParam
       ? giftSelection.donationId
       : selectedGiftParam;
+
   const { markFreshness, showFreshness } = useContributionFreshness();
 
   useEffect(() => {
@@ -208,6 +223,7 @@ export default function MissionControlCRM() {
     initialColumnFilters: initialUrlState.columnFilters,
     initialSorting: initialUrlState.sorting,
   });
+
   const { rows } = gridState;
   const { onFiltersChange, onSortingChange } = gridState;
   useCrmUrlStateSync({
@@ -235,8 +251,10 @@ export default function MissionControlCRM() {
         : undefined,
     [selectedDonorId, rows],
   );
+
   const [selectedRecordSnapshot, setSelectedRecordSnapshot] =
     useState<SelectedCrmRecordSnapshot | null>(null);
+
   // Observe the same cache key as the drawer while a grid row is visible, so
   // its snapshot can distinguish cached detail from a subsequent fresh read.
   const routeDonorDetailQuery = useAdminCrmRecordDetail(selectedDonorId);
@@ -253,22 +271,28 @@ export default function MissionControlCRM() {
       if (!selectedDonorId) {
         return null;
       }
+
       const matchingSnapshot =
         selectedRecordSnapshot?.record.id === selectedDonorId
           ? selectedRecordSnapshot
           : null;
+
       const detail =
         routeDonorDetailQuery.data?.donor.id === selectedDonorId
           ? routeDonorDetailQuery.data
           : undefined;
+
       const owner = resolveCrmOwnerRead(
         routeDonorRow,
         detail?.donor,
         matchingSnapshot?.owner,
       );
+
       if (!owner) return null;
+
       if (routeDonorRow) {
         const record = toCrmRecord(routeDonorRow);
+
         // Keep the cache baseline tied to these grid values, so a detail
         // refresh can supersede them when filtering removes the row.
         if (
@@ -278,6 +302,7 @@ export default function MissionControlCRM() {
         ) {
           return { ...selectedRecordSnapshot, owner };
         }
+
         return {
           record,
           owner,
@@ -285,6 +310,7 @@ export default function MissionControlCRM() {
           source: "grid",
         };
       }
+
       if (
         detail &&
         (!matchingSnapshot ||
@@ -299,6 +325,7 @@ export default function MissionControlCRM() {
           source: "detail",
         };
       }
+
       return matchingSnapshot && { ...matchingSnapshot, owner };
     }, [
       detailUpdatedAt,
@@ -307,33 +334,41 @@ export default function MissionControlCRM() {
       routeDonorRow,
       selectedRecordSnapshot,
     ]);
+
   const snapshot =
     JSON.stringify(selectedRecordSnapshot) ===
     JSON.stringify(resolvedRecordSnapshot)
       ? selectedRecordSnapshot
       : resolvedRecordSnapshot;
+
   const selectedRecord = useMemo(() => {
     if (!snapshot) return null;
     const { record, owner } = snapshot;
+
     return {
       ...record,
       ownerAssignmentId: owner.ownerAssignmentId,
       assignedMissionaryName: owner.assignedMissionaryName,
     };
   }, [snapshot]);
+
   // The drawer keeps showing the record it closed until its slide-out ends.
   const [closingRecord, setClosingRecord] = useState<CrmRecord | null>(null);
   const [previousSelected, setPreviousSelected] = useState(selectedRecord);
+
   if (previousSelected !== selectedRecord) {
     setPreviousSelected(selectedRecord);
     setClosingRecord(selectedRecord ? null : previousSelected);
   }
+
   const drawerRecord = selectedRecord ?? closingRecord;
+
   // A linked donor with nothing to show: neither in the list nor readable.
   const linkedRecordFailure =
     selectedDonorId && !selectedRecord && routeDonorDetailQuery.isError
       ? linkedRecordFailureKind(routeDonorDetailQuery.error)
       : null;
+
   // Keep the latest resolved values before a row disappears. These records
   // contain only serializable values; comparing those values also prevents
   // the allocating converters from triggering repeated render updates.
@@ -361,11 +396,13 @@ export default function MissionControlCRM() {
       );
       const params = new URLSearchParams(searchParams.toString());
       params.delete("gift");
+
       if (record) {
         params.set("donor", record.id);
       } else {
         params.delete("donor");
       }
+
       const query = params.toString();
       router.replace(query ? `${pathname}?${query}` : pathname, {
         scroll: false,
@@ -380,11 +417,13 @@ export default function MissionControlCRM() {
     if (openGiftId || !giftOpenerRef.current) {
       return;
     }
+
     // Wait for the sheet to close before returning focus to the
     // gift row in the donor drawer (ADR-CD-023).
     const opener = giftOpenerRef.current;
     giftOpenerRef.current = null;
     const timeout = window.setTimeout(() => opener.focus(), 0);
+
     return () => window.clearTimeout(timeout);
   }, [openGiftId]);
 
@@ -398,11 +437,13 @@ export default function MissionControlCRM() {
           : null;
       setGiftSelection({ giftParam, donationId });
       const params = new URLSearchParams(searchParams.toString());
+
       if (selectedDonorId) {
         params.set("donor", selectedDonorId);
       } else {
         params.delete("donor");
       }
+
       params.set("gift", donationId);
       router.push(`${pathname}?${params.toString()}`, { scroll: false });
     },
@@ -413,11 +454,13 @@ export default function MissionControlCRM() {
     setGiftSelection({ giftParam, donationId: null });
     const params = new URLSearchParams(searchParams.toString());
     params.delete("gift");
+
     if (selectedDonorId) {
       params.set("donor", selectedDonorId);
     } else {
       params.delete("donor");
     }
+
     const query = params.toString();
     router.replace(query ? `${pathname}?${query}` : pathname, {
       scroll: false,
@@ -482,8 +525,11 @@ type LinkedRecordFailure = "unavailable" | "forbidden" | "failed";
 function linkedRecordFailureKind(error: unknown): LinkedRecordFailure {
   const status =
     error instanceof Error && "status" in error ? error.status : null;
+
   if (status === 400 || status === 404) return "unavailable";
+
   if (status === 401 || status === 403) return "forbidden";
+
   return "failed";
 }
 
@@ -547,6 +593,7 @@ export function CrmViewToolbar({
         value={[view]}
         onValueChange={(value) => {
           const next = value[0];
+
           if (next === "table" || next === "kanban") setView(next);
         }}
       >
@@ -603,6 +650,7 @@ function CrmResultsSection({
   onOpenRecord: (row: CrmGridRow) => void;
 }) {
   const { columnFilters, onFiltersChange } = gridState;
+
   return (
     <div
       id={CRM_RECORDS_LIST_ID}

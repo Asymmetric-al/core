@@ -29,6 +29,7 @@ function diagnosticText(diagnostic: ts.Diagnostic): string {
 
 function readAtAliasTarget(tsconfigPath: string): string | undefined {
   const tsconfigText = fs.readFileSync(tsconfigPath, "utf8");
+
   // Fast path only: workspaces without the alias never need parsing, which also
   // keeps parse failures scoped to configs that actually declare `@/*`.
   if (!tsconfigText.includes("@/*")) {
@@ -42,6 +43,7 @@ function readAtAliasTarget(tsconfigPath: string): string | undefined {
     tsconfigPath.replaceAll("\\", "/"),
     tsconfigText,
   );
+
   if (error) {
     throw new Error(
       `Cannot parse ${tsconfigPath} while discovering "@/*" path aliases for Vitest: ${diagnosticText(error)}`,
@@ -49,21 +51,25 @@ function readAtAliasTarget(tsconfigPath: string): string | undefined {
   }
 
   const parsed: unknown = config;
+
   if (typeof parsed !== "object" || parsed === null) {
     return undefined;
   }
 
   const compilerOptions = (parsed as Record<string, unknown>).compilerOptions;
+
   if (typeof compilerOptions !== "object" || compilerOptions === null) {
     return undefined;
   }
 
   const paths = (compilerOptions as Record<string, unknown>).paths;
+
   if (typeof paths !== "object" || paths === null) {
     return undefined;
   }
 
   const targets = (paths as Record<string, unknown>)["@/*"];
+
   if (!Array.isArray(targets) || typeof targets[0] !== "string") {
     return undefined;
   }
@@ -76,6 +82,7 @@ export function discoverAtAliasWorkspaces(rootDir: string): AtAliasWorkspace[] {
 
   for (const group of WORKSPACE_GROUPS) {
     const groupDir = path.join(rootDir, group);
+
     if (!fs.existsSync(groupDir)) {
       continue;
     }
@@ -87,11 +94,13 @@ export function discoverAtAliasWorkspaces(rootDir: string): AtAliasWorkspace[] {
 
       const workspaceRoot = path.join(groupDir, entry.name);
       const tsconfigPath = path.join(workspaceRoot, "tsconfig.json");
+
       if (!fs.existsSync(tsconfigPath)) {
         continue;
       }
 
       const aliasTarget = readAtAliasTarget(tsconfigPath);
+
       if (aliasTarget === undefined) {
         continue;
       }
@@ -113,13 +122,16 @@ export function findWorkspaceForImporter(
   importer: string,
 ): AtAliasWorkspace | undefined {
   const [importerFsPath] = importer.split("?");
+
   if (!importerFsPath) {
     return undefined;
   }
 
   const normalizedImporter = path.normalize(importerFsPath);
+
   const containing = workspaces.filter((workspace) => {
     const relative = path.relative(workspace.workspaceRoot, normalizedImporter);
+
     return (
       relative !== "" &&
       !relative.startsWith("..") &&
@@ -129,11 +141,13 @@ export function findWorkspaceForImporter(
 
   // Most specific wins if workspace directories ever nest.
   let best: AtAliasWorkspace | undefined;
+
   for (const workspace of containing) {
     if (!best || workspace.workspaceRoot.length > best.workspaceRoot.length) {
       best = workspace;
     }
   }
+
   return best;
 }
 
@@ -157,6 +171,7 @@ export function perImporterAtAlias(rootDir: string): Plugin {
       }
 
       const workspace = findWorkspaceForImporter(workspaces, importer);
+
       if (!workspace) {
         return null;
       }
@@ -165,6 +180,7 @@ export function perImporterAtAlias(rootDir: string): Plugin {
         workspace.aliasBaseDir,
         source.slice("@/".length),
       );
+
       return await this.resolve(target, importer, {
         skipSelf: true,
         ...options,

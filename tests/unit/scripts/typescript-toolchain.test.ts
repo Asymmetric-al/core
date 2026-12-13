@@ -37,13 +37,16 @@ describe("type-aware lint backend ownership", () => {
   ])("checks %s", { timeout: 120_000 }, (variant) => {
     const parent = os.tmpdir();
     const root = mkdtempSync(path.join(parent, "quality-backends-"));
+
     try {
       const version = "7.1.0-beta.tsrs2";
+
       const write = (file: string, value: object) => {
         const destination = path.join(root, file);
         mkdirSync(path.dirname(destination), { recursive: true });
         writeFileSync(destination, JSON.stringify(value));
       };
+
       write("package.json", {
         devDependencies: {
           tsrs: variant === "range" ? `^${version}` : version,
@@ -56,20 +59,25 @@ describe("type-aware lint backend ownership", () => {
             ? { other: "npm:oxlint-tsgolint@1" }
             : {},
       });
+
       if (variant !== "missing")
         write("node_modules/tsrs/package.json", {
           version: variant === "mismatch" ? "7.0.0" : version,
         });
+
       if (variant === "root install")
         write("node_modules/oxlint-tsgolint/package.json", {});
+
       if (variant === "scoped install")
         write("apps/app/node_modules/@oxlint-tsgolint/native/package.json", {});
+
       if (variant === "isolated install")
         write(
           "node_modules/.bun/oxlint-tsgolint@1/node_modules/oxlint-tsgolint/package.json",
           {},
         );
       const verify = () => verifyLintBackends(root, ["apps/app/package.json"]);
+
       if (variant === "valid") expect(verify()).toBe(version);
       else expect(verify).toThrow(/tsrs|oxlint-tsgolint/i);
     } finally {
@@ -83,6 +91,7 @@ describe("product compiler and JavaScript API boundary", () => {
   it("resolves every product compiler, root command, parser API and editor SDK to its owned context", () => {
     const snapshot = verifyCompilerToolchain();
     expect(snapshot.workspaces).toHaveLength(14);
+
     for (const app of ["admin", "factory-console"])
       expect(
         snapshot.workspaces.some(
@@ -151,33 +160,44 @@ describe("product compiler and JavaScript API boundary", () => {
     "root binary shadowed",
   ])("rejects %s instead of accepting installation drift", (failure) => {
     const snapshot = structuredClone(verifyCompilerToolchain());
+
     if (failure === "old product compiler")
       snapshot.workspaces[0].installed = "6.0.3";
+
     if (failure === "stale workspace pin")
       snapshot.workspaces[0].declared = "7.0.1";
+
     if (failure === "missing workspace pin")
       delete snapshot.workspaces[0].declared;
+
     if (failure === "nightly" || failure === "range") {
       const version =
         failure === "nightly" ? "7.1.0-dev.20261119" : "^7.1.0-beta";
+
       snapshot.native.alias = `npm:typescript@${version}`;
       snapshot.native.installed = version;
+
       for (const workspace of snapshot.workspaces) {
         workspace.declared = version;
         workspace.installed = version;
       }
     }
+
     if (failure === "wrong alias")
       snapshot.native.alias = snapshot.native.installed;
+
     if (failure === "replaced classic root") {
       snapshot.api.declared =
         snapshot.api.installed =
         snapshot.parser.version =
           "6.0.2";
     }
+
     if (failure === "parser on native compiler")
       snapshot.parser.version = snapshot.native.installed;
+
     if (failure === "missing editor SDK") snapshot.api.hasEditorSdk = false;
+
     if (failure === "root binary shadowed")
       snapshot.native.rootCommandMatches = false;
     expect(() => validateCompilerToolchain(snapshot)).toThrow();
@@ -188,6 +208,7 @@ describe("product compiler and JavaScript API boundary", () => {
     (workspace) => {
       const root = path.resolve("packages", workspace);
       const temporary = mkdtempSync(path.join(root, "node_modules", ".intl-"));
+
       try {
         writeFileSync(
           path.join(temporary, "intl.ts"),
@@ -204,11 +225,13 @@ describe("product compiler and JavaScript API boundary", () => {
           }),
         );
         const compiler = path.join(root, "node_modules/typescript/lib/tsc.js");
+
         const result = spawnSync(
           process.execPath,
           [compiler, "--noEmit", "-p", config],
           { encoding: "utf8" },
         );
+
         expect(result.status, `${result.stdout}${result.stderr}`).toBe(0);
       } finally {
         rmSync(temporary, { recursive: true, force: true });
@@ -221,10 +244,13 @@ describe("product compiler and JavaScript API boundary", () => {
       "fixture.json",
       '{ // alias\n "compilerOptions": { "paths": { "@/*": ["./*"], }, }, }',
     );
+
     expect(parsed.error).toBeUndefined();
     expect(parsed.config.compilerOptions.paths).toEqual({ "@/*": ["./*"] });
+
     const source =
       "export const view = <button disabled={false} /> satisfies JSX.Element;";
+
     const file = ts.createSourceFile(
       "fixture.tsx",
       source,
@@ -232,12 +258,15 @@ describe("product compiler and JavaScript API boundary", () => {
       true,
       ts.ScriptKind.TSX,
     );
+
     expect(file.statements.some(ts.isVariableStatement)).toBe(true);
     const parser = require("@typescript-eslint/parser");
+
     const result = parser.parseForESLint(source, {
       filePath: "fixture.tsx",
       ecmaFeatures: { jsx: true },
     });
+
     expect(result.ast.body[0].type).toBe("ExportNamedDeclaration");
   });
 
@@ -245,12 +274,15 @@ describe("product compiler and JavaScript API boundary", () => {
     const temporary = mkdtempSync(
       path.join(os.tmpdir(), "core-native-compiler-"),
     );
+
     try {
       const manifest = require("@typescript/native/package.json");
+
       const compiler = path.join(
         path.dirname(require.resolve("@typescript/native/package.json")),
         manifest.bin.tsc,
       );
+
       const config = path.join(temporary, "tsconfig.json");
       const file = path.join(temporary, "fixture.ts");
       writeFileSync(
@@ -271,11 +303,13 @@ describe("product compiler and JavaScript API boundary", () => {
         file,
         'const amount = { currency: "USD", minorUnits: 100 } satisfies { currency: string; minorUnits: number };\nexport { amount };\n',
       );
+
       const run = () =>
         spawnSync(process.execPath, [compiler, "--project", config], {
           encoding: "utf8",
           timeout: 30_000,
         });
+
       const valid = run();
       expect(valid.status, valid.stdout + valid.stderr).toBe(0);
       writeFileSync(file, 'export const amount: number = "100";\n');
@@ -302,40 +336,51 @@ describe("Bun Windows compiler shim ownership", () => {
       const temporary = mkdtempSync(
         path.join(os.tmpdir(), "core-compiler-shim-"),
       );
+
       const modules = path.join(temporary, "node_modules");
       const bin = path.join(modules, ".bin", "tsc");
       const owned = path.join(modules, "native", "tsc");
+
       try {
         mkdirSync(path.dirname(bin), { recursive: true });
         mkdirSync(path.dirname(owned), { recursive: true });
         writeFileSync(owned, "owned compiler");
         writeFileSync(bin + ".exe", "wrapper");
+
         const target = Buffer.from(
           variant === "shadowed" ? "other\\tsc" : "native\\tsc",
           "utf16le",
         );
+
         const launcher = Buffer.from(
           variant === "wrong launcher" ? "bun  " : "node ",
           "utf16le",
         );
+
         const trailer = Buffer.alloc(10);
         trailer.writeUInt32LE(target.length, 0);
         trailer.writeUInt32LE(launcher.length, 4);
         trailer.writeUInt16LE((2739 << 4) | 7, 8);
+
         if (variant === "wrong version") trailer.writeUInt16LE(7, 8);
+
         let shim = Buffer.concat([
           target,
           Buffer.from('"\0', "utf16le"),
           launcher,
           trailer,
         ]);
+
         if (variant === "truncated") shim = shim.subarray(0, 8);
+
         if (variant === "shadowed") {
           mkdirSync(path.join(modules, "other"));
           writeFileSync(path.join(modules, "other", "tsc"), "other compiler");
         }
+
         if (variant !== "missing metadata") writeFileSync(bin + ".bunx", shim);
         const resolved = resolveRootCompilerCommand(temporary, "win32");
+
         if (variant === "valid") expect(resolved).toBe(realpathSync(owned));
         else expect(resolved).not.toBe(realpathSync(owned));
       } finally {

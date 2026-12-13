@@ -26,6 +26,7 @@ import {
 const ATTEMPTS = 3;
 
 type Person = { id: string; email: string };
+
 type Ready = {
   status: "ready";
   requestId: string;
@@ -76,8 +77,10 @@ async function signedInPerson(): Promise<Person | null | "unavailable"> {
   try {
     const supabase = await createClient(null);
     const { data, error } = await supabase.auth.getUser();
+
     if (error && providerUnavailable(error)) return "unavailable";
     const user = data.user;
+
     return user?.id && user.email ? { id: user.id, email: user.email } : null;
   } catch {
     return "unavailable";
@@ -88,11 +91,13 @@ async function ensureEarlierLinksEnded(userId: string): Promise<boolean> {
   for (let attempt = 0; attempt < ATTEMPTS; attempt += 1) {
     try {
       await advanceLoginLinkEpoch(userId);
+
       return true;
     } catch {
       continue;
     }
   }
+
   return false;
 }
 
@@ -103,9 +108,11 @@ async function applyLoginAddressChange(
   ready: Ready,
 ): Promise<"applied" | "declined" | "unavailable" | "unfinished"> {
   const set = await setLoginAddress(person.id, ready.newEmail);
+
   if (set === "unavailable") return "unavailable";
   const applied = set === "changed";
   let finished: "applied" | "declined" | "refused";
+
   try {
     finished = await finishAddressChange(
       key,
@@ -117,9 +124,12 @@ async function applyLoginAddressChange(
   } catch {
     return applied ? "unfinished" : "declined";
   }
+
   if (!applied) return "declined";
+
   if (finished !== "applied" && !(await ensureEarlierLinksEnded(person.id)))
     return "unfinished";
+
   return "applied";
 }
 
@@ -131,7 +141,9 @@ async function tellOldAddress(
 ): Promise<void> {
   try {
     const sender = await readAuthSender(tenantId);
+
     if (!sender) return;
+
     const told = await deliverAuthMail(
       {
         tenantId,
@@ -141,6 +153,7 @@ async function tellOldAddress(
       },
       addressChangedMail(sender.fromName),
     );
+
     if (told.status !== "sent" && told.status !== "suppressed")
       console.error("[auth] address_change_notice_not_sent");
   } catch {
@@ -167,27 +180,37 @@ function addressChangeProducer(kind: AddressChangeKind): DoorwayProducer {
 
   async function admit(recipientUserId: string | null, recoveryPath: string) {
     const person = await signedInPerson();
+
     if (person === "unavailable") return doorwayUnavailable(recoveryPath);
+
     if (!person || !recipientUserId || person.id !== recipientUserId)
       return doorwayResponse(signInView(), { status: 401 });
+
     return null;
   }
 
   async function act(context: DoorwayContext, form: URLSearchParams) {
     if (form.get("step") !== "confirm") return doorwayRefused(context);
     const person = await signedInPerson();
+
     if (person === "unavailable")
       return doorwayUnavailable(context.recoveryPath);
+
     if (!person) return doorwayResponse(signInView(), { status: 401 });
     const key = landingKey(context);
     const recorded = await recordAddressChange(key, kind, person.id);
+
     if (recorded.status === "refused") return doorwayRefused(context);
+
     if (recorded.status === "waiting") return done(context, waitingView());
+
     if (recorded.status === "declined")
       return done(context, unchangedView(context.surface));
     const outcome = await applyLoginAddressChange(key, kind, person, recorded);
+
     if (outcome === "declined")
       return done(context, unchangedView(context.surface));
+
     if (outcome !== "unavailable")
       after(() =>
         tellOldAddress(
@@ -197,8 +220,10 @@ function addressChangeProducer(kind: AddressChangeKind): DoorwayProducer {
           recorded.requestId,
         ),
       );
+
     if (outcome === "applied")
       return done(context, changedView(recorded.newEmail, context.surface));
+
     return doorwayResponse(
       landing(
         context,
@@ -214,5 +239,6 @@ function addressChangeProducer(kind: AddressChangeKind): DoorwayProducer {
 export const addressChangeCurrentProducer = addressChangeProducer(
   "address_change_current",
 );
+
 export const addressChangeNewProducer =
   addressChangeProducer("address_change_new");

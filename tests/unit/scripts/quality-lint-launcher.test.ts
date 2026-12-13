@@ -34,12 +34,16 @@ import {
 let repo: string;
 let script: string;
 const run = (...args: string[]) => invoke(args, repo, script);
+
 const config = (source: string) =>
   writeFileSync(join(repo, "oxlint.config.mts"), source);
+
 const sample = (source: string) =>
   writeFileSync(join(repo, "sample.js"), source);
+
 const git = (args: string[], input?: string) =>
   execFileSync("git", args, { cwd: repo, encoding: "utf8", input });
+
 beforeEach(() => {
   repo = mkdtempSync(join(tmpdir(), "quality-launcher-"));
   git(["init", "--quiet"]);
@@ -54,6 +58,7 @@ beforeEach(() => {
     join(modules, "oxlint"),
     "junction",
   );
+
   if (process.platform === "win32") {
     for (const file of ["oxlint.exe", "oxlint.bunx"])
       copyFileSync(
@@ -70,6 +75,7 @@ beforeEach(() => {
   );
   sample("export const value = 1;\n");
 });
+
 afterEach(() => {
   vi.unstubAllEnvs();
   removeFixture(tmpdir(), repo);
@@ -82,6 +88,7 @@ const fakeFinding = {
   filename: "sample.js",
   labels: [{ span: { offset: 0, length: 1, line: 1, column: 1 } }],
 };
+
 const jsonReport = (diagnostics: object[]) =>
   JSON.stringify({
     number_of_files: 1,
@@ -165,14 +172,17 @@ test.each([
 
 const cleanSummary =
   "Found 0 warnings and 0 errors.\nFinished in 1ms on 1 file with 1 rule using 1 thread.\n";
+
 test("rejects a rule diagnostic without a source label", () => {
   fakeOxlint(1, jsonReport([{ ...fakeFinding, labels: [] }]));
   expect(run("--format", "json", "sample.js").status).toBe(2);
 });
+
 test("rejects an operational line alongside clean text output", () => {
   fakeOxlint(0, `Error: worker restarted\n${cleanSummary}`);
   expect(run("sample.js").status).toBe(2);
 });
+
 test("rejects a text finding count without its diagnostic block", () => {
   fakeOxlint(1, cleanSummary.replace("0 errors", "1 error"));
   expect(run("sample.js").status).toBe(2);
@@ -186,6 +196,7 @@ const continuedDiagnostic = [
   "   : ^^^^^^^^^",
   "   `----",
 ].join("\n");
+
 test.each([
   ["a continued diagnostic message", "", 1],
   [
@@ -209,6 +220,7 @@ const elidedFile = [
   "  ! File is too long to fit on the screen",
   "  help: sample.js seems like a minified file",
 ].join("\n");
+
 test.each([
   ["an elided file with its hidden findings", 1, elidedFile, "2 errors", 1],
   [
@@ -278,11 +290,13 @@ test.each(["default", "json"])(
   (format) => {
     sample("export const = 1;");
     writeFileSync(join(repo, "other.js"), "debugger;");
+
     const result = run(
       ...(format === "json" ? ["--format", "json"] : []),
       "sample.js",
       "other.js",
     );
+
     expect(result.status).toBe(1);
     expect(result.output).toMatch(/Unexpected token/i);
     expect(result.output).toContain("eslint(no-debugger)");
@@ -297,6 +311,7 @@ it("returns 0 for a clean file", { timeout }, () => {
     number_of_files: 1,
   });
 });
+
 it(
   "defaults to its own repository even when started outside",
   { timeout },
@@ -312,6 +327,7 @@ it(
     );
   },
 );
+
 it("applies a safe fix only when --fix is requested", { timeout }, () => {
   config('export default { rules: { "object-shorthand": "error" } };');
   const original = "export function test(value) { return { value: value }; }\n";
@@ -324,6 +340,7 @@ it("applies a safe fix only when --fix is requested", { timeout }, () => {
     original.replace("value: value", "value"),
   );
 });
+
 it.each(["warn", "error"])(
   "returns 1 for a %s finding",
   { timeout },
@@ -335,6 +352,7 @@ it.each(["warn", "error"])(
     expect(result.stdout).toContain("no-debugger");
   },
 );
+
 it.for(["default", "json"])(
   "returns 2 for a failed fix write (%s)",
   { timeout },
@@ -343,8 +361,10 @@ it.for(["default", "json"])(
     config('export default { rules: { "object-shorthand": "error" } };');
     sample("export function test(value) { return { value: value }; }\n");
     chmodSync(file, 0o444);
+
     try {
       let writable = true;
+
       try {
         closeSync(openSync(file, "r+"));
       } catch (error) {
@@ -356,13 +376,16 @@ it.for(["default", "json"])(
           throw error;
         writable = false;
       }
+
       if (writable)
         skip("This user can still open a read-only file for writing");
+
       const result = run(
         "--fix",
         ...(format === "json" ? ["--format", "json"] : []),
         "sample.js",
       );
+
       expect(result.output).toContain("Failed to write file");
       expect(result.status, result.output).toBe(2);
     } finally {
@@ -370,6 +393,7 @@ it.for(["default", "json"])(
     }
   },
 );
+
 it(
   "does not classify a quoted plugin error in a source snippet as a crash",
   { timeout },
@@ -380,6 +404,7 @@ it(
     expect(result.status, result.output).toBe(1);
   },
 );
+
 it.each([
   { args: [], ci: false },
   { args: ["--format", "json"], ci: false },
@@ -403,19 +428,24 @@ it.each([
     expect(result.output).toContain("fixture-plugin-crash");
   },
 );
+
 it("returns 2 with the config loader's error", { timeout }, () => {
   config('throw new Error("fixture config failure");');
   const result = run("sample.js");
   expect(result.status, result.output).toBe(2);
   expect(result.output).toContain("fixture config failure");
 });
+
 it("classifies a JSON report larger than 64 MiB", { timeout }, () => {
   const statements = "debugger;\n".repeat(10_000);
+
   for (let index = 0; index < 24; index += 1) {
     writeFileSync(join(repo, `large-${index}.js`), statements);
   }
+
   const report = join(repo, "report.json");
   const output = openSync(report, "w");
+
   try {
     const result = spawnSync(process.execPath, [script, "--format", "json"], {
       cwd: repo,
@@ -425,20 +455,24 @@ it("classifies a JSON report larger than 64 MiB", { timeout }, () => {
       stdio: ["ignore", output, "pipe"],
       timeout: timeout - 10_000,
     });
+
     expect(result).toMatchObject({ status: 1 });
   } finally {
     closeSync(output);
   }
+
   expect(statSync(report).size).toBeGreaterThan(64 * 1024 * 1024);
   const parsed: unknown = JSON.parse(readFileSync(report, "utf8"));
   expect(parsed).toHaveProperty("diagnostics.length", 240_000);
 });
+
 it("returns 2 when Oxlint cannot start", { timeout }, () => {
   unlinkSync(join(repo, "node_modules/.bin", bin("oxlint")));
   const result = run("sample.js");
   expect(result.status, result.output).toBe(2);
   expect(result.output).toMatch(/oxlint/i);
 });
+
 it("returns 2 when the selected typed backend is missing", { timeout }, () => {
   const result = invoke(
     ["--typed", "sample.js"],
@@ -446,15 +480,18 @@ it("returns 2 when the selected typed backend is missing", { timeout }, () => {
     script,
     join(repo, "missing-backend"),
   );
+
   expect(result.status, result.output).toBe(2);
   expect(result.output).toContain("missing-backend");
 });
+
 it("refuses implicit root suppressions", { timeout }, () => {
   writeFileSync(join(repo, "oxlint-suppressions.json"), "{}");
   const result = run("sample.js");
   expect(result.status, result.output).toBe(2);
   expect(result.stderr).toContain("oxlint-suppressions.json");
 });
+
 it.each([
   "--fix-suggestions",
   "--fix-dangerously",
@@ -471,11 +508,13 @@ it.each([
     /^.*node tooling\/quality\/lint\.mts.*$/,
   );
 });
+
 it("refuses a path outside the repository", { timeout }, () => {
   const result = run("..");
   expect(result.status, result.output).toBe(2);
   expect(result.stderr).toMatch(/outside/i);
 });
+
 it(
   "refuses paths through a directory link outside the repository",
   { timeout },
@@ -486,6 +525,7 @@ it(
     expect(result.stderr).toMatch(/outside/i);
   },
 );
+
 it.each([
   { tracked: false, paths: ["parent"] },
   { tracked: true, paths: ["."] },
@@ -495,9 +535,11 @@ it.each([
   { timeout },
   ({ tracked, paths }) => {
     const outside = mkdtempSync(join(tmpdir(), "quality-link-target-"));
+
     try {
       mkdirSync(join(repo, "parent"));
       symlinkSync(outside, join(repo, "parent/external"), "junction");
+
       if (tracked) {
         const blob = git(["hash-object", "-w", "--stdin"], outside).trim();
         git([
@@ -507,6 +549,7 @@ it.each([
           `120000,${blob},parent/external`,
         ]);
       }
+
       unlinkSync(join(repo, "node_modules/.bin", bin("oxlint")));
       const result = run("--fix", ...paths);
       expect(result.status, result.output).toBe(2);
@@ -516,17 +559,20 @@ it.each([
     }
   },
 );
+
 it(
   "refuses an external file link before starting a fix",
   { timeout },
   (context) => {
     const outside = mkdtempSync(join(tmpdir(), "quality-link-target-"));
+
     try {
       writeFileSync(
         join(outside, "external.js"),
         "export const value = { value: value };\n",
       );
       mkdirSync(join(repo, "selected"));
+
       try {
         symlinkSync(
           join(outside, "external.js"),
@@ -542,6 +588,7 @@ it(
           context.skip("This user cannot create file symlinks");
         throw error;
       }
+
       unlinkSync(join(repo, "node_modules/.bin", bin("oxlint")));
       const result = run("--fix", "selected");
       expect(result.status, result.output).toBe(2);
@@ -551,6 +598,7 @@ it(
     }
   },
 );
+
 it.for(["default", "json"])(
   "returns 2 when Oxlint cannot read a file (%s)",
   { timeout },
@@ -559,8 +607,10 @@ it.for(["default", "json"])(
     config('export default { rules: { "no-debugger": "error" } };');
     sample("debugger;\n");
     chmodSync(file, 0o000);
+
     try {
       let readable = true;
+
       try {
         closeSync(openSync(file, "r"));
       } catch (error) {
@@ -572,12 +622,15 @@ it.for(["default", "json"])(
           throw error;
         readable = false;
       }
+
       if (readable)
         context.skip("This user can still read a file without permissions");
+
       const result = run(
         ...(format === "json" ? ["--format", "json"] : []),
         "sample.js",
       );
+
       expect(result.output).toContain("Failed to open file");
       expect(result.status, result.output).toBe(2);
     } finally {
@@ -585,11 +638,13 @@ it.for(["default", "json"])(
     }
   },
 );
+
 it(
   "refuses a tracked file replaced by an external link",
   { timeout },
   (context) => {
     const outside = mkdtempSync(join(tmpdir(), "quality-link-target-"));
+
     try {
       writeFileSync(
         join(outside, "external.js"),
@@ -602,6 +657,7 @@ it(
       );
       git(["add", "selected/tracked.js"]);
       unlinkSync(join(repo, "selected/tracked.js"));
+
       try {
         symlinkSync(
           join(outside, "external.js"),
@@ -617,6 +673,7 @@ it(
           context.skip("This user cannot create file symlinks");
         throw error;
       }
+
       unlinkSync(join(repo, "node_modules/.bin", bin("oxlint")));
       const result = run("--fix", "selected");
       expect(result.status, result.output).toBe(2);
@@ -626,8 +683,10 @@ it(
     }
   },
 );
+
 it("refuses to fix through a supplied link path", { timeout }, () => {
   const outside = mkdtempSync(join(tmpdir(), "quality-link-target-"));
+
   try {
     writeFileSync(
       join(repo, ".gitignore"),
@@ -647,11 +706,13 @@ it("refuses to fix through a supplied link path", { timeout }, () => {
     removeFixture(tmpdir(), outside);
   }
 });
+
 it(
   "fixes a selected directory without rejecting ignored or out-of-scope links",
   { timeout },
   () => {
     const outside = mkdtempSync(join(tmpdir(), "quality-link-target-"));
+
     try {
       mkdirSync(join(repo, "selected"));
       writeFileSync(
@@ -663,8 +724,10 @@ it(
       symlinkSync(outside, join(repo, "unselected"), "junction");
       config('export default { rules: { "object-shorthand": "error" } };');
       const file = join(repo, "selected/example.js");
+
       const original =
         "export function test(value) { return { value: value }; }\n";
+
       writeFileSync(file, original);
       const result = run("--fix", "selected");
       expect(result.status, result.output).toBe(0);
@@ -676,6 +739,7 @@ it(
     }
   },
 );
+
 it(
   "uses the same bounded thread count for Oxlint and Rayon",
   { timeout },
@@ -694,14 +758,17 @@ it(
     });
   },
 );
+
 test("requires exact spelling at every segment even when directory lookups ignore case", () => {
   const entries = new Map([
     ["", ["Apps"]],
     ["apps", ["Admin"]],
     ["apps/admin", ["Screen.tsx"]],
   ]);
+
   const lookup = (dir: string) => entries.get(dir.toLowerCase()) ?? [];
   expect(() => checkPathCase("Apps/Admin/Screen.tsx", lookup)).not.toThrow();
+
   for (const name of [
     "apps/Admin/Screen.tsx",
     "Apps/ADMIN/Screen.tsx",
@@ -719,11 +786,13 @@ test(
     config(
       'export default {categories:{correctness:"off"},overrides:[{files:["App/**/*.js"],rules:{"no-debugger":"error"}}]};',
     );
+
     for (const file of ["App/Page.js", "App"]) {
       const exact = run(file);
       expect(exact.status).toBe(1);
       expect(exact.stdout).toContain("no-debugger");
     }
+
     for (const name of ["app/Page.js", "App/page.js", "app"]) {
       const wrong = run(name);
       expect(wrong).toMatchObject({ status: 2, stdout: "" });
@@ -746,6 +815,7 @@ it(
     const result = invoke(["sample.js"], nested, script);
     expect(result.status, result.output).toBe(1);
     expect(result.stdout).toContain("no-debugger");
+
     for (const args of [["unmatched.js"], ["sample.js", "missing/dir"]]) {
       const unmatched = run(...args);
       expect(unmatched).toMatchObject({ status: 2, stdout: "" });
@@ -753,6 +823,7 @@ it(
     }
   },
 );
+
 test(
   "treats an existing path the config ignores as a clean no-op",
   { timeout },
@@ -762,12 +833,14 @@ test(
     );
     mkdirSync(join(repo, "ignored"));
     writeFileSync(join(repo, "ignored/sample.js"), "debugger;\n");
+
     for (const target of ["ignored", "ignored/sample.js"]) {
       const result = run("--format", "json", target);
       expect(result).toMatchObject({ status: 0 });
     }
   },
 );
+
 test.each([
   { args: ["--format", "xml", "sample.js"], named: "Refused --format xml." },
   {

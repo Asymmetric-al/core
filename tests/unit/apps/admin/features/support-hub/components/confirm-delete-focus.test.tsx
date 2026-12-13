@@ -51,19 +51,25 @@ function stubApi(
   let policies = names.map((name, index) =>
     policy(`sla-${name.toLowerCase()}`, name, index === 0),
   );
+
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
+
       if (init?.method === "DELETE") {
         if (failDelete) return json(500, { error: "Delete failed." });
         policies = policies.filter((row) => row.id !== url.split("/").pop());
+
         return json(204, {});
       }
+
       if (url.includes("sla-policies"))
         return json(200, { slaPolicies: policies });
+
       if (url.includes("business-hours"))
         return json(200, { businessHours: [] });
+
       return json(200, {});
     }),
   );
@@ -73,6 +79,7 @@ function renderList() {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
+
   render(
     <QueryClientProvider client={client}>
       <ConfirmProvider>
@@ -85,9 +92,11 @@ function renderList() {
 
 async function openConfirm(name: string, { focus = true } = {}) {
   const remove = await screen.findByRole("button", { name: `Delete ${name}` });
+
   if (focus) remove.focus();
   fireEvent.click(remove, { detail: 0 });
   await screen.findByRole("alertdialog");
+
   return remove;
 }
 
@@ -213,8 +222,10 @@ type Removal = "before-close" | "after-close" | "never";
 function PlainList({ removal }: { removal: Removal }) {
   const confirm = useConfirm();
   const [rows, setRows] = React.useState(["Billing", "Gifts", "Receipts"]);
+
   const remove = (name: string) =>
     setRows((current) => current.filter((row) => row !== name));
+
   return (
     <ul aria-label="Labels">
       {rows.map((name) => (
@@ -228,6 +239,7 @@ function PlainList({ removal }: { removal: Removal }) {
                 confirmLabel: "Delete label",
                 action: async () => {
                   if (removal === "before-close") remove(name);
+
                   if (removal === "after-close")
                     setTimeout(() => remove(name), 50);
                 },
@@ -253,6 +265,7 @@ async function deleteGifts(removal: Removal) {
   fireEvent.click(remove, { detail: 0 });
   fireEvent.click(await screen.findByRole("button", { name: "Delete label" }));
   await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+
   return remove;
 }
 
@@ -285,6 +298,7 @@ it("keeps focus on the Delete button when a confirmed action leaves the row", as
 function OnlyLabelDialog() {
   const confirm = useConfirm();
   const [rows, setRows] = React.useState(["Billing"]);
+
   return (
     <div role="dialog" aria-label="Manage labels">
       <button type="button">New label</button>
@@ -331,6 +345,7 @@ it("moves focus into the surrounding dialog after deleting its only row", async 
 function RowWithUntabbableControls({ late }: { late: boolean }) {
   const confirm = useConfirm();
   const [rows, setRows] = React.useState(["Gifts", "Receipts"]);
+
   return (
     <ul aria-label="Labels">
       {rows.map((name) => (
@@ -350,6 +365,7 @@ function RowWithUntabbableControls({ late }: { late: boolean }) {
                 action: async () => {
                   const drop = () =>
                     setRows((current) => current.filter((r) => r !== name));
+
                   if (late) setTimeout(drop, 50);
                   else drop();
                 },

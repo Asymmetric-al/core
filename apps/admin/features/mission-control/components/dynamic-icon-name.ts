@@ -14,6 +14,7 @@ export function resolveDynamicIconKebabName<T extends Record<string, unknown>>(
   }
 
   const converted = pascalToKebab(name);
+
   if (converted in importKeys) {
     return converted as Extract<keyof T, string>;
   }

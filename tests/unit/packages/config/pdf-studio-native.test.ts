@@ -80,6 +80,7 @@ describe("native PDF Studio config", () => {
         PDF_STUDIO_NATIVE_BUILDER_TENANTS: "tenant_a",
       },
     });
+
     const disabled = resolvePDFStudioNativeFeatureFlagContract({
       category: "tax_receipt",
       tenantId: "tenant_b",

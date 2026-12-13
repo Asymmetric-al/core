@@ -14,32 +14,40 @@ import {
 import type * as SentrySdk from "@sentry/nextjs";
 
 type Replay = ReturnType<typeof SentrySdk.replayIntegration>;
+
 type Client = {
   onRouterTransitionStart: (
     href: string,
     navigationType: "push" | "replace" | "traverse",
   ) => void;
 };
+
 type Envelope = [unknown, Array<[{ type: string }, unknown]>];
 
 const { browserSentry, sentryTimers, sdk } = vi.hoisted(() => {
   const { readFileSync: readSync } = process.getBuiltinModule(
     "node:fs",
   ) as typeof import("node:fs");
+
   const { createRequire: makeReq } = process.getBuiltinModule(
     "node:module",
   ) as typeof import("node:module");
+
   const nodePath = process.getBuiltinModule(
     "node:path",
   ) as typeof import("node:path");
+
   const req = makeReq(nodePath.resolve("packages/lib/package.json"));
   const pkgJson = req.resolve("@sentry/nextjs/package.json");
   const exportsMap = JSON.parse(readSync(pkgJson, "utf8")).exports;
+
   const entry = nodePath.resolve(
     nodePath.dirname(pkgJson),
     exportsMap["."].browser.require,
   );
+
   const sdkReq = makeReq(pkgJson);
+
   return {
     browserSentry: req(entry) as typeof SentrySdk,
     sentryTimers: sdkReq("@sentry/browser-utils") as {
@@ -60,6 +68,7 @@ vi.mock("@sentry/nextjs", () => ({
       transport: () => ({
         send: async (envelope: Envelope) => {
           sdk.sent.push(envelope);
+
           return { statusCode: 200 };
         },
         flush: async () => true,
@@ -69,6 +78,7 @@ vi.mock("@sentry/nextjs", () => ({
     options: Parameters<typeof browserSentry.replayIntegration>[0],
   ) => {
     flags[BROWSER_BUNDLE] = false;
+
     try {
       const replay = browserSentry.replayIntegration({
         ...options,
@@ -76,7 +86,9 @@ vi.mock("@sentry/nextjs", () => ({
         flushMinDelay: 10,
         flushMaxDelay: 20,
       });
+
       sdk.replays.push(replay);
+
       return replay;
     } finally {
       flags[BROWSER_BUNDLE] = true;
@@ -110,6 +122,7 @@ function letSentryUseThePageTimers() {
       value: () => `function ${name}() { [native code] }`,
     });
   }
+
   sentryTimers.setTimeout(() => undefined, 0);
 }
 
@@ -133,6 +146,7 @@ afterEach(async () => {
     replay.start = () => undefined;
     replay.startBuffering = () => undefined;
   }
+
   await browserSentry.close(0);
   sdk.sent.length = 0;
   sdk.replays.length = 0;
@@ -157,6 +171,7 @@ function showChooser(screen: string) {
   const main = document.createElement("main");
   main.id = screen;
   main.innerHTML = `<h1>${screen}</h1><ul><li><a href="/org-1">Open Acme</a></li></ul>`;
+
   return main;
 }
 
@@ -181,6 +196,7 @@ async function open(
   vi.resetModules();
   const client = (await APPS[app]()) as Client;
   await settle();
+
   return client;
 }
 
@@ -217,9 +233,11 @@ async function replaceWithRetainedSignIn(
   window.history.replaceState({ __NA: true }, "", pathname);
   const hiddenActivity = document.createElement("div");
   hiddenActivity.style.display = "none";
+
   while (document.body.firstChild) {
     hiddenActivity.append(document.body.firstChild);
   }
+
   document.body.append(hiddenActivity, showChooser(screen));
   await settle();
 }
@@ -227,10 +245,12 @@ async function replaceWithRetainedSignIn(
 function mutateRetainedSignInForm() {
   const form = document.getElementById(SIGN_IN_FORM);
   const email = form?.querySelector("input[name='email']");
+
   if (email) {
     email.setAttribute("data-mutated", "sign-in-mutation");
     (email as HTMLInputElement).value = "mutated-sign-in@example.invalid";
   }
+
   const extra = document.createElement("p");
   extra.textContent = "mutated-sign-in-text";
   form?.append(extra);
@@ -238,7 +258,9 @@ function mutateRetainedSignInForm() {
 
 function payloadText(payload: unknown): string {
   if (typeof payload === "string") return payload;
+
   if (payload instanceof Uint8Array) return new TextDecoder().decode(payload);
+
   return JSON.stringify(payload);
 }
 
@@ -258,14 +280,19 @@ function recorded(since = 0): string {
 
 function collectNodeTagNames(value: unknown, tags: string[]) {
   if (!value || typeof value !== "object") return;
+
   if (Array.isArray(value)) {
     for (const entry of value) collectNodeTagNames(entry, tags);
+
     return;
   }
+
   const record = value as Record<string, unknown>;
+
   if (typeof record.tagName === "string") {
     tags.push(record.tagName.toLowerCase());
   }
+
   for (const child of Object.values(record)) {
     collectNodeTagNames(child, tags);
   }
@@ -273,12 +300,14 @@ function collectNodeTagNames(value: unknown, tags: string[]) {
 
 function recordedTagNames(since = 0): string[] {
   const tags: string[] = [];
+
   for (const raw of items("replay_recording", since)) {
     const newline = raw.indexOf("\n");
     const body = newline === -1 ? raw : raw.slice(newline + 1);
     const parsed: unknown = JSON.parse(body);
     collectNodeTagNames(parsed, tags);
   }
+
   return tags;
 }
 
@@ -406,9 +435,11 @@ describe.each(["admin", "missionary"] as const)(
         const replay = sdk.replays.at(-1)!;
         const stop = replay.stop.bind(replay);
         let release: () => void = () => undefined;
+
         const held = new Promise<void>((resolve) => {
           release = resolve;
         });
+
         replay.stop = (options) => stop(options).then(() => held);
 
         await navigate(client, "/login", SIGN_IN);
@@ -470,6 +501,7 @@ describe.each(["admin", "missionary"] as const)(
         sampleAs("buffer");
         const client = await open(app, "/donors", PAGE);
         const replay = sdk.replays.at(-1)!;
+
         const container = (
           replay as unknown as {
             _replay: {
@@ -479,6 +511,7 @@ describe.each(["admin", "missionary"] as const)(
             };
           }
         )._replay;
+
         expect(typeof container._stopRecording).toBe("function");
 
         let releaseFlush!: () => void;
@@ -520,6 +553,7 @@ function operatorArea() {
   main.setAttribute("data-slot", "operator-area");
   main.id = OPERATOR;
   main.innerHTML = `<h1>${OPERATOR}</h1><form><input name="domain" value="${OPERATOR_CONTROL}"><button type="button">${OPERATOR_CONTROL}-attach</button></form>`;
+
   return main;
 }
 
@@ -527,6 +561,7 @@ function retainedHidden(...nodes: Node[]) {
   const activity = document.createElement("div");
   activity.style.display = "none";
   activity.append(...nodes);
+
   return activity;
 }
 
@@ -551,6 +586,7 @@ function expectNoReplayAtAll() {
   expect(items("replay_recording")).toEqual([]);
   expect(items("replay_event")).toEqual([]);
   expect(errorTags().length).toBeGreaterThan(0);
+
   for (const tags of errorTags()) expect(tags?.replayId).toBeUndefined();
 }
 
@@ -613,6 +649,7 @@ describe.each(["session", "buffer"] as const)(
         document.body.append(retainedHidden(...retained), showChooser(screen));
         await settle();
       }
+
       mutateRetainedOperatorArea();
       document.getElementById(CHOOSER)?.append(document.createElement("p"));
       await errorOn(CHOOSER);

@@ -5,9 +5,11 @@ import { afterEach, beforeEach, expect, it } from "vitest";
 import { loadFixture } from "./load-fixture";
 
 let local: Awaited<ReturnType<typeof loadFixture>>;
+
 beforeEach(async () => {
   local = await loadFixture();
 });
+
 afterEach(async () => {
   await local.close();
 });
@@ -36,18 +38,22 @@ async function command(database: string, extra: string[] = []) {
       stdio: ["ignore", "pipe", "pipe"],
     },
   );
+
   let stdout = "",
     stderr = "";
+
   child.stdout.on("data", (data) => {
     stdout += String(data);
   });
   child.stderr.on("data", (data) => {
     stderr += String(data);
   });
+
   const code = await new Promise<number | null>((resolve, reject) => {
     child.once("error", reject);
     child.once("close", resolve);
   });
+
   return { code, stdout, stderr, report: JSON.parse(stdout) };
 }
 
@@ -75,6 +81,7 @@ it("exits nonzero on a measured latency breach", async () => {
     "--page-ms",
     "0.000001",
   ]);
+
   expect(r.report.breaches).toContain("page TTFB");
   expect(r.code).toBe(1);
 }, 120000);
@@ -85,10 +92,12 @@ it("uses the requested thumbnail ceiling", async () => {
   expect(low.report.breaches).toContain("thumbnail limit");
   expect(low.code).toBe(1);
   local.fixture.pages = 0;
+
   const raised = await command("postgres://127.0.0.1/test", [
     "--max-thumbnails",
     "25",
   ]);
+
   expect(raised.report.thumbnails).toBe(25);
   expect(raised.code).toBe(0);
 }, 120000);

@@ -50,16 +50,19 @@ const editorHandle = vi.hoisted(() => {
       if (!editorReadyControl.nestedReady) {
         return;
       }
+
       handle.appliedDesign = design;
     }),
     redo: vi.fn(),
     saveDesign: vi.fn(async () => ({})),
     undo: vi.fn(),
   };
+
   return handle;
 });
 
 const editorMount = vi.hoisted(() => ({ count: 0 }));
+
 const editorReadyControl = vi.hoisted(() => ({
   defer: false,
   nestedReady: false,
@@ -128,6 +131,7 @@ vi.mock("@asym/ui/components/studio/EmailStudioEditor", async () => {
     ReactModule.useImperativeHandle(ref, () => editorHandle, []);
     ReactModule.useEffect(() => {
       editorMount.count += 1;
+
       if (editorReadyControl.defer) {
         editorReadyControl.nestedReady = false;
         editorReadyControl.fireReady = () => {
@@ -135,10 +139,12 @@ vi.mock("@asym/ui/components/studio/EmailStudioEditor", async () => {
           applyInitialDesign();
           onReady?.();
         };
+
         return () => {
           editorReadyControl.fireReady = null;
         };
       }
+
       editorReadyControl.nestedReady = true;
       applyInitialDesign();
       onReady?.();
@@ -196,6 +202,7 @@ function templateRow(fields: Record<string, unknown>) {
 
 function savedAnswer(fields: { id: string; name: string }) {
   const template = templateRow(fields);
+
   return {
     success: true,
     template,
@@ -277,15 +284,19 @@ function stubStudioFetch(
       const url = String(input);
       const method = (init?.method ?? "GET").toUpperCase();
       const override = overrides?.(url, method, init);
+
       if (override != null) {
         if (typeof (override as { then?: unknown }).then === "function") {
           return override as Promise<unknown>;
         }
+
         return jsonOk(override);
       }
+
       if (method === "GET" && url === "/api/email/templates") {
         return jsonOk(legacyTemplatesResponse);
       }
+
       if (
         (method === "POST" && url === "/api/email/templates") ||
         (method === "PATCH" && /^\/api\/email\/templates\/[^/]+$/.test(url))
@@ -293,7 +304,9 @@ function stubStudioFetch(
         const body = JSON.parse(String(init?.body ?? "{}")) as {
           name?: string;
         };
+
         const id = method === "PATCH" ? url.split("/").at(-1) : "tmpl_new";
+
         return jsonOk(
           savedAnswer({
             id: id ?? "tmpl_new",
@@ -301,13 +314,17 @@ function stubStudioFetch(
           }),
         );
       }
+
       if (method === "POST" && url === "/api/email/templates/test-send") {
         return jsonOk({ success: true, messageId: "msg_1", auditLogged: true });
       }
+
       throw new Error(`Unexpected fetch ${method} ${url}`);
     },
   );
+
   vi.stubGlobal("fetch", fetchMock);
+
   return fetchMock;
 }
 
@@ -328,15 +345,20 @@ async function shownHint(name: string) {
   await waitFor(() => expect(trigger()).toHaveProperty("disabled", false));
   fireEvent.keyDown(document.body, { key: "Tab" });
   trigger().focus();
+
   const hints = await waitFor(() => {
     const shown = Array.from(document.querySelectorAll("kbd"), (kbd) =>
       plain(kbd.textContent),
     );
+
     expect(shown).toHaveLength(1);
+
     return shown;
   });
+
   trigger().blur();
   await waitFor(() => expect(document.querySelector("kbd")).toBeNull());
+
   return hints[0];
 }
 
@@ -344,6 +366,7 @@ async function openMoreActions() {
   fireEvent.click(
     screen.getByRole("button", { name: /more email template actions/i }),
   );
+
   return screen.findByRole("menu");
 }
 
@@ -545,6 +568,7 @@ describe("EmailStudio page", () => {
           ],
         };
       }
+
       return null;
     });
 
@@ -578,6 +602,7 @@ describe("EmailStudio page", () => {
       if (method === "GET" && url === "/api/email/templates") {
         return mixedTemplatesResponse();
       }
+
       return null;
     });
 
@@ -680,6 +705,7 @@ describe("EmailStudio page", () => {
           ],
         };
       }
+
       return null;
     });
 
@@ -744,6 +770,7 @@ describe("EmailStudio page", () => {
       if (method === "GET" && url === "/api/email/templates") {
         return mixedTemplatesResponse();
       }
+
       return null;
     });
 
@@ -796,6 +823,7 @@ describe("EmailStudio page", () => {
       if (method === "GET" && url === "/api/email/templates") {
         return mixedTemplatesResponse();
       }
+
       return null;
     });
 
@@ -839,6 +867,7 @@ describe("EmailStudio page", () => {
       if (method === "GET" && url === "/api/email/templates") {
         return mixedTemplatesResponse();
       }
+
       return null;
     });
 
@@ -883,6 +912,7 @@ describe("EmailStudio page", () => {
           ],
         };
       }
+
       return null;
     });
 
@@ -928,13 +958,16 @@ describe("EmailStudio page", () => {
 
   it("sends one persist request when Save template is clicked twice", async () => {
     let resolvePersist: ((value: unknown) => void) | undefined;
+
     const persistPromise = new Promise((resolve) => {
       resolvePersist = resolve;
     });
+
     const fetchMock = stubStudioFetch((url, method) => {
       if (method === "POST" && url === "/api/email/templates") {
         return persistPromise;
       }
+
       return null;
     });
 
@@ -974,13 +1007,16 @@ describe("EmailStudio page", () => {
 
   it("does not open save from the keyboard shortcut while a test send is in flight", async () => {
     let resolveTestSend: ((value: unknown) => void) | undefined;
+
     const testSendPromise = new Promise((resolve) => {
       resolveTestSend = resolve;
     });
+
     stubStudioFetch((url, method) => {
       if (method === "POST" && url === "/api/email/templates/test-send") {
         return testSendPromise;
       }
+
       return null;
     });
 
@@ -1001,6 +1037,7 @@ describe("EmailStudio page", () => {
         name: /^save$/i,
         hidden: true,
       }) as HTMLButtonElement;
+
       expect(saveButton.disabled).toBe(true);
       expect(saveButton.getAttribute("aria-disabled")).toBeNull();
     });
@@ -1023,13 +1060,16 @@ describe("EmailStudio page", () => {
 
   it("does not start a test send while a save is in flight", async () => {
     let resolvePersist: ((value: unknown) => void) | undefined;
+
     const persistPromise = new Promise((resolve) => {
       resolvePersist = resolve;
     });
+
     const fetchMock = stubStudioFetch((url, method) => {
       if (method === "POST" && url === "/api/email/templates") {
         return persistPromise;
       }
+
       return null;
     });
 
@@ -1140,9 +1180,11 @@ describe("EmailStudio page", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Preview", exact: true }),
     );
+
     const preview = await screen.findByRole("dialog", {
       name: "Email preview",
     });
+
     const closePreview = screen.getByRole("button", { name: "Close preview" });
     expect(preview.contains(closePreview)).toBe(true);
     closePreview.focus();
@@ -1161,11 +1203,13 @@ describe("EmailStudio page", () => {
       </QueryProvider>,
     );
     await screen.findByTestId("react-email-editor");
+
     const expectSaveStaysClosed = (focusTarget: HTMLElement) => {
       focusTarget.focus();
       expect(pressKey({ key: "s", ctrlKey: true })).toBe(true);
       expect(screen.queryByText("Save email template")).toBeNull();
     };
+
     const dismiss = () => dismissDialog();
 
     fireEvent.click(screen.getByRole("button", { name: /send test email/i }));
@@ -1212,6 +1256,7 @@ describe("EmailStudio page", () => {
         </AlertDialogContent>
       </AlertDialog>,
     );
+
     expectSaveStaysClosed(
       await screen.findByRole("button", { name: "Stay on page" }),
     );
@@ -1229,6 +1274,7 @@ describe("EmailStudio page", () => {
       </QueryProvider>,
     );
     await screen.findByTestId("react-email-editor");
+
     // The shell's Eve sheet is a real Base UI dialog outside the studio's own
     // state, like the studio's own dialogs here.
     const outsideDialog = render(
@@ -1239,6 +1285,7 @@ describe("EmailStudio page", () => {
         </SheetContent>
       </Sheet>,
     );
+
     (await screen.findByRole("textbox", { name: "Ask Eve" })).focus();
     expect(pressKey({ key: "s", ctrlKey: true })).toBe(true);
     expect(screen.queryByText("Save email template")).toBeNull();
@@ -1332,9 +1379,11 @@ describe("EmailStudio page", () => {
     expect(pressKey({ key: "Escape" })).toBe(false);
 
     fireEvent.click(screen.getByRole("button", { name: /^fullscreen$/i }));
+
     const exitFullscreen = screen.getByRole("button", {
       name: /^exit fullscreen$/i,
     });
+
     expect(exitFullscreen.getAttribute("aria-keyshortcuts")).toBe("Escape");
 
     screen.getByPlaceholderText("Untitled email").focus();
@@ -1469,6 +1518,7 @@ describe("EmailStudio page", () => {
       if (method === "GET" && url === "/api/email/templates") {
         return mixedTemplatesResponse();
       }
+
       return null;
     });
 
@@ -1508,6 +1558,7 @@ describe("EmailStudio page", () => {
       if (method === "GET" && url === "/api/email/templates") {
         return mixedTemplatesResponse();
       }
+
       return null;
     });
 
@@ -1550,10 +1601,12 @@ describe("EmailStudio page", () => {
 
   it("replays a selected React Email design after the nested editor becomes ready", async () => {
     editorReadyControl.defer = true;
+
     const fetchMock = stubStudioFetch((url, method) => {
       if (method === "GET" && url === "/api/email/templates") {
         return mixedTemplatesResponse();
       }
+
       return null;
     });
 
@@ -1588,10 +1641,13 @@ describe("EmailStudio page", () => {
           String(url) === "/api/email/templates/react-welcome" &&
           String((init as RequestInit | undefined)?.method) === "PATCH",
       );
+
       expect(persistCall).toBeTruthy();
+
       const body = JSON.parse(
         String((persistCall?.[1] as RequestInit | undefined)?.body),
       ) as { designJson?: unknown };
+
       expect(body.designJson).toEqual(reactWelcomeTemplate.design_json);
     });
   });
@@ -1601,6 +1657,7 @@ describe("EmailStudio page", () => {
       if (method === "GET" && url === "/api/email/templates") {
         return mixedTemplatesResponse();
       }
+
       return null;
     });
 
@@ -1633,6 +1690,7 @@ describe("EmailStudio page", () => {
     const leftoverConfirm = screen.queryByRole("button", {
       name: /save template/i,
     });
+
     if (leftoverConfirm && !(leftoverConfirm as HTMLButtonElement).disabled) {
       fireEvent.click(leftoverConfirm);
     }
@@ -1654,6 +1712,7 @@ describe("EmailStudio page", () => {
       fetchMock.mock.calls.filter(([url, init]) => {
         const method = String((init as RequestInit | undefined)?.method);
         const path = String(url);
+
         return (
           (method === "POST" && path === "/api/email/templates") ||
           (method === "PATCH" && /^\/api\/email\/templates\/[^/]+$/.test(path))
@@ -1667,6 +1726,7 @@ describe("EmailStudio page", () => {
       type: "doc",
       content: [{ type: "heading", attrs: { level: 1 } }],
     };
+
     editorHandle.appliedDesign = exportedDesign;
     editorHandle.exportEmail.mockResolvedValue({
       builder: "react_email",
@@ -1698,10 +1758,13 @@ describe("EmailStudio page", () => {
           String(url) === "/api/email/templates" &&
           String((init as RequestInit | undefined)?.method) === "POST",
       );
+
       expect(persistCall).toBeTruthy();
+
       const body = JSON.parse(
         String((persistCall?.[1] as RequestInit | undefined)?.body),
       ) as { name?: string };
+
       expect(body.name).toBe("April campaign");
     });
 
@@ -1746,9 +1809,11 @@ describe("EmailStudio page", () => {
 
     editorHandle.exportEmail.mockClear();
     fireEvent.click(screen.getByRole("button", { name: /^save$/i }));
+
     const leftoverConfirm = screen.queryByRole("button", {
       name: /save template/i,
     });
+
     if (leftoverConfirm && !(leftoverConfirm as HTMLButtonElement).disabled) {
       fireEvent.click(leftoverConfirm);
     }
@@ -1758,6 +1823,7 @@ describe("EmailStudio page", () => {
       fetchMock.mock.calls.filter(([url, init]) => {
         const method = String((init as RequestInit | undefined)?.method);
         const path = String(url);
+
         return (
           method === "PATCH" && /^\/api\/email\/templates\/[^/]+$/.test(path)
         );
@@ -1770,6 +1836,7 @@ describe("EmailStudio page", () => {
       if (method === "POST" && _url === "/api/email/templates/test-send") {
         return { success: true, auditLogged: true };
       }
+
       return null;
     });
 
@@ -1821,6 +1888,7 @@ describe("EmailStudio page", () => {
               }),
         );
       }
+
       return null;
     });
     render(
@@ -1855,6 +1923,7 @@ describe("EmailStudio page", () => {
   describe("a write whose outcome is unknown is never offered again until what is stored has been read (rule A)", () => {
     const UNKNOWN_SAVE =
       "The template may have been saved, but its answer couldn’t be read. The saved templates are being read again: check them before you save again.";
+
     const UNKNOWN_TEST_SEND =
       "The test email may have been sent, but its answer couldn’t be read. Check the inbox before you send another.";
 
@@ -1923,17 +1992,21 @@ describe("EmailStudio page", () => {
       async (_, reply) => {
         vi.mocked(toast.error).mockClear();
         let releaseRead: (() => void) | undefined;
+
         const fetchMock = stubStudioFetch((url, method) => {
           if (method === "POST" && url === "/api/email/templates") {
             return reply();
           }
+
           if (method === "GET" && url === "/api/email/templates") {
             return new Promise((resolve) => {
               releaseRead = () => resolve(jsonOk(mixedTemplatesResponse()));
             });
           }
+
           return null;
         });
+
         render(
           <QueryProvider>
             <EmailStudio />
@@ -1970,6 +2043,7 @@ describe("EmailStudio page", () => {
 
     it("leaves Save available after a definite refusal, in the route's words, and reads nothing again", async () => {
       vi.mocked(toast.error).mockClear();
+
       const fetchMock = stubStudioFetch((url, method) => {
         if (method === "POST" && url === "/api/email/templates") {
           return Promise.resolve({
@@ -1980,8 +2054,10 @@ describe("EmailStudio page", () => {
             }),
           });
         }
+
         return null;
       });
+
       render(
         <QueryProvider>
           <EmailStudio />
@@ -2006,6 +2082,7 @@ describe("EmailStudio page", () => {
         { retry: false },
       );
       let readable = false;
+
       const fetchMock = stubStudioFetch((url, method) => {
         if (method === "POST" && url === "/api/email/templates") {
           return Promise.resolve({
@@ -2014,6 +2091,7 @@ describe("EmailStudio page", () => {
             json: async () => ({ error: "Internal error" }),
           });
         }
+
         if (method === "GET" && url === "/api/email/templates") {
           return Promise.resolve(
             readable
@@ -2025,8 +2103,10 @@ describe("EmailStudio page", () => {
                 },
           );
         }
+
         return null;
       });
+
       render(
         <QueryProvider>
           <EmailStudio />
@@ -2094,6 +2174,7 @@ describe("EmailStudio page", () => {
             ? reply()
             : null,
         );
+
         render(
           <QueryProvider>
             <EmailStudio />
@@ -2131,6 +2212,7 @@ describe("EmailStudio page", () => {
           ? Promise.reject(new TypeError("Failed to fetch"))
           : null,
       );
+
       render(
         <QueryProvider>
           <EmailStudio />
@@ -2195,8 +2277,10 @@ describe("EmailStudio page", () => {
             json: async () => ({ error: "Internal error" }),
           });
         }
+
         if (method === "GET" && url === "/api/email/templates") {
           reads += 1;
+
           return Promise.resolve(
             reads === 1
               ? {
@@ -2207,6 +2291,7 @@ describe("EmailStudio page", () => {
               : jsonOk(mixedTemplatesResponse()),
           );
         }
+
         return null;
       });
       render(
@@ -2245,6 +2330,7 @@ describe("EmailStudio page", () => {
             json: async () => ({ error: "Internal error" }),
           });
         }
+
         if (method === "GET" && url === "/api/email/templates") {
           return {
             success: true,
@@ -2258,6 +2344,7 @@ describe("EmailStudio page", () => {
             ],
           };
         }
+
         return null;
       });
       render(
@@ -2322,11 +2409,13 @@ describe("EmailStudio page", () => {
           ? Promise.reject(new TypeError("Failed to fetch"))
           : null,
       );
+
       const first = render(
         <QueryProvider>
           <EmailStudio />
         </QueryProvider>,
       );
+
       await screen.findByTestId("react-email-editor");
       fireEvent.click(screen.getByRole("button", { name: /send test email/i }));
       fireEvent.change(screen.getByLabelText(/recipient/i), {

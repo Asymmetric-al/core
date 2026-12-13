@@ -14,6 +14,7 @@ import { SUPPORT_INBOX_KEYMAP } from "../../../../../../apps/admin/features/supp
 import { useShortcut } from "../../../../../../packages/ui/components/primitives/shortcut";
 
 beforeEach(() => setPlatform("other"));
+
 afterEach(() => {
   cleanup();
   setPlatform("other");
@@ -33,6 +34,7 @@ function Inbox({
   // Mission Control's global search mounts in the shell; here it registers
   // after the inbox on purpose, the order UI SDK alone would let win.
   useShortcut("mod+k", onGlobalSearch);
+
   return (
     <>
       <button type="button">Shell control</button>
@@ -48,6 +50,7 @@ function Inbox({
 function press(name: string, init: KeyboardEventInit, role = "button") {
   const target = screen.getByRole(role, { name });
   target.focus();
+
   return fireEvent.keyDown(target, init);
 }
 
@@ -63,6 +66,7 @@ describe("useInboxShortcuts", () => {
   it("runs each inbox action from its key while the inbox owns focus", () => {
     const actions = handlers();
     render(<Inbox handlers={actions} onGlobalSearch={vi.fn()} />);
+
     for (const [key, action] of [
       ["j", "nextConversation"],
       ["k", "previousConversation"],
@@ -103,8 +107,10 @@ describe("useInboxShortcuts", () => {
     const every = Object.fromEntries(
       SUPPORT_INBOX_KEYMAP.map((entry) => [entry.action, vi.fn()]),
     ) as SupportShortcutHandlers;
+
     render(<Inbox handlers={every} onGlobalSearch={vi.fn()} />);
     expect(press("Conversation card", { key: "Escape" })).toBe(true);
+
     for (const handler of Object.values(every)) {
       expect(handler).not.toHaveBeenCalled();
     }
@@ -119,6 +125,7 @@ describe("useInboxShortcuts", () => {
       const ref = useRef<HTMLDivElement>(null);
       const sheetRef = useRef<HTMLDivElement>(null);
       useInboxShortcuts({ containerRef: ref, sheetRef, handlers });
+
       return (
         <>
           <div ref={ref}>
@@ -135,8 +142,10 @@ describe("useInboxShortcuts", () => {
         </>
       );
     }
+
     const actions = handlers();
     render(<InboxWithSheet handlers={actions} />);
+
     for (const [key, action] of [
       ["j", "nextConversation"],
       ["k", "previousConversation"],
@@ -146,6 +155,7 @@ describe("useInboxShortcuts", () => {
       expect(press("Assign", { key })).toBe(false);
       expect(actions[action]).toHaveBeenCalledTimes(1);
     }
+
     expect(press("Reply message", { key: "j" }, "textbox")).toBe(true);
     expect(press("Another control", { key: "j" })).toBe(true);
     expect(actions.nextConversation).toHaveBeenCalledTimes(1);
@@ -169,24 +179,29 @@ describe("InboxShortcutHints", () => {
     expect(items.map((item) => item.textContent?.replace(/[⁦⁩]/g, ""))).toEqual(
       expect.arrayContaining([expect.stringContaining("Open command palette")]),
     );
+
     // The visual chord is hidden from assistive technology; the spoken keys are not.
     const palette = items.find((item) =>
       item.textContent?.includes("Open command palette"),
     )!;
+
     const spoken = [...palette.querySelectorAll("*")]
       .filter((element) => !element.closest('[aria-hidden="true"]'))
       .map((element) => element.textContent)
       .join(" ");
+
     expect(spoken).toContain("Control+K");
   });
 
   it("writes each chord the way the platform writes it", () => {
     const plain = (text: string | null) =>
       (text ?? "").replace(/[\u2066\u2069]/g, "");
+
     const chords = () =>
       [...document.querySelectorAll("kbd")].map((kbd) =>
         plain(kbd.textContent),
       );
+
     render(<InboxShortcutHints />);
     expect(chords()).toEqual(["Ctrl+K", "J", "K", "E", "S"]);
     cleanup();

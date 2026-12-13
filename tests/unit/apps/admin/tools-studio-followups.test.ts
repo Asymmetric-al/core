@@ -8,6 +8,7 @@ it.each(["email", "pdf"])(
       `apps/admin/app/(app)/${studio}/page-client.tsx`,
       "utf8",
     );
+
     expect(source).toContain(
       'from "@/components/studio/shell-navigation-guard"',
     );

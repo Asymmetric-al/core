@@ -394,6 +394,7 @@ function DataTableBodyTableFrame<TData extends RowData>({
                 >
                   {headerGroup.headers.map((header) => {
                     const meta = header.column.columnDef.meta;
+
                     return (
                       <TableHead
                         key={header.id}
@@ -440,6 +441,7 @@ function DataTableBodyTableFrame<TData extends RowData>({
                     )}
                     {virtualRows.map((virtualRow) => {
                       const row = rows[virtualRow.index];
+
                       return renderRow(row as Row<TData>);
                     })}
                     {virtualPaddingBottom > 0 && (
@@ -576,13 +578,16 @@ export function DataTableBodyWithTableState<TData extends RowData, TValue>({
     // Columns with heterogeneous TValue collapse to `unknown` for the engine,
     // mirroring v8's `ColumnDef<TData, any>[]` table option.
     const baseColumns = columns as ColumnDef<TData, unknown>[];
+
     if (enableRowSelection) {
       return [selectColumn, ...baseColumns];
     }
+
     return baseColumns;
   }, [columns, enableRowSelection, selectColumn]);
 
   const resolvedRowCount = rowCount ?? undefined;
+
   const resolvedPageCount =
     rowCount == null ? (pageCount ?? undefined) : undefined;
 
@@ -629,10 +634,12 @@ export function DataTableBodyWithTableState<TData extends RowData, TValue>({
 
   const tableContainerRef = React.useRef<HTMLDivElement>(null);
   const rows = table.getRowModel().rows;
+
   const getVirtualRowKey = React.useCallback(
     (index: number) => rows[index]?.id ?? index,
     [rows],
   );
+
   const virtualizationConfig = React.useMemo(
     () => ({
       ...config.virtualization,
@@ -640,6 +647,7 @@ export function DataTableBodyWithTableState<TData extends RowData, TValue>({
     }),
     [config.virtualization, getVirtualRowKey],
   );
+
   const {
     config: resolvedVirtualization,
     virtualItems: virtualRows,
@@ -694,6 +702,7 @@ export function DataTableBodyWithTableState<TData extends RowData, TValue>({
       onClick={() => onRowClick?.(row)}
       onKeyDown={(event) => {
         if (event.target !== event.currentTarget) return;
+
         if (event.key === "Enter" || event.key === " ") {
           event.preventDefault();
           onRowClick?.(row);
@@ -702,6 +711,7 @@ export function DataTableBodyWithTableState<TData extends RowData, TValue>({
     >
       {row.getVisibleCells().map((cell) => {
         const meta = cell.column.columnDef.meta;
+
         return (
           <TableCell key={cell.id} className={cn("p-4", meta?.cellClassName)}>
             {flexRender(cell.column.columnDef.cell, cell.getContext())}

@@ -16,6 +16,7 @@ export type JobRun = {
 
 const sameRepositoryPullRequest = EVENT_SCENARIOS.find((scenario) => {
   const github = scenario.github as { event_name: string; base_ref?: string };
+
   return (
     !scenario.fork &&
     github.event_name === "pull_request" &&
@@ -34,6 +35,7 @@ export function runJobSteps(
   const conclusions = new Map<WorkflowStep, StepOutcome>();
   const byId: Record<string, ExprValue> = {};
   let failed = false;
+
   for (const step of steps) {
     const context: EvalContext = {
       contexts: { github: sameRepositoryPullRequest.github, steps: byId },
@@ -43,8 +45,10 @@ export function runJobSteps(
         cancelled,
       },
     };
+
     let outcome: StepOutcome = "skipped";
     let conclusion: StepOutcome = "skipped";
+
     if (evaluateIfCondition(step.if, context)) {
       outcome = failing.includes(step) ? "failure" : "success";
       conclusion =
@@ -52,14 +56,18 @@ export function runJobSteps(
         evaluateFlag(step["continue-on-error"], context)
           ? "success"
           : outcome;
+
       if (conclusion === "failure") failed = true;
     }
+
     outcomes.set(step, outcome);
     conclusions.set(step, conclusion);
+
     if (typeof step.id === "string") {
       byId[step.id] = { outcome, conclusion };
     }
   }
+
   return {
     outcomes,
     conclusions,

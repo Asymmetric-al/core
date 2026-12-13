@@ -11,4 +11,5 @@ export {
   NavigationMenuPositioner,
   NavigationMenuViewport,
 } from "./navigation-menu-component";
+
 export { navigationMenuTriggerStyle } from "./navigation-menu-variants";

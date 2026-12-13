@@ -191,6 +191,7 @@ describe("admin high-complexity extraction contracts", () => {
   it("uses semantic Maia tokens for extracted support-hub chrome instead of zinc utilities", () => {
     const zincUtility =
       /(?:text|bg|border|ring|from|to|via|shadow|outline|fill|stroke)-zinc-\d/;
+
     const extractedChrome = [
       "apps/admin/features/support-hub/components/board/BoardCard.tsx",
       "apps/admin/features/support-hub/components/detail/timeline/EmailMessage.tsx",
@@ -217,22 +218,28 @@ describe("admin high-complexity extraction contracts", () => {
     expect(source).toContain("function NativeCollectionEditActions(");
     expect(source).toContain("function NativeCollectionInspector(");
     expect(source).toContain("export function NativeCollectionEditView(");
+
     const modelHelper = source.slice(
       source.indexOf("function resolveNativeCollectionEditModel("),
       source.indexOf("function useNativeCollectionWorkspace("),
     );
+
     expect(modelHelper).toContain("hasSavePermission");
     expect(modelHelper).not.toContain("hasPublishPermission");
     expect(source).toContain("<NativeCollectionEditHeader");
     expect(source).toContain("<NativeCollectionInspector");
+
     const workspaceHook = source.slice(
       source.indexOf("function useNativeCollectionWorkspace("),
       source.indexOf("function NativeCollectionEditHeader("),
     );
+
     expect(workspaceHook).not.toContain("setPreviewURL");
+
     const editView = source.slice(
       source.indexOf("export function NativeCollectionEditView("),
     );
+
     expect(editView).toContain("setPreviewURL(model.authenticatedPreviewURL)");
   });
 

@@ -112,12 +112,15 @@ export const RESEND_TEST_SEND_UNANSWERED = "provider_unanswered";
 export type ResendConnectAnswer =
   | z.infer<typeof resendConnectAnswerSchema>
   | z.infer<typeof resendConnectRefusalSchema>;
+
 export type ResendConnectionStateAnswer = z.infer<
   typeof resendConnectionStateAnswerSchema
 >;
+
 export type ResendDisconnectAnswer = z.infer<
   typeof resendDisconnectAnswerSchema
 >;
+
 export type ResendTestSendAnswer =
   | z.infer<typeof resendTestSendAnswerSchema>
   | z.infer<typeof resendTestSendRefusalSchema>;

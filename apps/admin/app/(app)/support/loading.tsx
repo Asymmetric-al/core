@@ -1,5 +1,6 @@
 import { SupportInboxSkeleton } from "@/features/support-hub/components/SupportInboxSkeleton";
 import { SupportWorkspaceShell } from "@/features/support-hub/components/workspace";
+
 export default function Loading() {
   return (
     <SupportWorkspaceShell

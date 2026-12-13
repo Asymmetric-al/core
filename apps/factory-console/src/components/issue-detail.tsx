@@ -50,6 +50,7 @@ import type {
 } from "../lib/factory";
 
 type EndState = WorkItem["assignment"]["endState"];
+
 type IssueAction = Extract<ControlAction, { kind: "issue" }>["action"];
 
 const END_STATE_TEXT: Record<EndState, string> = {
@@ -84,8 +85,10 @@ export function IssueSheet({
 }) {
   // Keep the last issue on screen while the sheet animates closed.
   const [shown, setShown] = useState<number | null>(issue);
+
   if (issue !== null && issue !== shown) setShown(issue);
   const current = issue ?? shown;
+
   return (
     <Sheet
       open={issue !== null}
@@ -106,10 +109,12 @@ function IssueBody({ issue, open }: { issue: number; open: boolean }) {
   const { scope, paused, now } = useConsole();
   const query = useIssue(scope, issue, paused || !open);
   const view = query.data ?? null;
+
   // Measured on the browser clock from when this read arrived.
   const stale = Boolean(
     view && now && now - query.dataUpdatedAt > STALE_AFTER_MS,
   );
+
   // Controls here act on this read, so its own freshness gates them too.
   const viewReason = query.isError
     ? `The latest read of #${issue} failed; refresh before acting.`
@@ -118,6 +123,7 @@ function IssueBody({ issue, open }: { issue: number; open: boolean }) {
       : !query.isFetchedAfterMount
         ? `Re-reading #${issue}…`
         : null;
+
   return (
     <div className="flex h-full min-h-0 flex-col gap-6 overflow-y-auto p-6">
       <SheetHeader className="p-0 pr-8">
@@ -192,6 +198,7 @@ function Summary({
       </>
     );
   const { item } = view;
+
   return (
     <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
       {item ? (
@@ -214,6 +221,7 @@ function Summary({
 
 function IssueSections({ view }: { view: IssueDetailView }) {
   const { item } = view;
+
   return (
     <div className="flex min-w-0 flex-col gap-6">
       <RequestBlock view={view} />
@@ -260,6 +268,7 @@ function Block({
   children: React.ReactNode;
 }) {
   const id = useId();
+
   return (
     <section
       aria-labelledby={id}
@@ -286,8 +295,10 @@ function newestFirst<Entry extends { at: string }>(
 ): Entry[] {
   const time = (value: string) => {
     const parsed = Date.parse(value);
+
     return Number.isFinite(parsed) ? parsed : Number.NEGATIVE_INFINITY;
   };
+
   return entries
     .map((entry, index) => ({ entry, index, at: time(entry.at) }))
     .sort((left, right) => right.at - left.at || right.index - left.index)
@@ -297,15 +308,19 @@ function newestFirst<Entry extends { at: string }>(
 /** The pack records the admission reason as JSON; show its summary when present. */
 function admissionReason(raw: string | null | undefined): string | null {
   if (!raw) return null;
+
   try {
     const parsed: unknown = JSON.parse(raw);
+
     if (parsed && typeof parsed === "object" && "summary" in parsed) {
       const { summary } = parsed as { summary: unknown };
+
       if (typeof summary === "string" && summary.trim()) return summary;
     }
   } catch {
     // Plain text reason.
   }
+
   return raw;
 }
 
@@ -316,9 +331,12 @@ function admissionReason(raw: string | null | undefined): string | null {
 function RequestBlock({ view }: { view: IssueDetailView }) {
   const { snapshot } = useConsole();
   const { item } = view;
+
   const noRepository =
     snapshot !== null && snapshot.settings.repository === null;
+
   const reason = admissionReason(item?.assignment.reason);
+
   return (
     <Block title="Request">
       {view.requestUrl && !noRepository ? (
@@ -381,7 +399,9 @@ function ProtectedPaths({
 }) {
   if (grant === null)
     return <>Not authorized: its scope may not reach protected paths</>;
+
   if (grant === true) return <>Authorized for every protected path</>;
+
   return (
     <span className="flex min-w-0 flex-col gap-1">
       <span>Authorized for:</span>
@@ -396,6 +416,7 @@ function ProtectedPaths({
 
 function ControlsBlock({ view }: { view: IssueDetailView }) {
   const { item } = view;
+
   return (
     <Block title="Controls">
       {item ? (
@@ -431,14 +452,17 @@ function IssueActions({
   const reasonHelpId = useId();
   const [reason, setReason] = useState("");
   const trimmed = reason.trim();
+
   const make = (action: IssueAction): ControlAction => ({
     kind: "issue",
     issue,
     action,
     ...(trimmed ? { reason: trimmed } : {}),
   });
+
   const held = item.control === "hold";
   const stopped = item.control === "stop";
+
   // A stop pressed after the round's context check leaves the round running;
   // when it ends, the issue keeps control stop with another status. A second
   // stop (no run attached) settles it as stopped, so it can be reopened.
@@ -448,11 +472,15 @@ function IssueActions({
     stopped &&
     !item.run &&
     ["pending", "active", "waiting"].includes(item.status);
+
   const canRetry = item.status === "BLOCKED" && item.control === "run";
+
   const canAdopt =
     ["BLOCKED", "stopped"].includes(item.status) && !item.run && !lease?.live;
+
   const canReopen =
     (item.status === "PR_READY" || item.status === "stopped") && !held;
+
   // The pack settles only a run whose lease has ended; an idle item's
   // reconcile records the request, which re-arms its next round's start.
   const idle = item.status === "pending" || item.status === "waiting";
@@ -460,11 +488,13 @@ function IssueActions({
   const canReconcile = idle || (item.status === "active" && !lease?.live);
   // A stored report is a hold even when it cannot be read (null).
   const faultHeld = item.nativeFaults !== undefined;
+
   const faultReset = (item.nativeFaults?.faults ?? [])
     .map((fault) => fault.resetAt)
     .filter((at): at is string => Boolean(at))
     .sort()
     .at(-1);
+
   return (
     <div className="flex min-w-0 flex-col gap-3">
       <SubHeading>Issue controls</SubHeading>
@@ -620,11 +650,13 @@ function PriorityControl({ view }: { view: IssueDetailView }) {
   const parsed = /^\d{1,3}$/.test(text) ? Number(text) : Number.NaN;
   const valid = Number.isInteger(parsed) && parsed >= 0 && parsed <= 100;
   const showError = text !== "" && !valid;
+
   const problem = !view.inScope
     ? `#${view.issue} is not in the authorized scope, so its priority cannot be set.`
     : !valid
       ? "Enter a whole number from 0 to 100."
       : null;
+
   return (
     <div className="flex min-w-0 flex-col gap-3">
       <SubHeading>Priority</SubHeading>
@@ -787,6 +819,7 @@ function CurrentRoundBlock({
 function RefusalFact({ refusal }: { refusal: WorkItem["lastRefusal"] }) {
   if (!refusal) return <>None recorded</>;
   const explanation = REFUSAL_MESSAGES[refusal.code];
+
   return (
     <span className="flex min-w-0 flex-col items-start gap-1">
       <span>
@@ -802,6 +835,7 @@ function RefusalFact({ refusal }: { refusal: WorkItem["lastRefusal"] }) {
 
 function BlockerBlock({ item }: { item: WorkItem }) {
   const { blocker } = item;
+
   return (
     <Block title="Blocker">
       {blocker ? (
@@ -841,6 +875,7 @@ function BlockerBlock({ item }: { item: WorkItem }) {
 
 function SourceList({ items }: { items: readonly string[] | undefined }) {
   if (!items?.length) return <EmptyNote>None recorded</EmptyNote>;
+
   return (
     <ul className="flex list-disc flex-col gap-1 pl-5 text-sm">
       {items.map((item, index) => (
@@ -854,6 +889,7 @@ function SourceList({ items }: { items: readonly string[] | undefined }) {
 
 function BriefBlock({ item }: { item: WorkItem }) {
   const { brief } = item;
+
   if (!brief)
     return (
       <Block title="Brief">
@@ -863,6 +899,7 @@ function BriefBlock({ item }: { item: WorkItem }) {
         </EmptyNote>
       </Block>
     );
+
   return (
     <Block title="Brief">
       {brief.repair ? (
@@ -932,12 +969,14 @@ function BriefBlock({ item }: { item: WorkItem }) {
 
 function AcceptanceBlock({ item }: { item: WorkItem }) {
   const { acceptance } = item;
+
   if (!acceptance)
     return (
       <Block title="Acceptance">
         <EmptyNote>Ezra has not defined acceptance yet.</EmptyNote>
       </Block>
     );
+
   return (
     <Block title="Acceptance">
       <Facts>
@@ -1030,16 +1069,19 @@ function CandidateBlock({ item }: { item: WorkItem }) {
 
 function reviewerName(key: string) {
   const known = REVIEWERS.find(([id]) => id === key);
+
   return known ? known[1] : `${key.charAt(0).toUpperCase()}${key.slice(1)}`;
 }
 
 function ReviewsBlock({ item }: { item: WorkItem }) {
   const reviews = item.reviews ?? {};
   const recorded = Object.keys(reviews);
+
   const keys = [
     ...REVIEWERS.map(([id]) => id),
     ...recorded.filter((key) => !REVIEWERS.some(([id]) => id === key)),
   ];
+
   return (
     <Block title="Reviews">
       <p className="text-sm text-muted-foreground">
@@ -1049,6 +1091,7 @@ function ReviewsBlock({ item }: { item: WorkItem }) {
         <ul className="flex min-w-0 flex-col gap-3">
           {keys.map((key) => {
             const review = reviews[key];
+
             return (
               <li
                 key={key}
@@ -1103,12 +1146,14 @@ function ReviewsBlock({ item }: { item: WorkItem }) {
 
 function FinalBlock({ item }: { item: WorkItem }) {
   const { final } = item;
+
   if (!final)
     return (
       <Block title="Final acceptance">
         <EmptyNote>Ezra has not run final acceptance yet.</EmptyNote>
       </Block>
     );
+
   return (
     <Block title="Final acceptance">
       <Facts>
@@ -1168,6 +1213,7 @@ function FinalBlock({ item }: { item: WorkItem }) {
 function PullRequestBlock({ item }: { item: WorkItem }) {
   const { pr } = item;
   const latest = newestFirst(item.history)[0] ?? null;
+
   return (
     <Block title="PR and readiness">
       {pr ? (
@@ -1246,12 +1292,17 @@ function PullRequestBlock({ item }: { item: WorkItem }) {
 /** Who merged a merged pull request, from the work item's own records. */
 function mergedByText(item: WorkItem) {
   const by = item.pr?.mergedBy;
+
   if (by === "factory") return "The factory";
+
   if (by === "external") return "Outside the factory";
+
   if (item.history.some((entry) => entry.external))
     return "Outside the factory";
+
   if (item.status === "MERGED" && item.assignment.endState !== "MERGED")
     return "Outside the factory (this assignment never authorized a factory merge)";
+
   return "Not recorded";
 }
 
@@ -1295,6 +1346,7 @@ function FeedbackBlock({ feedback }: { feedback: FeedbackDoc | null }) {
       ...disposition,
     })),
   );
+
   return (
     <Block title="Feedback dispositions">
       {entries.length ? (
@@ -1356,6 +1408,7 @@ function FeedbackBlock({ feedback }: { feedback: FeedbackDoc | null }) {
 
 function HistoryBlock({ item }: { item: WorkItem }) {
   const history = newestFirst(item.history);
+
   return (
     <Block title="History of rounds">
       {history.length ? (
@@ -1399,6 +1452,7 @@ function HistoryBlock({ item }: { item: WorkItem }) {
 
 function RequestsBlock({ item }: { item: WorkItem }) {
   const requests = newestFirst(item.requests);
+
   return (
     <Block title="Operator requests">
       {requests.length ? (

@@ -13,6 +13,7 @@ export function WorkerRecordNotSetUp({
   useEffect(() => {
     if (focusOnMount) notice.current?.focus();
   }, [focusOnMount]);
+
   return (
     <div
       ref={notice}

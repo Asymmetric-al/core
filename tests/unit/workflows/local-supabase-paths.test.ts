@@ -270,6 +270,7 @@ describe("AL-2675 WP2c part 2a, T7: the operator area journey starts the stack",
 
 function resolveImport(from: string, specifier: string): string | null {
   const base = path.posix.join(path.posix.dirname(from), specifier);
+
   for (const candidate of [
     base,
     `${base}.ts`,
@@ -280,25 +281,31 @@ function resolveImport(from: string, specifier: string): string | null {
   ]) {
     if (existsSync(candidate) && statSync(candidate).isFile()) return candidate;
   }
+
   return null;
 }
 
 function journeyImports(entry: string): string[] {
   const seen = new Set<string>();
   const queue = [entry];
+
   while (queue.length) {
     const file = queue.shift()!;
     const text = readFileSync(file, "utf8");
+
     for (const [, specifier] of text.matchAll(
       /(?:^|\n)\s*(?:import|export)\b[^;]*?\bfrom\s+["'](\.{1,2}\/[^"']+)["']/g,
     )) {
       const target = resolveImport(file, specifier!);
       expect(target, `${file} imports ${specifier}`).not.toBeNull();
+
       if (!target || seen.has(target)) continue;
       seen.add(target);
+
       if (target.startsWith("tests/")) queue.push(target);
     }
   }
+
   return [...seen].sort();
 }
 

@@ -15,6 +15,7 @@ import {
 /** supabase/auth internal/crypto/password.go, argon2HashRegexp. */
 const GOTRUE_ARGON2 =
   /^[$](?<alg>argon2(d|i|id))[$]v=(?<v>(16|19))[$]m=(?<m>[0-9]+),t=(?<t>[0-9]+),p=(?<p>[0-9]+)(,keyid=(?<keyid>[^,$]+))?(,data=(?<data>[^$]+))?[$](?<salt>[^$]*)[$](?<hash>.*)$/;
+
 const password = "Correct-Horse-Battery-Staple-0123456789";
 
 describe("argon2idVerifier", () => {
@@ -31,6 +32,7 @@ describe("argon2idVerifier", () => {
     expect(Number(m!.p)).toBeLessThanOrEqual(16);
     expect(m!.keyid).toBeUndefined();
     expect(m!.data).toBeUndefined();
+
     // Unpadded standard base64, as Go's RawStdEncoding decodes it.
     for (const part of [m!.salt!, m!.hash!])
       expect(part).toMatch(/^[A-Za-z0-9+/]+$/);
@@ -40,6 +42,7 @@ describe("argon2idVerifier", () => {
   it("verifies the password it was made from, and no other", () => {
     const verifier = argon2idVerifier(password);
     const m = GOTRUE_ARGON2.exec(verifier)!.groups!;
+
     const derive = (message: string) =>
       argon2Sync("argon2id", {
         message,
@@ -49,6 +52,7 @@ describe("argon2idVerifier", () => {
         parallelism: Number(m.p),
         tagLength: Buffer.from(m.hash!, "base64").length,
       }).toString("base64");
+
     const stored = Buffer.from(m.hash!, "base64").toString("base64");
     expect(derive(password)).toBe(stored);
     expect(derive(`${password}x`)).not.toBe(stored);

@@ -58,6 +58,7 @@ describe("approved Node runtime", () => {
         "shadscan.yml",
       ]),
     );
+
     for (const { file, doc } of workflows)
       expect(nodeVersionProblems(doc, pin), file).toEqual([]);
   });
@@ -79,10 +80,13 @@ describe("approved Node runtime", () => {
 
   describe("the workflow scan finds each way off the pin", () => {
     const pin = "24.22.3";
+
     const workflow = (jobs: string, env = `env:\n  NODE_VERSION: "${pin}"\n`) =>
       parseWorkflowSource(`on: push\n${env}jobs:\n${jobs}`);
+
     const setupNode = (version: string) =>
       `      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1\n        with:\n          node-version: ${version}\n`;
+
     const job = (steps: string, extra = "") =>
       `  build:\n    runs-on: ubuntu-latest\n${extra}    steps:\n${steps}`;
 
@@ -212,6 +216,7 @@ describe("approved Node runtime", () => {
 });
 
 type Doc = ReturnType<typeof parseWorkflowSource>;
+
 type Step = {
   uses?: string;
   run?: string;
@@ -222,24 +227,30 @@ type Step = {
 /** Every workflow in .github/workflows, parsed. */
 function readWorkflows() {
   const dir = ".github/workflows";
+
   return readdirSync(dir)
     .filter((file) => /\.ya?ml$/.test(file))
     .map((file) => {
       const doc = parseWorkflowSource(readFileSync(`${dir}/${file}`, "utf8"));
+
       return { file, doc: { ...doc, jobs: workflowJobs(doc, file) } };
     });
 }
 
 const jobsOf = (doc: Doc) =>
   Object.entries(doc.jobs ?? {}) as [string, Record<string, unknown>][];
+
 const stepsOf = (job: Record<string, unknown>) =>
   (Array.isArray(job.steps) ? job.steps : []) as Step[];
+
 const isSetupNode = (step: Step) =>
   /^actions\/setup-node@/.test(step.uses ?? "");
+
 /** An image reference that names Node: `node:22`, `library/node@sha256:...`. */
 const isNodeImage = (image: unknown) =>
   typeof image === "string" &&
   /(^|\/)node(:|@|$)/i.test(image.replace(/^docker:\/\//, ""));
+
 const NODE_COMMAND = /(^|[\s;&|(`])(node|npx|npm)(\s|$)/m;
 
 /**
@@ -249,18 +260,26 @@ const NODE_COMMAND = /(^|[\s;&|(`])(node|npx|npm)(\s|$)/m;
  */
 function nodeVersionProblems(doc: Doc, pin: string): string[] {
   const problems: string[] = [];
+
   const envVersion = (env: unknown, where: string) => {
     const value = (env as Record<string, unknown> | undefined)?.NODE_VERSION;
+
     if (value === undefined) return undefined;
+
     if (String(value) !== pin)
       problems.push(`${where} NODE_VERSION is ${String(value)}`);
+
     return String(value);
   };
+
   const workflowVersion = envVersion(doc.env, "the workflow's");
+
   for (const [id, job] of jobsOf(doc)) {
     const jobVersion = envVersion(job.env, `job ${id}'s`) ?? workflowVersion;
+
     if (job.container !== undefined)
       problems.push(`job ${id} runs in a container`);
+
     for (const service of Object.values(
       (job.services ?? {}) as Record<string, { image?: unknown }>,
     ))
@@ -268,24 +287,31 @@ function nodeVersionProblems(doc: Doc, pin: string): string[] {
         problems.push(
           `job ${id} starts the Node image ${String(service.image)}`,
         );
+
     for (const step of stepsOf(job)) {
       if (isNodeImage(step.uses))
         problems.push(`job ${id} runs the Node image ${step.uses}`);
+
       const stepVersion =
         envVersion(step.env, `a step of job ${id}'s`) ?? jobVersion;
+
       if (step.with && "node-version-file" in step.with)
         problems.push(`job ${id} reads node-version-file`);
       const version = step.with?.["node-version"];
+
       if (isSetupNode(step) && version === undefined)
         problems.push(`job ${id} sets up Node with no node-version`);
+
       if (version === undefined) continue;
       const text = String(version).trim();
+
       if (/^\$\{\{\s*env\.NODE_VERSION\s*\}\}$/.test(text)) {
         if (stepVersion === undefined)
           problems.push(`job ${id} reads env.NODE_VERSION, which nothing sets`);
       } else if (text !== pin) problems.push(`job ${id} sets up Node ${text}`);
     }
   }
+
   return problems;
 }
 
@@ -293,6 +319,7 @@ function nodeVersionProblems(doc: Doc, pin: string): string[] {
 function runsNodeWithoutSetup(doc: Doc): boolean {
   return jobsOf(doc).some(([, job]) => {
     const steps = stepsOf(job);
+
     return (
       !steps.some(isSetupNode) &&
       steps.some((step) => NODE_COMMAND.test(step.run ?? ""))

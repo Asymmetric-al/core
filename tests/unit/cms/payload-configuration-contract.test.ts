@@ -13,8 +13,10 @@ beforeAll(async () => {
   vi.stubEnv("PAYLOAD_DISABLE_SCHEMA_PUSH", "1");
   vi.stubEnv("BLOB_READ_WRITE_TOKEN", undefined);
   vi.stubEnv("RESEND_API_KEY", undefined);
+
   const { default: configured } =
     await import("../../../apps/admin/payload.config");
+
   config = await configured;
 });
 
@@ -46,6 +48,7 @@ describe.each(collectionContracts)(
       const collection = config.collections.find(
         (entry) => entry.slug === slug,
       );
+
       if (!collection) throw new Error(`Missing product collection: ${slug}`);
 
       expect(Boolean(collection.versions)).toBe(versioned);
@@ -55,6 +58,7 @@ describe.each(collectionContracts)(
       const collection = config.collections.find(
         (entry) => entry.slug === slug,
       );
+
       if (!collection) throw new Error(`Missing product collection: ${slug}`);
 
       const authors = collection.fields.filter(
@@ -62,9 +66,11 @@ describe.each(collectionContracts)(
           "name" in field &&
           (field.name === "createdBy" || field.name === "updatedBy"),
       );
+
       expect(
         authors.map((field) => ("name" in field ? field.name : null)),
       ).toEqual(authored ? ["createdBy", "updatedBy"] : []);
+
       for (const field of authors) {
         expect(field).toMatchObject({
           type: "relationship",
@@ -93,6 +99,7 @@ describe("Web Studio display conventions", () => {
       config.i18n.translations?.en?.general?.noLabel,
       "Web Studio's empty label must be neutral",
     ).toBe("Not set");
+
     const serializedComponents = JSON.stringify({
       adminComponents: config.admin.components,
       collections: config.collections.map((collection) => ({
@@ -101,6 +108,7 @@ describe("Web Studio display conventions", () => {
         fields: collection.fields,
       })),
     });
+
     expect(
       serializedComponents.includes("StudioTitleCell"),
       "Web Studio must keep native title cells",
@@ -114,14 +122,18 @@ describe("Web Studio display conventions", () => {
 
   it("keeps page-builder internals out of list columns and filters", () => {
     const pages = config.collections.find(({ slug }) => slug === "pages");
+
     if (!pages) throw new Error("Missing pages collection");
+
     for (const name of ["layout", "content", "legacyContentFallback"]) {
       const field = pages.fields.find(
         (entry) => "name" in entry && entry.name === name,
       );
+
       // Payload 4: admin.disabled replaces disableListColumn/ListFilter.
       const disabled = (field?.admin as { disabled?: unknown } | undefined)
         ?.disabled as { column?: boolean; filter?: boolean } | undefined;
+
       expect(disabled?.column, name).toBe(true);
       expect(disabled?.filter, name).toBe(true);
     }
@@ -138,6 +150,7 @@ describe("Payload's REST routes (AL-2675, WP2b slice C; plan 5.2)", () => {
   it("answer an anonymous Web Studio refusal with JSON that says why", async () => {
     const { webStudioRefusalAfterError } =
       await import("../../../apps/admin/src/cms/auth/web-studio-refusal");
+
     expect(config.hooks?.afterError).toContain(webStudioRefusalAfterError);
   });
 
@@ -150,6 +163,7 @@ describe("Payload's REST routes (AL-2675, WP2b slice C; plan 5.2)", () => {
           workflows?: unknown[];
         }
       | undefined;
+
     expect(jobs?.tasks ?? []).toEqual([]);
     expect(jobs?.workflows ?? []).toEqual([]);
     expect(jobs?.enabled).not.toBe(true);
@@ -177,9 +191,11 @@ describe("Payload's document locks stay inside the organization (AL-2675, counci
     // configuration without running onInit again, keeps it (CR2, lens 1 I2).
     const { lockAccessInOrganization, lockHeldByCaller } =
       await import("../../../apps/admin/src/cms/document-locks");
+
     const locks = config.collections.find(
       (collection) => collection.slug === "payload-locked-documents",
     );
+
     expect(locks).toBeDefined();
     const access = locks!.access as Record<string, unknown>;
     expect(
@@ -192,9 +208,11 @@ describe("Payload's document locks stay inside the organization (AL-2675, counci
         },
       }),
     ).toBe(false);
+
     for (const operation of ["read", "update", "delete"]) {
       expect(access[operation], operation).toBe(lockAccessInOrganization);
     }
+
     expect(locks!.hooks?.beforeChange).toContain(lockHeldByCaller);
     expect(config.onInit).toBeUndefined();
   });
@@ -203,18 +221,22 @@ describe("Payload's document locks stay inside the organization (AL-2675, counci
     const { readFileSync } = await import("node:fs");
     const layout = readFileSync("apps/admin/app/(payload)/layout.tsx", "utf8");
     expect(layout).toContain("serverFunctions: webStudioServerFunctions");
+
     const { webStudioServerFunctions } =
       await import("../../../apps/admin/src/cms/web-studio-server-functions");
+
     expect(Object.keys(webStudioServerFunctions)).toEqual(["form-state"]);
   });
 
   it("schedules no publication: the schedule-publish function queues jobs on publish permission alone", () => {
     for (const collection of config.collections) {
       const drafts = collection.versions && collection.versions.drafts;
+
       const schedulePublish =
         drafts && typeof drafts === "object"
           ? drafts.schedulePublish
           : undefined;
+
       expect(Boolean(schedulePublish), collection.slug).toBe(false);
     }
   });
@@ -230,6 +252,7 @@ describe("Postgres adapter settings", () => {
       disableCreateDatabase?: boolean;
       schemaName?: string;
     };
+
     expect(adapter.schemaName).toBe("cms");
     expect(adapter.disableCreateDatabase).toBe(true);
   });

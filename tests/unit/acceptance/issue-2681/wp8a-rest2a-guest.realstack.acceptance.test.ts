@@ -48,6 +48,7 @@ describe.skipIf(!ADMIN_URL)(
       const hostsA = await admitHosts(db, fx.A);
       const hostsB = await admitHosts(db, fx.B);
       const feeA = await feeFund(db, fx.A);
+
       return { A: fx.A, B: fx.B, hostsA, hostsB, feeA };
     }
 
@@ -58,12 +59,14 @@ describe.skipIf(!ADMIN_URL)(
           lines: [{ fund: w.A.fund, amount: 4000 }],
         }),
       );
+
       const pi = paymentIntent();
       const claimed = await claim(db, r.operation_id);
       await report(db, r.operation_id, claimed.attempt as number, {
         result: "succeeded",
         provider_object_id: pi,
       });
+
       const event = await storeEvent(db, w.A, {
         pi,
         amount: 4000,
@@ -72,13 +75,16 @@ describe.skipIf(!ADMIN_URL)(
           asym_intake: r.donation_id,
         },
       });
+
       expect((await work(db, event.id)).outcome).toBe("applied");
+
       return { ...r, pi };
     }
 
     async function defer(eventId: string, attemptNo: number) {
       await role(db, "service_role");
       await db.query("SAVEPOINT rest2a_defer");
+
       try {
         const r = (
           await db.query("SELECT public.defer_payment_event($1, $2) AS r", [
@@ -86,11 +92,14 @@ describe.skipIf(!ADMIN_URL)(
             attemptNo,
           ])
         ).rows[0].r as Outcome;
+
         await db.query("RELEASE SAVEPOINT rest2a_defer");
+
         return { ok: true as const, r };
       } catch (e) {
         await db.query("ROLLBACK TO SAVEPOINT rest2a_defer");
         const err = e as { code?: string; message?: string };
+
         return { ok: false as const, refusal: `${err.code} ${err.message}` };
       } finally {
         await role(db, null);
@@ -99,6 +108,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function deferredTasks(tenant: string) {
       await role(db, null);
+
       return (
         await db.query(
           `SELECT t.id, t.issue_type, t.source_module,
@@ -139,12 +149,14 @@ describe.skipIf(!ADMIN_URL)(
           const bWorker = await missionary(db, w.B);
           const aWorker = await missionary(db, w.A);
           await role(db, null);
+
           const closed = (
             await db.query(
               "INSERT INTO public.funds (tenant_id, legal_entity_id, name, is_active) VALUES ($1, $2, 'Closed fund', false) RETURNING id",
               [w.A.tenant, w.A.entity],
             )
           ).rows[0].id as string;
+
           expect(
             await configFor(db, w.hostsA.site, [{ missionary: aWorker }]),
           ).toEqual([{ connected_account_id: w.A.account }]);
@@ -169,12 +181,14 @@ describe.skipIf(!ADMIN_URL)(
         inTx(db, async () => {
           const w = await world();
           await role(db, null);
+
           const otherFund = (
             await db.query(
               "INSERT INTO public.funds (tenant_id, legal_entity_id, name, public_visibility) VALUES ($1, $2, 'Second entity fund', 'direct_link_only') RETURNING id",
               [w.A.tenant, w.A.otherEntity],
             )
           ).rows[0].id as string;
+
           expect(
             await configFor(db, "nowhere.give.example.test", [
               { fund: w.A.fund },
@@ -211,6 +225,7 @@ describe.skipIf(!ADMIN_URL)(
             "UPDATE public.tenants SET status = 'active' WHERE id = $1",
             [w.A.tenant],
           );
+
           for (const status of ["pending", "restricted", "disconnected"]) {
             await role(db, null);
             await db.query(
@@ -227,6 +242,7 @@ describe.skipIf(!ADMIN_URL)(
       it("anon executes the read and holds no grant on any table beneath it", () =>
         inTx(db, async () => {
           await role(db, null);
+
           const rows = (
             await db.query(
               `SELECT has_function_privilege('anon', 'public.checkout_giving_config(text,jsonb,text,uuid)', 'EXECUTE') AS can,
@@ -235,6 +251,7 @@ describe.skipIf(!ADMIN_URL)(
                         WHERE has_table_privilege('anon', 'public.' || t, 'SELECT')) AS granted`,
             )
           ).rows[0];
+
           expect(rows).toEqual({ can: true, granted: null });
         }));
     });
@@ -248,6 +265,7 @@ describe.skipIf(!ADMIN_URL)(
           "INSERT INTO authz.memberships (user_id, tenant_id, role, is_active) VALUES ($1, $2, 'donor', true)",
           [giver.user, w.A.tenant],
         );
+
         const r = begun(
           await signedInStep(
             db,
@@ -269,12 +287,14 @@ describe.skipIf(!ADMIN_URL)(
             "begin",
           ),
         );
+
         const pi = paymentIntent();
         const claimed = await claim(db, r.operation_id);
         await report(db, r.operation_id, claimed.attempt as number, {
           result: "succeeded",
           provider_object_id: pi,
         });
+
         const event = await storeEvent(db, w.A, {
           pi,
           amount: 3000,
@@ -283,26 +303,32 @@ describe.skipIf(!ADMIN_URL)(
             asym_intake: r.donation_id,
           },
         });
+
         expect((await work(db, event.id)).outcome).toBe("applied");
         await role(db, null);
+
         const gift = (
           await db.query(
             "SELECT donor_id FROM public.donations WHERE id = $1",
             [r.donation_id],
           )
         ).rows[0] as { donor_id: string };
+
         expect(gift.donor_id).toEqual(expect.any(String));
+
         const claimRow = (
           await db.query(
             "SELECT * FROM private.account_claim_donor($1, $2, $3)",
             [w.A.tenant, giver.email, giver.user],
           )
         ).rows;
+
         expect(claimRow).toHaveLength(1);
         expect(claimRow[0]).toMatchObject({
           donor_id: gift.donor_id,
           linked: false,
         });
+
         const writes = (
           await db.query(
             `SELECT (SELECT count(*)::int FROM public.account_links WHERE user_id = $1) AS links,
@@ -311,6 +337,7 @@ describe.skipIf(!ADMIN_URL)(
             [giver.user, gift.donor_id, w.A.tenant],
           )
         ).rows[0];
+
         expect(writes).toEqual({ links: 0, memberships: 1, profile: null });
       }));
 
@@ -319,6 +346,7 @@ describe.skipIf(!ADMIN_URL)(
         const w = await world();
         const both = await dualHost(db, w.A, w.hostsA);
         const giver = await person(db, w.A, { confirmed: true });
+
         const refused = await begin(db, {
           host: both,
           lines: [{ fund: w.A.fund, amount: 3000 }],
@@ -333,10 +361,12 @@ describe.skipIf(!ADMIN_URL)(
             email_confirmed: true,
           },
         });
+
         expect(
           refused.ok ? "answered" : `${refused.code} ${refused.message}`,
         ).toBe("22023 actor_not_admitted");
         await role(db, null);
+
         const writes = (
           await db.query(
             `SELECT (SELECT count(*)::int FROM public.donations WHERE tenant_id = $2) AS gifts,
@@ -345,23 +375,27 @@ describe.skipIf(!ADMIN_URL)(
             [giver.user, w.A.tenant],
           )
         ).rows[0];
+
         expect(writes).toEqual({ gifts: 0, links: 0, memberships: 0 });
       }));
 
     it("a guest whose e-mail is known and one whose e-mail is not get the same answer, byte for byte apart from opaque ids, with no Party id or match flag in it; no link or membership is written (ruling of 27 November, section 6) (AL-2681 PR 2b, issue 2857 item 39: the known e-mail's payment is required to apply)", () =>
       inTx(db, async () => {
         const w = await world();
+
         const known = await person(db, w.A, {
           confirmed: true,
           link: true,
           donor: true,
           donorEmail: null,
         });
+
         await role(db, null);
         await db.query("UPDATE public.donors SET email = $2 WHERE id = $1", [
           known.donor,
           known.email,
         ]);
+
         const pay = async (email: string) => {
           const r = begun(
             await begin(db, {
@@ -370,12 +404,14 @@ describe.skipIf(!ADMIN_URL)(
               contact: { email, first_name: "Same", last_name: "Answer" },
             }),
           );
+
           const pi = paymentIntent();
           const claimed = await claim(db, r.operation_id);
           await report(db, r.operation_id, claimed.attempt as number, {
             result: "succeeded",
             provider_object_id: pi,
           });
+
           const event = await storeEvent(db, w.A, {
             pi,
             amount: 2700,
@@ -384,15 +420,19 @@ describe.skipIf(!ADMIN_URL)(
               asym_intake: r.donation_id,
             },
           });
+
           const applied = await work(db, event.id);
           const opaque = [r.donation_id, r.operation_id, pi, event.id];
+
           const mask = (value: unknown) =>
             opaque.reduce(
               (text, id) => text.split(id).join("<id>"),
               JSON.stringify(value),
             );
+
           return { begun: mask(r), outcome: applied.outcome, raw: r };
         };
+
         const before = (
           await db.query(
             `SELECT (SELECT count(*)::int FROM public.account_links WHERE user_id = $1) AS links,
@@ -400,13 +440,17 @@ describe.skipIf(!ADMIN_URL)(
             [known.user],
           )
         ).rows[0];
+
         const knownAnswer = await pay(known.email);
+
         const unknownAnswer = await pay(
           `stranger-${randomUUID()}@example.test`,
         );
+
         expect(knownAnswer.begun).toBe(unknownAnswer.begun);
         expect(knownAnswer.outcome).toBe("applied");
         expect(knownAnswer.outcome).toBe(unknownAnswer.outcome);
+
         for (const answer of [knownAnswer, unknownAnswer]) {
           expect(Object.keys(answer.raw).sort()).toEqual(
             [
@@ -425,7 +469,9 @@ describe.skipIf(!ADMIN_URL)(
           expect(answer.begun).not.toContain(known.donor!);
           expect(answer.begun).not.toMatch(/party|match|donor|linked/i);
         }
+
         await role(db, null);
+
         const after = (
           await db.query(
             `SELECT (SELECT count(*)::int FROM public.account_links WHERE user_id = $1) AS links,
@@ -433,6 +479,7 @@ describe.skipIf(!ADMIN_URL)(
             [known.user],
           )
         ).rows[0];
+
         expect(after).toEqual(before);
       }));
 
@@ -440,32 +487,40 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         const w = await world();
         const second = await secondEntityBinding(db, w.A);
+
         const r = begun(
           await begin(db, {
             host: w.hostsA.site,
             lines: [{ fund: w.A.fund, amount: 3000 }],
           }),
         );
+
         const pi = paymentIntent();
         const claimed = await claim(db, r.operation_id);
         await report(db, r.operation_id, claimed.attempt as number, {
           result: "succeeded",
           provider_object_id: pi,
         });
+
         const metadata = {
           asym_operation: r.operation_id,
           asym_intake: r.donation_id,
         };
+
         const moneyOnly = async () => {
           const { tasks: _tasks, ...money } = await moneyRows(db, w.A.tenant);
+
           return digest(money);
         };
+
         const before = await moneyOnly();
+
         const onSecond = await storeEvent(
           db,
           { ...w.A, account: second.account },
           { pi, amount: 3000, metadata },
         );
+
         expect(await work(db, onSecond.id)).toMatchObject({
           outcome: "unmatched",
         });
@@ -484,12 +539,14 @@ describe.skipIf(!ADMIN_URL)(
            VALUES ($1, $2, $3, true, $4, now())`,
           [w.A.tenant, w.A.entity, w.A.account, live],
         );
+
         const inLive = await storeEvent(db, w.A, {
           pi,
           amount: 3000,
           metadata,
           livemode: true,
         });
+
         expect(await work(db, inLive.id)).toMatchObject({
           outcome: "unmatched",
         });
@@ -510,11 +567,15 @@ describe.skipIf(!ADMIN_URL)(
         inTx(db, async () => {
           const w = await world();
           const gift = await paidGift(w);
+
           const moneyOnly = async () => {
             const { tasks: _tasks, ...money } = await moneyRows(db, w.A.tenant);
+
             return digest(money);
           };
+
           const before = await moneyOnly();
+
           const refund = await storeEvent(db, w.A, {
             type: "charge.refunded",
             payload: (e) => ({
@@ -532,6 +593,7 @@ describe.skipIf(!ADMIN_URL)(
               },
             }),
           });
+
           const dispute = await storeEvent(db, w.A, {
             type: "charge.dispute.created",
             payload: (e) => ({
@@ -548,6 +610,7 @@ describe.skipIf(!ADMIN_URL)(
               },
             }),
           });
+
           for (const event of [refund, dispute]) {
             const claimed = await claimEvent(db, event.id);
             const d = await defer(event.id, claimed.attempt as number);
@@ -556,14 +619,17 @@ describe.skipIf(!ADMIN_URL)(
               r: { outcome: "deferred", donation_id: gift.donation_id },
             });
           }
+
           expect(await moneyOnly()).toBe(before);
           await role(db, null);
+
           const statuses = (
             await db.query(
               "SELECT processing_status, processing_outcome->>'outcome' AS outcome FROM public.stripe_connect_events WHERE id = ANY($1::uuid[]) ORDER BY event_type",
               [[refund.id, dispute.id]],
             )
           ).rows;
+
           expect(statuses).toEqual([
             { processing_status: "deferred", outcome: "deferred_to_wp8c" },
             { processing_status: "deferred", outcome: "deferred_to_wp8c" },
@@ -588,6 +654,7 @@ describe.skipIf(!ADMIN_URL)(
       it("a refund naming no known intake is deferred with its own task; a payment event and an unclaimed attempt are refused", () =>
         inTx(db, async () => {
           const w = await world();
+
           const stray = await storeEvent(db, w.A, {
             type: "charge.refund.updated",
             payload: (e) => ({
@@ -603,6 +670,7 @@ describe.skipIf(!ADMIN_URL)(
               },
             }),
           });
+
           const claimed = await claimEvent(db, stray.id);
           expect(
             await defer(stray.id, claimed.attempt as number),
@@ -621,6 +689,7 @@ describe.skipIf(!ADMIN_URL)(
             ok: false,
             refusal: "22023 not_a_deferred_event",
           });
+
           const unclaimed = await storeEvent(db, w.A, {
             type: "charge.dispute.closed",
             payload: (e) => ({
@@ -634,6 +703,7 @@ describe.skipIf(!ADMIN_URL)(
               },
             }),
           });
+
           expect(await defer(unclaimed.id, 1)).toEqual({
             ok: false,
             refusal: "55000 event_not_claimed",
@@ -644,6 +714,7 @@ describe.skipIf(!ADMIN_URL)(
         inTx(db, async () => {
           const w = await world();
           const gift = await paidGift(w);
+
           const refund = await storeEvent(db, w.A, {
             type: "charge.refunded",
             payload: (e) => ({
@@ -661,8 +732,10 @@ describe.skipIf(!ADMIN_URL)(
               },
             }),
           });
+
           const other = await storeEvent(db, w.A, { pi: paymentIntent() });
           const claimed = await claimEvent(db, refund.id);
+
           const asOwner = async (sql: string, params: unknown[]) => {
             await role(db, null);
             await db.query("SAVEPOINT rest2a_lease");
@@ -671,6 +744,7 @@ describe.skipIf(!ADMIN_URL)(
             await db.query("SET LOCAL session_replication_role = origin");
             await db.query("RELEASE SAVEPOINT rest2a_lease");
           };
+
           const state = async () =>
             (
               await db.query(
@@ -681,6 +755,7 @@ describe.skipIf(!ADMIN_URL)(
                 [refund.id],
               )
             ).rows[0];
+
           await asOwner(
             "UPDATE public.stripe_connect_events SET lease_expires_at = clock_timestamp() - interval '1 second' WHERE id = $1",
             [refund.id],

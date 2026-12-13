@@ -45,11 +45,13 @@ export function SavedViewsList() {
   const savedViews = query.data;
   const agents = useSupportAgents().data;
   const deleteView = useDeleteSupportSavedView();
+
   const agentName = (agentId: string) =>
     agents.find((agent) => agent.id === agentId)?.name;
 
   const confirm = useConfirm();
   const copiedLinkHref = useCopiedLinkHref();
+
   const handleDelete = async (view: SupportSavedView) => {
     await confirm({
       title: `Delete the ${view.name} view?`,
@@ -114,6 +116,7 @@ export function SavedViewsList() {
           <ItemGroup className="gap-2">
             {savedViews.map((view) => {
               const href = savedViewHref(view.filter);
+
               // Support admins see other agents' personal views; say whose.
               const ownerName =
                 view.scope === "personal" &&
@@ -121,6 +124,7 @@ export function SavedViewsList() {
                 view.ownerAgentId !== query.access.agentId
                   ? agentName(view.ownerAgentId)
                   : undefined;
+
               return (
                 <Item key={view.id} variant="outline" size="sm">
                   <ItemMedia variant="icon">

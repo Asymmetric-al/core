@@ -75,6 +75,7 @@ function renderPanel() {
 beforeAll(async () => {
   const module =
     await import("../../../../../apps/admin/app/(app)/settings/eve/approval-budget-panel");
+
   EveApprovalBudgetPanel = module.EveApprovalBudgetPanel;
 });
 
@@ -108,6 +109,7 @@ describe("Eve approval budget overrides", () => {
         json: async () => ({ error: "Policy unavailable" }),
       })
       .mockResolvedValue(response(view));
+
     vi.stubGlobal("fetch", fetchMock);
     renderPanel();
     await screen.findByText("Policy unavailable");
@@ -125,8 +127,10 @@ describe("Eve approval budget overrides", () => {
         json: async () => ({ error: "Policy unavailable" }),
       })
       .mockResolvedValue(response(view));
+
     vi.stubGlobal("fetch", fetchMock);
     const refetch = vi.spyOn(QueryObserver.prototype, "refetch");
+
     try {
       renderPanel();
       await screen.findByText("Policy unavailable");
@@ -160,7 +164,9 @@ describe("Eve approval budget overrides", () => {
   });
   it("keeps the initiating allowance button focusable while its disabled peer cannot activate", async () => {
     const firstBudget = view.budgets[0];
+
     if (!firstBudget) throw new Error("The test requires one budget");
+
     const twoBudgets = {
       ...view,
       budgets: [
@@ -168,23 +174,29 @@ describe("Eve approval budget overrides", () => {
         { ...firstBudget, id: "budget-2", scopeId: "other" },
       ],
     };
+
     let finishMutation:
       | ((value: ReturnType<typeof response>) => void)
       | undefined;
+
     const pendingResponse = new Promise<ReturnType<typeof response>>(
       (resolve) => {
         finishMutation = resolve;
       },
     );
+
     const fetchMock = vi.fn(
       async (_input: RequestInfo | URL, init?: RequestInit) =>
         init?.method === "POST" ? pendingResponse : response(twoBudgets),
     );
+
     vi.stubGlobal("fetch", fetchMock);
     renderPanel();
+
     const [initiator, peer] = await screen.findAllByRole("button", {
       name: /^Add one request for 1 hour to /,
     });
+
     if (!initiator || !peer)
       throw new Error("The test requires two allowance buttons");
     initiator.focus();
@@ -209,6 +221,7 @@ describe("Eve approval budget overrides", () => {
     const fetchMock = vi.fn(
       async (_input: RequestInfo | URL, _init?: RequestInit) => response(view),
     );
+
     vi.stubGlobal("fetch", fetchMock);
     renderPanel();
 
@@ -222,6 +235,7 @@ describe("Eve approval budget overrides", () => {
       const post = fetchMock.mock.calls.find(
         ([, init]) => init?.method === "POST",
       );
+
       expect(post).toBeDefined();
       expect(JSON.parse(String(post?.[1]?.body))).toMatchObject({
         action: "override_budget",
@@ -236,11 +250,14 @@ it("requests approval for the selected action", async () => {
   const fetchMock = vi.fn(
     async (_input: RequestInfo | URL, _init?: RequestInit) => response(view),
   );
+
   vi.stubGlobal("fetch", fetchMock);
   renderPanel();
+
   const action = await screen.findByRole("combobox", {
     name: /Fixed app-owned action/,
   });
+
   expect(action.textContent).toContain("Write engineering review artifact");
   action.focus();
   fireEvent.click(action);
@@ -263,6 +280,7 @@ it("requests approval for the selected action", async () => {
     const post = fetchMock.mock.calls.find(
       ([, init]) => init?.method === "POST",
     );
+
     expect(JSON.parse(String(post?.[1]?.body))).toEqual({
       action: "request_approval",
       actionId: "product.donor.write",
@@ -276,17 +294,21 @@ describe("Eve policy tracer form", () => {
     const fetchMock = vi.fn(
       async (_input: RequestInfo | URL, _init?: RequestInit) => response(view),
     );
+
     vi.stubGlobal("fetch", fetchMock);
     renderPanel();
+
     const target = await screen.findByRole("textbox", {
       name: "Non-sensitive target key",
     });
+
     expect(target.closest("form")).not.toBeNull();
     fireEvent.submit(target);
     await waitFor(() => {
       const post = fetchMock.mock.calls.find(
         ([, init]) => init?.method === "POST",
       );
+
       expect(JSON.parse(String(post?.[1]?.body))).toMatchObject({
         action: "execute",
         actionId: "engineering.review_artifact.write",
@@ -308,12 +330,16 @@ describe("Eve policy tracer form", () => {
         async (_input: RequestInfo | URL, _init?: RequestInit) =>
           response(view),
       );
+
       vi.stubGlobal("fetch", fetchMock);
       renderPanel();
+
       const target = await screen.findByRole("textbox", {
         name: "Non-sensitive target key",
       });
+
       fireEvent.change(target, { target: { value } });
+
       for (const name of [
         "Consult and execute tracer",
         "Request required approval",
@@ -330,6 +356,7 @@ describe("Eve policy tracer form", () => {
         ).toBe(message);
         expect(document.activeElement).toBe(target);
       }
+
       expect(
         fetchMock.mock.calls.filter(([, init]) => init?.method === "POST"),
       ).toHaveLength(0);

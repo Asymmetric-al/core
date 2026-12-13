@@ -99,15 +99,19 @@ function tenantItem(tenant: unknown): InspectorItem | null {
   if (typeof tenant === "string" || typeof tenant === "number") {
     return { label: "Organization ID", value: String(tenant) };
   }
+
   if (tenant && typeof tenant === "object") {
     const record = tenant as { id?: unknown; name?: unknown };
+
     if (typeof record.name === "string" && record.name) {
       return { label: "Organization", value: record.name };
     }
+
     if (record.id !== undefined) {
       return { label: "Organization ID", value: String(record.id) };
     }
   }
+
   return null;
 }
 
@@ -132,6 +136,7 @@ function buildNativeInspectorItems({
   ];
 
   const tenant = tenantItem(data?.tenant);
+
   if (tenant) {
     inspectorItems.push(tenant);
   }
@@ -198,6 +203,7 @@ function resolveNativeCollectionEditModel({
           id: documentId,
         })
       : null;
+
   // The page address under the title; documents without one show none (the
   // Document state card lists the ID).
   const slugOrIdentifier =
@@ -206,23 +212,30 @@ function resolveNativeCollectionEditModel({
         ? "/"
         : `/${data.slug}`
       : null;
+
   const readOnly = !hasSavePermission;
+
   const heading = documentHeading({
     title,
     documentId,
     singular: studioConfig.titleSingular,
   });
+
   const documentPath =
     collectionSlug && documentId
       ? `${studioConfig.listPath}/${encodeURIComponent(documentId)}`
       : null;
+
   const apiHref = documentPath ? `${documentPath}/api` : null;
+
   const versionsHref =
     studioConfig.hasVersions && documentPath
       ? `${documentPath}/versions`
       : null;
+
   const livePreviewHref =
     isLivePreviewEnabled && documentPath ? `${documentPath}/preview` : null;
+
   const inspectorItems = buildNativeInspectorItems({
     data,
     studioCollection,
@@ -230,6 +243,7 @@ function resolveNativeCollectionEditModel({
     unpublishedVersionCount,
     versionCount,
   });
+
   const mediaPreviewUrl =
     studioCollection === "media" && typeof data?.id === "string"
       ? mediaAddress(data.id)
@@ -267,11 +281,13 @@ function useNativeCollectionWorkspace({
     inspectorOpen: true,
     showSlugChip: true,
   });
+
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   const handleSettingsOpenChange = useCallback(
     (open: boolean) => {
       setSettingsOpen(open);
+
       if (!open) {
         void (async () => {
           try {
@@ -279,6 +295,7 @@ function useNativeCollectionWorkspace({
               inspectorOpen?: boolean;
               showSlugChip?: boolean;
             }>(studioConfig.preferences.workspace);
+
             if (!pref) return;
             setWorkspace({
               inspectorOpen:
@@ -535,6 +552,7 @@ function NativeCollectionDetailsList({
         hasPublishPermission ? "publish" : null,
       ].filter(Boolean)
     : [];
+
   return (
     <dl className="flex flex-col gap-2 text-sm">
       {inspectorItems.map((item) => (
@@ -570,6 +588,7 @@ function NativeCollectionStateStrip({
   setStateTarget: (node: HTMLDivElement | null) => void;
 }) {
   const [open, setOpen] = useState(false);
+
   return (
     <div
       data-web-studio-state-strip=""
@@ -632,11 +651,13 @@ function NativeCollectionInspector({
   setStateTarget: (node: HTMLDivElement | null) => void;
 }) {
   const detailsHeadingId = useId();
+
   const { previewHref, publishedHref } = resolvePreviewLinks({
     previewSupported,
     previewURL,
     publicPreviewURL,
   });
+
   const showPreview = Boolean(previewHref);
   const showPublished = Boolean(publishedHref);
 
@@ -726,6 +747,7 @@ export function NativeCollectionEditView({
 }: NativeCollectionEditViewProps) {
   const studioConfig = getWebStudioCollectionConfig(studioCollection);
   const { title } = useDocumentTitle();
+
   const {
     collectionSlug,
     data,
@@ -735,32 +757,43 @@ export function NativeCollectionEditView({
     unpublishedVersionCount,
     versionCount,
   } = useDocumentInfo();
+
   const { isLivePreviewEnabled, previewURL, setPreviewURL } =
     useLivePreviewContext();
+
   const { getPreference } = usePreferences();
+
   const [statusTarget, setStatusTarget] = useState<HTMLSpanElement | null>(
     null,
   );
+
   const [stateTarget, setStateTarget] = useState<HTMLDivElement | null>(null);
+
   const [stripCompactTarget, setStripCompactTarget] =
     useState<HTMLDivElement | null>(null);
+
   const [stripStateTarget, setStripStateTarget] =
     useState<HTMLDivElement | null>(null);
+
   const [publishTarget, setPublishTarget] = useState<HTMLSpanElement | null>(
     null,
   );
+
   const [payloadEditRoot, setPayloadEditRoot] = useState<HTMLDivElement | null>(
     null,
   );
+
   usePopupTriggerRoles(payloadEditRoot);
   const documentId = documentIdFromData(data);
   const previewSupported = studioConfig.previewMode !== "none";
   const releaseHead = useDocumentReleaseHead(studioConfig);
+
   const publicPreviewURL = usePublishedPageURL(
     studioConfig,
     releaseHead.confirmedHead,
     releaseHead.confirmedSiteHost,
   );
+
   const model = resolveNativeCollectionEditModel({
     collectionSlug,
     data: data as Record<string, unknown> | null | undefined,
@@ -775,6 +808,7 @@ export function NativeCollectionEditView({
     unpublishedVersionCount,
     versionCount,
   });
+
   const { handleSettingsOpenChange, setSettingsOpen, settingsOpen, workspace } =
     useNativeCollectionWorkspace({
       getPreference,
@@ -979,6 +1013,7 @@ function NativeDocumentFormBridge({
     unpublishedVersionCount,
     uploadStatus,
   } = useDocumentInfo();
+
   const { user } = useAuth();
   const form = useForm();
   const backgroundProcessing = useFormBackgroundProcessing();
@@ -986,20 +1021,25 @@ function NativeDocumentFormBridge({
   const modified = useFormModified();
   const processing = useFormProcessing();
   const submitted = useFormSubmitted();
+
   const isPublishableCollection =
     studioConfig.slug === "pages" || studioConfig.slug === "navigation";
+
   const coreHead = isPublishableCollection
     ? (releaseHead.data?.head ?? null)
     : undefined;
+
   const coreHeadStatus = isPublishableCollection
     ? releaseHead.status
     : undefined;
+
   const onRetryPublicationState =
     isPublishableCollection && releaseHead.status === "unavailable"
       ? () => {
           void releaseHead.refetch();
         }
       : undefined;
+
   const stateItems = buildNativeDocumentStateItems({
     backgroundProcessing,
     coreHead,
@@ -1027,11 +1067,13 @@ function NativeDocumentFormBridge({
     unpublishedVersionCount,
     uploadStatus,
   });
+
   const primary = stateItems[0];
   const publishDocKind = releaseHead.docKind;
   const publishDocId = releaseHead.documentId;
   const publishSiteId = releaseHead.siteId;
   const publishHeadData = releaseHead.data;
+
   const navigationUpdatedAt =
     typeof data?.updatedAt === "string" ? data.updatedAt : null;
 
@@ -1103,6 +1145,7 @@ function NativeDocumentStateCompact({
   items: ReturnType<typeof buildNativeDocumentStateItems>;
 }) {
   const glance = glanceNativeDocumentStateItems(items);
+
   return (
     <>
       {glance.length > 0 ? (

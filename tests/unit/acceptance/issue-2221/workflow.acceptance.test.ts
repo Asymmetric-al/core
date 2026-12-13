@@ -15,9 +15,11 @@ import * as W from "../../helpers/workflow-yaml";
 import { expectPushBranches, triggerMap } from "../shared/workflow-triggers";
 
 const TRIGGERS = ["merge_group", "pull_request", "push", "workflow_dispatch"];
+
 /** Spec §1 job contract, verbatim (inside its `${{ }}`). */
 const PINNED_IF =
   "!cancelled() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (needs.ci-gate.result == 'success' || needs.ci-gate.result == 'failure')";
+
 /** Spec §1: the only contexts a step env may read. */
 const ENV_ALLOWLIST = [
   "github.event.pull_request.number",
@@ -30,6 +32,7 @@ const ENV_ALLOWLIST = [
   "github.server_url",
   "github.token",
 ];
+
 /** ci-gate's needs at a200250f. */
 const BASE_CI_GATE_NEEDS = [
   "compilation-plan",
@@ -44,25 +47,33 @@ const BASE_CI_GATE_NEEDS = [
 
 const eventOf = (s: W.EventScenario) =>
   (s.github as { event_name: string }).event_name;
+
 const allJobs = () =>
   [H.CI, H.CII].flatMap((file) =>
     Object.entries(W.workflowJobs(W.parseWorkflowSource(H.text(file)), file)),
   );
+
 /** Every `${{ }}` body in a value, as normalized text. */
 const expressionsIn = (value: unknown): string[] =>
   [...JSON.stringify(value ?? null).matchAll(/\$\{\{([\s\S]*?)\}\}/g)].map(
     (m) => W.normalizeWorkflowExpression(JSON.parse(`"${m[1]!}"`) as string),
   );
+
 const memberPath = (node: E.ExprNode): string | undefined => {
   if (node.kind === "ident") return node.name.toLowerCase();
+
   if (node.kind === "member") {
     const base = memberPath(node.object);
+
     return base && `${base}.${node.property.toLowerCase()}`;
   }
+
   if (node.kind === "index" && node.index.kind === "literal") {
     const base = memberPath(node.object);
+
     return base && `${base}.${String(node.index.value).toLowerCase()}`;
   }
+
   return undefined;
 };
 
@@ -76,6 +87,7 @@ describe("#2221 criterion 3: runs only for settled same-repo pull_request runs",
   it("evaluated over EVENT_SCENARIOS x every ci-gate result x cancelled", () => {
     const job = H.commentJob();
     const wrong: string[] = [];
+
     for (const scenario of W.EVENT_SCENARIOS) {
       for (const result of H.NEED_RESULTS) {
         for (const runCancelled of [false, true]) {
@@ -84,7 +96,9 @@ describe("#2221 criterion 3: runs only for settled same-repo pull_request runs",
             !scenario.fork &&
             !runCancelled &&
             (result === "success" || result === "failure");
+
           const actual = H.jobRuns(job, scenario.github, result, runCancelled);
+
           if (actual !== expected) {
             wrong.push(
               `${scenario.label} ci-gate=${result} cancelled=${runCancelled}: runs=${actual}`,
@@ -93,6 +107,7 @@ describe("#2221 criterion 3: runs only for settled same-repo pull_request runs",
         }
       }
     }
+
     expect(wrong).toEqual([]);
   });
 
@@ -109,12 +124,14 @@ describe("#2221 criterion 3: runs only for settled same-repo pull_request runs",
     ["same-repo PR, ci-gate cancelled", false, "cancelled", false],
   ] as const)("negative: %s is skipped", (_label, fork, result, cancelled) => {
     const job = H.commentJob();
+
     const scenario = W.EVENT_SCENARIOS.find(
       (s) =>
         s.fork === fork &&
         eventOf(s) ===
           (_label.startsWith("merge_group") ? "merge_group" : "pull_request"),
     )!;
+
     expect(H.jobRuns(job, scenario.github, result, cancelled)).toBe(false);
   });
 });
@@ -126,23 +143,28 @@ describe("#2221 criterion 4: ci-gate is unchanged and does not depend on the new
   });
   it("no job needs ci-gate-comment; the new job needs exactly [ci-gate]", () => {
     H.commentJob();
+
     const dependants = allJobs()
       .filter(([, job]) => W.needsList(job).includes(H.JOB_ID))
       .map(([id]) => id);
+
     expect(dependants).toEqual([]);
     expect(W.needsList(H.commentJob())).toEqual(["ci-gate"]);
   });
   it("the new job does not fail the workflow on its own: its step is continue-on-error", () => {
     const steps = H.runSteps(H.commentJob());
     expect(steps.length).toBeGreaterThan(0);
+
     for (const step of steps) expect(step["continue-on-error"]).toBe(true);
   });
   it("ci-gate still passes and fails exactly as before for a same-repo PR", () => {
     H.commentJob();
     const gate = H.ciJobs()["ci-gate"]!;
+
     const pr = W.EVENT_SCENARIOS.find(
       (s) => eventOf(s) === "pull_request" && !s.fork,
     )!;
+
     const outputs = { "compilation-plan": { requested: "true" } };
     expect(
       W.gateEnforcementProblems(gate, W.needsList(gate), [pr], outputs),
@@ -168,6 +190,7 @@ describe("#2221 criterion 6: permissions", () => {
       .filter(([, job]) => job.permissions !== undefined)
       .map(([id]) => id)
       .sort();
+
     expect(withPermissions).toEqual([H.JOB_ID, "shadscan-report"]);
   });
   it("negative: ci-gate holds no permissions block (no write token in the required check)", () => {
@@ -190,9 +213,11 @@ describe("#2221 criterion 7: no secrets; github.token through GH_TOKEN only", ()
   });
   it("github.token is referenced only by that GH_TOKEN entry", () => {
     const job = H.commentJob();
+
     const tokenUses = expressionsIn(job).filter((expr) =>
       /\bgithub\s*(\.\s*token|\[\s*'token'\s*\])/i.test(expr),
     );
+
     expect(tokenUses).toEqual(["github.token"]);
     expect(W.jobLevelReferencesSecrets(job)).toBe(false);
   });
@@ -215,17 +240,22 @@ describe("#2221 criterion 8: no untrusted interpolation", () => {
     const { if: _if, ...rest } = H.commentJob();
     const exprs = expressionsIn(rest);
     expect(exprs.length).toBeGreaterThan(0);
+
     const bad = exprs.filter((expr) => {
       const p = memberPath(E.parseExpression(expr));
+
       return p === undefined || !ENV_ALLOWLIST.includes(p);
     });
+
     expect(bad).toEqual([]);
   });
   it("the step env carries the PR number, head SHA, ci-gate result, run id/attempt, repository, server URL and token", () => {
     const [step] = H.runSteps(H.commentJob());
+
     const read = expressionsIn(step?.env).map((e) =>
       memberPath(E.parseExpression(e)),
     );
+
     for (const group of [
       ["github.event.pull_request.number", "github.event.number"],
       ["github.event.pull_request.head.sha"],
@@ -242,6 +272,7 @@ describe("#2221 criterion 8: no untrusted interpolation", () => {
   });
   it("negative: github.sha (the merge commit) and other event fields are not read", () => {
     const { if: _if, ...rest } = H.commentJob();
+
     for (const expr of expressionsIn(rest)) {
       expect(expr).not.toMatch(
         /github\.sha\b|head_ref|\.title|\.body|head\.ref\b|comment/i,
@@ -264,6 +295,7 @@ describe("#2221 criterion 9: no repository or third-party code", () => {
     const job = H.commentJob();
     expect(W.allSteps(job).filter((s) => s.uses !== undefined)).toEqual([]);
     expect(W.checkoutSteps(job)).toEqual([]);
+
     for (const key of [
       "uses",
       "container",
@@ -275,6 +307,7 @@ describe("#2221 criterion 9: no repository or third-party code", () => {
     ]) {
       expect(Object.hasOwn(job, key), `job key ${key}`).toBe(false);
     }
+
     expect(W.isSelfHostedJob(job)).toBe(false);
   });
   it("negative: the run body executes no repository code", () => {
@@ -309,9 +342,11 @@ describe("#2221 criterion 11: threat model intact", () => {
   it("release-source.yml stays the only pull_request_target user", () => {
     H.commentJob();
     const dir = ".github/workflows";
+
     const users = readdirSync(dir).filter((f) =>
       H.text(`${dir}/${f}`).includes("pull_request_target"),
     );
+
     expect(users).toEqual(["release-source.yml"]);
   });
   it("the new job is hosted, so the self-hosted reachable set is unchanged", () => {
@@ -319,10 +354,12 @@ describe("#2221 criterion 11: threat model intact", () => {
     expect(W.normalizeRunsOn(job["runs-on"] as string)).toEqual([
       "ubuntu-latest",
     ]);
+
     const selfHosted = allJobs()
       .filter(([, j]) => W.isSelfHostedJob(j))
       .map(([id]) => id)
       .sort();
+
     expect(selfHosted).not.toContain(H.JOB_ID);
   });
 });

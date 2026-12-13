@@ -31,11 +31,13 @@ const store = vi.hoisted(() => ({
 // the active and completed lists, as the real hook does.
 vi.mock("@asym/lib/hooks", async () => {
   const React = await import("react");
+
   return {
     useTasks: () => {
       const [list, setList] = React.useState(() =>
         store.initial.map((task) => ({ ...task })),
       );
+
       const change = (id: string, status: string) =>
         new Promise<boolean>((resolve) => {
           store.settle.push((ok) => {
@@ -55,9 +57,11 @@ vi.mock("@asym/lib/hooks", async () => {
                 ),
               );
             }
+
             resolve(ok);
           });
         });
+
       return {
         filteredTasks: list,
         loading: false,
@@ -69,6 +73,7 @@ vi.mock("@asym/lib/hooks", async () => {
     },
   };
 });
+
 // Editing is a separate service-backed flow; retain its actual trigger.
 vi.mock("@asym/missionary/components/task-dialog", () => ({
   TaskDialog: ({ trigger }: { trigger: ReactNode }) => trigger,
@@ -108,6 +113,7 @@ beforeEach(() => {
     task("task-cara", "Thank Cara", "completed"),
   ];
 });
+
 afterEach(cleanup);
 
 it("follows a completed task to its checkbox in the Completed list", async () => {
@@ -157,6 +163,7 @@ it("does not apply a handled completion again when the page is shown again", asy
       </Activity>
     );
   }
+
   const { rerender } = render(<Page mode="visible" />);
   const active = checkbox("Call Anna", false);
   act(() => active.focus());
@@ -167,9 +174,11 @@ it("does not apply a handled completion again when the page is shown again", asy
   // Back from another route: Next hides the page with Activity and later shows
   // it again, by which time focus has fallen back to <body>.
   rerender(<Page mode="hidden" />);
+
   const otherRoute = document.body.appendChild(
     document.createElement("button"),
   );
+
   act(() => otherRoute.focus());
   otherRoute.remove();
   expect(document.activeElement).toBe(document.body);

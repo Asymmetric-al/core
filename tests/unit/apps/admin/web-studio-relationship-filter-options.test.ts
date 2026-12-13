@@ -44,12 +44,14 @@ describe("loadRelationshipFilterOptions", () => {
         ],
       }),
     );
+
     const options = await loadRelationshipFilterOptions({
       relationships: [{ name: "tenant", relationTo: "tenants" }],
       apiURL: "/api",
       titleFieldOf: () => "name",
       fetcher: fetcher as unknown as typeof fetch,
     });
+
     expect(options).toEqual({
       tenant: [
         { label: "E2E Tenant", value: "1" },
@@ -69,6 +71,7 @@ describe("loadRelationshipFilterOptions", () => {
       titleFieldOf: () => "name",
       fetcher: (async () => json({}, false)) as unknown as typeof fetch,
     });
+
     expect(options).toEqual({ tenant: [] });
   });
 });

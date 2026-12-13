@@ -17,6 +17,7 @@ async function ensureAdminDemo(page: Page) {
   const availability = await page.request.get(
     `${adminBaseURL}/api/auth/demo-account`,
   );
+
   test.skip(!availability.ok(), "Demo availability endpoint is unavailable.");
   const roles = getDemoRoleMap(await availability.json()) ?? {};
   test.skip(!roles.admin, "Admin demo account is not configured.");
@@ -26,6 +27,7 @@ async function ensureAdminDemo(page: Page) {
     "admin",
     adminBaseURL,
   );
+
   if (!ok) {
     test.skip(true, `Demo admin session install failed (${status})`);
   }

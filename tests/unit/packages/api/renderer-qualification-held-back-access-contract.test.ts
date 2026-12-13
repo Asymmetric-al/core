@@ -103,6 +103,7 @@ describe("post-seal held-back evaluation access", () => {
   it("keeps the shared corpus closed until both finalists and the control seal", async () => {
     const charter = frozenCharter();
     const store = new InMemoryRendererQualificationStore();
+
     const request = {
       charter,
       expected_manifest_digest: charter.manifest_digest,
@@ -135,6 +136,7 @@ describe("post-seal held-back evaluation access", () => {
   it("ignores forged public store reads when enforcing the private seal gate", async () => {
     const charter = frozenCharter();
     const store = new InMemoryRendererQualificationStore();
+
     const forgedSubmissions: SealedCandidateSubmission[] = CANDIDATES.map(
       ([candidateId, actor]) => ({
         submission_id: `${candidateId}-forged-submission`,
@@ -149,6 +151,7 @@ describe("post-seal held-back evaluation access", () => {
         sealed_by: actor,
       }),
     );
+
     store.listSubmissions = async () => structuredClone(forgedSubmissions);
 
     await expect(
@@ -194,6 +197,7 @@ describe("post-seal held-back evaluation access", () => {
       "operator-control",
       "2026-07-22T12:32:00.000Z",
     );
+
     const request = {
       charter,
       expected_manifest_digest: charter.manifest_digest,
@@ -232,6 +236,7 @@ describe("post-seal held-back evaluation access", () => {
     const charter = frozenCharter();
     const store = new InMemoryRendererQualificationStore();
     await sealAllInitial(charter, store);
+
     const request = {
       charter,
       expected_manifest_digest: charter.manifest_digest,
@@ -277,6 +282,7 @@ describe("post-seal held-back evaluation access", () => {
     const charter = frozenCharter();
     const store = new InMemoryRendererQualificationStore();
     await sealAllInitial(charter, store);
+
     const request = {
       charter,
       expected_manifest_digest: charter.manifest_digest,
@@ -288,7 +294,9 @@ describe("post-seal held-back evaluation access", () => {
       generateId: () => "access-original",
       store,
     };
+
     const original = await recordHeldBackEvaluationAccess(request);
+
     const replay = await recordHeldBackEvaluationAccess({
       ...request,
       now: () => new Date("2026-07-23T12:31:00.000Z"),
@@ -308,6 +316,7 @@ describe("post-seal held-back evaluation access", () => {
       accessed_by: string;
       initial_submission_ids: Record<RendererCandidateId, string>;
     };
+
     mutableOriginal.accessed_by = "mutated";
     mutableOriginal.initial_submission_ids["P18-R-P"] = "mutated";
     const listed = await store.listHeldBackEvaluationAccesses();
@@ -322,6 +331,7 @@ describe("post-seal held-back evaluation access", () => {
     const store = new InMemoryRendererQualificationStore();
     await sealAllInitial(charter, store);
     let generatedIds = 0;
+
     const request = {
       charter,
       expected_manifest_digest: charter.manifest_digest,
@@ -359,6 +369,7 @@ describe("post-seal held-back evaluation access", () => {
       generateId: () => "prince-cycle-one",
       store,
     });
+
     const accessRequest = {
       charter,
       expected_manifest_digest: charter.manifest_digest,
@@ -386,6 +397,7 @@ describe("post-seal held-back evaluation access", () => {
       generateId: () => "P18-R-P-submission-one",
       store,
     });
+
     const access = await recordHeldBackEvaluationAccess(accessRequest);
 
     expect(access).toMatchObject({
@@ -434,6 +446,7 @@ describe("post-seal held-back evaluation access", () => {
     const charter = frozenCharter();
     const store = new InMemoryRendererQualificationStore();
     await sealAllInitial(charter, store);
+
     const request = {
       charter,
       expected_manifest_digest: charter.manifest_digest,
@@ -451,10 +464,12 @@ describe("post-seal held-back evaluation access", () => {
         generateId: () => " ",
       }),
     ).rejects.toMatchObject({ code: "held_back_access_invalid" });
+
     const first = await recordHeldBackEvaluationAccess({
       ...request,
       generateId: () => "access-shared-id",
     });
+
     await expect(
       recordHeldBackEvaluationAccess({
         ...request,
@@ -462,6 +477,7 @@ describe("post-seal held-back evaluation access", () => {
         generateId: () => "access-shared-id",
       }),
     ).rejects.toMatchObject({ code: "evidence_append_conflict" });
+
     const second = await recordHeldBackEvaluationAccess({
       ...request,
       operation_key: "evaluate-colliding-id",

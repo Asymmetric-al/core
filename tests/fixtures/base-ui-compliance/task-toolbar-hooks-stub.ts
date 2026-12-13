@@ -22,17 +22,21 @@ let snapshot = {
   deleteMode: "success" as FixtureDeleteMode,
   deletePending: false,
 };
+
 const listeners = new Set<() => void>();
+
 let pendingDelete: { id: string; resolve: (success: boolean) => void } | null =
   null;
 
 function publish(next: typeof snapshot) {
   snapshot = next;
+
   for (const listener of listeners) listener();
 }
 
 function subscribe(listener: () => void) {
   listeners.add(listener);
+
   return () => {
     listeners.delete(listener);
   };
@@ -57,6 +61,7 @@ export function setTaskLoadingFixture(loading: boolean) {
 
 export function settleTaskDeleteFixture(success: boolean) {
   const pending = pendingDelete;
+
   if (!pending) return;
   pendingDelete = null;
   publish({
@@ -88,6 +93,7 @@ export function useAuth() {
 
 export function useTasks() {
   const current = useTaskDeleteFixtureState();
+
   return {
     tasks: current.tasks,
     loading: current.loading,
@@ -105,30 +111,39 @@ export function useTasks() {
     refresh: () => record("refresh"),
     completeTask: async () => {
       record("complete");
+
       return true;
     },
     reopenTask: async () => {
       record("reopen");
+
       return true;
     },
     deleteTask: async (id: string) => {
       record("delete");
+
       if (snapshot.deleteMode === "false") return false;
+
       if (snapshot.deleteMode === "throw") throw new Error("Offline fixture");
+
       if (snapshot.deleteMode === "deferred") {
         publish({ ...snapshot, deletePending: true });
+
         return new Promise<boolean>((resolve) => {
           pendingDelete = { id, resolve };
         });
       }
+
       publish({
         ...snapshot,
         tasks: snapshot.tasks.filter((item) => item.id !== id),
       });
+
       return true;
     },
     moveTask: async () => {
       record("move");
+
       return true;
     },
   };

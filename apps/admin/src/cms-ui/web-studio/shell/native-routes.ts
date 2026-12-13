@@ -19,9 +19,11 @@ const ROOT_VIEW_LABELS: Record<string, string> = {
 
 function segmentsAfterAdmin(pathname: string): string[] | null {
   const trimmed = pathname.replace(/\/+$/, "");
+
   if (trimmed !== ADMIN_ROUTE && !trimmed.startsWith(`${ADMIN_ROUTE}/`)) {
     return null;
   }
+
   return trimmed
     .slice(ADMIN_ROUTE.length)
     .split("/")
@@ -40,17 +42,24 @@ function isEnabledNativeCollection(
 /** Routes with their own StudioLayout must not render template chrome twice. */
 export function isWebStudioNativeTemplateRoute(pathname: string): boolean {
   const segments = segmentsAfterAdmin(pathname);
+
   if (!segments) return false;
+
   if (segments.length === 0) return true;
+
   if (segments.length === 1 && segments[0] === "account") return true;
   const [area, collection, documentId, ...rest] = segments;
+
   if (area !== "collections" || !isEnabledNativeCollection(collection)) {
     return false;
   }
+
   if (documentId === undefined) return true;
+
   // The trash list renders the native list view itself; a trashed document
   // (`trash/<id>`) keeps Payload's restore / delete-permanently view.
   if (documentId === "trash") return rest.length === 0;
+
   return rest.length === 0;
 }
 
@@ -76,6 +85,7 @@ export function describeWebStudioStockRoute(
 
   if (area !== "collections" || !collection) {
     const label = area ? (ROOT_VIEW_LABELS[area] ?? undefined) : undefined;
+
     return label ? { sectionLabel: label } : {};
   }
 
@@ -83,6 +93,7 @@ export function describeWebStudioStockRoute(
     collection in WEB_STUDIO_COLLECTION_CONFIGS
       ? WEB_STUDIO_COLLECTION_CONFIGS[collection as WebStudioCollectionSlug]
       : undefined;
+
   const sectionLabel =
     studioConfig?.sectionLabel ?? collectionLabels[collection] ?? collection;
 
@@ -116,11 +127,14 @@ export function documentCrumbFromStepNav(
 ): { label: string; href: string } | null {
   const [area, collection, documentId, subView] =
     segmentsAfterAdmin(pathname) ?? [];
+
   if (area !== "collections" || !collection || !documentId || !subView) {
     return null;
   }
+
   const href = `${ADMIN_ROUTE}/collections/${collection}/${documentId}`;
   const item = stepNav.find((entry) => entry.url === href);
+
   return item && typeof item.label === "string" && item.label
     ? { label: item.label, href }
     : null;

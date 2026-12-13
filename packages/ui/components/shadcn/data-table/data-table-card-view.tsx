@@ -208,6 +208,7 @@ function DataTableCardIdentity({
   onOpen?: () => void;
 }) {
   const hasPrimary = primaryValue.trim() !== "";
+
   return (
     <div className="min-w-0 flex-1">
       {hasPrimary && (
@@ -243,6 +244,7 @@ function DataTableCardTrailing<TData extends RowData>({
   onOpenFallback?: () => void;
 }) {
   const hasRowActions = Boolean(rowActions && rowActions.length > 0);
+
   return (
     <div className="flex items-center gap-2 shrink-0">
       {badgeValue && (
@@ -301,9 +303,11 @@ function DataTableCardItem<TData extends RowData>({
   const primaryLabelValue = primaryValue.trim();
   const openRow = onRowClick ? () => onRowClick(row) : undefined;
   const hasCardText = primaryLabelValue !== "" || secondaryValue.trim() !== "";
+
   const contextualRowActionAriaLabel = primaryLabelValue
     ? () => `Row actions for ${primaryLabelValue}`
     : undefined;
+
   const rowActionAriaLabel =
     getRowActionAriaLabel ?? contextualRowActionAriaLabel;
 

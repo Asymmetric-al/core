@@ -25,12 +25,14 @@ const SCOPE = {
   assignmentId: "00000000-0000-4000-8000-000000000101",
   addressPrefix: "/00000000-0000-0000-0000-000000000001",
 };
+
 const storageKey = "ui-improvement-views";
 const fullKey = `saved-filters-${storageKey}::${SCOPE.userId}::${SCOPE.tenantId}`;
 
 beforeAll(async () => {
   await renderDocumentScope(SCOPE);
 });
+
 const persistedView = {
   id: "known-view",
   name: "Active partners",
@@ -59,6 +61,7 @@ describe("saved filter persistence", () => {
     const { result, rerender } = renderHook(() =>
       useSavedFilters({ storageKey }),
     );
+
     const initial = result.current.savedFilters;
     expect(initial).toEqual([]);
     rerender();
@@ -67,9 +70,11 @@ describe("saved filter persistence", () => {
 
   it("loads the existing serialized schema without an update loop", () => {
     localStorage.setItem(fullKey, JSON.stringify([persistedView]));
+
     const { result, rerender } = renderHook(() =>
       useSavedFilters({ storageKey }),
     );
+
     const initial = result.current.savedFilters;
     expect(initial).toEqual([persistedView]);
     expect(result.current.defaultFilter).toEqual(persistedView.filter);
@@ -82,6 +87,7 @@ describe("saved filter persistence", () => {
       first: useSavedFilters({ storageKey }),
       second: useSavedFilters({ storageKey }),
     }));
+
     const filter = createEmptyFilterState();
     act(() =>
       result.current.first.saveFilter(filter, "New view", "Review later"),

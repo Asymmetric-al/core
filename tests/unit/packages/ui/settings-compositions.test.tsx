@@ -37,6 +37,7 @@ describe("licensed settings compositions", () => {
 
     function SettingsFixture() {
       const [value, setValue] = useState("profile");
+
       return (
         <SettingsLayout
           value={value}

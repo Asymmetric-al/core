@@ -69,13 +69,17 @@ function parseNamedViewRpcRow(
   message: string,
 ): NamedViewRow | null {
   const row = firstRpcValue(data);
+
   if (row === null || row === undefined) {
     return null;
   }
+
   const parsed = namedViewRowSchema.safeParse(row);
+
   if (!parsed.success) {
     throw new ApiHttpError(500, message);
   }
+
   return parsed.data;
 }
 
@@ -88,9 +92,11 @@ function readDeleteRpcResult(data: unknown): {
   reason: string | null;
 } {
   const parsed = deleteRpcResultSchema.safeParse(firstRpcValue(data));
+
   if (!parsed.success) {
     throw new ApiHttpError(500, "Invalid CRM named view delete result.");
   }
+
   return parsed.data;
 }
 
@@ -139,6 +145,7 @@ export async function listCrmNamedViews(
   }
 
   const parsed = namedViewRowsSchema.safeParse(data ?? []);
+
   if (!parsed.success) {
     throw new ApiHttpError(500, "Invalid CRM named view row.");
   }
@@ -155,6 +162,7 @@ export async function createCrmNamedView(
   },
 ): Promise<CrmNamedView> {
   const name = input.name.trim();
+
   if (!name) {
     throw new ApiHttpError(400, "A view name is required.");
   }
@@ -163,7 +171,9 @@ export async function createCrmNamedView(
     input.pinnedActionId === undefined
       ? null
       : normalizeCrmPinnedActionId(input.pinnedActionId);
+
   const settings = applyCrmViewSettingsPatch(null, input.settings ?? {});
+
   const { data, error } = await input.sessionClient.rpc(
     "create_crm_table_named_view",
     {
@@ -176,6 +186,7 @@ export async function createCrmNamedView(
       p_settings: settings,
     },
   );
+
   if (isUniqueViolationError(error)) {
     throw new ApiHttpError(409, "A named view with this name already exists.");
   }
@@ -185,6 +196,7 @@ export async function createCrmNamedView(
   }
 
   const row = parseNamedViewRpcRow(data, "Failed to save the named view.");
+
   if (!row) {
     throw new ApiHttpError(500, "Failed to save the named view.");
   }
@@ -203,8 +215,10 @@ export async function updateCrmNamedView(
 ): Promise<CrmNamedView> {
   const nameIsSet = input.name !== undefined;
   let name: string | null = null;
+
   if (input.name !== undefined) {
     name = input.name.trim();
+
     if (!name) {
       throw new ApiHttpError(400, "A view name is required.");
     }
@@ -212,6 +226,7 @@ export async function updateCrmNamedView(
 
   const pinnedActionIdIsSet = input.pinnedActionId !== undefined;
   let pinnedActionId: string | null = null;
+
   if (input.pinnedActionId !== undefined) {
     pinnedActionId = normalizeCrmPinnedActionId(input.pinnedActionId);
   }
@@ -246,6 +261,7 @@ export async function updateCrmNamedView(
   }
 
   const row = parseNamedViewRpcRow(data, "Invalid CRM named view row.");
+
   if (!row) {
     throw new ApiHttpError(404, "Named view not found.");
   }
@@ -279,11 +295,13 @@ export async function deleteCrmNamedView(
   }
 
   const result = readDeleteRpcResult(data);
+
   if (!result.deleted) {
     const message =
       result.reason === "next_default_not_found"
         ? "Replacement default view not found."
         : "Named view not found.";
+
     throw new ApiHttpError(404, message);
   }
 }

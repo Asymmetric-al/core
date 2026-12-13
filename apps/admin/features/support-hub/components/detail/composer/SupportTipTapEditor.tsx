@@ -114,5 +114,6 @@ function EditorFocus({
   React.useEffect(() => {
     if (active && editor?.isEditable) editor.commands.focus("end");
   }, [active, editor]);
+
   return null;
 }

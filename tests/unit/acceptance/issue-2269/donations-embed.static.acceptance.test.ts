@@ -21,10 +21,12 @@ describe("#2269 static (C1, C2, C8; spec r1, issue comment 6385584133, approved 
           encoding: "utf8",
         },
       );
+
     for (const r of [grep("profiles!donor_id", "apps", "packages")]) {
       expect(r.stdout).toBe("");
       expect(r.status).toBe(1);
     }
+
     const donors = checkDonorsEmbed();
     expect(donors.violations).toEqual([]);
     expect(donors.missing).toEqual([]);
@@ -34,6 +36,7 @@ describe("#2269 static (C1, C2, C8; spec r1, issue comment 6385584133, approved 
       string,
       unknown
     >;
+
     expect(Object.keys(mod)).toEqual(["giftWorker"]);
     expect(read(SELECT_TS)).not.toMatch(
       /\bselect\s*\(|missionaries\(|donors\(/,
@@ -45,6 +48,7 @@ describe("#2269 static (C1, C2, C8; spec r1, issue comment 6385584133, approved 
     const pkg = JSON.parse(read("packages/api/package.json")) as {
       exports: Record<string, string>;
     };
+
     expect(pkg.exports["./donations/select"]).toBe("./src/donations/select.ts");
   });
   it.each([
@@ -55,6 +59,7 @@ describe("#2269 static (C1, C2, C8; spec r1, issue comment 6385584133, approved 
     (file, n) => {
       const src = read(file);
       expect(src.match(/\b(get|create)AdminClient\(/g) ?? []).toHaveLength(n);
+
       if (n === 0) expect(src).not.toContain("@asym/database/supabase/admin");
     },
   );

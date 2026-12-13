@@ -31,6 +31,7 @@ export function CareContactTrend({
   const buckets = getWeeklyCareContacts(activities);
   const total = buckets.reduce((sum, bucket) => sum + bucket.contacts, 0);
   const capped = activities.length >= 500;
+
   const note = capped
     ? "Based on the latest 500 saved entries. Older contacts may be missing; these are not full activity totals."
     : "Counts saved contacts, not unique people. Shared thread posts and private notes are excluded.";

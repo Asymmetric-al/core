@@ -46,6 +46,7 @@ export const DOCUMENT_CUTOVER_OUTCOMES = [
   "clean_preproduction_proof",
   "stop_the_line",
 ] as const;
+
 export type DocumentCutoverOutcome = (typeof DOCUMENT_CUTOVER_OUTCOMES)[number];
 
 export const DOCUMENT_CUTOVER_SURFACE_KINDS = [
@@ -60,6 +61,7 @@ export const DOCUMENT_CUTOVER_SURFACE_KINDS = [
   "report",
   "integration",
 ] as const;
+
 export type DocumentCutoverSurfaceKind =
   (typeof DOCUMENT_CUTOVER_SURFACE_KINDS)[number];
 
@@ -93,6 +95,7 @@ export const DOCUMENT_CUTOVER_BLOCKING_CODES = [
   "assessment_stale",
   "assessment_incomplete",
 ] as const;
+
 export type DocumentCutoverBlockingCode =
   (typeof DOCUMENT_CUTOVER_BLOCKING_CODES)[number];
 
@@ -112,6 +115,7 @@ export const DOCUMENT_CUTOVER_RELIANCE_COUNT_KEYS = [
   "reports",
   "integrations",
 ] as const;
+
 export type DocumentCutoverRelianceCountKey =
   (typeof DOCUMENT_CUTOVER_RELIANCE_COUNT_KEYS)[number];
 

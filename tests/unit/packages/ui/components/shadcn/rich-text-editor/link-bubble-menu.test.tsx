@@ -20,6 +20,7 @@ const { toastError } = vi.hoisted(() => ({
 
 vi.mock("@tiptap/react", async (importOriginal) => {
   const mod = await importOriginal<typeof import("@tiptap/react")>();
+
   return {
     ...mod,
     useEditorState: ({
@@ -37,6 +38,7 @@ vi.mock("sonner", async (importOriginal) => {
   Object.assign(actual.toast, {
     error: (...args: unknown[]) => toastError(...args),
   });
+
   return actual;
 });
 
@@ -48,6 +50,7 @@ function createEditor(overrides?: {
   isLink?: boolean;
 }) {
   const calls: string[] = [];
+
   const chain = {
     focus: () => chain,
     extendMarkRange: () => (calls.push("extendMarkRange"), chain),
@@ -164,6 +167,7 @@ describe("rich-text-editor/link-bubble-menu", () => {
       isEditable: false,
       isLink: true,
     });
+
     render(
       <EditorContext.Provider value={{ editor: readOnlyEditor as never }}>
         <LinkBubbleMenu />

@@ -10,6 +10,7 @@ import {
 } from "./request-headers";
 
 const writes = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+
 const signedRoutes = new Set([
   "/api/webhooks/stripe-connect",
   "/api/webhooks/stripe-payment-events",
@@ -30,16 +31,20 @@ function emptyRefusal(status: number, headers: Record<string, string> = {}) {
 
 export function admitPolicyReport(request: NextRequest): NextResponse | null {
   if (request.method !== "POST") return emptyRefusal(405, { allow: "POST" });
+
   if (!sameOriginReport(request)) return emptyRefusal(403);
+
   if (!isPolicyReportMediaType(mutationMediaType(request))) {
     return emptyRefusal(415);
   }
+
   return null;
 }
 
 function isEmptyWrite(request: Request): boolean {
   if (request.headers.has("transfer-encoding")) return false;
   const length = request.headers.get("content-length");
+
   return length === null || length === "0";
 }
 
@@ -63,6 +68,7 @@ function isCheckedPath(canonical: string): boolean {
 
 export function checksMutationAt(path: string): boolean {
   const canonical = mutationPath(path);
+
   return canonical === null || isCheckedPath(canonical);
 }
 
@@ -73,8 +79,10 @@ export async function admitApiMutation(
 ): Promise<NextResponse | null> {
   if (!writes.has(request.method)) return null;
   const canonical = mutationPath(path);
+
   if (canonical === null) {
     const message = "Invalid request path.";
+
     return NextResponse.json(
       /^\/web-studio\/api(?:\/|$)/.test(path)
         ? { errors: [{ message }] }
@@ -82,21 +90,27 @@ export async function admitApiMutation(
       { status: 400 },
     );
   }
+
   if (!isCheckedPath(canonical)) return null;
   const studio = isStudioPath(canonical);
+
   const reject = (status: number, error: string) =>
     NextResponse.json(studio ? { errors: [{ message: error }] } : { error }, {
       status,
       headers: { "cache-control": "no-store" },
     });
+
   if (!trustedMutationSource(request, signedRoutes.has(canonical)))
     return reject(
       403,
       studio ? STUDIO_ORIGIN_REFUSAL : "Mutation origin not accepted.",
     );
   const contentType = mutationMediaType(request);
+
   if (contentType === undefined && isEmptyWrite(request)) return null;
+
   if (contentType === "application/json") return null;
+
   if (
     studio &&
     request.method === "POST" &&
@@ -104,6 +118,7 @@ export async function admitApiMutation(
     request.headers.get("x-payload-http-method-override") === "GET"
   )
     return null;
+
   if (
     contentType === "multipart/form-data" &&
     (studio ||
@@ -112,5 +127,6 @@ export async function admitApiMutation(
       (surface === "staff" && canonical === "/api/upload/editor-image"))
   )
     return null;
+
   return reject(415, UNSUPPORTED_MUTATION_TYPE);
 }

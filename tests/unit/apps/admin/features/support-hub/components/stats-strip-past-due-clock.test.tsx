@@ -46,7 +46,9 @@ function pastDueCard(container: HTMLElement) {
   const card = [
     ...container.querySelectorAll('[data-slot="metric-card"]'),
   ].find((candidate) => candidate.textContent?.includes("Past due"));
+
   if (!card) throw new Error("No Past due card");
+
   return {
     value: card.querySelector('[data-slot="card-title"] > span')?.firstChild
       ?.textContent,
@@ -70,9 +72,11 @@ beforeEach(() => {
     "fetch",
     vi.fn(async (input: RequestInfo | URL) => {
       const url = input instanceof Request ? input.url : String(input);
+
       if (url !== "/api/admin/support/conversations") {
         return new Response(null, { status: 404 });
       }
+
       return Response.json({ conversations: [conversationDueAt(dueAt)] });
     }),
   );
@@ -93,6 +97,7 @@ it("moves a conversation into Past due on the inbox clock's next minute", async 
       </SupportNowProvider>
     </QueryProvider>,
   );
+
   await settle();
   expect(pastDueCard(container)).toEqual({ value: "0", tone: "default" });
 

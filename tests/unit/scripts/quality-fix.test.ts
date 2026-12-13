@@ -29,6 +29,7 @@ function createFixFixture() {
     join(directory, "node_modules"),
     "junction",
   );
+
   for (const file of [
     ...policyFiles,
     "tooling/quality/lint.mts",
@@ -42,7 +43,9 @@ function createFixFixture() {
     mkdirSync(dirname(join(directory, file)), { recursive: true });
     copyFileSync(join(root, file), join(directory, file));
   }
+
   execFileSync("git", ["init", "--quiet"], { cwd: directory });
+
   return directory;
 }
 
@@ -58,7 +61,9 @@ function runFix(cwd: string, args: string[]) {
       timeout: timeout - 10_000,
     },
   );
+
   if (result.error) throw result.error;
+
   return result;
 }
 
@@ -109,9 +114,56 @@ describe("tooling/quality/fix.mts", () => {
       const result = runFix(directory, [relative]);
       expect(result.status, result.stderr + result.stdout).toBe(0);
       const updated = readFileSync(target, "utf-8");
-      expect(updated).toContain("const y = x + 1;");
+      expect(updated).toContain("const y = x + 1;\n\n  return y;");
       expect(updated).not.toContain("let y");
       expect(updated).not.toContain("const   probe");
+
+      const recheck = spawnSync(
+        process.execPath,
+        [
+          join(directory, "tooling/quality/lint.mts"),
+          "--format",
+          "json",
+          relative,
+        ],
+        {
+          cwd: directory,
+          encoding: "utf-8",
+          env: { ...process.env, CORE_LINT_PARALLEL: "1" },
+          shell: false,
+          timeout: timeout - 10_000,
+        },
+      );
+
+      expect(recheck.status).toBe(0);
+    },
+  );
+
+  it("reports unfixable lint findings once and exits 1", { timeout }, () => {
+    const directory = createFixFixture();
+    const relative = "packages/lib/src/fix-unfixable.ts";
+    const target = join(directory, relative);
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, "const unused = 1;\n\nexport const probe = 2;\n");
+
+    const result = runFix(directory, [relative]);
+    expect(result.status).toBe(1);
+    const combined = result.stdout + result.stderr;
+    expect(combined.match(/no-unused-vars/g)).toHaveLength(1);
+  });
+
+  it(
+    "prints pass-1 usage errors once and exits 2 for missing paths",
+    { timeout },
+    () => {
+      const directory = createFixFixture();
+      const missing = "packages/lib/src/missing-fix-probe.ts";
+
+      const result = runFix(directory, [missing]);
+      expect(result.status).toBe(2);
+      const combined = result.stdout + result.stderr;
+      expect(combined).toContain(missing);
+      expect(combined.match(/missing-fix-probe\.ts/g)).toHaveLength(1);
     },
   );
 });

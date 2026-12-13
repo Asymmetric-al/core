@@ -55,28 +55,34 @@ import type {
 } from "../lib/factory";
 
 type FactoryValue = Availability<FactoryState> | undefined;
+
 type EngineValue = Availability<EngineState> | undefined;
 
 const FACTORY_LABEL = "factory state";
+
 const ADVISORY =
   "Analysis is advisory: it is never a delivery gate, and a failed analysis does not mean the factory is healthy or unhealthy.";
+
 const NO_USAGE_SOURCE =
   "Archon 0.14.0 and the installed pack expose no qualified usage source; nothing is estimated or scraped.";
 
 /** Milliseconds for sorting; unparseable or missing stamps sort last. */
 function time(value: string | null | undefined) {
   const parsed = value ? Date.parse(value) : Number.NaN;
+
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
 function scopeLabel(scope: string) {
   if (scope === "factory") return "Whole factory";
   const match = /^issue:(\d+)$/.exec(scope);
+
   return match ? `Issue #${match[1]}` : scope;
 }
 
 function Observed({ what, at }: { what: string; at?: string }) {
   if (at === undefined) return <Skeleton className="h-4 w-56 max-w-full" />;
+
   return (
     <p className="text-xs text-muted-foreground tabular-nums">
       {what} observed <When value={at} /> (<Ago value={at} />)
@@ -94,6 +100,7 @@ type Reading = {
 
 function Ratio({ reading }: { reading?: Reading }) {
   const ceiling = Math.max(reading?.max ?? 1, 1);
+
   return (
     <div className="flex min-w-0 flex-col gap-2">
       {reading ? (
@@ -126,6 +133,7 @@ export function Health({ loading }: { loading: boolean }) {
   const { snapshot } = useConsole();
   const factory = snapshot?.factory;
   const engine = snapshot?.engine;
+
   return (
     <div className="grid min-w-0 grid-cols-1 gap-6 lg:grid-cols-2">
       <div className="min-w-0">
@@ -190,6 +198,7 @@ function EngineFacts({
   observedAt?: string;
 }) {
   const concurrency = health?.concurrency;
+
   const facts = [
     { term: "Version", value: health ? <Mono>{health.version}</Mono> : null },
     { term: "Store id", value: health ? <Mono>{health.storeId}</Mono> : null },
@@ -210,6 +219,7 @@ function EngineFacts({
       ) : null,
     },
   ];
+
   return (
     <>
       {!health ? (
@@ -331,6 +341,7 @@ function DeliveryRuns({
   const running = engine?.runs.filter(
     (run) => run.workflow_name === "core-deliver" && run.status === "running",
   ).length;
+
   const page = engine
     ? engine.runs.length
       ? `Runs ${engine.offset + 1}–${engine.offset + engine.runs.length} of ${engine.total}`
@@ -362,6 +373,7 @@ function Admitted({
   observedAt?: string;
 }) {
   const counted = issues?.filter(countsAgainstCapacity);
+
   return (
     <div className="flex min-w-0 flex-col gap-3">
       {!counted ? (
@@ -469,7 +481,9 @@ function AttentionList({
       Number(right.status === "open") - Number(left.status === "open") ||
       time(right.at) - time(left.at),
   );
+
   const open = sorted.some((item) => item.status === "open");
+
   return (
     <>
       {open ? null : <EmptyNote>No open attention items.</EmptyNote>}
@@ -489,6 +503,7 @@ function AttentionRow({ item }: { item: AttentionItem }) {
   const { openReport } = useConsole();
   const titleId = useId();
   const report = item.report;
+
   return (
     <li className="flex min-w-0 flex-col gap-2 rounded-lg border p-3">
       <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -550,10 +565,12 @@ function AnalyzeNow({ factory }: { factory: FactoryValue }) {
   const headingId = useId();
   const triggerId = useId();
   const [chosen, setChosen] = useState("factory");
+
   const admitted =
     factory?.state === "available"
       ? factory.data.issues.filter((issue) => issue.admitted)
       : [];
+
   const choices = [
     { value: "factory", label: "Whole factory" },
     ...admitted.map((issue) => ({
@@ -561,10 +578,12 @@ function AnalyzeNow({ factory }: { factory: FactoryValue }) {
       label: `Issue #${issue.issue}`,
     })),
   ];
+
   // A chosen issue that is no longer admitted falls back to the whole factory.
   const scope = choices.some((choice) => choice.value === chosen)
     ? chosen
     : "factory";
+
   return (
     <section
       aria-labelledby={headingId}
@@ -607,6 +626,7 @@ function RunningAnalyses({
   loading: boolean;
 }) {
   const headingId = useId();
+
   return (
     <section
       aria-labelledby={headingId}
@@ -622,6 +642,7 @@ function RunningAnalyses({
               run.workflow_name === "core-analyze" &&
               (run.status === "running" || run.status === "pending"),
           );
+
           return (
             <>
               {running.length ? (
@@ -662,6 +683,7 @@ function Reports({
   loading: boolean;
 }) {
   const headingId = useId();
+
   return (
     <section
       aria-labelledby={headingId}
@@ -675,6 +697,7 @@ function Reports({
           const reports = [...data.analysis].sort(
             (left, right) => time(right.at) - time(left.at),
           );
+
           return (
             <>
               {reports.length ? (
@@ -698,6 +721,7 @@ function Reports({
 function ReportRow({ report }: { report: AnalysisIndexEntry }) {
   const { openReport } = useConsole();
   const summaryId = useId();
+
   return (
     <li className="flex min-w-0 flex-col gap-2 rounded-lg border p-3">
       <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -767,6 +791,7 @@ export function ReportDialog({
 }) {
   const { scope } = useConsole();
   const query = useReport(scope, run);
+
   return (
     <Dialog
       open={run !== null}
@@ -816,6 +841,7 @@ function ReportView({
   readAt: number;
 }) {
   const read = readAt ? new Date(readAt).toISOString() : null;
+
   return (
     <div className="flex min-w-0 flex-col gap-6">
       <Facts>
@@ -870,6 +896,7 @@ type ReportResultValue = NonNullable<AnalysisReport["result"]>;
 
 function Evidence({ ids }: { ids: string[] }) {
   if (!ids.length) return <>None cited</>;
+
   return (
     <ul aria-label="Evidence ids" className="flex min-w-0 flex-wrap gap-2">
       {ids.map((id, index) => (

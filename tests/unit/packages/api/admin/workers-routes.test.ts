@@ -28,9 +28,12 @@ const STAFF_ROW = "00000000-0000-4000-8000-00000000a0a2";
 const WORKER = "00000000-0000-4000-8000-00000000c0c1";
 const PARTY = "00000000-0000-4000-8000-00000000d0d1";
 const SECRET = "Legal Kestrel";
+
 const NOT_PERMITTED =
   "Only staff with the Restrict publication permission can change these settings.";
+
 const FAILURE = "Something went wrong. Nothing was changed.";
+
 const OUTCOME_UNKNOWN =
   "The change may have been saved. Reload this worker before trying again.";
 
@@ -65,6 +68,7 @@ vi.mock(
 
 vi.mock("@asym/auth/context", async (importOriginal) => {
   const original = await importOriginal<typeof AuthModule>();
+
   return {
     ...original,
     getAuthContext: h.auth,
@@ -115,6 +119,7 @@ function makeAuth(who: Who): AuthContext {
   const membershipRole = who === "admin" || who === "staff" ? "staff" : who;
   const isTenantAdmin = who === "admin";
   const staffRole = membershipRole === "staff" ? "member_care" : null;
+
   return {
     userId: "00000000-0000-4000-9000-000000000001",
     email: "member@example.org",
@@ -192,28 +197,36 @@ function stubSession(
   const orders: string[][] = [];
   const ranges: [number, number][] = [];
   let pages = 0;
+
   const rpc = vi.fn((fn: string) => {
     const order: string[] = [];
     orders.push(order);
     let range: [number, number] | null = null;
+
     const query: Query = {
       order: (column) => {
         order.push(column);
+
         return query;
       },
       range: (from, to) => {
         range = [from, to];
         ranges.push(range);
+
         return query;
       },
       then: async (resolve) => {
         const answer = answers[fn];
+
         if (!answer) throw new Error(`unexpected rpc ${fn}`);
         const value = typeof answer === "function" ? answer(pages++) : answer;
         let data = value.data ?? null;
+
         if (range && Array.isArray(data))
           data = data.slice(range[0], range[1] + 1);
+
         if (Array.isArray(data)) data = data.slice(0, cap);
+
         return resolve({
           data,
           error: value.error ?? null,
@@ -221,9 +234,12 @@ function stubSession(
         });
       },
     };
+
     return query;
   });
+
   h.session.mockResolvedValue({ rpc });
+
   return Object.assign(rpc, { orders, ranges });
 }
 
@@ -247,11 +263,14 @@ function post(path: string, body: unknown, type = "application/json") {
 
 async function read(response: Response) {
   expect(response.headers.get("cache-control")).toBe("no-store");
+
   const { requestId, ...body } = (await response.json()) as Record<
     string,
     unknown
   >;
+
   if (requestId !== undefined) expect(typeof requestId).toBe("string");
+
   return body;
 }
 
@@ -283,9 +302,11 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
 
   it("the directory answers every staff member the ten fields in camelCase with no-store, has_legal_identity passed as it came (null without the capability)", async () => {
     h.auth.mockResolvedValue(makeAuth("staff"));
+
     const rpc = stubSession({
       worker_records: { data: [row({ has_legal_identity: null })] },
     });
+
     const response = await GET(get("/api/admin/workers"));
     expect(response.status).toBe(200);
     expect(await read(response)).toEqual({
@@ -310,9 +331,11 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
 
   it("B1 (bot round): when the Data API cuts every answer at its row cap, the directory still answers every worker once, page by page in the order display_name then assignment_id, never the first page as the whole list", async () => {
     h.auth.mockResolvedValue(makeAuth("staff"));
+
     const ids = [1, 2, 3, 4, 5].map(
       (n) => `00000000-0000-4000-8000-00000000c0c${n}`,
     );
+
     const rpc = stubSession(
       {
         worker_records: {
@@ -323,13 +346,17 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
       },
       2,
     );
+
     const response = await GET(get("/api/admin/workers"));
     expect(response.status).toBe(200);
+
     const body = (await read(response)) as {
       workers: { assignmentId: string }[];
     };
+
     expect(body.workers.map((w) => w.assignmentId)).toEqual(ids);
     expect(rpc.orders.length).toBeGreaterThan(1);
+
     for (const order of rpc.orders)
       expect(order).toEqual(["display_name", "assignment_id"]);
     expect(rpc.ranges[0]?.[0]).toBe(0);
@@ -338,12 +365,14 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
 
   it("B1 (bot round): a later page that fails answers the route's failure with its request id, never the rows read so far", async () => {
     h.auth.mockResolvedValue(makeAuth("staff"));
+
     const rows = [1, 2, 3].map((n) =>
       row({
         assignment_id: `00000000-0000-4000-8000-00000000c0c${n}`,
         display_name: `Worker ${n}`,
       }),
     );
+
     stubSession(
       {
         worker_records: (page) =>
@@ -363,8 +392,10 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
 
   it("the reads refuse a missionary and a donor with withOperation's own 403 and a signed-out request with its 401, each with no-store", async () => {
     stubSession({});
+
     for (const who of ["missionary", "donor"] as const) {
       h.auth.mockResolvedValue(makeAuth(who));
+
       for (const response of [
         await GET(get("/api/admin/workers")),
         await GET_UNREVIEWED_COUNT(get("/api/admin/workers/unreviewed-count")),
@@ -376,12 +407,14 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
         expect(body.code).toBeUndefined();
       }
     }
+
     h.auth.mockResolvedValue({
       isAuthenticated: false,
       userId: null,
       tenantId: null,
       memberships: [],
     });
+
     for (const response of [
       await GET(get("/api/admin/workers")),
       await POST_REVEAL(
@@ -396,6 +429,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
 
   it("a read whose answer fails its strict schema, or errors, is 500 with the fixed text, reported by code only, and no unexpected key or database text is returned", async () => {
     h.auth.mockResolvedValue(makeAuth("admin"));
+
     for (const answer of [
       { data: [{ ...row(), legal_name: SECRET }] },
       { data: [row({ security_level: "unknown" })] },
@@ -415,12 +449,15 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
 
   it("the Home count reads the unreviewed signal with an exact head count, so the row cap cannot cut it; an error or a null count is 500, never 0", async () => {
     h.auth.mockResolvedValue(makeAuth("staff"));
+
     const rpc = stubSession({
       unreviewed_worker_security_levels: { count: 1234 },
     });
+
     const response = await GET_UNREVIEWED_COUNT(
       get("/api/admin/workers/unreviewed-count"),
     );
+
     expect(response.status).toBe(200);
     expect(await read(response)).toEqual({ count: 1234 });
     expect(rpc).toHaveBeenCalledWith(
@@ -428,14 +465,17 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
       {},
       { count: "exact", head: true },
     );
+
     for (const answer of [
       { count: null },
       { error: { code: "57014", message: SECRET } },
     ]) {
       stubSession({ unreviewed_worker_security_levels: answer });
+
       const failed = await GET_UNREVIEWED_COUNT(
         get("/api/admin/workers/unreviewed-count"),
       );
+
       expect(failed.status).toBe(500);
       expect(await read(failed)).toEqual({ error: FAILURE });
     }
@@ -444,10 +484,12 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
   it("the record answers one worker by assignment; a non-UUID id is 404 before any call, and an unknown id is 404", async () => {
     h.auth.mockResolvedValue(makeAuth("staff"));
     let rpc = stubSession({ worker_records: { data: [row()] } });
+
     const found = await GET_RECORD(
       get(`/api/admin/workers/${WORKER}`),
       params(),
     );
+
     expect(found.status).toBe(200);
     expect((await read(found)).worker).toMatchObject({
       assignmentId: WORKER,
@@ -457,20 +499,24 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
       p_assignment_id: WORKER,
     });
     rpc = stubSession({ worker_records: { data: [] } });
+
     const bad = await GET_RECORD(
       get("/api/admin/workers/not-a-uuid"),
       params("not-a-uuid"),
     );
+
     expect(bad.status).toBe(404);
     expect(await read(bad)).toEqual({
       error: "Worker not found.",
       code: "NOT_FOUND",
     });
     expect(rpc).not.toHaveBeenCalled();
+
     const unknown = await GET_RECORD(
       get(`/api/admin/workers/${WORKER}`),
       params(),
     );
+
     expect(unknown.status).toBe(404);
     expect(await read(unknown)).toEqual({
       error: "Worker not found.",
@@ -483,10 +529,12 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
     async (_name, handler, body) => {
       h.auth.mockResolvedValue(makeAuth("staff"));
       const rpc = stubSession({});
+
       const response = await handler(
         post(`/api/admin/workers/${WORKER}/x`, body),
         params(),
       );
+
       expect(response.status).toBe(403);
       expect(await read(response)).toEqual({
         error: NOT_PERMITTED,
@@ -501,26 +549,31 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
     async (_name, handler, body) => {
       h.auth.mockResolvedValue(makeAuth("admin"));
       const rpc = stubSession({});
+
       for (const extra of [{ tenantId: OTHER_TENANT }, { other: 1 }]) {
         const response = await handler(
           post(`/api/admin/workers/${WORKER}/x`, { ...body, ...extra }),
           params(),
         );
+
         expect(response.status).toBe(400);
         expect(await read(response)).toEqual({
           error: "Check the form and try again.",
           code: "INVALID_INPUT",
         });
       }
+
       const text = await handler(
         post(`/api/admin/workers/${WORKER}/x`, "reason", "text/plain"),
         params(),
       );
+
       expect(text.status).toBe(415);
       expect(await read(text)).toEqual({
         error: "Check the form and try again.",
         code: "INVALID_INPUT",
       });
+
       const long = await handler(
         post(`/api/admin/workers/${WORKER}/x`, {
           ...body,
@@ -528,22 +581,26 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
         }),
         params(),
       );
+
       expect(long.status).toBe(400);
       expect(await read(long)).toEqual({
         error: "Check the form and try again.",
         code: "INVALID_INPUT",
       });
+
       for (const reason of ["", "   ", "\u00a0\u2003\n"]) {
         const blank = await handler(
           post(`/api/admin/workers/${WORKER}/x`, { ...body, reason }),
           params(),
         );
+
         expect(blank.status).toBe(400);
         expect(await read(blank)).toEqual({
           error: "Give a reason.",
           code: "REASON_REQUIRED",
         });
       }
+
       expect(rpc).not.toHaveBeenCalled();
     },
   );
@@ -621,6 +678,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
           error: { code, message, details: SECRET, hint: SECRET },
         },
       });
+
       const response = await POST_RESTRICT(
         post(`/api/admin/workers/${WORKER}/restrict`, {
           level: "sensitive",
@@ -628,6 +686,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
         }),
         params(),
       );
+
       expect(response.status).toBe(status);
       const body = await read(response);
       expect(body.error).toBe(text);
@@ -656,6 +715,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
         },
       },
     });
+
     const lift = await POST_LIFT(
       post(`/api/admin/workers/${WORKER}/lift`, {
         level: "restricted",
@@ -663,12 +723,15 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
       }),
       params(),
     );
+
     expect(lift.status).toBe(409);
     expect((await read(lift)).code).toBe("LEVEL_CHANGED");
+
     const reveal = await POST_REVEAL(
       post(`/api/admin/workers/${WORKER}/reveal`, { reason: "Review" }),
       params(),
     );
+
     expect(reveal.status).toBe(404);
     expect(await read(reveal)).toEqual({
       error: "No legal name is recorded for this worker.",
@@ -678,19 +741,24 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
 
   it("a command on an id that is not a UUID, or that worker_records does not return, is 404 and calls no command", async () => {
     h.auth.mockResolvedValue(makeAuth("admin"));
+
     for (const [, handler, body] of COMMANDS) {
       const rpc = stubSession({ worker_records: { data: [] } });
+
       const unknown = await handler(
         post(`/api/admin/workers/${WORKER}/x`, body),
         params(),
       );
+
       expect(unknown.status).toBe(404);
       expect((await read(unknown)).code).toBe("NOT_FOUND");
       expect(rpc.mock.calls.map(([fn]) => fn)).toEqual(["worker_records"]);
+
       const bad = await handler(
         post("/api/admin/workers/nope/x", body),
         params("nope"),
       );
+
       expect(bad.status).toBe(404);
       expect(rpc).toHaveBeenCalledTimes(1);
     }
@@ -698,11 +766,13 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
 
   it("confirm calls nothing and answers 409 LEVEL_CHANGED unless the row is still unreviewed at the body's level; then it sends confirm_worker_security_level that level, the source it read and the organization from the session, never restrict (WP5 rest 2b, issue 2835: the stale confirm; red: restrict without the level and source it read)", async () => {
     h.auth.mockResolvedValue(makeAuth("admin"));
+
     for (const current of [
       row({ security_level_source: "manual" }),
       row({ security_level: "sensitive" }),
     ]) {
       const rpc = stubSession({ worker_records: { data: [current] } });
+
       const response = await POST_CONFIRM(
         post(`/api/admin/workers/${WORKER}/confirm`, {
           level: "standard",
@@ -710,6 +780,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
         }),
         params(),
       );
+
       expect(response.status).toBe(409);
       expect(await read(response)).toEqual({
         error: "This worker's level has changed. Reload to see it.",
@@ -717,7 +788,9 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
       });
       expect(rpc.mock.calls.map(([fn]) => fn)).toEqual(["worker_records"]);
     }
+
     let reads = 0;
+
     const rpc = stubSession({
       worker_records: () => ({
         data: [
@@ -726,6 +799,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
       }),
       confirm_worker_security_level: { data: commandAnswer() },
     });
+
     const response = await POST_CONFIRM(
       post(`/api/admin/workers/${WORKER}/confirm`, {
         level: "standard",
@@ -733,6 +807,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
       }),
       params(),
     );
+
     expect(response.status).toBe(200);
     expect((await read(response)).worker).toMatchObject({
       securityLevelSource: "manual",
@@ -760,6 +835,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
         },
       },
     });
+
     const response = await POST_CONFIRM(
       post(`/api/admin/workers/${WORKER}/confirm`, {
         level: "standard",
@@ -767,6 +843,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
       }),
       params(),
     );
+
     expect(response.status).toBe(409);
     expect(await read(response)).toEqual({
       error: "This worker's level has changed. Reload to see it.",
@@ -776,6 +853,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
 
   it("restrict sends p_public_alias null for an absent or blank alias, so raising a level or setting do-not-publish never clears a stored alias, and the alias as given otherwise; the answer is the row read again", async () => {
     h.auth.mockResolvedValue(makeAuth("admin"));
+
     for (const [body, alias] of [
       [{ doNotPublish: true, reason: "Review" }, null],
       [{ level: "restricted", alias: "  ", reason: "Review" }, null],
@@ -785,10 +863,12 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
         worker_records: { data: [row({ public_alias: "Birch" })] },
         restrict_worker_publication: { data: commandAnswer() },
       });
+
       const response = await POST_RESTRICT(
         post(`/api/admin/workers/${WORKER}/restrict`, body),
         params(),
       );
+
       expect(response.status).toBe(200);
       expect((await read(response)).worker).toMatchObject({
         publicAlias: "Birch",
@@ -823,10 +903,12 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
     "restrict treats an alias of %s, which the database's safety normalization reduces to nothing, as no alias and sends p_public_alias null, so it cannot clear the stored alias (review fix)",
     async (_label, alias) => {
       h.auth.mockResolvedValue(makeAuth("admin"));
+
       const rpc = stubSession({
         worker_records: { data: [row({ public_alias: "Birch" })] },
         restrict_worker_publication: { data: commandAnswer() },
       });
+
       const response = await POST_RESTRICT(
         post(`/api/admin/workers/${WORKER}/restrict`, {
           doNotPublish: true,
@@ -835,6 +917,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
         }),
         params(),
       );
+
       expect(response.status).toBe(200);
       expect(rpc.mock.calls[1]).toEqual([
         "restrict_worker_publication",
@@ -848,10 +931,12 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
 
   it("restrict sends an alias with visible text as given, invisible characters and all, for the database to normalize (review fix)", async () => {
     h.auth.mockResolvedValue(makeAuth("admin"));
+
     const rpc = stubSession({
       worker_records: { data: [row()] },
       restrict_worker_publication: { data: commandAnswer() },
     });
+
     await POST_RESTRICT(
       post(`/api/admin/workers/${WORKER}/restrict`, {
         level: "restricted",
@@ -870,10 +955,12 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
     async (_name, handler, body) => {
       h.auth.mockResolvedValue(makeAuth("staff"));
       stubSession({});
+
       const response = await handler(
         post(`/api/admin/workers/${WORKER}/x`, body),
         params(),
       );
+
       expect(response.status).toBe(403);
       expect(response.headers.get("cache-control")).toBe("no-store");
       const raw = (await response.json()) as Record<string, unknown>;
@@ -915,10 +1002,12 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
         lift_worker_restriction: { data: commandAnswer(extra) },
         confirm_worker_security_level: { data: commandAnswer(extra) },
       });
+
       const response = await handler(
         post(`/api/admin/workers/${WORKER}/x`, body),
         params(),
       );
+
       expect(response.status).toBe(500);
       const raw = (await response.clone().json()) as Record<string, unknown>;
       expect(typeof raw.requestId).toBe("string");
@@ -934,10 +1023,12 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
 
   it("lift sends the level and clear flag as given; a command answer with an extra key, another organization or another Party is 500", async () => {
     h.auth.mockResolvedValue(makeAuth("admin"));
+
     const rpc = stubSession({
       worker_records: { data: [row({ security_level: "restricted" })] },
       lift_worker_restriction: { data: commandAnswer() },
     });
+
     const ok = await POST_LIFT(
       post(`/api/admin/workers/${WORKER}/lift`, {
         level: "standard",
@@ -945,6 +1036,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
       }),
       params(),
     );
+
     expect(ok.status).toBe(200);
     expect(rpc).toHaveBeenCalledWith("lift_worker_restriction", {
       p_tenant_id: TENANT,
@@ -953,6 +1045,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
       p_clear_do_not_publish: false,
       p_reason: "Review",
     });
+
     for (const answer of [
       commandAnswer({ legal_name: SECRET }),
       commandAnswer({ tenant_id: OTHER_TENANT }),
@@ -962,6 +1055,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
         worker_records: { data: [row()] },
         lift_worker_restriction: { data: answer },
       });
+
       const response = await POST_LIFT(
         post(`/api/admin/workers/${WORKER}/lift`, {
           clearDoNotPublish: true,
@@ -969,6 +1063,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
         }),
         params(),
       );
+
       expect(response.status).toBe(500);
       expect(JSON.stringify(await read(response))).not.toContain(SECRET);
     }
@@ -976,10 +1071,13 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
 
   it("the reveal answers only the three values from the database's answer, never logged or audited by the route; an answer with an extra key or another Party is 500 and returns no value", async () => {
     h.auth.mockResolvedValue(makeAuth("admin"));
+
     const consoleError = vi
       .spyOn(console, "error")
       .mockImplementation(() => {});
+
     const consoleLog = vi.spyOn(console, "log").mockImplementation(() => {});
+
     try {
       const rpc = stubSession({
         worker_records: { data: [row()] },
@@ -992,10 +1090,12 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
           },
         },
       });
+
       const response = await POST_REVEAL(
         post(`/api/admin/workers/${WORKER}/reveal`, { reason: "Field visit" }),
         params(),
       );
+
       expect(response.status).toBe(200);
       expect(await read(response)).toEqual({
         legalName: SECRET,
@@ -1007,6 +1107,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
         p_party_id: PARTY,
         p_reason: "Field visit",
       });
+
       for (const data of [
         {
           party_id: PARTY,
@@ -1026,14 +1127,18 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
           worker_records: { data: [row()] },
           reveal_worker_identity: { data },
         });
+
         const failed = await POST_REVEAL(
           post(`/api/admin/workers/${WORKER}/reveal`, { reason: "x" }),
           params(),
         );
+
         expect(failed.status).toBe(500);
         expect(JSON.stringify(await read(failed))).not.toContain(SECRET);
       }
+
       expect(h.auditLog).not.toHaveBeenCalled();
+
       for (const spy of [consoleError, consoleLog, h.captureError])
         expect(JSON.stringify(spy.mock.calls)).not.toContain(SECRET);
     } finally {
@@ -1044,9 +1149,11 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
 
   it("a reveal whose answer is malformed has already written its audit row, so it answers the outcome-unknown text and code, never that nothing was changed, and returns no value (WP5 rest 2b, issue 2835; red: the failure text)", async () => {
     h.auth.mockResolvedValue(makeAuth("admin"));
+
     const consoleError = vi
       .spyOn(console, "error")
       .mockImplementation(() => {});
+
     try {
       for (const data of [
         null,
@@ -1063,10 +1170,12 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
           worker_records: { data: [row()] },
           reveal_worker_identity: { data },
         });
+
         const failed = await POST_REVEAL(
           post(`/api/admin/workers/${WORKER}/reveal`, { reason: "x" }),
           params(),
         );
+
         expect(failed.status).toBe(500);
         const body = await read(failed);
         expect(body).toEqual({
@@ -1081,9 +1190,11 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
   });
   it("create sends create_worker the names, level, alias, legal entity and reason with the organization from the session, then answers 201 with the worker read back by its id and never the legal name (WP5 rest 2b, create_worker; red: no create route)", async () => {
     h.auth.mockResolvedValue(makeAuth("admin"));
+
     const consoleError = vi
       .spyOn(console, "error")
       .mockImplementation(() => {});
+
     try {
       const rpc = stubSession({
         create_worker: {
@@ -1097,6 +1208,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
         },
         worker_records: { data: [row()] },
       });
+
       const response = await POST_CREATE(
         post("/api/admin/workers", {
           displayName: "Worker Kestrel",
@@ -1104,6 +1216,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
           reason: "New field worker",
         }),
       );
+
       expect(response.status).toBe(201);
       const body = await read(response);
       expect(body.worker).toMatchObject({
@@ -1125,6 +1238,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
       expect(rpc).toHaveBeenCalledWith("worker_records", {
         p_assignment_id: WORKER,
       });
+
       for (const spy of [consoleError, h.captureError])
         expect(JSON.stringify(spy.mock.calls)).not.toContain(SECRET);
     } finally {
@@ -1173,6 +1287,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
     async (message, code, status, errorCode, text) => {
       h.auth.mockResolvedValue(makeAuth("admin"));
       stubSession({ create_worker: { error: { code, message } } });
+
       const response = await POST_CREATE(
         post("/api/admin/workers", {
           displayName: "Worker Kestrel",
@@ -1180,6 +1295,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
           reason: "New",
         }),
       );
+
       expect(response.status).toBe(status);
       const body = await read(response);
       expect(body).toEqual({ error: text, code: errorCode });
@@ -1188,6 +1304,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
   const INVITATION = "00000000-0000-4000-8000-00000000e0e1";
   const SELECTOR = "s".repeat(32);
   const VERIFIER = "v".repeat(43);
+
   const inviteAnswer = (overrides: Record<string, unknown> = {}) => ({
     invitation_id: INVITATION,
     tenant_id: TENANT,
@@ -1205,10 +1322,12 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
   it("invite sends invite_worker the worker's Party, the address and the reason with the organization from the session, and answers 201 with the invitation's id, address, expiry and its delivery, no link, no-store and no-referrer, the verifier in no report (WP5 rest 2b, worker invitations; AL-2671: mailed with the switch off too)", async () => {
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
     h.auth.mockResolvedValue(makeAuth("admin"));
+
     const rpc = stubSession({
       worker_records: { data: [row()] },
       invite_worker: { data: inviteAnswer() },
     });
+
     const response = await POST_INVITE(
       post(`/api/admin/workers/${WORKER}/invite`, {
         email: "heron@example.org",
@@ -1216,6 +1335,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
       }),
       params(),
     );
+
     expect(response.status).toBe(201);
     expect(response.headers.get("referrer-policy")).toBe("no-referrer");
     expect(await read(response)).toEqual({
@@ -1248,6 +1368,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
     "with the switch %s, invite mails the worker's invitation from the organization and answers with no link; with no ready sender it creates nothing (AL-2671 N4 2b, invariants 5, 7 and 12)",
     async (_mode, value) => {
       vi.stubEnv("CORE_SERVE_UNDER_PATHS", value);
+
       try {
         const SENDER = {
           apiKey: "re_fixture",
@@ -1255,6 +1376,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
           fromName: "Give Hope",
           replyTo: null,
         };
+
         h.auth.mockResolvedValue(makeAuth("admin"));
         h.inviteReady.mockReset().mockResolvedValue({
           refusal: {
@@ -1267,10 +1389,12 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
           },
         });
         h.inviteMail.mockReset().mockResolvedValue("sent");
+
         const refusedRpc = stubSession({
           worker_records: { data: [row()] },
           invite_worker: { data: inviteAnswer() },
         });
+
         const refused = await POST_INVITE(
           post(`/api/admin/workers/${WORKER}/invite`, {
             email: "heron@example.org",
@@ -1278,6 +1402,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
           }),
           params(),
         );
+
         expect(refused.status).toBe(503);
         expect(await read(refused)).toMatchObject({
           code: "INVITATION_MAIL_UNAVAILABLE",
@@ -1297,6 +1422,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
           worker_records: { data: [row()] },
           invite_worker: { data: inviteAnswer() },
         });
+
         const response = await POST_INVITE(
           post(`/api/admin/workers/${WORKER}/invite`, {
             email: "heron@example.org",
@@ -1304,6 +1430,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
           }),
           params(),
         );
+
         expect(response.status).toBe(201);
         const body = await read(response);
         expect(body).toEqual({
@@ -1343,6 +1470,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
         worker_records: { data: [row()] },
         invite_worker: { data: inviteAnswer() },
       });
+
       const response = await POST_INVITE(
         post(`/api/admin/workers/${WORKER}/invite`, {
           email: "heron@example.org",
@@ -1350,6 +1478,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
         }),
         params(),
       );
+
       expect(response.status).toBe(201);
       const body = await read(response);
       expect(body).toEqual({
@@ -1368,6 +1497,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
 
   it("invite calls no command for a worker that already has a login (409 HAS_LOGIN), an invalid address (400 INVALID_INPUT) or a blank reason (400 REASON_REQUIRED) (WP5 rest 2b, worker invitations; red: no invite route)", async () => {
     h.auth.mockResolvedValue(makeAuth("admin"));
+
     for (const [name, body, worker, status, code] of [
       [
         "has a login",
@@ -1392,10 +1522,12 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
       ],
     ] as const) {
       const rpc = stubSession({ worker_records: { data: [worker] } });
+
       const response = await POST_INVITE(
         post(`/api/admin/workers/${WORKER}/invite`, body),
         params(),
       );
+
       expect([name, response.status]).toEqual([name, status]);
       expect([name, (await read(response)).code]).toEqual([name, code]);
       expect(rpc.mock.calls.map(([fn]) => fn)).not.toContain("invite_worker");
@@ -1432,6 +1564,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
         worker_records: { data: [row()] },
         invite_worker: { error: { code, message } },
       });
+
       const response = await POST_INVITE(
         post(`/api/admin/workers/${WORKER}/invite`, {
           email: "heron@example.org",
@@ -1439,6 +1572,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
         }),
         params(),
       );
+
       expect(response.status).toBe(status);
       expect(await read(response)).toEqual({ error: text, code: errorCode });
     },
@@ -1448,9 +1582,11 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
     "W6 (fix round of 2869): %s refuses a reason made only of invisible characters with 400 REASON_REQUIRED before any call, as the database's normalization would (red: it calls the command)",
     async (_name, handler, body) => {
       h.auth.mockResolvedValue(makeAuth("admin"));
+
       const refused = {
         error: { code: "22023", message: "A reason is required" },
       };
+
       const rpc = stubSession({
         worker_records: { data: [row()] },
         restrict_worker_publication: refused,
@@ -1458,6 +1594,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
         confirm_worker_security_level: refused,
         reveal_worker_identity: refused,
       });
+
       const response = await handler(
         post(`/api/admin/workers/${WORKER}/x`, {
           ...body,
@@ -1465,6 +1602,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
         }),
         params(),
       );
+
       expect(response.status).toBe(400);
       expect(await read(response)).toEqual({
         error: "Give a reason.",
@@ -1476,6 +1614,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
 
   it("W1 (fix round of 2869): the legal-entities read answers this organization's entities, id and name only, ordered by name, with no-store, to staff holding Restrict publication; a missionary is refused 403 and nothing is read (red: no read)", async () => {
     const calls: unknown[][] = [];
+
     const query = {
       select: (...args: unknown[]) => (calls.push(["select", ...args]), query),
       eq: (...args: unknown[]) => (calls.push(["eq", ...args]), query),
@@ -1497,12 +1636,15 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
           }),
         ),
     };
+
     const from = vi.fn(() => query);
     h.session.mockResolvedValue({ rpc: vi.fn(), from });
     h.auth.mockResolvedValue(makeAuth("admin"));
+
     const response = await GET_LEGAL_ENTITIES(
       get("/api/admin/workers/legal-entities"),
     );
+
     expect(response.status).toBe(200);
     expect(await read(response)).toEqual({
       legalEntities: [
@@ -1519,9 +1661,11 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
     ]);
     from.mockClear();
     h.auth.mockResolvedValue(makeAuth("missionary"));
+
     const refused = await GET_LEGAL_ENTITIES(
       get("/api/admin/workers/legal-entities"),
     );
+
     expect(refused.status).toBe(403);
     expect(from).not.toHaveBeenCalled();
   });
@@ -1544,9 +1688,11 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
     async (held, text) => {
       h.auth.mockResolvedValue(makeAuth("admin"));
       h.capabilities = held;
+
       const rpc = stubSession({
         worker_records: { data: [row({ has_login: true })] },
       });
+
       const response = await POST_INVITE(
         post(`/api/admin/workers/${WORKER}/invite`, {
           email: "heron@example.org",
@@ -1554,6 +1700,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
         }),
         params(),
       );
+
       expect(response.status).toBe(403);
       expect(await read(response)).toEqual({
         error: text,
@@ -1575,6 +1722,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
         },
       },
     });
+
     const response = await POST_INVITE(
       post(`/api/admin/workers/${WORKER}/invite`, {
         email: "heron@example.org",
@@ -1582,6 +1730,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
       }),
       params(),
     );
+
     expect(response.status).toBe(403);
     expect(await read(response)).toEqual({
       error:
@@ -1592,11 +1741,13 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
 
   it("W6 (fix round of 2869): create refuses a reason made only of invisible characters with 400 REASON_REQUIRED and calls nothing (red: it calls create_worker)", async () => {
     h.auth.mockResolvedValue(makeAuth("admin"));
+
     const rpc = stubSession({
       create_worker: {
         error: { code: "22023", message: "A reason is required" },
       },
     });
+
     const response = await POST_CREATE(
       post("/api/admin/workers", {
         displayName: "Worker Kestrel",
@@ -1604,6 +1755,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
         reason: "​",
       }),
     );
+
     expect(response.status).toBe(400);
     expect(await read(response)).toEqual({
       error: "Give a reason.",
@@ -1614,6 +1766,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
 
   it("an invite answer with an extra key, another organization or another Party is the outcome-unknown 500, since an invitation may have been issued, and returns no link (WP5 rest 2b, worker invitations; red: no invite route)", async () => {
     h.auth.mockResolvedValue(makeAuth("admin"));
+
     for (const answer of [
       inviteAnswer({ extra: 1 }),
       inviteAnswer({ tenant_id: OTHER_TENANT }),
@@ -1623,6 +1776,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
         worker_records: { data: [row()] },
         invite_worker: { data: answer },
       });
+
       const response = await POST_INVITE(
         post(`/api/admin/workers/${WORKER}/invite`, {
           email: "heron@example.org",
@@ -1630,6 +1784,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
         }),
         params(),
       );
+
       expect(response.status).toBe(500);
       const body = await read(response);
       expect(body).toEqual({ error: OUTCOME_UNKNOWN, code: "OUTCOME_UNKNOWN" });

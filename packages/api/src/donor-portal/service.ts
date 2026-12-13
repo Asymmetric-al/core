@@ -114,13 +114,16 @@ function approvedGivingPreferences(
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     return null;
   }
+
   const source = raw as Record<string, unknown>;
   const safe: Record<string, unknown> = {};
+
   for (const key of APPROVED_GIVING_PREFERENCE_KEYS) {
     if (typeof source[key] === "boolean") {
       safe[key] = source[key];
     }
   }
+
   return safe;
 }
 
@@ -175,6 +178,7 @@ function normalizeJoinedOne<T>(value: T | T[] | null | undefined): T | null {
   if (Array.isArray(value)) {
     return value[0] ?? null;
   }
+
   return value ?? null;
 }
 
@@ -183,6 +187,7 @@ function normalizeGiftTargets<
 >(row: T) {
   const fund = normalizeJoinedOne(row.fund);
   const missionary = normalizeJoinedOne(row.missionary);
+
   return {
     ...row,
     missionary,
@@ -249,21 +254,26 @@ export async function readCurrentDonorAvatarState(
   _input?: { tenantId?: string; donorId?: string; loginId?: string },
 ): Promise<DonorAvatarState> {
   const result = await portalReads(sessionClient).rpc("donor_own_avatar_state");
+
   if (result.error) {
     throw toApiHttpError(
       result.error,
       result.error.message || "Unable to load donor avatar",
     );
   }
+
   const row = Array.isArray(result.data)
     ? (result.data[0] ?? null)
     : result.data;
+
   if (row?.state === "current" && typeof row.asset_id === "string") {
     return { state: "custody", url: `/api/media/${row.asset_id}` };
   }
+
   if (row?.state === "cleared") {
     return { state: "cleared", url: null };
   }
+
   return { state: "none", url: null };
 }
 
@@ -272,6 +282,7 @@ export async function readCurrentDonorAvatarUrl(
   input?: { tenantId?: string; donorId?: string; loginId?: string },
 ): Promise<string | null> {
   const state = await readCurrentDonorAvatarState(sessionClient, input);
+
   return state.url;
 }
 
@@ -290,6 +301,7 @@ export async function resolveDonorPortalContext(
   );
 
   let lookup: OwnDonorLookup<DonorPortalDonorRow>;
+
   try {
     lookup = await findOwnDonor<DonorPortalDonorRow>(
       client,
@@ -305,9 +317,11 @@ export async function resolveDonorPortalContext(
         : "Donor record not found",
     );
   }
+
   if (lookup.status === "multiple") {
     throw new ApiHttpError(409, "Multiple donor records for this account");
   }
+
   if (lookup.status === "none") {
     throw new ApiHttpError(404, "Donor record not found");
   }
@@ -321,36 +335,46 @@ async function readGiftHistory(client: RequestSessionClient) {
   const pageSize = 100;
   let after = "";
   let donationsComplete = true;
+
   for (;;) {
     const result = await portalReads(client).rpc("donor_own_gift_page", {
       p_after: after,
       p_limit: pageSize,
     });
+
     if (result.error) {
       throw toApiHttpError(
         result.error,
         result.error.message || "Unable to load donor giving history",
       );
     }
+
     if (!result.data) {
       throw new ApiHttpError(500, "Unable to load donor giving history");
     }
+
     for (const gift of result.data) {
       if (gift.gift_key <= after) {
         throw new ApiHttpError(500, "Invalid donor gift page order");
       }
+
       after = gift.gift_key;
+
       if (gift.donation) donations.push(gift.donation);
+
       for (const line of gift.posted_lines ?? []) postedGiftLines.push(line);
       donationsComplete &&= gift.intakes_complete;
     }
+
     if (result.data.length < pageSize) break;
   }
+
   donations.sort(
     (a, b) =>
       (b.gift_date ?? "").localeCompare(a.gift_date ?? "") ||
       a.id.localeCompare(b.id),
   );
+
   return { donations, postedGiftLines, donationsComplete };
 }
 
@@ -358,12 +382,14 @@ async function settledLifetime(
   client: RequestSessionClient,
 ): Promise<SettledLifetime> {
   const { data, error } = await portalReads(client).rpc("donor_own_lifetime");
+
   if (error) {
     throw toApiHttpError(
       error,
       error.message || "Unable to load donor giving totals",
     );
   }
+
   return parseSettledLifetime(data);
 }
 
@@ -380,10 +406,13 @@ export type SettledLifetime = { givenCents: number; giftCount: number };
 
 export function parseSettledLifetime(data: unknown): SettledLifetime {
   const parsed = settledLifetimeRows.safeParse(data);
+
   if (!parsed.success) {
     throw new ApiHttpError(500, "Unable to read donor giving totals");
   }
+
   const [row] = parsed.data;
+
   return { givenCents: row!.given_cents, giftCount: row!.gift_count };
 }
 
@@ -404,23 +433,29 @@ async function postedRefundEntryCount(
   postedGiftIds: string[],
 ): Promise<number> {
   let total = 0;
+
   for (let from = 0; from < postedGiftIds.length; from += GIFT_ID_BATCH) {
     const { data, error } = await portalReads(client).rpc(
       "donor_own_refund_entry_count",
       { p_posted_gift_ids: postedGiftIds.slice(from, from + GIFT_ID_BATCH) },
     );
+
     if (error) {
       throw toApiHttpError(
         error,
         error.message || "Unable to verify returned gift amounts",
       );
     }
+
     const parsed = wholeCents.safeParse(data);
+
     if (!parsed.success) {
       throw new ApiHttpError(500, "Unable to verify returned gift amounts");
     }
+
     total += parsed.data;
   }
+
   return total;
 }
 
@@ -429,6 +464,7 @@ async function readGivingSnapshotOnce(
 ): Promise<GivingSnapshot> {
   const history = await readGiftHistory(client);
   const lifetime = await settledLifetime(client);
+
   const refundableGiftIds = [
     ...new Set(
       history.postedGiftLines.flatMap((line) =>
@@ -436,10 +472,12 @@ async function readGivingSnapshotOnce(
       ),
     ),
   ].sort();
+
   const refundEntryCount = await postedRefundEntryCount(
     client,
     refundableGiftIds,
   );
+
   const key = JSON.stringify([
     refundEntryCount,
     history.donationsComplete,
@@ -462,6 +500,7 @@ async function readGivingSnapshotOnce(
     ]),
     [lifetime.givenCents, lifetime.giftCount],
   ]);
+
   return { ...history, lifetime, key };
 }
 
@@ -469,11 +508,14 @@ async function readGivingSnapshot(
   client: RequestSessionClient,
 ): Promise<GivingSnapshot> {
   let previous = await readGivingSnapshotOnce(client);
+
   for (let attempt = 1; attempt < GIVING_SNAPSHOT_ATTEMPTS; attempt += 1) {
     const next = await readGivingSnapshotOnce(client);
+
     if (next.key === previous.key) return next;
     previous = next;
   }
+
   throw new ApiHttpError(
     503,
     "Giving history changed while it was read. Try again.",
@@ -488,16 +530,20 @@ async function loadOwnGivingYears(
   sessionClient: RequestSessionClient,
 ): Promise<number[]> {
   const { data, error } = await sessionClient.rpc("donor_own_giving_years");
+
   if (error) {
     throw toApiHttpError(
       error,
       error.message || "Unable to load donor giving years",
     );
   }
+
   const parsed = givingYearRowsSchema.safeParse(data ?? []);
+
   if (!parsed.success) {
     throw new ApiHttpError(500, "Invalid donor giving year row");
   }
+
   return parsed.data.map((row) => row.giving_year);
 }
 
@@ -513,6 +559,7 @@ export async function getDonorPortalSnapshot(input: {
       input.profileId,
       input.tenantId,
     );
+
   const [
     givingSnapshot,
     pledgesResult,
@@ -556,10 +603,13 @@ export async function getDonorPortalSnapshot(input: {
       pledgesResult.error.message || "Unable to load donor recurring gifts",
     );
   }
+
   const pledgeRows = Array.isArray(pledgesResult.data)
     ? pledgesResult.data
     : [];
+
   const recurringGiftsComplete = pledgeRows.length <= RECENT_PLEDGE_LIMIT;
+
   const rawPledges = pledgeRows
     .slice(0, RECENT_PLEDGE_LIMIT)
     .map(normalizeGiftTargets);
@@ -572,6 +622,7 @@ export async function getDonorPortalSnapshot(input: {
   }
 
   let profile: DonorPortalProfileRow = rawProfile;
+
   if (input.assignment && profilePolicies) {
     const projected = projectPortalRow({
       surface: "donor",
@@ -582,6 +633,7 @@ export async function getDonorPortalSnapshot(input: {
       readableFields: DONOR_PROJECTED_PROFILE_FIELDS,
       row: rawProfile as unknown as Record<string, unknown>,
     });
+
     profile = {
       id: rawProfile.id,
       email: (projected.email as string | null | undefined) ?? null,
@@ -603,6 +655,7 @@ export async function getDonorPortalSnapshot(input: {
     ),
     stripe_customer_id: null,
   };
+
   if (input.assignment && donorPolicies) {
     const projected = projectPortalRow({
       surface: "donor",
@@ -613,6 +666,7 @@ export async function getDonorPortalSnapshot(input: {
       readableFields: DONOR_PROJECTED_SELF_FIELDS,
       row: rawDonor as unknown as Record<string, unknown>,
     });
+
     donor = {
       id: rawDonor.id,
       tenant_id: rawDonor.tenant_id,
@@ -672,6 +726,7 @@ export async function getDonorPortalSnapshot(input: {
             readableFields: DONOR_PROJECTED_DONATION_FIELDS,
             row: donation as unknown as Record<string, unknown>,
           });
+
           return {
             id: donation.id,
             status: donation.status,
@@ -716,6 +771,7 @@ export async function getDonorPortalSnapshot(input: {
             readableFields: DONOR_PROJECTED_PLEDGE_FIELDS,
             row: pledge as unknown as Record<string, unknown>,
           });
+
           return {
             id: pledge.id,
             status: pledge.status,
@@ -768,10 +824,12 @@ export async function getDonorPortalSnapshot(input: {
     currentAvatarCleared: avatarState.state === "cleared",
     availableStatementYears,
   };
+
   const postedGiftIds = postedGiftIdsShown(
     buildDonorPortalSnapshot(snapshotInput).donations,
     postedGiftLines,
   );
+
   const receiptFiles = await loadDonorReceiptFiles(input.sessionClient, {
     tenantId: input.tenantId,
     donorId: rawDonor.id,

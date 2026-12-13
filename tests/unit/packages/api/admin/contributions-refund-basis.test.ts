@@ -34,6 +34,7 @@ function makeDatabase(amount: number, refunded: number) {
     created_at: "2026-04-08T10:00:00.000Z",
     updated_at: "2026-04-08T12:00:00.000Z",
   };
+
   const tables: Record<string, unknown[]> = {
     donations: [donation],
     staged_gifts: [],
@@ -53,12 +54,15 @@ function makeDatabase(amount: number, refunded: number) {
       },
     ],
   };
+
   const database = {
     from(table: string) {
       if (!(table in tables)) {
         throw new Error(`Unexpected table ${table}`);
       }
+
       const result = { data: tables[table], error: null };
+
       const query = {
         select: () => query,
         eq: () => query,
@@ -69,9 +73,11 @@ function makeDatabase(amount: number, refunded: number) {
         then: (resolve: (value: typeof result) => unknown) =>
           Promise.resolve(result).then(resolve),
       };
+
       return query;
     },
   } as unknown as Parameters<typeof listAdminContributions>[0];
+
   return { database, donation };
 }
 
@@ -85,11 +91,13 @@ describe("Contributions Hub refund basis (D-18, AL-2681: the fake answers .or, t
     "preserves the original charge through Hub list assembly with corrected %i and refunded %i",
     async (amount, refunded, refundState, paymentStatus) => {
       const { database, donation } = makeDatabase(amount, refunded);
+
       const result = await listAdminContributions(
         database,
         "tenant-1",
         parseAdminContributionsParams(new URLSearchParams()),
       );
+
       expect(result.rows).toHaveLength(1);
       expect(result.rows[0]).toMatchObject({
         amount,

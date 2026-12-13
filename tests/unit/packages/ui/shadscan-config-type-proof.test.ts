@@ -26,6 +26,7 @@ describe("Shadscan typed configuration status evidence", () => {
         ts.isInterfaceDeclaration(statement) &&
         statement.name.text === "DataTableResponsiveProps",
     );
+
     expect(
       props &&
         ts.isInterfaceDeclaration(props) &&
@@ -36,6 +37,7 @@ describe("Shadscan typed configuration status evidence", () => {
             member.type?.kind === ts.SyntaxKind.BooleanKeyword,
         ),
     ).toBe(true);
+
     for (const statement of source.statements) {
       if (ts.isImportDeclaration(statement))
         expect(statement.importClause?.isTypeOnly).toBe(true);
@@ -46,14 +48,18 @@ describe("Shadscan typed configuration status evidence", () => {
         continue;
       else {
         expect(ts.isVariableStatement(statement)).toBe(true);
+
         if (!ts.isVariableStatement(statement))
           throw new Error("Unexpected runtime statement");
         expect(statement.declarationList.flags & ts.NodeFlags.Const).not.toBe(
           0,
         );
+
         for (const declaration of statement.declarationList.declarations) {
           const initializer = declaration.initializer;
+
           if (!initializer) throw new Error("Unexpected runtime initializer");
+
           if (ts.isArrayLiteralExpression(initializer))
             expect(initializer.elements).toHaveLength(0);
           else if (ts.isObjectLiteralExpression(initializer))
@@ -65,7 +71,9 @@ describe("Shadscan typed configuration status evidence", () => {
         }
       }
     }
+
     expect(Object.keys(configuration)).toHaveLength(4);
+
     for (const value of Object.values(configuration)) {
       expect(typeof value).toBe("object");
       expect(Object.keys(value)).toHaveLength(0);

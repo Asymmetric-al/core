@@ -277,6 +277,7 @@ describe("native-fault ownership holds", () => {
             control: mode,
             nativeFaults,
           });
+
           const original = structuredClone(document);
 
           expectNativeHold(() => control(document, action));
@@ -315,16 +316,19 @@ function reservationStore(holder: ReturnType<typeof observed>) {
     value: { v: 1, areas: { lockfile: 12, unrelated: 13 } },
     lease: null,
   };
+
   const other = {
     ...observed({ ...item(), issue: 13, status: "MERGED", run: null }),
     name: "core/issues/13",
     lease: null,
   };
+
   const documents = new Map([
     [reservations.name, reservations],
     [holder.name, holder],
     [other.name, other],
   ]);
+
   const archon = {
     get: vi.fn(async (name: string) => structuredClone(documents.get(name))),
     put: vi.fn(async (name: string, value: unknown, options: unknown) => ({
@@ -333,6 +337,7 @@ function reservationStore(holder: ReturnType<typeof observed>) {
       options,
     })),
   };
+
   return { archon, reservations };
 }
 
@@ -345,6 +350,7 @@ describe("recover-native", () => {
     action: "native-recovery",
     reason: "native-transient",
   };
+
   const held = (extra: Record<string, unknown> = {}) =>
     observed({
       ...item(),
@@ -358,6 +364,7 @@ describe("recover-native", () => {
       },
       ...extra,
     } as ReturnType<typeof item>);
+
   const recover = (
     document: ReturnType<typeof observed>,
     extra: Record<string, unknown> = {},
@@ -373,12 +380,14 @@ describe("recover-native", () => {
       effects: { ok: true },
       ...extra,
     });
+
   const refusal = (operation: () => unknown) => {
     try {
       operation();
     } catch (error) {
       return (error as { code?: string }).code;
     }
+
     return "accepted";
   };
 
@@ -449,10 +458,12 @@ describe("recover-native", () => {
   // November 2026). The hold must not outlive that for good.
   it("sends a held issue whose branch holds a commit the factory did not publish to the feedback route", () => {
     const outside = "b".repeat(40);
+
     const plan = recover(
       held({ pr: { number: 7, head: "a".repeat(40) } } as never),
       { effects: { ok: false, unrecorded: outside, detail: "moved" } },
     ) as { value: Record<string, any> };
+
     expect({
       held: Object.hasOwn(plan.value, "nativeFaults"),
       status: plan.value.status,
@@ -496,9 +507,11 @@ describe("recover-native", () => {
 
   it("refuses an issue without a native hold, under another policy, another profile or an unconfirmed cleanup", () => {
     const clean = observed(item());
+
     const cleanup = held({
       cleanup: { step: "hooks-commit", runId: RUN, receipt: null },
     });
+
     expect([
       refusal(() => recover(clean)),
       refusal(() =>
@@ -525,11 +538,13 @@ describe("recover-native", () => {
 
   it("does nothing when the same request is sent again", () => {
     const first = recover(held()) as { value: Record<string, unknown> };
+
     const again = recover({
       ...held(),
       revision: 8,
       value: first.value,
     } as never);
+
     expect((again as { noop?: boolean }).noop).toBe(true);
   });
 
@@ -537,6 +552,7 @@ describe("recover-native", () => {
     const plan = recover(held({ repeats: { "native-fault": 2 } })) as {
       value: Record<string, any>;
     };
+
     expect({
       status: plan.value.status,
       code: plan.value.blocker?.code,
@@ -545,9 +561,11 @@ describe("recover-native", () => {
 
   it("clears a hold left on an issue no run owns, leaving its state as it was", () => {
     const settled = held({ status: "BLOCKED", run: null, route: null });
+
     const plan = recover({ ...settled, lease: null }, { runStatus: null }) as {
       value: Record<string, any>;
     };
+
     expect({
       held: Object.hasOwn(plan.value, "nativeFaults"),
       status: plan.value.status,
@@ -597,6 +615,7 @@ describe("native-held conflict reservations", () => {
         ...observed({ ...item(), status, nativeFaults: COMPACT_REPORT }),
         lease: null,
       };
+
       const { archon } = reservationStore(holder);
 
       expect(

@@ -48,6 +48,7 @@ describe.skipIf(!ADMIN_URL)(
           {},
           `select id from public.${table} limit 1`,
         );
+
         expect(read.code, read.message).toBe("42501");
       },
     );
@@ -70,7 +71,9 @@ describe.skipIf(!ADMIN_URL)(
           where grantee = 'anon' and table_schema = 'public' and table_name = any($1)`,
         [CLOSED],
       );
+
       expect(grants.rows).toEqual([]);
+
       const policies = await db.query<{ table: string; policy: string }>(
         `select tablename as table, policyname as policy
            from pg_policies
@@ -78,6 +81,7 @@ describe.skipIf(!ADMIN_URL)(
             and ('anon' = any(roles) or 'public' = any(roles))`,
         [CLOSED],
       );
+
       expect(policies.rows).toEqual([]);
     });
   },

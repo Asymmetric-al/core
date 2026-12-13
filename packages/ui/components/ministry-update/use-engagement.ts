@@ -122,6 +122,7 @@ function maybeEvict(updateId: string, entry: StoreEntry): void {
   if (entry.listeners.size > 0 || hasInFlightOp(entry.state)) {
     return;
   }
+
   if (engagementStore.get(updateId) === entry) {
     engagementStore.delete(updateId);
   }
@@ -133,16 +134,20 @@ function dispatchEvent(
   event: EngagementEngineEvent,
 ): void {
   const next = engagementEngineReducer(entry.state, event);
+
   if (next !== entry.state) {
     entry.state = next;
     const view = deriveEngagementView(next, entry.view);
+
     if (view !== entry.view) {
       entry.view = view;
+
       for (const listener of [...entry.listeners]) {
         listener();
       }
     }
   }
+
   maybeEvict(updateId, entry);
 }
 
@@ -151,6 +156,7 @@ function ensureEntry(
   baseline: EngagementSnapshot,
 ): StoreEntry {
   let entry = engagementStore.get(updateId);
+
   if (!entry) {
     const state = createEngineState(baseline);
     entry = {
@@ -163,19 +169,24 @@ function ensureEntry(
     };
     engagementStore.set(updateId, entry);
   }
+
   return entry;
 }
 
 /** Reconcile a fresh baseline (invariant I6); no-ops on unchanged baselines. */
 function receiveBaseline(updateId: string, baseline: EngagementSnapshot): void {
   const entry = engagementStore.get(updateId);
+
   if (!entry) {
     return;
   }
+
   const fingerprint = fingerprintOf(baseline);
+
   if (entry.baselineFingerprint === fingerprint) {
     return;
   }
+
   entry.baselineFingerprint = fingerprint;
   dispatchEvent(updateId, entry, { type: "baselineReceived", baseline });
 }
@@ -189,6 +200,7 @@ function reportError(
   // toggle() must never throw (I7), including through callbacks.
   try {
     const { onError } = entry.callbacks;
+
     if (onError) {
       onError(error, { updateId, kind });
     } else {
@@ -205,9 +217,11 @@ function launchIfNeeded(
   kind: ReactionKind,
 ): void {
   const op = nextReactionOp(entry.state.kinds[kind]);
+
   if (op === null) {
     return;
   }
+
   dispatchEvent(updateId, entry, {
     type: "operationStarted",
     kind,
@@ -223,14 +237,17 @@ async function runReactionOp(
   active: boolean,
 ): Promise<void> {
   let applied: boolean;
+
   try {
     const result = await entry.transport.setReaction(updateId, kind, active);
     applied = result.applied;
   } catch (error) {
     dispatchEvent(updateId, entry, { type: "operationFailed", kind });
     reportError(entry, updateId, kind, error);
+
     return;
   }
+
   dispatchEvent(updateId, entry, {
     type: "operationSucceeded",
     kind,
@@ -249,9 +266,11 @@ async function runReactionOp(
  */
 export function recordLocalComment(updateId: string): void {
   const entry = engagementStore.get(updateId);
+
   if (!entry) {
     return;
   }
+
   dispatchEvent(updateId, entry, { type: "commentAdded" });
 }
 
@@ -292,6 +311,7 @@ export function useEngagement(
     (notify: () => void) => {
       const entry = ensureEntry(updateId, baselineRef.current);
       entry.listeners.add(notify);
+
       return () => {
         entry.listeners.delete(notify);
         maybeEvict(updateId, entry);
@@ -310,10 +330,12 @@ export function useEngagement(
   // Server rendering never touches the shared store; each render pass gets
   // a stable detached view derived from the baseline props.
   const serverViewRef = useRef<EngagementView | null>(null);
+
   const getServerView = useCallback(() => {
     serverViewRef.current ??= deriveEngagementView(
       createEngineState(baselineRef.current),
     );
+
     return serverViewRef.current;
   }, []);
 

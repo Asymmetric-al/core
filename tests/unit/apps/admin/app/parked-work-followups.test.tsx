@@ -11,7 +11,9 @@ import {
 } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { ParkedWorkQueue } from "../../../../../apps/admin/app/(app)/contributions/parked-work-queue";
+
 vi.mock("@asym/database/own-api", () => ({ ownApiFetch: vi.fn() }));
+
 vi.mock("@asym/database/document-scope", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@asym/database/document-scope")>()),
   useDocumentScope: () => ({
@@ -20,11 +22,13 @@ vi.mock("@asym/database/document-scope", async (importOriginal) => ({
     assignmentId: "assignment",
   }),
 }));
+
 afterEach(() => {
   cleanup();
   getQueryClient().clear();
   vi.resetAllMocks();
 });
+
 const operation = {
   id: "create",
   kind: "operation",
@@ -36,6 +40,7 @@ const operation = {
   evidenceEventId: "event",
   requiresLines: false,
 };
+
 function show() {
   return render(
     <QueryProvider>
@@ -43,6 +48,7 @@ function show() {
     </QueryProvider>,
   );
 }
+
 it("offers adoption on the owning operation and independent case only", async () => {
   const linked = {
     ...operation,
@@ -52,16 +58,20 @@ it("offers adoption on the owning operation and independent case only", async ()
     requestKind: undefined,
     decisionOperationId: operation.id,
   };
+
   const independent = {
     ...linked,
     id: "independent",
     decisionOperationId: undefined,
   };
+
   vi.mocked(ownApiFetch).mockImplementation(async () =>
     Response.json({ items: [operation, linked, independent], next: null }),
   );
+
   const ui = show(),
     rows = await ui.findAllByRole("listitem");
+
   expect(
     within(rows[0]!).getByRole("button", { name: "Adopt collection" }),
   ).toBeTruthy();
@@ -81,8 +91,10 @@ it("shows only eligible directory options for this parked collection", async () 
     collectedCurrency: "usd",
     collectedAmount: 7800,
   };
+
   vi.mocked(ownApiFetch).mockImplementation(async (url) => {
     const path = new URL(String(url), "http://localhost");
+
     if (path.pathname === "/api/admin/funds")
       return Response.json({
         funds: [
@@ -90,6 +102,7 @@ it("shows only eligible directory options for this parked collection", async () 
           { id: "closed", name: "Closed fund" },
         ],
       });
+
     if (path.searchParams.has("target")) {
       expect(Object.fromEntries(path.searchParams)).toMatchObject({
         id: held.id,
@@ -99,8 +112,10 @@ it("shows only eligible directory options for this parked collection", async () 
         target: "fund",
         candidates: "ok,closed",
       });
+
       return Response.json(["ok"]);
     }
+
     return Response.json({ items: [held], next: null });
   });
   const ui = show();
@@ -114,11 +129,14 @@ it.each(["generation drift", "already decided", "evidence refusal"])(
   "refreshes a stale form and preserves an editable evidence refusal (%s)",
   async (scenario) => {
     const stale = scenario !== "evidence refusal";
+
     let generation = 1,
       reads = 0;
+
     vi.mocked(ownApiFetch).mockImplementation(async (_url, opts) => {
       if (opts?.method === "POST") {
         if (stale) generation = 2;
+
         return Response.json(
           stale
             ? {
@@ -129,7 +147,9 @@ it.each(["generation drift", "already decided", "evidence refusal"])(
           { status: 409 },
         );
       }
+
       reads++;
+
       return Response.json({
         items:
           scenario === "already decided" && reads > 1
@@ -149,13 +169,17 @@ it.each(["generation drift", "already decided", "evidence refusal"])(
       ui.getByRole("checkbox", { name: "Confirm this decision" }),
     );
     fireEvent.click(ui.getByRole("button", { name: "Save decision" }));
+
     if (stale) {
       await waitFor(() => expect(reads).toBe(2));
+
       if (scenario === "already decided") {
         await ui.findByText("No parked payments.");
         expect(ui.queryByLabelText("Decision reason")).toBeNull();
+
         return;
       }
+
       await ui.findByText(/Attempt 2/);
       expect(ui.queryByLabelText("Decision reason")).toBeNull();
       fireEvent.click(ui.getByRole("button", { name: "Adopt collection" }));
@@ -175,6 +199,7 @@ it.each(["generation drift", "already decided", "evidence refusal"])(
     }
   },
 );
+
 it.each([
   ["checking", "Asking the provider", false],
   ["retry", "We could not check with the provider. We’ll try again.", false],
@@ -232,15 +257,18 @@ it("clears a withdrawn abandon action so the form does not auto-open when absenc
     refundCanRetry: false,
     refundCanAbandon: true,
   };
+
   const expiredItem = {
     ...absentItem,
     refundCheck: "scheduled",
     refundCanAbandon: false,
   };
+
   let phase = 0;
   vi.mocked(ownApiFetch).mockImplementation(async () => {
     phase += 1;
     const item = phase === 3 ? expiredItem : absentItem;
+
     return Response.json({ items: [item], next: null });
   });
   const ui = show();
@@ -284,10 +312,12 @@ it.each(["adopted", "failed"] as const)(
         "Date",
       ],
     });
+
     try {
       let reads = 0;
       vi.mocked(ownApiFetch).mockImplementation(async () => {
         reads += 1;
+
         return Response.json({
           items: [
             {
@@ -303,6 +333,7 @@ it.each(["adopted", "failed"] as const)(
           next: null,
         });
       });
+
       const flushQuery = async () => {
         for (
           let step = 0;
@@ -311,10 +342,12 @@ it.each(["adopted", "failed"] as const)(
         ) {
           await new Promise((resolve) => setImmediate(resolve));
         }
+
         await act(async () => {
           await vi.advanceTimersByTimeAsync(1);
         });
       };
+
       const ui = show();
       await flushQuery();
       expect(reads).toBe(1);

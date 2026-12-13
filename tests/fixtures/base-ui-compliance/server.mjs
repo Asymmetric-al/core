@@ -13,36 +13,47 @@ import {
 
 const fixtureDirectory = fileURLToPath(new URL(".", import.meta.url));
 const repositoryRoot = resolve(fixtureDirectory, "../../..");
+
 // Stub ids use forward slashes so a stub aliased from a workspace import and the
 // same stub imported relatively by an entry stay one module on Windows too.
 const fixturePath = (file) =>
   resolve(fixtureDirectory, file).replaceAll("\\", "/");
+
 const outputDirectory = resolve(
   repositoryRoot,
   "test-results/base-ui-compliance/assets",
 );
+
 const cssPath = resolve(repositoryRoot, "packages/ui/styles/globals.css");
 const compiledCssPath = resolve(outputDirectory, "globals.css");
+
 // Use the repository's installed dependency graph without adding another Vite or PostCSS version.
 // Resolved paths become file URLs so the ESM loader accepts Windows drive paths.
 const vitestRequire = createRequire(import.meta.resolve("vitest"));
+
 const { build, preview } = await import(
   pathToFileURL(vitestRequire.resolve("vite")).href
 );
+
 const postcssRequire = createRequire(
   import.meta.resolve("@tailwindcss/postcss"),
 );
+
 const { default: postcss } = await import(
   pathToFileURL(postcssRequire.resolve("postcss")).href
 );
+
 await mkdir(outputDirectory, { recursive: true });
+
 const compiled = await postcss([tailwind()]).process(
   await readFile(cssPath, "utf8"),
   { from: cssPath },
 );
+
 await writeFile(compiledCssPath, compiled.css);
 
 const buildDirectory = resolve(outputDirectory, "dist");
+
 await build({
   configFile: false,
   envDir: false,
@@ -55,6 +66,7 @@ await build({
       resolveId(source, importer) {
         if (source === "virtual:base-ui-styles") return compiledCssPath;
         const workspaceFile = importer?.replaceAll("\\", "/");
+
         if (
           (source === "@asym/lib/mission-control/context" &&
             [
@@ -65,16 +77,19 @@ await build({
             workspaceFile?.includes("/admin/src/cms-ui/web-studio/"))
         )
           return fixturePath("admin-shell-runtime-stub.tsx");
+
         if (
           source === "next/navigation" &&
           workspaceFile?.endsWith("/admin/src/cms-ui/web-studio/routing.ts")
         )
           return fixturePath("admin-shell-runtime-stub.tsx");
+
         if (
           source === "next/navigation" &&
           workspaceFile?.endsWith("/packages/auth/tenant-navigation.tsx")
         )
           return fixturePath("tenant-navigation-router-stub.ts");
+
         // The fixture consumes the same public adapter as the UI workspace.
         // Resolve from that owner without adding unused root dependencies.
         if (
@@ -91,6 +106,7 @@ await build({
         const usesAnalytics = workspaceFile?.endsWith(
           "/missionary/app/analytics/page-client.tsx",
         );
+
         if (
           source === "@asym/lib/hooks" &&
           (workspaceFile?.endsWith(
@@ -101,6 +117,7 @@ await build({
             ))
         )
           return fixturePath("donor-auth-stub.ts");
+
         if (
           source === "@asym/database/hooks" &&
           (workspaceFile?.endsWith(
@@ -109,20 +126,27 @@ await build({
             workspaceFile?.endsWith("/missionary/components/app-sidebar.tsx"))
         )
           return fixturePath("donor-portal-stub.ts");
+
         if (source === "@asym/lib/hooks" && usesAnalytics)
           return fixturePath("analytics-metrics-stub.ts");
+
         if (source === "next/dynamic" && usesAnalytics)
           return fixturePath("analytics-chart-stub.ts");
+
         const usesTaskToolbarHooks =
           workspaceFile?.endsWith("/missionary/app/tasks/page-client.tsx") ||
           workspaceFile?.endsWith("/missionary/app/donors/donor-tasks.tsx") ||
           workspaceFile?.endsWith("/missionary/components/task-dialog.tsx");
+
         if (source === "@asym/lib/hooks" && usesTaskToolbarHooks)
           return fixturePath("task-toolbar-hooks-stub.ts");
+
         const usesMissionaryLayout = workspaceFile?.endsWith(
           "/missionary/app/_providers/missionary-layout-shell.tsx",
         );
+
         const sharedAliasPrefix = `${resolve(repositoryRoot, "packages/ui")}/`;
+
         if (
           usesMissionaryLayout &&
           (source.startsWith("@/") || source.startsWith(sharedAliasPrefix))
@@ -138,14 +162,17 @@ await build({
             importer,
             { skipSelf: true },
           );
+
         const usesWorkspaceSession = [
           "/donor/components/donor-portal-header.tsx",
           "/missionary/components/app-header.tsx",
           "/missionary/components/sidebar-account-menu.tsx",
           "/ui/hooks/retained-draft.tsx",
         ].some((file) => workspaceFile?.endsWith(file));
+
         if (source === "@asym/auth/client-session" && usesWorkspaceSession)
           return fixturePath("workspace-session-stub.ts");
+
         if (
           source === "next/navigation" &&
           (workspaceFile?.endsWith(
@@ -159,6 +186,7 @@ await build({
             ))
         )
           return fixturePath("workspace-navigation-stub.ts");
+
         if (
           source === "@asym/env" &&
           (workspaceFile?.endsWith("/view-transitions/flags.ts") ||
@@ -166,18 +194,21 @@ await build({
         ) {
           return fixturePath("view-transition-env-stub.ts");
         }
+
         if (
           source === "@asym/lib/view-transitions" &&
           importer?.replaceAll("\\", "/").endsWith("/primitives/page-shell.tsx")
         ) {
           return fixturePath("support-navigation-stub.ts");
         }
+
         if (
           source === "@asym/api/admin/support/loaders" &&
           importer?.replaceAll("\\", "/").endsWith("/support/tickets/page.tsx")
         ) {
           return fixturePath("support-loader-stub.ts");
         }
+
         if (
           workspaceFile?.match(
             /\/(ConversationAssigneeMenu|ReportFilters|ReportScopeSelect)\.tsx$/,
@@ -188,6 +219,7 @@ await build({
         ) {
           return fixturePath("support-layout-stubs.ts");
         }
+
         if (
           workspaceFile?.endsWith("/toolbar/LabelFilter.tsx") &&
           (source === "../../hooks/use-support-labels" ||
@@ -195,6 +227,7 @@ await build({
         ) {
           return fixturePath("support-layout-stubs.ts");
         }
+
         if (
           workspaceFile?.endsWith("/macros/RunMacroPopover.tsx") &&
           (source === "../../hooks/use-support-macros" ||
@@ -203,6 +236,7 @@ await build({
         ) {
           return fixturePath("support-layout-stubs.ts");
         }
+
         if (
           workspaceFile?.endsWith("/macros/MacroPreviewLine.tsx") &&
           (source === "../../hooks/use-support-agents" ||
@@ -211,6 +245,7 @@ await build({
         ) {
           return fixturePath("support-layout-stubs.ts");
         }
+
         // The Support composer fixture signs in one user, whom the real
         // current-agent hook matches to a seeded agent by email.
         if (
@@ -219,6 +254,7 @@ await build({
         ) {
           return fixturePath("support-composer-identity-stub.ts");
         }
+
         // This real form's mutation stub records the submitted
         // value for assertions without issuing a request to an application API.
         if (
@@ -268,12 +304,14 @@ await build({
     },
   },
 });
+
 copyMaplibreWorkerAssets({
   distDir: resolveMaplibreDistDir(
     resolve(repositoryRoot, "packages/ui/package.json"),
   ),
   publicDir: buildDirectory,
 });
+
 // Serve only the completed bundle: a fresh run cannot race dev dependency
 // optimization or reload another test's page when a dependency is discovered.
 const server = await preview({
@@ -283,7 +321,9 @@ const server = await preview({
   build: { outDir: buildDirectory },
   preview: { host: "127.0.0.1", port: 5198, strictPort: true },
 });
+
 console.log("Base UI compliance fixture: http://127.0.0.1:5198");
+
 for (const signal of ["SIGINT", "SIGTERM"]) {
   process.once(signal, async () => {
     await new Promise((resolveClose) => server.httpServer.close(resolveClose));

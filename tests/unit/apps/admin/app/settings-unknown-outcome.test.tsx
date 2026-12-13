@@ -53,6 +53,7 @@ function signIn(userId: string, tenantId: string) {
 }
 
 const AT = "2026-12-05T00:00:00.000Z";
+
 const UNKNOWN_CHANGE =
   "The change may have been made, but its answer couldn’t be read. What is stored is being read again: check it before you try again.";
 
@@ -63,6 +64,7 @@ type Reply =
 
 function held() {
   let answer: (body: unknown) => void = () => {};
+
   const reply: Reply = {
     held: new Promise<Response>((resolve) => {
       answer = (body) =>
@@ -74,6 +76,7 @@ function held() {
         );
     }),
   };
+
   return { reply, answer: (body: unknown) => answer(body) };
 }
 
@@ -83,22 +86,29 @@ function serving(path: string, replies: Record<string, Reply[]>) {
     "fetch",
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = input instanceof Request ? input.url : String(input);
+
       if (!url.endsWith(path)) return new Promise<Response>(() => {});
+
       const method =
         input instanceof Request ? input.method : (init?.method ?? "GET");
+
       calls.push(method);
       const queue = replies[method] ?? [];
       const reply = queue.length > 1 ? queue.shift() : queue[0];
+
       if (!reply) return new Promise<Response>(() => {});
+
       return answerWith(reply);
     }),
   );
+
   return calls;
 }
 
 function answerWith(reply: Reply): Promise<Response> {
   if ("held" in reply) return reply.held.then((response) => response.clone());
   const status = reply.status ?? 200;
+
   return Promise.resolve(
     new Response("raw" in reply ? reply.raw : JSON.stringify(reply.body), {
       status,
@@ -140,6 +150,7 @@ beforeEach(() => {
     }),
   });
 });
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -183,10 +194,12 @@ describe("a budget grant whose answer cannot be read is never offered again unti
 
   it("keeps the grant unavailable after a cut-off answer, reads again at once, then shows the stored allowance and offers the grant", async () => {
     const reread = held();
+
     const calls = serving(path, {
       GET: [{ body: budgetView(0) }, reread.reply],
       POST: [{ raw: '{"approvals":[' }],
     });
+
     show(EveApprovalBudgetPanel);
     expect(await screen.findByText(/2 \/ 10\s+requests/)).toBeTruthy();
 
@@ -213,15 +226,18 @@ describe("a budget grant whose answer cannot be read is never offered again unti
 
   it("keeps the grant unavailable when the request throws after it was sent, and never shows the exception's own words", async () => {
     const reread = held();
+
     const calls = serving(path, {
       GET: [{ body: budgetView(0) }, reread.reply],
     });
+
     const fetchMock = vi.mocked(fetch);
     const answer = fetchMock.getMockImplementation();
     fetchMock.mockImplementation(async (input, init) => {
       if ((init?.method ?? "GET") === "POST") {
         throw new TypeError("Failed to fetch");
       }
+
       return answer!(input, init);
     });
     show(EveApprovalBudgetPanel);
@@ -242,6 +258,7 @@ describe("a budget grant whose answer cannot be read is never offered again unti
       GET: [{ body: budgetView(0) }, held().reply],
       POST: [{ status: 500, body: { error: "Internal error" } }],
     });
+
     show(EveApprovalBudgetPanel);
     fireEvent.click(await screen.findByRole("button", { name: GRANT }));
 
@@ -265,6 +282,7 @@ describe("a budget grant whose answer cannot be read is never offered again unti
         },
       ],
     });
+
     show(EveApprovalBudgetPanel);
     fireEvent.click(await screen.findByRole("button", { name: GRANT }));
 
@@ -329,10 +347,12 @@ describe("a model-policy override whose answer cannot be read is never offered a
 
   it("keeps the override unavailable after a cut-off answer, reads again at once, then offers it once the read succeeds", async () => {
     const reread = held();
+
     const calls = serving(path, {
       GET: [{ body: policyView([]) }, reread.reply],
       PATCH: [{ raw: '{"activePolicy":' }],
     });
+
     show(EveModelPolicyPanel);
     await reviewOverride();
 
@@ -383,6 +403,7 @@ describe("a model-policy override whose answer cannot be read is never offered a
 
 const IDENTITY =
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
 const CUT_OFF: Reply = { raw: '{"approvals":[' };
 const NOT_CONFIRMED = "Earlier allowance not confirmed";
 const START_NEW = /^Start a new allowance instead/;
@@ -399,20 +420,25 @@ function grantRoute(
     "fetch",
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = input instanceof Request ? input.url : String(input);
+
       if (!url.endsWith(path)) return new Promise<Response>(() => {});
+
       if ((init?.method ?? "GET") === "GET")
         return answerWith({ body: read(sent) });
       const body = JSON.parse(String(init?.body)) as Sent;
       sent.push(body);
+
       return answerWith(write(body, sent));
     }),
   );
+
   return sent;
 }
 
 function storedNow() {
   return Array.from({ length: window.localStorage.length }, (_, index) => {
     const key = window.localStorage.key(index) ?? "";
+
     return [key, window.localStorage.getItem(key) ?? ""] as const;
   });
 }
@@ -420,6 +446,7 @@ function storedNow() {
 describe("a grant asked for once is applied at most once: until a read shows it or the person starts a new one, the next press sends the first identity again (R1, BLOCKING)", () => {
   describe("the approval-budget allowance", () => {
     const path = "/api/admin/eve/approval-budget";
+
     const showing = (sent: Sent[]) => ({
       ...budgetView(sent.length),
       budgets: [
@@ -429,6 +456,7 @@ describe("a grant asked for once is applied at most once: until a read shows it 
         },
       ],
     });
+
     const receipt = (body: Sent, sent: Sent[]): Reply => ({
       body: {
         ...showing(sent),
@@ -455,6 +483,7 @@ describe("a grant asked for once is applied at most once: until a read shows it 
         () => budgetView(0),
         () => CUT_OFF,
       );
+
       const first = show(EveApprovalBudgetPanel);
       await pressWhenOffered();
       await waitFor(() => expect(sent).toHaveLength(1));
@@ -474,6 +503,7 @@ describe("a grant asked for once is applied at most once: until a read shows it 
       const sent = grantRoute(path, showing, (body, all) =>
         all.length === 1 ? CUT_OFF : receipt(body, all),
       );
+
       show(EveApprovalBudgetPanel);
       await pressWhenOffered();
       expect(await screen.findByText(/2 \/ 11\s+requests/)).toBeTruthy();
@@ -501,6 +531,7 @@ describe("a grant asked for once is applied at most once: until a read shows it 
           },
         }),
       );
+
       show(EveApprovalBudgetPanel);
       await pressWhenOffered();
       await waitFor(() => expect(sent).toHaveLength(1));
@@ -519,6 +550,7 @@ describe("a grant asked for once is applied at most once: until a read shows it 
         () => budgetView(0),
         (body, all) => (all.length === 1 ? CUT_OFF : receipt(body, all)),
       );
+
       show(EveApprovalBudgetPanel);
       await pressWhenOffered();
       expect(await screen.findByText(NOT_CONFIRMED)).toBeTruthy();
@@ -547,6 +579,7 @@ describe("a grant asked for once is applied at most once: until a read shows it 
             ? { status: 403, body: { error: "Override permission required." } }
             : receipt(body, all),
       );
+
       show(EveApprovalBudgetPanel);
       await pressWhenOffered();
       expect(
@@ -572,6 +605,7 @@ describe("a grant asked for once is applied at most once: until a read shows it 
           () => budgetView(0),
           () => CUT_OFF,
         );
+
         const first = show(EveApprovalBudgetPanel);
         await pressWhenOffered();
         await waitFor(() => expect(sent).toHaveLength(1));
@@ -596,6 +630,7 @@ describe("a grant asked for once is applied at most once: until a read shows it 
         () => budgetView(0),
         () => CUT_OFF,
       );
+
       const otherTab = show(EveApprovalBudgetPanel);
       await pressWhenOffered();
       await waitFor(() => expect(sent).toHaveLength(1));
@@ -607,10 +642,12 @@ describe("a grant asked for once is applied at most once: until a read shows it 
       show(EveApprovalBudgetPanel);
       await screen.findByRole("button", { name: GRANT });
       expect(screen.queryByText(NOT_CONFIRMED)).toBeNull();
+
       for (const [key, value] of leftByOtherTab) {
         window.localStorage.setItem(key, value);
         window.dispatchEvent(new StorageEvent("storage", { key }));
       }
+
       expect(await screen.findByText(NOT_CONFIRMED)).toBeTruthy();
       await pressWhenOffered();
 
@@ -622,6 +659,7 @@ describe("a grant asked for once is applied at most once: until a read shows it 
 
   describe("the model-policy emergency allowance", () => {
     const path = "/api/admin/eve/model-policy";
+
     const receipt = (body: Sent): Reply => ({
       body: {
         ...policyView([]),
@@ -646,6 +684,7 @@ describe("a grant asked for once is applied at most once: until a read shows it 
         () => policyView([]),
         () => ({ raw: '{"activePolicy":' }),
       );
+
       const first = show(EveModelPolicyPanel);
       await screen.findByLabelText("Reason");
       await confirmWhenOffered();
@@ -668,6 +707,7 @@ describe("a grant asked for once is applied at most once: until a read shows it 
         () => policyView([]),
         () => ({ raw: '{"activePolicy":' }),
       );
+
       const first = show(EveModelPolicyPanel);
       await screen.findByLabelText("Reason");
       await confirmWhenOffered();
@@ -706,6 +746,7 @@ describe("a grant asked for once is applied at most once: until a read shows it 
         (body, all) =>
           all.length === 1 ? { raw: '{"activePolicy":' } : receipt(body),
       );
+
       show(EveModelPolicyPanel);
       await screen.findByLabelText("Reason");
       await confirmWhenOffered();
@@ -739,6 +780,7 @@ describe("a grant asked for once is applied at most once: until a read shows it 
         (body, all) =>
           all.length === 2 ? { raw: '{"activePolicy":' } : receipt(body),
       );
+
       show(EveModelPolicyPanel);
       await screen.findByLabelText("Reason");
       await confirmWhenOffered();
@@ -750,6 +792,7 @@ describe("a grant asked for once is applied at most once: until a read shows it 
 
       await waitFor(() => expect(sent).toHaveLength(3));
       const identities = sent.map((body) => body.overrideId);
+
       for (const identity of identities) expect(identity).toMatch(IDENTITY);
       expect(new Set(identities).size).toBe(3);
     });
@@ -828,6 +871,7 @@ describe("the model-policy allowance form acts on what it showed, and the allowa
         }),
       ).overrideId;
     });
+
     return overrideId;
   }
 
@@ -837,6 +881,7 @@ describe("the model-policy allowance form acts on what it showed, and the allowa
       () => policyView([]),
       () => ({ body: policyView([]) }),
     );
+
     show(EveModelPolicyPanel);
     await screen.findByLabelText("Reason");
     seedAllowance(1_500);
@@ -863,6 +908,7 @@ describe("the model-policy allowance form acts on what it showed, and the allowa
       () => policyView([]),
       () => ({ body: policyView([]) }),
     );
+
     show(EveModelPolicyPanel);
     await screen.findByLabelText("Reason");
     const earlier = seedAllowance(60_000);
@@ -876,9 +922,11 @@ describe("the model-policy allowance form acts on what it showed, and the allowa
     expect(await screen.findByRole("alertdialog")).toBeTruthy();
 
     const now = Date.now.bind(Date);
+
     const clock = vi
       .spyOn(Date, "now")
       .mockImplementation(() => now() + 120_000);
+
     try {
       expect(screen.getByText(NOT_CONFIRMED)).toBeTruthy();
       fireEvent.click(
@@ -907,6 +955,7 @@ describe("the model-policy allowance form acts on what it showed, and the allowa
       () => policyView([]),
       () => ({ body: policyView([]) }),
     );
+
     const earlier = seedAllowance(3_600_000);
     show(EveModelPolicyPanel);
     expect(await screen.findByText(NOT_CONFIRMED)).toBeTruthy();
@@ -936,6 +985,7 @@ describe("the model-policy allowance form acts on what it showed, and the allowa
     const list = await screen.findByRole("list", {
       name: "Allowances in force",
     });
+
     expect(list.textContent).toContain("0.001 USD");
     expect(list.textContent).not.toContain("0.00 USD");
   });
@@ -977,6 +1027,7 @@ const governanceView = (forceApproval: boolean, stateVersion: number) => ({
 
 const NOT_CONFIRMED_STATE = "Not confirmed";
 const FORCE_APPROVAL = /: Force approval$/;
+
 const READ_FAILED_TOO =
   "What is stored couldn’t be read either, so the change is still not confirmed.";
 
@@ -985,10 +1036,12 @@ describe("a kill switch whose answer cannot be read is never offered again until
 
   it("keeps the switch unavailable after a cut-off answer, reads again at once, then shows the stored state and offers the switch", async () => {
     const reread = held();
+
     const calls = serving(path, {
       GET: [{ body: governanceView(false, 1) }, reread.reply],
       PATCH: [{ raw: '{"system":' }],
     });
+
     show(EveGovernancePage);
     fireEvent.click(
       await screen.findByRole("button", { name: "Engage: Force approval" }),
@@ -1012,6 +1065,7 @@ describe("a kill switch whose answer cannot be read is never offered again until
     const clear = await screen.findByRole("button", {
       name: "Clear: Force approval",
     });
+
     await waitFor(() => expect(unavailable(clear)).toBe(false));
     expect(screen.queryByText(NOT_CONFIRMED_STATE)).toBeNull();
   });
@@ -1024,6 +1078,7 @@ describe("a kill switch whose answer cannot be read is never offered again until
     async (_case, named) => {
       const reread = held();
       const answer = governanceView(true, 2);
+
       const calls = serving(path, {
         GET: [{ body: governanceView(false, 1) }, reread.reply],
         PATCH: [
@@ -1042,6 +1097,7 @@ describe("a kill switch whose answer cannot be read is never offered again until
           },
         ],
       });
+
       show(EveGovernancePage);
       fireEvent.click(
         await screen.findByRole("button", { name: "Engage: Force approval" }),
@@ -1059,10 +1115,12 @@ describe("a kill switch whose answer cannot be read is never offered again until
 
   it("never shows the switch's old state while its answer is unknown, and a screen mounted again keeps it unconfirmed and reads again at once", async () => {
     const reread = held();
+
     const calls = serving(path, {
       GET: [{ body: governanceView(false, 1) }, reread.reply],
       PATCH: [{ raw: '{"system":' }],
     });
+
     const first = show(EveGovernancePage);
     fireEvent.click(
       await screen.findByRole("button", { name: "Engage: Force approval" }),
@@ -1086,6 +1144,7 @@ describe("a kill switch whose answer cannot be read is never offered again until
     const clear = await screen.findByRole("button", {
       name: "Clear: Force approval",
     });
+
     await waitFor(() => expect(unavailable(clear)).toBe(false));
   });
 
@@ -1234,10 +1293,12 @@ describe("launch, notifications and memory never offer a write again until what 
     ({ Screen, path, method, before, after, act, button, afterButton }) => {
       it("keeps the act unavailable after a cut-off answer, reads again at once, then offers it once the read succeeds", async () => {
         const reread = held();
+
         const calls = serving(path, {
           GET: [{ body: before }, reread.reply],
           [method]: [{ raw: '{"requestId":' }],
         });
+
         show(Screen);
         await act();
 
@@ -1256,6 +1317,7 @@ describe("launch, notifications and memory never offer a write again until what 
         const offered = await screen.findByRole("button", {
           name: afterButton,
         });
+
         await waitFor(() => expect(unavailable(offered)).toBe(false));
       });
     },
@@ -1265,10 +1327,12 @@ describe("launch, notifications and memory never offer a write again until what 
 describe("an unconfirmed launch write holds what it wrote, not Emergency off (item 24)", () => {
   it("offers Emergency off after an unconfirmed evidence import while no write is pending, and sends the stop", async () => {
     const reread = held();
+
     const calls = serving("/api/admin/eve/launch-readiness", {
       GET: [{ body: launchView }, reread.reply],
       POST: [{ raw: '{"requestId":' }, { body: launchView }],
     });
+
     show(EveLaunchReadinessPanel);
     fireEvent.change(
       await screen.findByRole("textbox", {
@@ -1300,10 +1364,12 @@ describe("an unconfirmed launch write holds what it wrote, not Emergency off (it
     await waitFor(() =>
       expect(calls.filter((call) => call === "POST")).toHaveLength(2),
     );
+
     const sentBodies = vi
       .mocked(fetch)
       .mock.calls.filter(([, init]) => init?.method === "POST")
       .map(([, init]) => JSON.parse(String(init?.body)) as Sent);
+
     expect(sentBodies[1]).toMatchObject({
       kind: "safety_control",
       mode: "emergency_off",
@@ -1340,6 +1406,7 @@ function throwingOn(method: string) {
     if ((init?.method ?? "GET") === method) {
       throw new TypeError("Failed to fetch");
     }
+
     return answer!(input, init);
   });
 }
@@ -1359,10 +1426,12 @@ describe("a retention write whose outcome is unknown is never offered again unti
     "after %s, says the change may have been made, reads again at once, and keeps the acts unavailable until that read succeeds",
     async (_, answer) => {
       const reread = held();
+
       const calls = serving(RETENTION, {
         GET: [{ body: retentionView("active") }, reread.reply],
         ...(answer === "throws" ? {} : { POST: [answer] }),
       });
+
       if (answer === "throws") throwingOn("POST");
       show(EveRetentionPanel);
       fireEvent.click(await screen.findByRole("button", { name: CLEAR }));
@@ -1399,6 +1468,7 @@ describe("a retention write whose outcome is unknown is never offered again unti
       GET: [{ body: retentionView("active") }],
       POST: [{ status: 409, body: { error: "   " } }],
     });
+
     show(EveRetentionPanel);
     fireEvent.click(await screen.findByRole("button", { name: CLEAR }));
 
@@ -1433,10 +1503,12 @@ const incompleteRun = (failedSteps: string[]) => ({
 describe("a retention run that ended with failed steps is said as that, with what failed, and is not offered again until what is stored has been read (rule A)", () => {
   it("says the run did not finish and names the failed step, never as applied, refused or unread, reads again at once and keeps the acts unavailable until that read succeeds", async () => {
     const reread = held();
+
     const calls = serving(RETENTION, {
       GET: [{ body: retentionView("active") }, reread.reply],
       POST: [{ status: 500, body: incompleteRun(["notification_records"]) }],
     });
+
     show(EveRetentionPanel);
     fireEvent.click(await screen.findByRole("button", { name: RUN }));
 
@@ -1527,6 +1599,7 @@ describe("a retention run that ended with failed steps is said as that, with wha
       GET: [{ body: retentionView("active") }],
       POST: [{ body: { result: expiryRun([]), requestId: "request-2" } }],
     });
+
     show(EveRetentionPanel);
     fireEvent.click(await screen.findByRole("button", { name: RUN }));
 
@@ -1578,6 +1651,7 @@ describe("while a write's outcome is unknown the screen never shows the old stat
       ],
       POST: [{ raw: '{"requestId":' }],
     });
+
     show(EveLaunchReadinessPanel);
     fireEvent.change(
       await screen.findByRole("textbox", {
@@ -1679,6 +1753,7 @@ const storedMemory = {
   ...memoryView(true),
   settings: [{ autoSaveEnabled: false, category: "preference", updatedAt: AT }],
 };
+
 const memoryEntry = storedMemory.entries[0]!;
 const memoryAnswering = (mutation: unknown) => ({ ...storedMemory, mutation });
 
@@ -1692,7 +1767,9 @@ const pendingApproval = {
   targetKey: "review:tracer",
   trustZone: "engineering",
 };
+
 const approvalsView = { ...budgetView(0), approvals: [pendingApproval] };
+
 const tracerRun = {
   actionId: "engineering.review_artifact.write",
   decision: "allow",
@@ -1708,6 +1785,7 @@ const draftRecord = {
   status: "draft",
   version: 2,
 };
+
 const policiesView = {
   ...policyView([]),
   policies: [policyRecord, draftRecord],
@@ -1950,6 +2028,7 @@ describe("a write counts as made only on its own method's receipt, never on anot
         GET: [{ body: view }, held().reply],
         [method]: [answer],
       });
+
       show(Screen);
       await act();
 
@@ -1959,6 +2038,7 @@ describe("a write counts as made only on its own method's receipt, never on anot
       expect(
         await screen.findAllByText(UNKNOWN_CHANGE, { exact: false }),
       ).not.toHaveLength(0);
+
       for (const claim of claims) {
         expect(screen.queryAllByText(claim, { exact: false })).toHaveLength(0);
       }
@@ -1989,9 +2069,11 @@ describe("a write counts as made only on its own method's receipt, never on anot
       fireEvent.click(
         await screen.findByRole("button", { name: "Edit: Release notes" }),
       );
+
       const title = document.getElementById(
         "memory-title-entry-1",
       ) as HTMLInputElement;
+
       fireEvent.change(title, { target: { value: typed } });
       fireEvent.click(screen.getByRole("button", { name: "Save new version" }));
     }
@@ -2023,6 +2105,7 @@ describe("a write counts as made only on its own method's receipt, never on anot
         ],
         PATCH: [{ raw: '{"entries":' }],
       });
+
       show(EveAdminMemoryPanel);
       await editAndSave();
       await waitFor(() =>
@@ -2051,6 +2134,7 @@ describe("a write counts as made only on its own method's receipt, never on anot
         GET: [{ body: storedMemory }],
         PATCH: [{ raw: '{"entries":' }],
       });
+
       show(EveAdminMemoryPanel);
       await editAndSave();
       await waitFor(() =>
@@ -2077,6 +2161,7 @@ describe("a write counts as made only on its own method's receipt, never on anot
     const allowances = await screen.findByRole("list", {
       name: "Allowances in force",
     });
+
     expect(within(allowances).getByText("role agent")).toBeTruthy();
     expect(
       within(allowances).getByText(/1\.00 USD and 10 requests until /),

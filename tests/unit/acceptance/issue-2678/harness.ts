@@ -20,15 +20,19 @@ export function migration(suffix: string) {
   const name = readdirSync(MIG).find(
     (f) => /^\d{14}_/.test(f) && f.endsWith(`${suffix}.sql`),
   );
+
   if (!name) throw new Error(`no migration ends with ${suffix}.sql`);
+
   return `${MIG}/${name}`;
 }
 
 export function preflight(file: string, tag: string) {
   const text = readFileSync(file, "utf8");
   const start = text.indexOf(`DO $$\n-- preflight: ${tag}\n`);
+
   if (start < 0) throw new Error(`${file} has no preflight "${tag}"`);
   const end = text.indexOf("$$;", start + "DO $$".length);
+
   return text.slice(start, end + "$$;".length);
 }
 
@@ -98,6 +102,7 @@ export const USERS = ["UDA", "UDC", "UD2", "UM", "UM2", "US", "UBS"] as const;
 export function fixtureSql(id: Ids) {
   const q = (k: keyof Ids) => `'${id[k]}'`;
   const users = USERS.map(q).join(", ");
+
   return `insert into public.tenants (id, name, slug) values (${q("TA")}, 'acc2678 A', 'acc2678-' || ${q("TA")}), (${q("TB")}, 'acc2678 B', 'acc2678-' || ${q("TB")});
     insert into public.legal_entities (id, tenant_id, name, country_code, currency, legal_name) values (${q("TA")}, ${q("TA")}, 'A', 'US', 'usd', 'A'), (${q("TB")}, ${q("TB")}, 'B', 'US', 'usd', 'B');
     insert into auth.users (id, email, email_confirmed_at) select u, 'acc2678-' || u || '@example.test', now() from unnest(array[${users}]::uuid[]) u;
@@ -179,6 +184,7 @@ export function caller(
 export function keepAs(db: pg.Client, id: Record<string, string>) {
   return async (role: string, who: Caller, sql: string): Promise<Outcome> => {
     await db.query("savepoint keep_as");
+
     try {
       const sessionId = await fixtureSessionId(
         db,
@@ -186,6 +192,7 @@ export function keepAs(db: pg.Client, id: Record<string, string>) {
         who.sub ? id[who.sub] : null,
         who.headers?.["x-asym-tenant"],
       );
+
       await db.query(`set local role ${role}`);
       const sub = who.sub ? id[who.sub]! : "";
       await db.query(
@@ -210,6 +217,7 @@ export function keepAs(db: pg.Client, id: Record<string, string>) {
         "select set_config('request.jwt.claims', '', true), set_config('request.headers', '', true), set_config('app.current_tenant_id', '', true)",
       );
       await db.query("release savepoint keep_as");
+
       return {
         rows: r.rows as Record<string, unknown>[],
         code: null,
@@ -218,6 +226,7 @@ export function keepAs(db: pg.Client, id: Record<string, string>) {
     } catch (e) {
       await db.query("rollback to savepoint keep_as");
       const err = e as { code?: string; message?: string };
+
       return {
         rows: [],
         code: err.code ?? "?",
@@ -229,6 +238,7 @@ export function keepAs(db: pg.Client, id: Record<string, string>) {
 
 const BLOCKED =
   "select $2::int = any(pg_catalog.pg_blocking_pids($1::int)) as blocked";
+
 const tick = () => new Promise((resolve) => setTimeout(resolve, 25));
 
 export async function backendPid(client: pg.Client) {
@@ -243,9 +253,12 @@ export async function waitsOn(
   ms = 10_000,
 ) {
   const end = Date.now() + ms;
+
   for (;;) {
     const r = await observer.query(BLOCKED, [waiter, holder]);
+
     if (r.rows[0].blocked) return;
+
     if (Date.now() > end)
       throw new Error(
         `backend ${waiter} was never seen waiting on backend ${holder} within ${ms} ms`,
@@ -271,10 +284,13 @@ export async function waitsOrSettles(
     },
   );
   const end = Date.now() + ms;
+
   for (;;) {
     if (settled) return "settled" as const;
     const r = await observer.query(BLOCKED, [waiter, holder]);
+
     if (r.rows[0].blocked) return "waiting" as const;
+
     if (Date.now() > end)
       throw new Error(
         `backend ${waiter} neither waited on backend ${holder} nor settled within ${ms} ms`,
@@ -291,16 +307,21 @@ export async function settlesWithoutWaiting<T>(
   ms = 10_000,
 ) {
   let settled = false;
+
   const tracked = call.finally(() => {
     settled = true;
   });
+
   tracked.catch(() => undefined);
   const end = Date.now() + ms;
+
   for (;;) {
     if (settled) return tracked;
     const r = await observer.query(BLOCKED, [waiter, holder]);
+
     if (r.rows[0].blocked)
       throw new Error(`backend ${waiter} waited on backend ${holder}`);
+
     if (Date.now() > end)
       throw new Error(`backend ${waiter} did not settle within ${ms} ms`);
     await tick();

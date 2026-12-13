@@ -120,6 +120,7 @@ function flattenFieldErrors(errors: unknown[]): AsymFieldError[] {
 
     if (typeof error === "object" && "message" in error) {
       const message = error.message;
+
       if (typeof message === "string" && message.length > 0) {
         messages.add(message);
         continue;
@@ -146,13 +147,17 @@ function useAsymFieldMeta(description?: React.ReactNode, id?: string) {
   const controlId =
     id ??
     `${field.name.replace(/[^a-zA-Z0-9_-]/g, "-")}-${reactId.replace(/[:]/g, "")}`;
+
   const descriptionId = `${controlId}-description`;
   const errorId = `${controlId}-error`;
+
   const errors =
     field.state.meta.isTouched || field.form.state.submissionAttempts > 0
       ? flattenFieldErrors(field.state.meta.errors)
       : [];
+
   const isInvalid = errors.length > 0;
+
   const describedBy = [
     description ? descriptionId : undefined,
     isInvalid ? errorId : undefined,
@@ -207,6 +212,7 @@ function AsymFieldShell({
   isInvalid: boolean;
 }) {
   const field = useAsymFieldContext<unknown>();
+
   return (
     <FieldPrimitive.Root
       className={className}
@@ -400,6 +406,7 @@ function AsymNumberField({
         value={numericValue}
         onValueChange={(value) => {
           setNumericValue(value);
+
           if (value !== null) {
             field.handleChange(value);
           } else if (allowEmpty) {
@@ -605,6 +612,7 @@ function AsymSwitchField({
     field,
     isInvalid,
   } = useAsymFieldMeta(description, id);
+
   const isChecked = Boolean(field.state.value);
 
   return (

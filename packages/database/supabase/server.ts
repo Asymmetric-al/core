@@ -57,11 +57,13 @@ export async function createClient(
     cookiePolicy === undefined
       ? await requestSessionCookiePolicy()
       : cookiePolicy;
+
   if (!policy) {
     throw new Error(
       "Supabase client misconfigured: NEXT_PUBLIC_SUPABASE_URL names no project.",
     );
   }
+
   const session = sessionCookieClient(policy, {
     getAll: () => cookieStore.getAll(),
     setAll(cookiesToSet) {
@@ -91,7 +93,9 @@ export async function requestSessionCookiePolicy(): Promise<SessionCookiePolicy 
 
 export async function readSessionSignal(): Promise<string | null> {
   const policy = await requestSessionCookiePolicy();
+
   if (!policy) return null;
+
   return sessionSignalOfCookies(policy, (await cookies()).getAll());
 }
 
@@ -99,7 +103,9 @@ export function createAnonymousClient(
   transport: { fetch?: typeof fetch } = {},
 ) {
   const { url, key } = getSupabasePublicConfig();
+
   if (!url || !key) return null;
+
   return createSessionlessClient(url, key, {
     auth: { autoRefreshToken: false, persistSession: false },
     ...(transport.fetch ? { global: { fetch: transport.fetch } } : {}),

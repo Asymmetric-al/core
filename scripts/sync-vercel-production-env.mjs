@@ -17,9 +17,11 @@ export const PROJECTS = [
 const isNonEmpty = (value) => typeof value === "string" && value.length > 0;
 const hasPrefix = (prefix) => (value) => value.startsWith(prefix);
 const hasMinLength = (length) => (value) => value.length >= length;
+
 const isUrl = (value) => {
   try {
     new URL(value);
+
     return true;
   } catch {
     return false;
@@ -103,16 +105,19 @@ export function providerRequirementsForProject(projectKey) {
 export function allInputRequirements(options = {}) {
   const includeTargetedOnly = options.includeTargetedOnly === true;
   const byInputKey = new Map();
+
   for (const project of PROJECTS) {
     for (const requirement of providerRequirementsForProject(project.key)) {
       if (!includeTargetedOnly && requirement.defaultSync === false) {
         continue;
       }
+
       if (!byInputKey.has(requirement.inputKey)) {
         byInputKey.set(requirement.inputKey, requirement);
       }
     }
   }
+
   return [...byInputKey.values()].sort((a, b) =>
     a.inputKey.localeCompare(b.inputKey),
   );
@@ -136,7 +141,9 @@ function selectedInputRequirements(inputKeys) {
       requirement,
     ]),
   );
+
   const unknown = inputKeys.filter((inputKey) => !byInputKey.has(inputKey));
+
   if (unknown.length > 0) {
     throw new Error(
       `Unknown input env names: ${unknown.join(", ")}. Expected one or more of: ${[
@@ -160,6 +167,7 @@ export function validateInputEnv(env, options = {}) {
 
   for (const requirement of selectedInputRequirements(options.inputKeys)) {
     const value = env[requirement.inputKey];
+
     if (!isNonEmpty(value)) {
       missing.push(requirement.inputKey);
       continue;
@@ -220,6 +228,7 @@ export function withLinkedProject(
   const cwd = mkdtempSync(
     path.join(os.tmpdir(), `asym-vercel-sync-${project.key}-`),
   );
+
   writeFileSync(path.join(cwd, ".gitignore"), ".vercel\n", "utf8");
 
   try {
@@ -236,6 +245,7 @@ export function withLinkedProject(
       ],
       { env: { ...process.env, VERCEL_TOKEN: token } },
     );
+
     return fn(cwd);
   } finally {
     rmSync(cwd, { recursive: true, force: true });
@@ -275,6 +285,7 @@ export function addVercelEnv({
 function printValidationFailure({ missing, invalid }) {
   if (missing.length > 0) {
     console.error("Missing required input env names:");
+
     for (const key of missing) {
       console.error(`- ${key}`);
     }
@@ -282,6 +293,7 @@ function printValidationFailure({ missing, invalid }) {
 
   if (invalid.length > 0) {
     console.error("Invalid required input env values:");
+
     for (const entry of invalid) {
       console.error(`- ${entry.inputKey}: ${entry.reason}`);
     }
@@ -297,6 +309,7 @@ function parseArgs(argv) {
 
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
+
     if (arg === "--dry-run") {
       args.dryRun = true;
     } else if (arg === "--keys") {
@@ -330,23 +343,28 @@ Options:
 
 async function main() {
   const args = parseArgs(process.argv.slice(2));
+
   if (args.help) {
     printHelp();
+
     return;
   }
 
   let validation;
+
   try {
     validation = validateInputEnv(process.env, { inputKeys: args.inputKeys });
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
     process.exitCode = 1;
+
     return;
   }
 
   if (validation.missing.length > 0 || validation.invalid.length > 0) {
     printValidationFailure(validation);
     process.exitCode = 1;
+
     return;
   }
 
@@ -354,6 +372,7 @@ async function main() {
     const entries = envEntriesForProject(project.key, process.env, {
       inputKeys: args.inputKeys,
     });
+
     if (entries.length === 0) {
       console.log(
         `No selected Production env values apply to ${project.project}; skipping.`,

@@ -55,6 +55,7 @@ function getExpectation(
   try {
     const url = new URL(baseURL ?? "");
     const port = url.port ? Number(url.port) : NaN;
+
     if (port === 3030) {
       return {
         heading: "Contributions",
@@ -62,6 +63,7 @@ function getExpectation(
         skeletonName: "admin-contributions-content",
       };
     }
+
     if (port === 4000) {
       return {
         heading: "Tasks",
@@ -89,6 +91,7 @@ test("boneyard capture routes render generated bone overlays", async ({
       true,
       "Run with playwright.admin/missionary.config.ts, set PLAYWRIGHT_BONEYARD_TARGET, or use baseURL port 3030/4000.",
     );
+
     return;
   }
 
@@ -107,6 +110,7 @@ test("boneyard capture routes render generated bone overlays", async ({
       await expect(heading).toBeVisible({ timeout: 15_000 });
     }
   }
+
   await expect(page.getByText("This page could not be found.")).toHaveCount(0);
   // Wrapper may be `visibility:hidden` while the overlay measures (boneyard-js 1.7+);
   // assert DOM presence, then wait for painted bone layers below.
@@ -120,11 +124,15 @@ test("boneyard capture routes render generated bone overlays", async ({
   await page.waitForFunction(
     ({ skeletonName }) => {
       const root = document.querySelector(`[data-boneyard="${skeletonName}"]`);
+
       if (!root) return false;
 
       const rootStyle = root.getAttribute("style") ?? "";
+
       if (rootStyle.includes("position")) return true;
+
       if (root.querySelector("[data-boneyard-overlay]")) return true;
+
       if (root.querySelector("[data-boneyard-bone]")) return true;
 
       return root.querySelector("[style*='position']") != null;

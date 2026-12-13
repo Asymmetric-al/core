@@ -27,6 +27,7 @@ function editorOpeningTag(source: string, form: string): string {
   const start = source.indexOf(`<${form}\n`);
   expect(start, `${form} is rendered`).toBeGreaterThanOrEqual(0);
   const end = source.indexOf("/>", start);
+
   return source.slice(start, end);
 }
 
@@ -38,6 +39,7 @@ describe("support settings editors", () => {
         readFileSync(join(SETTINGS_DIR, file), "utf8"),
         form,
       );
+
       expect(tag).toMatch(/key=\{[^}]*\.id\s*\?\?\s*"new[^"]*"\}/);
     },
   );

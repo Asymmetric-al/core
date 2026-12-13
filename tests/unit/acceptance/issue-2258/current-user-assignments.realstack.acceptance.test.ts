@@ -50,8 +50,10 @@ describe.skipIf(!ADMIN_URL)("#2258 current_user_assignments() (R)", () => {
   const db = new pg.Client({ connectionString: url.toString() });
   let created = false;
   const id: Record<string, string> = {};
+
   for (const k of "TA TB U1 U2 U3 U4 m1 m2 m3 m4 m5 m6 m7 m8 m9".split(" "))
     id[k] = randomUUID();
+
   /**
    * §4 R fixture. m1 U1/TA staff+finance; m2 U1/TB donor; m3 U1/TB missionary
    * INACTIVE; m4 U2/TB missionary; m5-m7 U3/TA staff+member_care, donor,
@@ -75,7 +77,9 @@ describe.skipIf(!ADMIN_URL)("#2258 current_user_assignments() (R)", () => {
     ["m8", "U4", "TA", "staff", "finance", true],
     ["m9", "U4", "TA", "staff", "member_care", true],
   ];
+
   const q = (k: string) => `'${id[k]}'`;
+
   const FIXTURE = `insert into public.tenants (id, name, slug) values (${q("TA")}, 'acc2258 A', 'acc2258-' || ${q("TA")}), (${q("TB")}, 'acc2258 B', 'acc2258-' || ${q("TB")});
     insert into auth.users (id) values ${["U1", "U2", "U3", "U4"].map((u) => `(${q(u)})`).join(", ")};
     delete from authz.memberships where user_id in (${["U1", "U2", "U3", "U4"].map(q).join(", ")});
@@ -83,6 +87,7 @@ describe.skipIf(!ADMIN_URL)("#2258 current_user_assignments() (R)", () => {
       ([m, u, t, role, staff, active]) =>
         `(${q(m)}, ${q(u)}, ${q(t)}, '${role}', ${staff ? `'${staff}'` : "null"}, ${active})`,
     ).join(", ")};`;
+
   const keyOf = (v: unknown) =>
     Object.keys(id).find((k) => id[k] === v) ?? String(v);
 
@@ -92,6 +97,7 @@ describe.skipIf(!ADMIN_URL)("#2258 current_user_assignments() (R)", () => {
     // its other sessions disconnected. Build the same schema from template0.
     await admin.query(`CREATE DATABASE ${database} TEMPLATE template0`);
     created = true;
+
     const files = [
       "scripts/sql/supabase-compat-bootstrap.sql",
       ...readdirSync(H.MIG)
@@ -100,7 +106,9 @@ describe.skipIf(!ADMIN_URL)("#2258 current_user_assignments() (R)", () => {
         .map((f) => `${H.MIG}/${f}`),
       "supabase/seed.sql",
     ];
+
     const { connection, env } = psqlConnection(url.toString());
+
     for (const file of files) {
       // Same foundation transaction boundary as CI's supabase-migrations.mjs.
       const r = spawnSync(
@@ -119,8 +127,10 @@ describe.skipIf(!ADMIN_URL)("#2258 current_user_assignments() (R)", () => {
         ],
         { encoding: "utf8", env, timeout: 30_000 },
       );
+
       expect(r.status, `${file}: ${r.error?.message ?? r.stderr}`).toBe(0);
     }
+
     await db.connect();
   });
   afterAll(async () => {
@@ -138,6 +148,7 @@ describe.skipIf(!ADMIN_URL)("#2258 current_user_assignments() (R)", () => {
 
   async function tx(fn: () => Promise<void>) {
     await db.query("begin");
+
     try {
       await db.query(FIXTURE);
       await fn();
@@ -145,13 +156,16 @@ describe.skipIf(!ADMIN_URL)("#2258 current_user_assignments() (R)", () => {
       await db.query("rollback");
     }
   }
+
   /** One statement as `role` with JWT subject `sub` (fixture key; null: no claims). Returns rows and SQLSTATE. */
   async function as(role: string, sub: string | null, sql: string) {
     await db.query("savepoint q");
+
     try {
       const sessionId = sub
         ? await fixtureSessionId(db, role, id[sub])
         : undefined;
+
       await db.query(`set local role ${role}`);
       await db.query(
         "select set_config('request.jwt.claims', $1, true), set_config('request.jwt.claim.sub', $2, true)",
@@ -168,19 +182,25 @@ describe.skipIf(!ADMIN_URL)("#2258 current_user_assignments() (R)", () => {
       );
       const r = await db.query(sql);
       await db.query("rollback to savepoint q");
+
       return { rows: r.rows as Record<string, unknown>[], code: null };
     } catch (e) {
       await db.query("rollback to savepoint q");
+
       return { rows: [], code: (e as { code?: string }).code ?? String(e) };
     }
   }
+
   const CALL = `select * from ${H.FN}`;
+
   /** Fixture keys of the rows `sub` gets back, in RPC order. */
   async function rows(sub: string | null) {
     const r = await as("authenticated", sub, CALL);
     expect(r.code).toBeNull();
+
     return r.rows;
   }
+
   /** pg-backed port over the real RPC, values as PostgREST would serialize them (JSON). */
   const reader = (sub: string): H.Reader => ({
     async listActiveAssignments() {
@@ -189,18 +209,23 @@ describe.skipIf(!ADMIN_URL)("#2258 current_user_assignments() (R)", () => {
         sub,
         `select coalesce(json_agg(t), '[]'::json) as rows from ${H.FN} t`,
       );
+
       if (r.code) throw new Error(`rpc failed: ${r.code}`);
+
       return r.rows[0]!.rows as H.Row[];
     },
   });
+
   const resolver = async () => {
     const spec: string = H.MOD.assignment;
+
     return (
       (await import(/* @vite-ignore */ spec)) as {
         resolveActiveAssignment: H.Resolve;
       }
     ).resolveActiveAssignment;
   };
+
   /**
    * Re-runs the function's current definition. Since AL-2675 that is the
    * block in the migration that added the tenant-administrator flag: the
@@ -208,22 +233,28 @@ describe.skipIf(!ADMIN_URL)("#2258 current_user_assignments() (R)", () => {
    */
   async function rerun() {
     expect(existsSync(H.MIGRATION), `${H.MIGRATION} must exist`).toBe(true);
+
     const file = readdirSync(H.MIG).find((f) =>
       /^\d{14}_membership_lifecycle_and_tenant_admin_flag\.sql$/.test(f),
     );
+
     expect(file, "the AL-2675 membership migration").toBeDefined();
     const path = `${H.MIG}/${file}`;
     const text = H.read(path);
+
     const start = text.indexOf(
       "DROP FUNCTION IF EXISTS public.current_user_assignments();",
     );
+
     const endMarker =
       "GRANT EXECUTE ON FUNCTION public.current_user_assignments() TO authenticated;";
+
     const end = text.indexOf(endMarker, start);
     expect(start >= 0 && end > start).toBe(true);
     // A migration replay, on this file's private database (#2400's guard).
     await db.query(H.read(path).slice(start, end + endMarker.length));
   }
+
   async function proc() {
     const r = await db.query(
       `select p.prosecdef, p.provolatile, p.pronargs, p.proconfig,
@@ -233,7 +264,9 @@ describe.skipIf(!ADMIN_URL)("#2258 current_user_assignments() (R)", () => {
          from pg_proc p where p.oid = to_regprocedure($1)`,
       [H.FN],
     );
+
     expect(r.rows, `${H.FN} must exist`).toHaveLength(1);
+
     return r.rows[0] as {
       prosecdef: boolean;
       provolatile: string;
@@ -321,6 +354,7 @@ describe.skipIf(!ADMIN_URL)("#2258 current_user_assignments() (R)", () => {
 
   describe("criteria 9 and 17 (R): resolver through the real RPC (claimless JWTs)", () => {
     type RoleClass = "donor" | "missionary" | "staff";
+
     const resolve = async (
       sub: string,
       roleClass: RoleClass,
@@ -330,6 +364,7 @@ describe.skipIf(!ADMIN_URL)("#2258 current_user_assignments() (R)", () => {
         { userId: id[sub]!, roleClass, ...extra },
         reader(sub),
       );
+
     const pick = (r: Awaited<ReturnType<typeof resolve>>) =>
       r.ok
         ? [
@@ -407,6 +442,7 @@ describe.skipIf(!ADMIN_URL)("#2258 current_user_assignments() (R)", () => {
             : "proposedAssignmentId" in extra
               ? { proposedAssignmentId: id[extra.proposedAssignmentId] }
               : {};
+
         expect(pick(await resolve(sub, roleClass, e))).toEqual(want);
       }),
     );

@@ -13,6 +13,7 @@ export function isLocalCmsVerificationTarget(apiUrl, databaseUrl) {
   if (!isLoopbackDatabaseUrl(databaseUrl) || !URL.canParse(apiUrl))
     return false;
   const url = new URL(apiUrl);
+
   return (
     url.protocol === "http:" &&
     ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname) &&
@@ -41,6 +42,7 @@ const STATUS_ENV_KEY_CANDIDATES = {
 
 function parseEnvLine(line) {
   const match = /^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/.exec(line);
+
   if (!match) {
     return null;
   }
@@ -53,6 +55,7 @@ function parseEnvLine(line) {
 
 function unquoteEnvValue(value) {
   const trimmed = value.trim();
+
   if (
     (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
     (trimmed.startsWith("'") && trimmed.endsWith("'"))
@@ -77,6 +80,7 @@ function serializeEnvValue(value) {
 
 function isPlaceholderValue(value) {
   const normalized = value.trim().toLowerCase();
+
   return (
     normalized === "" ||
     normalized === "your-anon-key" ||
@@ -100,6 +104,7 @@ export function readEnvFile(filePath = rootEnvPath) {
 
   lines.forEach((line, index) => {
     const parsed = parseEnvLine(line);
+
     if (parsed) {
       entries.set(parsed.key, { ...parsed, index });
     }
@@ -114,18 +119,21 @@ export function parseSupabaseStatusOutput(output) {
   for (const rawLine of output.split(/\r?\n/)) {
     const line = rawLine.trim();
     const envLine = parseEnvLine(line.replace(/^export\s+/, ""));
+
     if (envLine) {
       parsed[envLine.key] = envLine.value;
       continue;
     }
 
     const pair = /^([^:]+):\s*(.+)$/.exec(line);
+
     if (!pair) {
       continue;
     }
 
     const label = pair[1].trim().toLowerCase();
     const value = pair[2].trim();
+
     if (label === "api url") {
       parsed.API_URL = value;
     } else if (label === "db url") {
@@ -142,8 +150,10 @@ export function parseSupabaseStatusOutput(output) {
 
 function resolveStatusValue(statusEnv, targetKey) {
   const candidates = STATUS_ENV_KEY_CANDIDATES[targetKey] ?? [];
+
   for (const candidate of candidates) {
     const value = statusEnv[candidate];
+
     if (typeof value === "string" && value.trim()) {
       return value.trim();
     }
@@ -193,6 +203,7 @@ export function writeLocalEnv({
     }
 
     const existing = state.entries.get(key);
+
     const shouldWrite =
       force || !existing || isPlaceholderValue(existing.value ?? "");
 
@@ -210,6 +221,7 @@ export function writeLocalEnv({
   const finalLines = lines.filter((line, index) => {
     return index < lines.length - 1 || line !== "";
   });
+
   fs.writeFileSync(filePath, `${finalLines.join("\n")}\n`);
 
   return { added, updated, preserved, values: desired };
@@ -219,9 +231,11 @@ export function printEnvRepairSummary(result) {
   for (const key of result.added) {
     process.stdout.write(`[ok] env added: ${key}\n`);
   }
+
   for (const key of result.updated) {
     process.stdout.write(`[ok] env updated: ${key}\n`);
   }
+
   for (const key of result.preserved) {
     const value = result.values[key] ?? "";
     process.stdout.write(

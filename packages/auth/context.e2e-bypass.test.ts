@@ -14,6 +14,7 @@ const mockedCreateServerClient = vi.hoisted(() => vi.fn());
 const mockedGetSupabasePublicConfig = vi.hoisted(() => vi.fn());
 
 vi.mock("next/server", () => ({ connection: () => Promise.resolve() }));
+
 vi.mock("next/headers", () => ({
   cookies: vi.fn(),
   headers: vi.fn(() =>
@@ -32,6 +33,7 @@ vi.mock("@supabase/ssr", () => ({
       .filter(Boolean)
       .map((entry) => {
         const separator = entry.indexOf("=");
+
         return {
           name: decodeURIComponent(entry.slice(0, separator)),
           value: decodeURIComponent(entry.slice(separator + 1)),
@@ -134,6 +136,7 @@ describe("getAuthContext E2E bypass", () => {
       tenantId: DEMO_TENANT_ID,
       profileId: DEMO_PROFILE_ID,
     });
+
     const { cookies, headers } = await import("next/headers");
     vi.mocked(cookies).mockRejectedValue(
       new Error("ambient cookies unavailable"),
@@ -147,6 +150,7 @@ describe("getAuthContext E2E bypass", () => {
         cookie: `unrelated=private; asym_e2e_auth_admin=${value}`,
       },
     });
+
     const { getAuthContext } = await import("./context");
     const ctx = await getAuthContext(request);
 
@@ -178,6 +182,7 @@ describe("getAuthContext E2E bypass", () => {
               options: { path: "/" },
             },
           ]);
+
           return { data: { user: null } };
         }),
       },
@@ -195,6 +200,7 @@ describe("getAuthContext E2E bypass", () => {
         cookie: "sb-refresh-token=refresh",
       },
     });
+
     const { getAuthContext } = await import("./context");
     await getAuthContext(request);
 

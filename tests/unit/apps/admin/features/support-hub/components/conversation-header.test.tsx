@@ -11,61 +11,72 @@ vi.mock(
     ConversationAssigneeMenu: () => <span>Assignee menu</span>,
   }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/components/detail/ConversationContactSidecar",
   () => ({
     ConversationContactSidecar: () => <span>Donor card</span>,
   }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/components/detail/ConversationLabelMenu",
   () => ({
     ConversationLabelMenu: () => <span>Label menu</span>,
   }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/components/detail/ConversationMacrosMenu",
   () => ({
     ConversationMacrosMenu: () => <span>Macros</span>,
   }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/components/detail/ConversationPriorityMenu",
   () => ({
     ConversationPriorityMenu: () => <span>Priority menu</span>,
   }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/components/detail/ConversationSlaChip",
   () => ({
     ConversationSlaChip: () => <span>SLA</span>,
   }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/components/detail/ConversationSnoozeMenu",
   () => ({
     ConversationSnoozeMenu: () => <span>Snooze</span>,
   }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/components/detail/ConversationStatusMenu",
   () => ({
     ConversationStatusMenu: () => <span>Status menu</span>,
   }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-mutations",
   () => ({ useSetSupportConversationStatus: () => ({ mutate: vi.fn() }) }),
 );
+
 const inboxSettingsState = vi.hoisted(() => ({
   byInbox: {} as Record<string, { showContactSidecar: boolean }>,
   requested: [] as Array<string | null | undefined>,
 }));
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-inbox-settings",
   () => ({
     useSupportInboxSettings: (inboxId?: string | null) => {
       inboxSettingsState.requested.push(inboxId);
+
       return {
         data: inboxId ? inboxSettingsState.byInbox[inboxId] : undefined,
         all: [],
@@ -76,6 +87,7 @@ vi.mock(
     },
   }),
 );
+
 vi.mock("../../../../../../../apps/admin/features/support-hub/lib/now", () => ({
   useSupportNow: () => "2026-11-09T12:00:00.000Z",
 }));
@@ -119,6 +131,7 @@ describe("ConversationHeader", () => {
     const { container } = render(
       <ConversationHeader conversation={conversation} onClose={vi.fn()} />,
     );
+
     // The desktop pane is a third of the page: a viewport breakpoint would
     // squeeze the donor card and the menus side by side, so the header
     // measures itself (container query) instead.
@@ -176,6 +189,7 @@ describe("ConversationHeader", () => {
       />,
     );
     const group = screen.getByRole("group", { name: "Conversation settings" });
+
     for (const text of [
       "Status menu",
       "Assignee menu",
@@ -185,6 +199,7 @@ describe("ConversationHeader", () => {
     ]) {
       expect(group.textContent).toContain(text);
     }
+
     expect(group.className.split(" ")).toContain("flex-wrap");
   });
 });

@@ -23,6 +23,7 @@ vi.mock("next/server", async (importActual) => ({
     h.after.push(task);
   },
 }));
+
 vi.mock("@asym/database/supabase/server", () => ({
   createClient: async () => ({
     auth: {
@@ -32,6 +33,7 @@ vi.mock("@asym/database/supabase/server", () => ({
             data: { user: null },
             error: { name: "AuthRetryableFetchError", status: 503 },
           };
+
         return h.person
           ? { data: { user: h.person }, error: null }
           : {
@@ -43,6 +45,7 @@ vi.mock("@asym/database/supabase/server", () => ({
   }),
   createAnonymousClient: () => null,
 }));
+
 vi.mock("../../../packages/api/src/identity/protected-links", () => ({
   pressProtectedLink: h.press,
   readProtectedLanding: h.read,
@@ -51,15 +54,18 @@ vi.mock("../../../packages/api/src/identity/protected-links", () => ({
   advanceLoginLinkEpoch: h.advance,
   readProtectedLinkOrigin: h.origin,
 }));
+
 vi.mock("../../../packages/api/src/auth/auth-links", () => ({
   setLoginAddress: h.setAddress,
   redeemProviderToken: vi.fn(),
   visitorForwardingFetch: () => undefined,
 }));
+
 vi.mock("../../../packages/api/src/auth/auth-mail", async (importActual) => ({
   ...(await importActual<Record<string, unknown>>()),
   readAuthSender: h.sender,
 }));
+
 vi.mock("../../../packages/api/src/identity/auth-mail-store", () => ({
   deliverAuthMail: h.deliver,
 }));
@@ -81,12 +87,14 @@ const ORIGIN = `https://${HOST}`;
 const OLD = "person@example.test";
 const NEW = "next@example.test";
 const REQUEST = "0c9b8a7f-6e5d-4c3b-a291-807f6e5d4c3b";
+
 const SENDER = {
   apiKey: "re_fixture",
   fromEmail: "care@a.example.test",
   fromName: "Give Hope",
   replyTo: null,
 };
+
 const CSRF = "c".repeat(43);
 
 const route = (selector: string) => ({ params: Promise.resolve({ selector }) });
@@ -119,6 +127,7 @@ const landingCookie = (response: Response) =>
   response.headers
     .getSetCookie()
     .find((cookie) => cookie.startsWith("asym_landing="));
+
 const landingCleared = (response: Response) =>
   landingCookie(response)?.startsWith("asym_landing=;") ?? false;
 
@@ -126,6 +135,7 @@ type Kind = "address_change_current" | "address_change_new";
 
 function link(kind: Kind) {
   const { selector, verifier } = newLinkSecrets();
+
   const sealed = sealWithVerifier(ADDRESS_CHANGE_CREDENTIAL, verifier, {
     tenantId: TENANT,
     nameGeneration: 0,
@@ -133,6 +143,7 @@ function link(kind: Kind) {
     kind,
     selector,
   });
+
   h.press.mockImplementation(async (args: { landingSealed: Buffer | null }) =>
     args.landingSealed === null
       ? {
@@ -144,6 +155,7 @@ function link(kind: Kind) {
         }
       : { status: "redeemed", kind, surface: "staff", landingSeconds: 600 },
   );
+
   return { selector, verifier };
 }
 
@@ -156,6 +168,7 @@ function landed(kind: Kind) {
     kind,
     surface: "staff",
   });
+
   const confirm = () =>
     post(
       selector,
@@ -165,6 +178,7 @@ function landed(kind: Kind) {
         asym_landing: landing,
       },
     );
+
   return { selector, landing, confirm };
 }
 
@@ -178,6 +192,7 @@ beforeEach(() => {
   h.after.length = 0;
   h.person = { id: USER, email: OLD };
   h.sessionDown = false;
+
   for (const fn of [
     h.press,
     h.read,
@@ -214,6 +229,7 @@ beforeEach(() => {
   );
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
+
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
@@ -230,11 +246,13 @@ describe("AL-2671 N4 2c (ruling D3): an authenticated link is never spent while 
     it(`answers a press ${who} with the sign-in page and seals nothing`, async () => {
       setup();
       const { selector, verifier } = link("address_change_new");
+
       const response = await post(
         selector,
         { step: "redeem", verifier },
         { asym_doorway_csrf: CSRF },
       );
+
       expect(response.status).toBe(401);
       const html = await response.text();
       expect(html).toContain("Sign in to continue");
@@ -246,11 +264,13 @@ describe("AL-2671 N4 2c (ruling D3): an authenticated link is never spent while 
 
   it("seals the press of a login signed in as the link's recipient and asks it to confirm", async () => {
     const { selector, verifier } = link("address_change_new");
+
     const response = await post(
       selector,
       { step: "redeem", verifier },
       { asym_doorway_csrf: CSRF },
     );
+
     expect(response.status).toBe(200);
     const html = await response.text();
     expect(html).toContain("Confirm your new sign-in e-mail");
@@ -279,13 +299,16 @@ describe("AL-2671 N4 2c (ruling D3): an authenticated link is never spent while 
         landingSeconds: 600,
         recipientUserId: USER,
       });
+
       const response = await post(
         selector,
         { step: "redeem", verifier },
         { asym_doorway_csrf: CSRF, asym_landing: newLandingId() },
       );
+
       expect(response.status).toBe(status);
       const html = await response.text();
+
       if (status === 401) {
         expect(html).toContain("Sign in to continue");
         expect(html).not.toContain('name="step" value="confirm"');
@@ -420,6 +443,7 @@ describe("AL-2671 N4 2c (ruling D3): the address changes only through both links
 
   it("gives one generic sentence, and changes nothing, when the new address has a login, the provider refuses it, or the records decline it (rule 4)", async () => {
     const bodies: string[] = [];
+
     for (const [setup, applied] of [
       [() => h.setAddress.mockResolvedValue("taken"), false],
       [() => h.setAddress.mockResolvedValue("refused"), false],
@@ -442,6 +466,7 @@ describe("AL-2671 N4 2c (ruling D3): the address changes only through both links
       expect(html).toContain("Your sign-in e-mail wasn’t changed");
       expect(html).not.toContain(NEW);
       expect(landingCleared(response)).toBe(true);
+
       if (applied === false)
         expect(h.finish).toHaveBeenCalledWith(
           expect.anything(),
@@ -452,6 +477,7 @@ describe("AL-2671 N4 2c (ruling D3): the address changes only through both links
         );
       else expect(h.finish).not.toHaveBeenCalled();
     }
+
     expect(new Set(bodies).size).toBe(1);
     await runAfter();
     expect(h.send).not.toHaveBeenCalled();
@@ -502,6 +528,7 @@ describe("AL-2671 N4 2c (ruling D3): the address changes only through both links
     expect(again.status).toBe(200);
     await runAfter();
     expect(h.send).toHaveBeenCalled();
+
     for (const [request, mail] of h.send.mock.calls) {
       expect(request).toEqual({
         tenantId: TENANT,

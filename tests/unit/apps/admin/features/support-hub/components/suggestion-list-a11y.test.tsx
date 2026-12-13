@@ -36,10 +36,12 @@ const agents = [
     title: null,
   },
 ];
+
 const rangeRectDescriptor = Object.getOwnPropertyDescriptor(
   Range.prototype,
   "getBoundingClientRect",
 );
+
 const rangeRectsDescriptor = Object.getOwnPropertyDescriptor(
   Range.prototype,
   "getClientRects",
@@ -62,12 +64,14 @@ function CaptureEditor({ capture }: { capture: (editor: Editor) => void }) {
   React.useEffect(() => {
     if (editor) capture(editor);
   }, [capture, editor]);
+
   return null;
 }
 
 afterEach(async () => {
   cleanup();
   await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
+
   for (const [name, descriptor] of [
     ["getBoundingClientRect", rangeRectDescriptor],
     ["getClientRects", rangeRectsDescriptor],
@@ -101,9 +105,11 @@ describe("SuggestionList active option exposure", () => {
 
   it("connects the focused editor to the highlighted option and updates keyboard selection", async () => {
     let editor: Editor | undefined;
+
     const capture = (instance: Editor) => {
       editor = instance;
     };
+
     const selected = vi.fn();
     const extensions = [buildMentionExtension({ agents, onMention: selected })];
     render(
@@ -127,6 +133,7 @@ describe("SuggestionList active option exposure", () => {
     const listbox = await screen.findByRole("listbox", {
       name: "Mention agent",
     });
+
     const activeOption = screen.getByRole("option", { name: "Alice" });
     const nextOption = screen.getByRole("option", { name: "Bob" });
 

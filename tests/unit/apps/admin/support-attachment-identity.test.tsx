@@ -3,7 +3,9 @@ import * as React from "react";
 import { cleanup, fireEvent, render } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { AttachmentChips } from "../../../../apps/admin/features/support-hub/components/detail/composer/AttachmentChips";
+
 afterEach(cleanup);
+
 function Fixture() {
   const [attachments, setAttachments] = React.useState([
     {
@@ -19,6 +21,7 @@ function Fixture() {
       blobRef: "local:second",
     },
   ]);
+
   return (
     <AttachmentChips
       attachments={attachments}
@@ -29,13 +32,16 @@ function Fixture() {
     />
   );
 }
+
 describe("attachment identities", () => {
   it("explains the file picker stores details without delivering files", () => {
     const view = render(<Fixture />);
     const picker = view.getByRole("button", { name: "Add file details" });
+
     const guidance = view.getByText(
       "Only file details are saved. Recipients won’t receive these files.",
     );
+
     expect(picker.getAttribute("aria-describedby")).toBe(guidance.id);
   });
 
@@ -51,6 +57,7 @@ describe("attachment identities", () => {
     expect(view.getByText("40 B")).toBeTruthy();
   });
 });
+
 function FileFixture({
   names,
   disabled,
@@ -66,6 +73,7 @@ function FileFixture({
       blobRef: `local:${filename}`,
     })),
   );
+
   return (
     <AttachmentChips
       attachments={attachments}
@@ -77,6 +85,7 @@ function FileFixture({
     />
   );
 }
+
 describe("attachment removal focus", () => {
   it("moves focus to the next file's Remove button", () => {
     const view = render(<FileFixture names={["a.txt", "b.txt", "c.txt"]} />);

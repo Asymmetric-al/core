@@ -47,6 +47,7 @@ describe("apps/admin/app/(app)/dashboard-stats-loader", () => {
       new URL("../../../../../apps/admin/app/(app)/page.tsx", import.meta.url),
       "utf8",
     );
+
     expect(page).not.toContain("loadDashboardMissionaryId");
     expect(page).not.toContain("dashboardMissionaryId");
   });
@@ -54,6 +55,7 @@ describe("apps/admin/app/(app)/dashboard-stats-loader", () => {
   it("refuses before building any client or running any query when caller lacks admin.dashboard.access or matching scope", async () => {
     const createClient = vi.fn();
     const loadStats = vi.fn();
+
     const refusedCases: AuthContext[] = [
       staffAuth({ isAuthenticated: false, userId: null, tenantId: null }),
       staffAuth({
@@ -134,6 +136,7 @@ describe("apps/admin/app/(app)/dashboard-stats-loader", () => {
         months: [],
       },
     };
+
     const sessionClient = { from: vi.fn(), rpc: vi.fn() };
     const createClient = vi.fn().mockResolvedValue(sessionClient);
     const loadStats = vi.fn().mockResolvedValue(stats);

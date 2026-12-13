@@ -8,6 +8,7 @@ const reserve = (amount: number | string) => ({
   minAvailableBytes: amount,
   minAvailableInodes: amount,
 });
+
 const policy = () => ({
   version: 1,
   reserves: {
@@ -18,6 +19,7 @@ const policy = () => ({
   },
   additionalTargets: [] as any[],
 });
+
 const install = (existing: Record<string, unknown> = {}) =>
   buildFactoryConfig({
     existing,
@@ -29,7 +31,9 @@ const install = (existing: Record<string, unknown> = {}) =>
     port: 8181,
     image: `sha256:${"e".repeat(64)}`,
   });
+
 const config = () => ({ ...install(), storage: policy() });
+
 const context = (operation = "admission") => ({
   config: config(),
   operation,
@@ -45,6 +49,7 @@ const context = (operation = "admission") => ({
         },
       }),
 });
+
 // The built-in targets fit one probe batch of 16; reserved extra mounts
 // push a context into a second batch.
 const batched = (operation = "admission") => {
@@ -53,11 +58,15 @@ const batched = (operation = "admission") => {
     { length: 8 },
     (_, index) => ({ path: `/extra/${index}`, ...reserve(55) }),
   );
+
   return current;
 };
+
 const mounted = (directory: string, id = 2) =>
   `${id} 1 8:${id} / ${directory} rw - ext4 /dev/fixture rw\n`;
+
 const rootMount = "1 0 8:1 / / rw - ext4 /dev/root rw\n";
+
 const ready = ({ operation }: { operation: string }) => ({
   ok: true,
   code: "STORAGE_READY",
@@ -188,9 +197,11 @@ describe("storage target integration with the stable guard", () => {
           readMountInfo: () => rootMount,
         }),
       ).toMatchObject({ ok: true, code: "STORAGE_READY", operation });
+
       const targets = check.mock.calls.flatMap(
         ([request]: any[]) => request.targets,
       );
+
       // The directories the service writes on VM 100 (observed 12 November
       // 2026): the engine keeps its store in ARCHON_HOME and every run's
       // artifacts, logs and workflow source under ARCHON_HOME/workspaces.
@@ -214,6 +225,7 @@ describe("storage target integration with the stable guard", () => {
       // layout, and outbox or cache paths the factory does not use (each
       // issue has its own outbox; cache seeds live under cache/bun-seed).
       const probed = targets.map((target: { path: string }) => target.path);
+
       for (const never of [
         "/factory/control",
         "/native/archon/state",
@@ -224,6 +236,7 @@ describe("storage target integration with the stable guard", () => {
         "/factory/cache/bun",
       ])
         expect(probed).not.toContain(never);
+
       if (operation !== "admission")
         expect(targets).toEqual(
           expect.arrayContaining([
@@ -244,12 +257,14 @@ describe("storage target integration with the stable guard", () => {
 
   it("probes child mounts rather than treating a parent filesystem as their evidence", async () => {
     const check = vi.fn(ready);
+
     const mounts =
       rootMount +
       mounted("/native/archon/state/child") +
       mounted("/factory/cache/bun/child", 3) +
       mounted("/checkouts/12/repo/node_modules", 4) +
       mounted("/external/artifacts/run-12/child", 5);
+
     expect(
       await checkFactoryStorage(context("publish"), {
         check,
@@ -295,6 +310,7 @@ describe("storage target integration with the stable guard", () => {
       Array.from({ length: 64 }, (_unused, index) =>
         mounted(`/factory/cache/mount-${index}`, index + 2),
       ).join("");
+
     const check = vi.fn(ready);
     expect(
       await checkFactoryStorage(context(), {
@@ -307,6 +323,7 @@ describe("storage target integration with the stable guard", () => {
 
   it("fails closed when mount evidence is absent, malformed, or changes during probes", async () => {
     const check = vi.fn(ready);
+
     for (const mounts of [
       "",
       "not mountinfo",
@@ -319,11 +336,14 @@ describe("storage target integration with the stable guard", () => {
         }),
       ).toEqual({ ok: false, code: "STORAGE_MOUNTS_UNAVAILABLE" });
     }
+
     expect(check).not.toHaveBeenCalled();
+
     const readMountInfo = vi
       .fn()
       .mockReturnValueOnce(rootMount)
       .mockReturnValue(rootMount + mounted("/factory/cache/bun/late"));
+
     expect(
       await checkFactoryStorage(context(), { check, readMountInfo }),
     ).toEqual({ ok: false, code: "STORAGE_MOUNTS_CHANGED" });
@@ -349,6 +369,7 @@ describe("storage target integration with the stable guard", () => {
       .mockImplementation(() => {
         throw new Error("/private/mounts");
       });
+
     const check = vi.fn(ready);
     expect(
       await checkFactoryStorage(batched(), { check, readMountInfo }),
@@ -358,20 +379,24 @@ describe("storage target integration with the stable guard", () => {
 
   it("notices a replacement ancestor mount while tolerating unrelated mount changes", async () => {
     const changedRoot = rootMount.replace("8:1", "8:7");
+
     const relevant = vi
       .fn()
       .mockReturnValueOnce(rootMount)
       .mockReturnValue(changedRoot);
+
     expect(
       await checkFactoryStorage(context(), {
         check: ready,
         readMountInfo: relevant,
       }),
     ).toEqual({ ok: false, code: "STORAGE_MOUNTS_CHANGED" });
+
     const unrelated = vi
       .fn()
       .mockReturnValueOnce(rootMount)
       .mockReturnValue(rootMount + mounted("/unrelated"));
+
     expect(
       await checkFactoryStorage(context(), {
         check: ready,
@@ -396,6 +421,7 @@ describe("storage target integration with the stable guard", () => {
         targetIndex: 1,
         detail: "/private/secret",
       });
+
       expect(
         await checkFactoryStorage(context(), {
           check,
@@ -417,12 +443,14 @@ describe("storage target integration with the stable guard", () => {
       code: "STORAGE_BYTES_LOW",
       targetIndex: 0,
     });
+
     expect(
       await checkFactoryStorage(batched("merge"), {
         check,
         readMountInfo: () => rootMount,
       }),
     ).toMatchObject({ ok: false, code: "STORAGE_BYTES_LOW", targetIndex: 16 });
+
     for (const result of [
       null,
       { ok: true },
@@ -436,6 +464,7 @@ describe("storage target integration with the stable guard", () => {
         }),
       ).toEqual({ ok: false, code: "STORAGE_IO_UNAVAILABLE" });
     }
+
     expect(
       await checkFactoryStorage(context(), {
         check: () => {
@@ -497,10 +526,13 @@ describe("storage target integration with the stable guard", () => {
 
   it("resamples every call and snapshots reserves before awaiting probes", async () => {
     const current = batched();
+
     const check = vi.fn().mockImplementation(async (request) => {
       current.config.storage.reserves.artifacts.minAvailableBytes = 1;
+
       return ready(request);
     });
+
     const readMountInfo = vi.fn(() => rootMount);
     await checkFactoryStorage(current, { check, readMountInfo });
     expect(

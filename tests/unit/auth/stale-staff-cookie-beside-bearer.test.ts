@@ -7,6 +7,7 @@ const h = vi.hoisted(() => ({
   signOut: vi.fn(),
   bearer: vi.fn(),
 }));
+
 vi.mock("@asym/database/supabase/config", () => ({
   getSupabasePublicConfig: () => ({
     url: "http://local-db.example",
@@ -14,6 +15,7 @@ vi.mock("@asym/database/supabase/config", () => ({
     keyType: "anon",
   }),
 }));
+
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({
     rpc: h.rpc,
@@ -23,6 +25,7 @@ vi.mock("@supabase/ssr", () => ({
     },
   }),
 }));
+
 vi.mock("../../../packages/auth/staff-bearer-session", () => ({
   readBearerStaffSession: h.bearer,
 }));
@@ -31,9 +34,11 @@ const { proxy: admin } = await import("../../../apps/admin/proxy");
 const { proxy: missionary } = await import("../../../apps/missionary/proxy");
 
 const cookie = "sb-local-db-auth-token.0=fixture; asym-session=fixture";
+
 const claims = Buffer.from(JSON.stringify({ role: "authenticated" })).toString(
   "base64url",
 );
+
 const authorization = "Bearer fixture." + claims + ".signature";
 
 const bearers = [

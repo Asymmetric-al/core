@@ -80,6 +80,7 @@ describe("Eve dynamic workflow plan validation", () => {
       plan: plan(),
       rootSessionId: "session-root",
     });
+
     const second = validateEveDynamicWorkflowPlan({
       plan: plan(),
       rootSessionId: "session-root",
@@ -150,6 +151,7 @@ describe("Eve dynamic workflow plan validation", () => {
         targetPaths: ["packages/eve-runtime"],
       },
     });
+
     protectedPlan.steps[0]!.targetPaths = ["packages/eve-runtime/agent"];
     protectedPlan.steps[1]!.targetPaths = ["packages/eve-runtime/evals"];
     expect(
@@ -165,6 +167,7 @@ describe("Eve dynamic workflow plan validation", () => {
         targetPaths: [".env.production"],
       },
     });
+
     sensitive.steps[0]!.targetPaths = [".env.production"];
     sensitive.steps[1]!.targetPaths = [".env.production"];
     expect(() =>
@@ -193,12 +196,14 @@ describe("Eve dynamic workflow runtime state", () => {
       plan: plan(),
       rootSessionId: "session-root",
     });
+
     const state = prepareEveDynamicWorkflow({
       plan: validated.plan,
       planDigest: validated.digest,
       ticketId: "ticket-1",
       expiresAt: "2099-01-01T00:00:00.000Z",
     });
+
     const step = validated.plan.steps[0]!;
     expect(
       authorizeEveDynamicWorkflowSubagentRequest({
@@ -224,6 +229,7 @@ describe("Eve dynamic workflow runtime state", () => {
       plan: plan(),
       rootSessionId: "session-root",
     });
+
     let state = prepareEveDynamicWorkflow({
       plan: validated.plan,
       planDigest: validated.digest,
@@ -244,15 +250,18 @@ describe("Eve dynamic workflow runtime state", () => {
       callId: "call-review",
       specialistId: "code-review",
     });
+
     state = completeEveDynamicWorkflowStep({
       state: first.state,
       callId: "call-review",
     });
+
     const second = dispatchEveDynamicWorkflowStep({
       state,
       callId: "call-tests",
       specialistId: "test-planning",
     });
+
     state = completeEveDynamicWorkflowStep({
       state: second.state,
       callId: "call-tests",
@@ -267,23 +276,27 @@ describe("Eve dynamic workflow runtime state", () => {
       plan: plan(),
       rootSessionId: "session-root",
     });
+
     let state = prepareEveDynamicWorkflow({
       plan: validated.plan,
       planDigest: validated.digest,
       ticketId: "ticket-1",
       expiresAt: "2099-01-01T00:00:00.000Z",
     });
+
     const dispatched = dispatchEveDynamicWorkflowStep({
       state,
       callId: "call-review",
       specialistId: "code-review",
     });
+
     const assessment = classifyEveDynamicWorkflowFailure({
       attempts: 1,
       maxAttempts: 1,
       failurePolicy: "retry_then_stop_branch",
       signals: ["scope_violation"],
     });
+
     state = failEveDynamicWorkflowStep({
       state: dispatched.state,
       callId: "call-review",
@@ -328,17 +341,20 @@ describe("Eve dynamic workflow runtime state", () => {
       plan: plan(),
       rootSessionId: "session-root",
     });
+
     let state = prepareEveDynamicWorkflow({
       plan: validated.plan,
       planDigest: validated.digest,
       ticketId: "ticket-1",
       expiresAt: "2099-01-01T00:00:00.000Z",
     });
+
     const dispatched = dispatchEveDynamicWorkflowStep({
       state,
       callId: "call-review",
       specialistId: "code-review",
     });
+
     state = failEveDynamicWorkflowStep({
       state: dispatched.state,
       callId: "call-review",

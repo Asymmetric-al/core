@@ -142,24 +142,28 @@ function getDueDateStatus(dueDate: string | null | undefined) {
       color: "bg-destructive/10 text-destructive border-destructive/20",
     };
   }
+
   if (isToday(date)) {
     return {
       label: "Due Today",
       color: "bg-warning/10 text-warning border-warning/20",
     };
   }
+
   if (isTomorrow(date)) {
     return {
       label: "Tomorrow",
       color: "bg-info/10 text-info border-info/20",
     };
   }
+
   if (isThisWeek(date)) {
     return {
       label: format(date, "EEEE"),
       color: "bg-muted text-foreground border-border",
     };
   }
+
   return {
     label: format(date, "MMM d"),
     color: "bg-muted text-foreground border-border",
@@ -167,8 +171,11 @@ function getDueDateStatus(dueDate: string | null | undefined) {
 }
 
 type TaskTypeVisual = (typeof TASK_TYPE_CONFIG)[TaskType];
+
 type TaskPriorityVisual = (typeof PRIORITY_CONFIG)[TaskPriority];
+
 type TaskStatusVisual = (typeof STATUS_CONFIG)[TaskStatus];
+
 type DueDateStatus = ReturnType<typeof getDueDateStatus>;
 
 function TaskRowTypeIcon({
@@ -370,16 +377,21 @@ export function TaskRow({
   index: number;
 }) {
   const reduceMotion = useReducedMotion();
+
   const typeConfig: TaskTypeVisual =
     TASK_TYPE_CONFIG[task.task_type] ?? TASK_TYPE_CONFIG.to_do;
+
   const priorityConfig: TaskPriorityVisual =
     PRIORITY_CONFIG[task.priority] ?? PRIORITY_CONFIG.none;
+
   const statusConfig: TaskStatusVisual =
     STATUS_CONFIG[task.status] ?? STATUS_CONFIG.not_started;
+
   // Deferred work is left out of the overdue and due-today counts, so it does
   // not carry those urgency badges either.
   const dueDateStatus =
     task.status === "deferred" ? null : getDueDateStatus(task.due_date);
+
   const isCompleted = task.status === "completed";
   const Icon = typeConfig.icon;
 

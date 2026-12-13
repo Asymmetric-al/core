@@ -54,6 +54,7 @@ describe("delivery claim identity barrier", () => {
   it("refuses inherited identity drift before taking the lease or preparing a workspace", async () => {
     const { NativeIdentityRefusal } =
       await import("../../../scripts/archon-factory/pack/.shared/identity.mjs");
+
     state.inherit.mockRejectedValue(
       new NativeIdentityRefusal("identity-run-binding-drift"),
     );
@@ -79,16 +80,19 @@ describe("delivery claim identity barrier", () => {
 
   it("awaits verified assignment inheritance before the first lease write", async () => {
     let release: () => void = () => {};
+
     state.inherit.mockImplementation(
       () =>
         new Promise<void>((resolve) => {
           release = resolve;
         }),
     );
+
     const claimed =
       import("../../../scripts/archon-factory/pack/deliver/scripts/claim.ts").catch(
         (error) => error,
       );
+
     await vi.waitFor(() =>
       expect(state.inherit).toHaveBeenCalledWith(state.round, assignment),
     );

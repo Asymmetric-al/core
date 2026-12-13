@@ -1,4 +1,5 @@
 "use client";
+
 "use memo";
 
 import { siteConfig } from "@asym/config/site-client";
@@ -33,7 +34,9 @@ function sameSiteChrome(
   right: ServedSiteChrome | null,
 ): boolean {
   if (left === undefined) return false;
+
   if (left === null || right === null) return left === right;
+
   if (
     left.name !== right.name ||
     Boolean(left.footerCredit) !== Boolean(right.footerCredit) ||
@@ -41,6 +44,7 @@ function sameSiteChrome(
   ) {
     return false;
   }
+
   return left.menu.every(
     (item, index) =>
       item.label === right.menu[index]?.label &&
@@ -52,9 +56,11 @@ export function SiteChromeProvider({ children }: { children: ReactNode }) {
   const [site, setSite] = useState<ServedSiteChrome | null | undefined>(
     undefined,
   );
+
   const updateSite = useCallback((next: ServedSiteChrome | null) => {
     setSite((current) => (sameSiteChrome(current, next) ? current : next));
   }, []);
+
   return (
     <SiteChromeSetterContext.Provider value={updateSite}>
       <SiteChromeValueContext.Provider value={site}>
@@ -69,6 +75,7 @@ export function SyncSiteChrome({ site }: { site: ServedSiteChrome | null }) {
   useEffect(() => {
     setSite?.(site);
   }, [setSite, site]);
+
   return null;
 }
 
@@ -79,6 +86,7 @@ export function SiteFooterBrandSlot({
 }) {
   const override = useContext(SiteChromeValueContext);
   const name = override === undefined ? initialName : (override?.name ?? null);
+
   return name ? <FooterBrand name={name} /> : null;
 }
 
@@ -88,8 +96,10 @@ export function SiteFooterCreditSlot({
   initialCredit: boolean;
 }) {
   const override = useContext(SiteChromeValueContext);
+
   const show =
     override === undefined ? initialCredit : Boolean(override?.footerCredit);
+
   return show ? <FooterCredit /> : null;
 }
 
@@ -102,8 +112,11 @@ export function Navbar() {
 export function SiteNavbar({ site }: { site: ServedSiteChrome | null }) {
   const override = useContext(SiteChromeValueContext);
   const resolved = override === undefined ? site : override;
+
   if (resolved === null) return <NavbarClient />;
+
   if (resolved.name === null) return <NavbarClient navLinks={resolved.menu} />;
+
   return (
     <NavbarClient
       siteName={resolved.name}

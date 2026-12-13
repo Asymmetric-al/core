@@ -25,7 +25,9 @@ const NAMED_CALL = /\bserverFunction\(\s*\{\s*name:\s*["']([^"']+)["']/g;
 function sourceFiles(dir: string): string[] {
   return readdirSync(dir).flatMap((entry) => {
     const path = join(dir, entry);
+
     if (statSync(path).isDirectory()) return sourceFiles(path);
+
     return /\.(ts|tsx)$/.test(entry) ? [path] : [];
   });
 }
@@ -34,16 +36,20 @@ function sourceFiles(dir: string): string[] {
 function calledNames() {
   const called = new Map<string, string[]>();
   const unnamed: string[] = [];
+
   for (const file of SOURCES.flatMap((dir) => sourceFiles(join(ROOT, dir)))) {
     const text = readFileSync(file, "utf8");
     const names = [...text.matchAll(NAMED_CALL)].map(([, name]) => name!);
     const where = relative(ROOT, file);
+
     // A call whose name is not written at the call cannot be checked here.
     if ((text.match(CALL)?.length ?? 0) > names.length) unnamed.push(where);
+
     for (const name of names) {
       called.set(name, [...(called.get(name) ?? []), where]);
     }
   }
+
   return { called, unnamed };
 }
 
@@ -54,13 +60,16 @@ function calledNames() {
  */
 function payloadServerFunctions(): Set<string> {
   const resolve = createRequire(join(ROOT, "apps/admin/package.json")).resolve;
+
   const text = readFileSync(
     resolve("@payloadcms/ui/utilities/serverFunctionRegistry"),
     "utf8",
   );
+
   const start = text.indexOf("sharedServerFunctions = {");
   expect(start).toBeGreaterThan(-1);
   const block = text.slice(start, text.indexOf("};", start));
+
   return new Set(
     [...block.matchAll(/^\s*['"]?([a-z][a-z0-9-]*)['"]?\s*:/gm)].map(
       ([, key]) => key!,
@@ -78,10 +87,12 @@ it("reads the installed Payload's server function registry", () => {
 it("calls only server functions that the installed Payload or Web Studio registers", async () => {
   const { webStudioServerFunctions } =
     await import("../../../../apps/admin/src/cms/web-studio-server-functions");
+
   const registered = new Set([
     ...payloadServerFunctions(),
     ...Object.keys(webStudioServerFunctions),
   ]);
+
   const { called, unnamed } = calledNames();
   expect(called.size).toBeGreaterThan(0);
   expect(unnamed).toEqual([]);

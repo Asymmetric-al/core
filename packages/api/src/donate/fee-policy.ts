@@ -112,11 +112,14 @@ function grossUpChargedCents(giftCents: number, schedule: FeeSchedule): number {
     case "percent_capped": {
       const uncappedCharged = Math.round(giftCents / (1 - schedule.percent));
       const uncappedFee = Math.round(uncappedCharged * schedule.percent);
+
       if (uncappedFee <= schedule.capCents) {
         return uncappedCharged;
       }
+
       return giftCents + schedule.capCents;
     }
+
     default: {
       const exhaustive: never = schedule;
       throw new GiftProcessingFeePolicyError(
@@ -154,15 +157,18 @@ export function quoteGiftProcessingFee(input: {
 }): GiftProcessingFeeQuote {
   assertPositiveIntegerCents(input.giftAmountCents);
   const schedule = scheduleForPaymentMethod(input.paymentMethod);
+
   const coveredChargedCents = grossUpChargedCents(
     input.giftAmountCents,
     schedule,
   );
+
   assertSafeIntegerCents(
     coveredChargedCents,
     "Covered gift charge overflowed a safe integer.",
   );
   const coverAmountCents = coveredChargedCents - input.giftAmountCents;
+
   const chargedAmountCents = input.coverFees
     ? coveredChargedCents
     : input.giftAmountCents;
@@ -203,6 +209,7 @@ export function parseGiftProcessingFeeStripeMetadata(
 
   const record = value as Record<string, unknown>;
   const paymentMethod = record.payment_method;
+
   if (
     paymentMethod !== "card" &&
     paymentMethod !== "ach" &&
@@ -214,13 +221,17 @@ export function parseGiftProcessingFeeStripeMetadata(
   const giftAmountCents = parseStoredFeeExtrasCentString(
     record.gift_amount_cents,
   );
+
   const coverFees = record.cover_fees;
+
   const coverAmountCents = parseStoredFeeExtrasCentString(
     record.cover_amount_cents,
   );
+
   const estimatedFeeCents = parseStoredFeeExtrasCentString(
     record.estimated_fee_cents,
   );
+
   if (
     giftAmountCents == null ||
     (coverFees !== "true" && coverFees !== "false") ||
@@ -245,6 +256,7 @@ function parseStoredFeeExtrasCentString(value: unknown): string | undefined {
   }
 
   const parsed = Number(value);
+
   if (!Number.isSafeInteger(parsed) || parsed < 0) {
     return undefined;
   }
@@ -256,9 +268,11 @@ function isEmptyStoredFeeExtras(value: unknown): boolean {
   if (value == null) {
     return true;
   }
+
   if (typeof value !== "object" || Array.isArray(value)) {
     return false;
   }
+
   return Object.keys(value as Record<string, unknown>).length === 0;
 }
 
@@ -270,11 +284,13 @@ export function readStoredGiftProcessingFeeStripeMetadata(
   }
 
   const parsed = parseGiftProcessingFeeStripeMetadata(value);
+
   if (!parsed) {
     throw new GiftProcessingFeePolicyError(
       "Stored donation saga fee extras are malformed.",
     );
   }
+
   return parsed;
 }
 

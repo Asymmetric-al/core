@@ -18,6 +18,7 @@ export const GIVING_TREND_FULL_MONTHS = 12;
 
 const UNKNOWN_CURRENCY = "unknown";
 const PAGE_SIZE = 1000;
+
 /** Match Reports' bounded adjustment requests rather than one long ID URL. */
 const ADJUSTMENT_ID_CHUNK = 150;
 
@@ -102,6 +103,7 @@ function netGiftValues(
         new Date(left.createdAt).getTime() -
         new Date(right.createdAt).getTime(),
     );
+
   const { effective } = deriveEffectiveContribution({
     original: {
       amountCents: typeof row.amount === "number" ? row.amount : 0,
@@ -111,26 +113,34 @@ function netGiftValues(
     },
     adjustments: applied,
   });
+
   if (normalizeSharedPaymentStatus(effective.paymentStatus) !== "completed") {
     return { netCents: 0, currency: row.currency, settled: false };
   }
+
   if (
     !Number.isSafeInteger(effective.amountCents) ||
     !Number.isSafeInteger(row.refund_amount ?? 0)
   ) {
     throw new Error("Settled giving requires safe integer cents.");
   }
+
   // The shared amount resolver has no currency field yet. Honor an explicit
   // persisted currency correction without inventing a conversion or write path.
   let currency = row.currency;
+
   for (const adjustment of applied) {
     const values = adjustment.effectiveValues;
+
     if (!("currency" in values) || values.currency === undefined) continue;
+
     if (typeof values.currency !== "string" && values.currency !== null) {
       throw new Error("A settled gift has an unreadable corrected currency.");
     }
+
     currency = values.currency;
   }
+
   return {
     netCents: Math.max(
       0,
@@ -151,6 +161,7 @@ async function listSettledGifts(
   periodStartIso: string,
 ): Promise<SettledGiftRow[]> {
   const rows: SettledGiftRow[] = [];
+
   for (let from = 0; ; from += PAGE_SIZE) {
     const { data, error } = await client
       .from("donations")
@@ -164,10 +175,13 @@ async function listSettledGifts(
       )
       .order("id", { ascending: true })
       .range(from, from + PAGE_SIZE - 1);
+
     if (error) {
       throw new Error(toErrorMessage(error, "Failed to load settled giving."));
     }
+
     rows.push(...((data ?? []) as SettledGiftRow[]));
+
     if (!data || data.length < PAGE_SIZE) return rows;
   }
 }
@@ -179,9 +193,12 @@ async function listPostedGiftsForTrend(
   const lines = await loadPostedEffectiveLinesForStaff(client, {
     dateFrom: periodStartIso.slice(0, 10),
   });
+
   const byGift = new Map<string, SettledGiftRow>();
+
   for (const line of lines) {
     const existing = byGift.get(line.posted_gift_id);
+
     if (existing) {
       existing.amount =
         (existing.amount ?? 0) + Math.max(0, line.effective_amount_cents);
@@ -197,6 +214,7 @@ async function listPostedGiftsForTrend(
       });
     }
   }
+
   return [...byGift.values()].filter((gift) => (gift.amount ?? 0) > 0);
 }
 
@@ -208,8 +226,10 @@ async function listAppliedAdjustments(
 ): Promise<Map<string, ContributionAdjustmentRecord[]>> {
   const byDonationId = new Map<string, ContributionAdjustmentRecord[]>();
   const uniqueIds = [...new Set(donationIds)];
+
   for (let start = 0; start < uniqueIds.length; start += ADJUSTMENT_ID_CHUNK) {
     const ids = uniqueIds.slice(start, start + ADJUSTMENT_ID_CHUNK);
+
     for (let from = 0; ;) {
       const { data, error } = await client
         .from("contribution_adjustments")
@@ -220,23 +240,28 @@ async function listAppliedAdjustments(
         .order("created_at", { ascending: true })
         .order("id", { ascending: true })
         .range(from, from + PAGE_SIZE - 1);
+
       if (error) {
         throw new Error(
           toErrorMessage(error, "Failed to load contribution corrections."),
         );
       }
+
       const page = (data ?? []) as Array<Record<string, unknown>>;
+
       for (const row of page) {
         if (typeof row.donation_id !== "string") continue;
         const adjustments = byDonationId.get(row.donation_id) ?? [];
         adjustments.push(mapContributionAdjustmentRow(row));
         byDonationId.set(row.donation_id, adjustments);
       }
+
       if (page.length === 0) break;
       // Use the actual length so a server cap below PAGE_SIZE cannot skip rows.
       from += page.length;
     }
   }
+
   return byDonationId;
 }
 
@@ -256,10 +281,13 @@ function buildGivingTrend(
         .toISOString()
         .slice(0, 7),
   );
+
   const currentKey = keys.at(-1)!;
+
   const buckets = new Map(
     keys.map((key) => [key, { giftCount: 0, netCents: 0 }]),
   );
+
   const currencies = new Set<string>();
 
   for (const row of rows) {
@@ -267,34 +295,43 @@ function buildGivingTrend(
       row,
       adjustmentsByDonationId.get(row.id) ?? [],
     );
+
     if (!effective.settled) continue;
     const giftDate = new Date(deriveSharedGiftDate(row));
+
     if (Number.isNaN(giftDate.getTime())) {
       throw new Error("A settled gift has an unreadable gift date.");
     }
+
     // Clock skew can stamp a gift after now; it still belongs to this month,
     // as it does in "Net giving this month".
     const key =
       !row.gift_date && giftDate > now
         ? currentKey
         : giftDate.toISOString().slice(0, 7);
+
     const bucket = buckets.get(key);
+
     if (!bucket) continue;
     bucket.giftCount += 1;
     bucket.netCents += effective.netCents;
+
     if (!Number.isSafeInteger(bucket.netCents)) {
       throw new Error("Settled giving requires safe integer cents.");
     }
+
     currencies.add(
       (effective.currency ?? "").trim().toUpperCase() || UNKNOWN_CURRENCY,
     );
   }
 
   const sortedCurrencies = [...currencies].sort();
+
   const currency =
     sortedCurrencies.length === 1 && sortedCurrencies[0] !== UNKNOWN_CURRENCY
       ? sortedCurrencies[0]!
       : null;
+
   // With no gifts every month is a true zero; otherwise amounts are only
   // added up when they share one known currency.
   const canTotal = sortedCurrencies.length === 0 || currency !== null;
@@ -309,6 +346,7 @@ function buildGivingTrend(
       currencies: sortedCurrencies,
       months: keys.map((key) => {
         const bucket = buckets.get(key)!;
+
         return {
           month: key,
           soFar: key === currentKey,
@@ -325,6 +363,7 @@ export async function getDashboardStats(
   tenantId: string,
 ): Promise<DashboardStats> {
   const now = new Date();
+
   // One read serves the trend and "Net giving this month", so they agree.
   const trendStartIso = utcMonthStart(
     now,
@@ -361,6 +400,7 @@ export async function getDashboardStats(
       toErrorMessage(donorCountResult.error, "Failed to count donors."),
     );
   }
+
   if (missionaryCountResult.error) {
     throw new Error(
       toErrorMessage(
@@ -369,6 +409,7 @@ export async function getDashboardStats(
       ),
     );
   }
+
   if (activeFundsCountResult.error) {
     throw new Error(
       toErrorMessage(
@@ -383,6 +424,7 @@ export async function getDashboardStats(
     tenantId,
     settledGifts.map((row) => row.id),
   );
+
   const { trend, revenueThisMonthCents, totalDonationsThisMonth } =
     buildGivingTrend([...settledGifts, ...postedGifts], adjustments, now);
 

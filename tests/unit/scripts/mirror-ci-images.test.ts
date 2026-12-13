@@ -50,6 +50,7 @@ process.exit(2);
 `;
 
 type Call = { args: string[]; stdin: string };
+
 type State = {
   calls: Call[];
   manifests: Record<string, string>;
@@ -59,6 +60,7 @@ type State = {
 
 const manifest = (text: string) => {
   const bytes = Buffer.from(text);
+
   return {
     base64: bytes.toString("base64"),
     digest: `sha256:${createHash("sha256").update(bytes).digest("hex")}`,
@@ -67,6 +69,7 @@ const manifest = (text: string) => {
 
 const POSTGRES = manifest('{"schemaVersion":2,"manifests":["postgres"]}');
 const POSTGREST = manifest('{"schemaVersion":2,"manifests":["postgrest"]}');
+
 const LIST = {
   images: [
     {
@@ -81,6 +84,7 @@ const LIST = {
     },
   ],
 };
+
 const PUBLIC_SOURCES = {
   [`public.ecr.aws/docker/library/postgres@${POSTGRES.digest}`]:
     POSTGRES.base64,
@@ -88,6 +92,7 @@ const PUBLIC_SOURCES = {
 };
 
 const roots: string[] = [];
+
 afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true });
 });
@@ -112,6 +117,7 @@ function sandbox(state: Partial<State> = {}, list: unknown = LIST) {
   );
   const listFile = path.join(root, "ci-images.json");
   writeFileSync(listFile, JSON.stringify(list));
+
   const run = (env: Record<string, string> = {}) => {
     const result = spawnSync("node", [SCRIPT, listFile], {
       encoding: "utf8",
@@ -124,13 +130,17 @@ function sandbox(state: Partial<State> = {}, list: unknown = LIST) {
         ...env,
       },
     });
+
     return { ...result, output: `${result.stdout}\n${result.stderr}` };
   };
+
   const read = () => JSON.parse(readFileSync(stateFile, "utf8")) as State;
+
   return { run, read };
 }
 
 const verbs = (calls: Call[]) => calls.map((call) => call.args[0]);
+
 const copies = (calls: Call[]) =>
   calls.filter((call) => call.args[0] === "copy").map((call) => call.args);
 
@@ -165,17 +175,21 @@ describe("mirror-ci-images: copies each listed image by digest into the organiza
     const box = sandbox();
     expect(box.run().status).toBe(0);
     const calls = box.read().calls.map((call) => call.args.join(" "));
+
     const pairs: [string, string][] = [
       ["ghcr.io/asymmetric-al/core-ci-postgres", POSTGRES.digest],
       ["ghcr.io/asymmetric-al/core-ci-postgrest", POSTGREST.digest],
     ];
+
     for (const [repository, digest] of pairs) {
       const copy = calls.findIndex(
         (call) => call.startsWith("copy") && call.includes(repository),
       );
+
       const readBack = calls.lastIndexOf(
         `inspect --raw --retry-times 3 docker://${repository}@${digest}`,
       );
+
       expect(copy).toBeGreaterThanOrEqual(0);
       expect(readBack).toBeGreaterThan(copy);
     }
@@ -224,6 +238,7 @@ describe("mirror-ci-images: copies each listed image by digest into the organiza
         "ghcr.io/asymmetric-al/core-ci-postgrest:v16.4": POSTGREST.base64,
       },
     });
+
     const result = box.run();
     expect(result.status, result.output).toBe(0);
     expect(copies(box.read().calls).map((args) => args.at(-1))).toEqual([
@@ -241,6 +256,7 @@ describe("mirror-ci-images: copies each listed image by digest into the organiza
         "ghcr.io/asymmetric-al/core-ci-postgrest:v16.4": POSTGREST.base64,
       },
     });
+
     const result = box.run();
     expect(result.status, result.output).toBe(0);
     const state = box.read();
@@ -255,6 +271,7 @@ describe("mirror-ci-images: copies each listed image by digest into the organiza
   it("asks every registry with retries", () => {
     const box = sandbox();
     expect(box.run().status).toBe(0);
+
     for (const call of box.read().calls)
       if (call.args[0] === "inspect" || call.args[0] === "copy")
         expect(call.args.join(" ")).toContain("--retry-times 3");
@@ -278,6 +295,7 @@ describe("mirror-ci-images: the token", () => {
       stdin: TOKEN,
     });
     expect(calls.at(-1)?.args).toEqual(["logout", "ghcr.io"]);
+
     for (const call of calls) expect(call.args.join(" ")).not.toContain(TOKEN);
     expect(result.output).not.toContain(TOKEN);
   });
@@ -287,6 +305,7 @@ describe("mirror-ci-images: the token", () => {
       { REGISTRY_TOKEN: "" },
       { REGISTRY_USER: "" },
     ];
+
     for (const env of blanks) {
       const box = sandbox();
       const result = box.run(env);

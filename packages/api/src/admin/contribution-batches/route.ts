@@ -91,6 +91,7 @@ export const batchRequestSchema = z
         message: "Start a new confirmation for this batch.",
       });
     }
+
     const seenRecordIds = new Set<string>();
 
     for (const [index, record] of body.records.entries()) {
@@ -166,6 +167,7 @@ export function assertPreviewSnapshotMatchesBatchSelection(input: {
     actionType: input.actionType,
     records: input.records,
   });
+
   if (input.previewSnapshot.selectionHash !== expectedHash) {
     throw new ApiHttpError(
       400,
@@ -179,6 +181,7 @@ async function getBatchIdFromRouteContext(
 ) {
   const params = await routeContext?.params;
   const batchId = params?.batchId;
+
   if (Array.isArray(batchId)) {
     return batchId[0] ?? null;
   }
@@ -191,29 +194,38 @@ function callerSession(
   auth: Parameters<typeof requestScopeOf>[0],
 ) {
   const scope = requestScopeOf(auth);
+
   if (!scope) throw new ApiHttpError(403, "Select a staff assignment.");
+
   if (!requestCarriesSupabaseSession(request))
     throw new ApiHttpError(401, "Sign in again.");
+
   return createRequestSessionClient(request, scope);
 }
+
 export const POST = withPlatformOperation(
   async ({ auth, request, requestId, supabaseAdmin }) => {
     try {
       const body = batchRequestSchema.parse(await ensureJsonBody(request));
       const refusal = await requireRefundProof(body.actionType, request, auth);
+
       if (refusal) return refusal;
+
       const executionMode = chooseContributionBatchExecutionMode({
         actionType: body.actionType,
         selectedCount: body.records.length,
       });
+
       const bulkPolicy = getBulkContributionActionPolicy(body.actionType);
       assertContributionActionPermission(auth, body.actionType);
+
       const actorPermissions = hasContributionPermission(
         auth,
         "finance:manage_contributions",
       )
         ? (["finance:manage_contributions"] as const)
         : [];
+
       const actorCapabilities = resolveContributionCapabilities(auth);
 
       if (bulkPolicy.riskLevel === "high" && !body.reason) {
@@ -222,6 +234,7 @@ export const POST = withPlatformOperation(
           "High-risk bulk contribution actions require a reason.",
         );
       }
+
       if (bulkPolicy.riskLevel === "high") {
         assertPreviewSnapshotMatchesBatchSelection({
           actionType: body.actionType,
@@ -233,6 +246,7 @@ export const POST = withPlatformOperation(
       // A retry of a request whose response was lost carries the same token,
       // so it gets the batch it already created instead of a second one.
       const tokenBatchId = contributionBatchIdFromToken(body.confirmationToken);
+
       const replayInput = tokenBatchId
         ? {
             supabaseAdmin,
@@ -245,22 +259,28 @@ export const POST = withPlatformOperation(
             reason: body.reason ?? null,
           }
         : null;
+
       const replayOrConflict = async () => {
         const replayed = replayInput
           ? await replayContributionBatch(replayInput)
           : null;
+
         if (!replayed) {
           throw new ApiHttpError(
             409,
             "This confirmation was already used. Close the dialog and start again.",
           );
         }
+
         return NextResponse.json({ ...replayed, requestId });
       };
+
       if (replayInput) {
         const replayed = await replayContributionBatch(replayInput);
+
         if (replayed) return NextResponse.json({ ...replayed, requestId });
       }
+
       await assertSelectionInTenant({
         supabaseAdmin,
         tenantId: auth.tenantId,
@@ -292,8 +312,10 @@ export const POST = withPlatformOperation(
           })
           .select("id")
           .single();
+
         // A concurrent duplicate of this request created the batch first.
         if (isUniqueViolation(error)) return replayOrConflict();
+
         if (error) throw new Error(error.message);
         const batchId = (data as { id?: string } | null)?.id ?? null;
 
@@ -314,6 +336,7 @@ export const POST = withPlatformOperation(
                 result: {},
               })),
             );
+
           if (itemError) {
             // The batch row already exists as `running`; without this it
             // would be stranded there forever after the item insert failed.
@@ -374,13 +397,17 @@ export const POST = withPlatformOperation(
             created_by_profile_id: auth.profileId,
             started_at: new Date().toISOString(),
           });
+
         if (isUniqueViolation(error)) return replayOrConflict();
+
         if (error) throw new Error(error.message);
       }
 
       const contributionActionDependencies =
         createContributionActionDependencies(supabaseAdmin);
+
       let batch: Awaited<ReturnType<typeof processContributionBatch>>;
+
       try {
         batch = await processContributionBatch({
           tenantId: auth.tenantId,
@@ -411,8 +438,10 @@ export const POST = withPlatformOperation(
                 }),
               () => callerSession(request, auth),
             );
+
             if (posted) return {};
             const { actionType, payload, ...rest } = actionInput;
+
             return executeContributionAction({
               ...rest,
               command: parseContributionCommand(actionType, payload),
@@ -454,6 +483,7 @@ export const POST = withPlatformOperation(
             batchId: tokenBatchId,
           });
         }
+
         throw processError;
       }
 
@@ -473,6 +503,7 @@ export const POST = withPlatformOperation(
           })
           .eq("tenant_id", auth.tenantId)
           .eq("id", tokenBatchId);
+
         if (error) {
           console.error(
             "[contribution-batches] Could not record immediate batch outcome",
@@ -503,12 +534,14 @@ export const POST_PROCESS_BATCH = withPlatformOperation(
   async ({ auth, request, requestId, routeContext, supabaseAdmin }) => {
     try {
       const batchId = await getBatchIdFromRouteContext(routeContext);
+
       if (!batchId) {
         throw new ApiHttpError(400, "Missing batch id.");
       }
 
       const contributionActionDependencies =
         createContributionActionDependencies(supabaseAdmin);
+
       const batch = await processPersistedContributionBatch({
         supabaseAdmin,
         tenantId: auth.tenantId,
@@ -524,6 +557,7 @@ export const POST_PROCESS_BATCH = withPlatformOperation(
         assertActionPermission: async (actionType) => {
           assertContributionActionPermission(auth, actionType);
           const refusal = await requireRefundProof(actionType, request, auth);
+
           if (refusal) throw new RefundBatchRefusal(refusal);
         },
         executeContributionAction: async (actionInput) => {
@@ -538,8 +572,10 @@ export const POST_PROCESS_BATCH = withPlatformOperation(
               }),
             () => callerSession(request, auth),
           );
+
           if (posted) return {};
           const { actionType, payload, ...rest } = actionInput;
+
           return executeContributionAction({
             ...rest,
             command: parseContributionCommand(actionType, payload),
@@ -576,6 +612,7 @@ export const POST_PROCESS_BATCH = withPlatformOperation(
       return NextResponse.json({ batch, requestId });
     } catch (error) {
       if (error instanceof RefundBatchRefusal) return error.response;
+
       return toErrorResponse(
         error,
         "Failed to process contribution batch.",

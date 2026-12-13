@@ -43,6 +43,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function eventCases(tenant: string) {
       await role(db, null);
+
       return (
         await db.query(
           `SELECT c.id, c.kind, c.event_id, c.donation_id, c.payment_object_id,
@@ -58,32 +59,40 @@ describe.skipIf(!ADMIN_URL)(
       await role(db, null);
       await db.query("SET LOCAL ROLE tenant_guard");
       await db.query("SELECT tenant_guard.enter($1)", [tenant]);
+
       const r = (
         await db.query(
           "SELECT tenant_guard.money_apply_payment_event($1) AS r",
           [eventId],
         )
       ).rows[0].r as Outcome;
+
       await role(db, null);
+
       return r;
     }
 
     async function disconnect(side: Side) {
       const eventId = await accountClosedEvent(db, side);
       await role(db, "service_role");
+
       const applied = (
         await db.query("SELECT public.apply_account_event($1, 1, NULL) AS r", [
           eventId,
         ])
       ).rows[0].r as Outcome;
+
       await role(db, null);
+
       return applied;
     }
 
     async function parkedCreate(side: Side, outcome: "unknown" | "known") {
       const intake = await giftIntake(db, side);
+
       const op = (await enqueue(db, side, intake.donationId)).rows[0]!
         .id as string;
+
       await claim(db, op);
       await report(
         db,
@@ -101,6 +110,7 @@ describe.skipIf(!ADMIN_URL)(
               error_code: "stripe_rate_limited",
             },
       );
+
       return { intake, op };
     }
 
@@ -116,11 +126,13 @@ describe.skipIf(!ADMIN_URL)(
           park_reason: "binding_disconnected",
         });
         const pi = paymentIntent();
+
         const event = await storeEvent(db, fx.A, {
           pi,
           amount: intake.amount,
           metadata: { asym_operation: op, asym_intake: intake.donationId },
         });
+
         expect(await work(db, event.id)).toMatchObject({
           outcome: "case_opened",
           kind: "paid_while_parked",
@@ -150,6 +162,7 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         const fx = await seedTwoTenants(db);
         const { intake, op } = await parkedCreate(fx.A, "unknown");
+
         for (let n = 2; n <= 5; n += 1) {
           await makeDue(db, op);
           await claim(db, op);
@@ -159,15 +172,18 @@ describe.skipIf(!ADMIN_URL)(
             error_code: "stripe_rate_limited",
           });
         }
+
         await makeDue(db, op);
         expect(await claim(db, op)).toMatchObject({ outcome: "parked" });
         const [repair] = await casesOf(db, op);
         const caseId = repair!.id as string;
+
         const event = await storeEvent(db, fx.A, {
           pi: paymentIntent(),
           amount: intake.amount,
           metadata: { asym_operation: op, asym_intake: intake.donationId },
         });
+
         expect(await work(db, event.id)).toMatchObject({
           outcome: "case_evidence",
           case_id: caseId,
@@ -224,17 +240,20 @@ describe.skipIf(!ADMIN_URL)(
         await recordReference(db, intake.donationId, pi);
         await ageIntake(db, intake.donationId, 8);
         await role(db, "service_role");
+
         const swept = (
           await db.query("SELECT public.abandon_unpaid_intake($1) AS r", [
             intake.donationId,
           ])
         ).rows[0].r as Outcome;
+
         await role(db, null);
         const event = await storeEvent(db, fx.A, { pi, amount: intake.amount });
         expect(await work(db, event.id)).toMatchObject({
           outcome: "applied",
           status: "completed",
         });
+
         const audited = (
           await db.query(
             `SELECT details -> 'cancel_requests_abandoned' AS cancels
@@ -243,6 +262,7 @@ describe.skipIf(!ADMIN_URL)(
             [fx.A.tenant, intake.donationId],
           )
         ).rows;
+
         expect(audited).toEqual([{ cancels: [swept.cancel_operation_id] }]);
         expect(
           await requestRow(db, swept.cancel_operation_id as string),
@@ -253,12 +273,14 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         const fx = await seedTwoTenants(db);
         await role(db, null);
+
         const donation = (
           await db.query(
             "INSERT INTO public.donations (tenant_id, fund_id, amount, currency, status) VALUES ($1, $2, 2500, 'usd', 'completed') RETURNING id",
             [fx.A.tenant, fx.A.fund],
           )
         ).rows[0].id as string;
+
         const adjustment = (
           await db.query(
             `INSERT INTO public.contribution_adjustments
@@ -268,6 +290,7 @@ describe.skipIf(!ADMIN_URL)(
             [fx.A.tenant, donation],
           )
         ).rows[0].id as string;
+
         const snapshot = (kind: string) =>
           attempt(
             db,
@@ -275,6 +298,7 @@ describe.skipIf(!ADMIN_URL)(
              VALUES ($1, $2, $3, $4)`,
             [fx.A.tenant, donation, adjustment, kind],
           );
+
         expect((await snapshot("pdf")).ok).toBe(true);
         const second = await snapshot("pdf");
         expect([second.ok, second.code]).toEqual([false, "23505"]);
@@ -284,6 +308,7 @@ describe.skipIf(!ADMIN_URL)(
     it("item 13: on donations the field-policy rows say what the grants say: donor and missionary see is_anonymous and abandoned_by as authenticated may select them, and no column authenticated may select is contact data", () =>
       inTx(db, async () => {
         await role(db, null);
+
         const flags = (
           await db.query(
             `SELECT f.field_key, f.surface, f.visible,
@@ -300,7 +325,9 @@ describe.skipIf(!ADMIN_URL)(
           visible: boolean;
           granted: boolean;
         }[];
+
         expect(flags).toHaveLength(4);
+
         for (const flag of flags)
           expect([
             flag.field_key,
@@ -341,6 +368,7 @@ describe.skipIf(!ADMIN_URL)(
             [table],
           )
         ).rows as Array<{ name: string; defaulted: boolean }>;
+
         expect(columns.map((c) => c.name).sort(), table).toEqual(
           [...rules.notNull].sort(),
         );
@@ -351,6 +379,7 @@ describe.skipIf(!ADMIN_URL)(
             .sort(),
           table,
         ).toEqual([...rules.required].sort());
+
         const keys = (
           await db.query(
             `SELECT array(
@@ -365,10 +394,12 @@ describe.skipIf(!ADMIN_URL)(
             [table],
           )
         ).rows.map((row: { columns: string[] }) => row.columns.join(","));
+
         expect(keys.sort(), table).toEqual(
           rules.unique.map((key) => key.join(",")).sort(),
         );
       }
+
       expect(TABLE_RULES.email_send_logs!.notNull).toContain("status");
     });
   },

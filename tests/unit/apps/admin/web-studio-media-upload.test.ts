@@ -14,6 +14,7 @@ const own = vi.hoisted(() => ({ fetch: vi.fn() }));
 vi.mock("@asym/database/own-api", () => ({ ownApiFetch: own.fetch }));
 
 const ASSET = "6b3b7f6e-9f0a-4c1d-8e2f-3a4b5c6d7e8f";
+
 const SIGNED =
   "https://project.supabase.co/storage/v1/object/upload/sign/cms-media/tmp/t/a?token=tok";
 
@@ -47,17 +48,22 @@ function happyPath() {
     if (path === "/api/cms/media/start") {
       return json(201, { assetId: ASSET, signedUrl: SIGNED, token: "tok" });
     }
+
     if (path === "/api/cms/media/finalize") {
       return json(200, { asset: { id: ASSET, status: "ready" } });
     }
+
     throw new Error(`unexpected own API call ${path}`);
   });
   documentFetch.mockImplementation(async (input) => {
     const address = String(input);
+
     if (address === SIGNED) return new Response(null, { status: 200 });
+
     if (address === "/web-studio/api/web-studio/media/register") {
       return json(200, { id: ASSET });
     }
+
     throw new Error(`unexpected document call ${address}`);
   });
 }
@@ -100,6 +106,7 @@ describe("the media library's upload adapter (WP6 rest, pull request 2, invarian
       credit: "Field team",
       folder: null,
     });
+
     for (const [address] of documentFetch.mock.calls) {
       expect(String(address)).not.toMatch(/^\/api\//);
     }
@@ -107,9 +114,11 @@ describe("the media library's upload adapter (WP6 rest, pull request 2, invarian
 
   it("uses the document's fetch as it is when the call is made, so Web Studio's wrapper adds the organization's claims", async () => {
     happyPath();
+
     const wrapped = vi.fn<typeof fetch>(async (input, init) =>
       documentFetch(input, init),
     );
+
     vi.stubGlobal("fetch", wrapped);
     await uploadMediaFile(photo(), details);
     expect(wrapped.mock.calls.map(([address]) => String(address))).toContain(
@@ -133,6 +142,7 @@ describe("the media library's upload adapter (WP6 rest, pull request 2, invarian
     const big = new File([new Uint8Array(15_728_641)], "big.jpg", {
       type: "image/jpeg",
     });
+
     expect(await uploadMediaFile(big, details)).toMatchObject({
       ok: false,
       stage: "start",
@@ -245,11 +255,13 @@ describe("the media library's delete (WP6 rest, pull request 2, invariant 4)", (
 
 describe("every stage of an upload or a delete ends in an outcome, even when its request fails or its answer cannot be read (fix round F4)", () => {
   const offline = () => Promise.reject(new TypeError("Failed to fetch"));
+
   const unreadable = (status: number) =>
     new Response("<html>gateway</html>", {
       status,
       headers: { "content-type": "text/html" },
     });
+
   const started = () =>
     json(201, { assetId: ASSET, signedUrl: SIGNED, token: "tok" });
 

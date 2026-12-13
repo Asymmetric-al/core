@@ -10,6 +10,7 @@ async function isDemoAdminAvailable(
   request: APIRequestContext,
 ): Promise<boolean> {
   const availabilityRes = await request.get("/api/auth/demo-account");
+
   if (!availabilityRes.ok()) return false;
 
   const payload = (await availabilityRes.json().catch(() => ({}))) as {
@@ -31,10 +32,12 @@ async function authenticateAsDemoAdmin(
   if (!signInResponse.ok()) return false;
 
   const setCookieHeader = signInResponse.headers()["set-cookie"];
+
   if (!setCookieHeader) return false;
 
   const cookiePair = setCookieHeader.split(";")[0] || "";
   const equalsIndex = cookiePair.indexOf("=");
+
   if (equalsIndex <= 0) return false;
 
   const name = cookiePair.slice(0, equalsIndex).trim();
@@ -80,14 +83,17 @@ test.describe("@manual Site Studio CMS video tour", () => {
       await page.getByLabel("Password").fill("••••••••");
       await page.getByRole("button", { name: /sign in/i }).click();
       await expect(page.locator("body")).toBeVisible();
+
       return;
     }
 
     const didAuth = await authenticateAsDemoAdmin(page.request, page.context());
+
     if (!didAuth) {
       await page.goto(`${adminBaseURL}/login?next=%2Fweb-studio`);
       await expect(page.getByLabel("Email")).toBeVisible();
       await expect(page.getByLabel("Password")).toBeVisible();
+
       return;
     }
 
@@ -107,6 +113,7 @@ test.describe("@manual Site Studio CMS video tour", () => {
 
     for (const label of candidateLinks) {
       const link = page.getByRole("link", { name: new RegExp(label, "i") });
+
       if ((await link.count()) === 0) continue;
       await link.first().click();
       await page.waitForLoadState("networkidle");
@@ -115,6 +122,7 @@ test.describe("@manual Site Studio CMS video tour", () => {
 
     if (visitedCollections === 0) {
       await expect(page.locator("body")).toBeVisible();
+
       return;
     }
   });

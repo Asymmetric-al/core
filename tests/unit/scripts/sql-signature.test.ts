@@ -13,6 +13,7 @@ describe("AL-2671 lane A3, item 12: one signature normalizer for both migration 
     (gate) => {
       const text = readFileSync(gate, "utf8");
       expect(text).toMatch(/from "\.\.\/lib\/sql-signature\.mjs";/);
+
       for (const copy of [
         "function normalizeSqlType",
         "function normalizeParameterType",

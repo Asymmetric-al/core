@@ -26,6 +26,7 @@ const navigation = vi.hoisted(() => ({ pathname: "/", reads: 0 }));
 vi.mock("next/navigation", () => ({
   usePathname: () => {
     navigation.reads += 1;
+
     return navigation.pathname;
   },
 }));
@@ -94,6 +95,7 @@ it("shows the name alone, with no link, no menu, no navigation landmark and no l
     addEventListener: vi.fn(),
     removeEventListener: vi.fn(),
   }));
+
   vi.stubGlobal("matchMedia", matchMedia);
   const scroll = vi.spyOn(window, "addEventListener");
   render(<NavbarClient siteName="Give Hope" shortName="GH" />);
@@ -237,9 +239,11 @@ it("reads no URL on the server and marks the current page once hydrated", async 
   const container = document.createElement("div");
   container.innerHTML = html;
   document.body.append(container);
+
   const serverLink = within(container).getByRole("link", {
     name: "Deployments",
   });
+
   const errors: unknown[] = [];
   const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
   await act(async () => {
@@ -266,6 +270,7 @@ it("gives a 12-link mobile menu a vertically scrollable container so all links s
     label: `Page ${index + 1}`,
     href: `/page-${index + 1}`,
   }));
+
   render(
     <NavbarClient
       navLinks={navLinks}
@@ -291,6 +296,7 @@ it("updates mounted header menu and footer brand immediately when a navigated pa
       { label: "Worker Restricted", href: "/worker-restricted" },
     ],
   };
+
   const { rerender } = render(
     <SiteChromeProvider>
       <SiteNavbar site={initial} />

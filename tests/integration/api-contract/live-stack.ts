@@ -33,12 +33,15 @@ export function liveStack(): LiveStack | null {
   const postgrestUrl = process.env.API_CONTRACT_POSTGREST_URL?.trim() ?? "";
   const jwtSecret = process.env.API_CONTRACT_JWT_SECRET?.trim() ?? "";
   const databaseUrl = process.env.API_CONTRACT_DATABASE_URL?.trim() ?? "";
+
   if (postgrestUrl && jwtSecret && databaseUrl)
     return { postgrestUrl, jwtSecret, databaseUrl };
+
   if (process.env.API_CONTRACT_REQUIRE_STACK === "1")
     throw new Error(
       "API_CONTRACT_REQUIRE_STACK=1 but the stack variables are missing; start it with scripts/api-contract/stack.mjs",
     );
+
   return null;
 }
 
@@ -48,6 +51,7 @@ export function describeLive(
   body: (stack: LiveStack) => void,
 ): void {
   const stack = liveStack();
+
   if (stack) describe(name, () => body(stack));
   else describe.skip(`${name} (no API contract stack)`, () => {});
 }
@@ -63,6 +67,7 @@ export function dataApiClient(
   headers?: Record<string, string>,
 ): SupabaseClient {
   const base = "http://api-contract.invalid";
+
   return createClient(base, token, {
     auth: { persistSession: false, autoRefreshToken: false },
     global: {
@@ -94,7 +99,9 @@ export async function claimsOfUser(
     "select id::text, email, raw_app_meta_data, raw_user_meta_data from auth.users where id = $1",
     [userId],
   );
+
   if (!rows[0]) throw new Error(`auth.users has no row ${userId}`);
+
   return {
     ...claimsForAuthUser(rows[0]),
     session_id: await createProviderSession(db, userId),
@@ -121,6 +128,7 @@ export async function userClient(
 export async function adminDatabase(stack: LiveStack): Promise<pg.Client> {
   const client = new pg.Client({ connectionString: stack.databaseUrl });
   await client.connect();
+
   return client;
 }
 
@@ -138,26 +146,33 @@ export async function upsertFixture(
   conflict: readonly string[] = ["id"],
 ): Promise<Record<string, unknown>> {
   const [schema, table] = qualifiedTable.split(".");
+
   const { rows: columns } = await db.query<{ column_name: string }>(
     "select column_name from information_schema.columns where table_schema = $1 and table_name = $2",
     [schema, table],
   );
+
   const present = new Set(columns.map((c) => c.column_name));
+
   if (present.size === 0) throw new Error(`${qualifiedTable} does not exist`);
   const keys = Object.keys(values).filter((key) => present.has(key));
   const target = `${quoteIdent(schema!)}.${quoteIdent(table!)}`;
+
   const updates = keys
     .filter((key) => !conflict.includes(key))
     .map((key) => `${quoteIdent(key)} = excluded.${quoteIdent(key)}`);
+
   const sql = `insert into ${target} (${keys.map(quoteIdent).join(", ")})
     values (${keys.map((_, i) => `$${i + 1}`).join(", ")})
     on conflict (${conflict.map(quoteIdent).join(", ")})
     ${updates.length > 0 ? `do update set ${updates.join(", ")}` : "do nothing"}
     returning *`;
+
   const { rows } = await db.query(
     sql,
     keys.map((key) => {
       const value = values[key];
+
       return value !== null &&
         typeof value === "object" &&
         !Array.isArray(value)
@@ -165,5 +180,6 @@ export async function upsertFixture(
         : value;
     }),
   );
+
   return rows[0] ?? {};
 }

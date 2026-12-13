@@ -13,6 +13,7 @@ export interface SyntheticCorpusFixtureBinding {
 
 const FIXTURE_MANIFEST_DIGEST_DOMAIN =
   "phase-18-synthetic-corpus-fixture-manifest/v1";
+
 const PROOF_DIGEST_DOMAIN = "phase-18-synthetic-corpus-proof/v1";
 
 /**

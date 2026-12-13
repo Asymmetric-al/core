@@ -12,7 +12,9 @@ import type { FlattenedField } from "payload";
 type PayloadConfig = Awaited<
   (typeof import("../../../apps/admin/payload.config"))["default"]
 >;
+
 let config: PayloadConfig;
+
 let entityDefinitions: ReturnType<
   typeof configToJSONSchema
 >["jsonSchema"]["$defs"];
@@ -59,18 +61,23 @@ function documentSchema(
   variant: "input" | "output",
 ) {
   const collection = config.collections.find((entry) => entry.slug === slug);
+
   let field: FlattenedField | undefined = collection?.flattenedFields.find(
     (entry) => entry.name === name,
   );
+
   if (field?.type === "blocks") {
     field = field.blocks
       .find((block) => block.slug === "rich-text")
       ?.flattenedFields.find((entry) => entry.name === "body");
   }
+
   if (!field || field.type !== "richText") {
     throw new Error(`Missing rich-text field: ${slug}.${name}`);
   }
+
   const definitions = new Map();
+
   const { properties } = fieldsToJSONSchema({
     config,
     fields: [field],
@@ -79,6 +86,7 @@ function documentSchema(
     typeStringDefinitions: new Set(),
     variant,
   });
+
   return z.fromJSONSchema({
     ...properties[field.name],
     $defs: { ...entityDefinitions, ...Object.fromEntries(definitions) },

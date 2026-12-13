@@ -3,9 +3,11 @@ export const EVE_ARTIFACT_KINDS = [
   "debug",
   "gateway_telemetry",
 ] as const;
+
 export type EveArtifactKind = (typeof EVE_ARTIFACT_KINDS)[number];
 
 export const EVE_RETENTION_HOLD_TYPES = ["incident", "legal"] as const;
+
 export type EveRetentionHoldType = (typeof EVE_RETENTION_HOLD_TYPES)[number];
 
 export const EVE_RETENTION_SCOPE_TYPES = [
@@ -14,6 +16,7 @@ export const EVE_RETENTION_SCOPE_TYPES = [
   "audit_event",
   "run_summary",
 ] as const;
+
 export type EveRetentionScopeType = (typeof EVE_RETENTION_SCOPE_TYPES)[number];
 
 export interface EveRetentionCategory {

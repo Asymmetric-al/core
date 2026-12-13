@@ -40,6 +40,7 @@ const MIGRATION = join(
   process.cwd(),
   "supabase/migrations/20261228010000_wp8b_3_p4a_receipt_files.sql",
 );
+
 const TAX_ID = "99-0011223";
 const FREE_TEXT = "Free text fund name";
 const ALIAS = "Field partner";
@@ -77,12 +78,15 @@ function headerDown() {
   const text = readFileSync(MIGRATION, "utf8");
   const block = /-- Down \([\s\S]*?\n((?:--   .*\n)+)/.exec(text);
   expect(block, "the migration header holds the Down").not.toBe(null);
+
   const sql = block![1]!
     .split("\n")
     .map((line) => line.replace(/^--   /, ""))
     .join("\n");
+
   const body = /^BEGIN;\n([\s\S]*)\nCOMMIT;$/m.exec(sql);
   expect(body, "the Down's SQL runs in one transaction").not.toBe(null);
+
   return { text, body: body![1]! };
 }
 
@@ -94,8 +98,11 @@ function reissueDown() {
     ),
     "utf8",
   );
+
   const body = /^-- BEGIN;\n([\s\S]+?)^-- COMMIT;$/m.exec(text);
+
   if (!body) throw new Error("Missing receipt reissue Down");
+
   return body[1]!.replace(/^-- /gm, "");
 }
 
@@ -103,6 +110,7 @@ function operatorReset(fileId: string) {
   const text = readFileSync(MIGRATION, "utf8");
   const block = /-- Operator words\.[\s\S]*?\n((?:--   .*\n)+)/.exec(text);
   expect(block, "the migration header holds the operator words").not.toBe(null);
+
   return block![1]!
     .split("\n")
     .map((line) => line.replace(/^--   /, ""))
@@ -133,6 +141,7 @@ describe.skipIf(!ADMIN_URL)(
         "reconciled_receipt_parent_accepted",
         "reissued_receipt_still_due",
       ];
+
       const result = await db.query(
         `SELECT p.proname,
                 has_schema_privilege('service_role', n.oid, 'USAGE') AND has_function_privilege('service_role', p.oid, 'EXECUTE') AS legacy,
@@ -142,6 +151,7 @@ describe.skipIf(!ADMIN_URL)(
           WHERE p.proname = ANY($1::text[]) ORDER BY p.proname`,
         [checks],
       );
+
       expect(result.rows).toEqual(
         checks.map((proname) => ({
           proname,
@@ -172,11 +182,13 @@ describe.skipIf(!ADMIN_URL)(
       const w = await worker(db, fx.A, "standard");
       const own = await workerFund(fx.A, w);
       const general = await orgFund(adminA, fx.A, "General Fund");
+
       return { fx, adminA, financeA, financeB, w, own, general };
     }
 
     async function workerFund(side: Side, missionaryId: string) {
       await role(db, null);
+
       return (
         await db.query(
           `INSERT INTO public.funds (tenant_id, legal_entity_id, name, missionary_id, public_visibility)
@@ -211,6 +223,7 @@ describe.skipIf(!ADMIN_URL)(
     async function paidGift(side: Side, options: GiftOptions) {
       const intake = await giftIntake(db, side, options);
       await pay(db, intake);
+
       return (await giftOf(db, intake.donationId))!.id as string;
     }
 
@@ -222,6 +235,7 @@ describe.skipIf(!ADMIN_URL)(
       await role(db, "service_role");
       const answer = await attempt(db, sql, params);
       await role(db, null);
+
       return answer;
     }
 
@@ -230,12 +244,14 @@ describe.skipIf(!ADMIN_URL)(
 
     async function approve(finance: Staff, giftId: string) {
       await role(db, null);
+
       const rev = (
         await db.query(
           "SELECT updated_at::text AS updated_at FROM public.staged_gifts WHERE id = $1",
           [giftId],
         )
       ).rows[0].updated_at as string;
+
       return asCaller(
         db,
         finance,
@@ -252,6 +268,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function factsOf(giftId: string) {
       await role(db, null);
+
       return (
         await db.query(
           `SELECT f.id, f.tenant_id, f.facts_version
@@ -266,6 +283,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function filesOf(giftId: string) {
       await role(db, null);
+
       return (
         await db.query(
           `SELECT r.id, r.tenant_id, r.facts_id, f.facts_version, r.template_version, r.status,
@@ -293,8 +311,10 @@ describe.skipIf(!ADMIN_URL)(
         "SELECT public.gift_receipt_file_claim($1) AS r",
         [limit],
       );
+
       expect(answer.ok, answer.message).toBe(true);
       const rows = (answer.rows[0]!.r as { rows: Claimed[] }).rows;
+
       return rows.filter((r) => r.tenant_id === tenant);
     }
 
@@ -302,14 +322,17 @@ describe.skipIf(!ADMIN_URL)(
       const backlog = await db.query(
         "SELECT count(*)::int AS n FROM public.gift_receipt_facts",
       );
+
       for (
         let page = 0;
         page <= Math.ceil(backlog.rows[0].n / 25) + 1;
         page++
       ) {
         const rows = await claim(25, tenant);
+
         if (rows.length) return rows;
       }
+
       throw new Error("The tenant's current receipt file was never claimed");
     }
 
@@ -353,6 +376,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function partyOf(workerId: string) {
       await role(db, null);
+
       return (
         await db.query(
           "SELECT party_id FROM public.missionaries WHERE id = $1",
@@ -369,6 +393,7 @@ describe.skipIf(!ADMIN_URL)(
            VALUES ($1, $2, $3, NULL, 'standard', 'manual')`,
         [party, side.tenant, displayName],
       );
+
       const id = (
         await db.query(
           `INSERT INTO public.missionaries (tenant_id, legal_entity_id, party_id)
@@ -376,7 +401,9 @@ describe.skipIf(!ADMIN_URL)(
           [side.tenant, side.entity, party],
         )
       ).rows[0].id as string;
+
       await workerFund(side, id);
+
       return { id, party };
     }
 
@@ -394,6 +421,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function snapshotsOf(giftId: string) {
       await role(db, null);
+
       return (
         await db.query(
           `SELECT f.facts_version, f.lines_snapshot
@@ -429,6 +457,7 @@ describe.skipIf(!ADMIN_URL)(
     function printed(row: Claimed) {
       const template = receiptFileTemplate(row.template_version);
       expect(template).not.toBe(null);
+
       return template!(
         receiptFileInputSchema.parse({ facts: row.facts, lines: row.lines }),
       ).html;
@@ -437,6 +466,7 @@ describe.skipIf(!ADMIN_URL)(
     it("(a) approval by hand, as finance staff under the guard: the posting succeeds and exactly one pending file row exists for its facts, keyed by its own ids", () =>
       inTx(db, async () => {
         const { fx, financeA, general } = await world();
+
         const id = await paidGift(fx.A, {
           lines: [{ fund: general, amount: 2500 }],
         });
@@ -465,6 +495,7 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         const { fx, adminA, general } = await world();
         await setting(adminA, true);
+
         const id = await paidGift(fx.A, {
           lines: [{ fund: general, amount: 2500 }],
         });
@@ -485,9 +516,11 @@ describe.skipIf(!ADMIN_URL)(
     it("(c)(d) the race: a lapsed claim is taken again with a new token; the old token, a missing object and a wrong size are refused; the row then holds the stored bytes' hash, a repeat does nothing, a different hash raises, and a ready row never changes", () =>
       inTx(db, async () => {
         const { fx, financeA, general } = await world();
+
         const id = await paidGift(fx.A, {
           lines: [{ fund: general, amount: 2500 }],
         });
+
         await approved(financeA, id);
         await first(fx.A.tenant);
 
@@ -529,11 +562,13 @@ describe.skipIf(!ADMIN_URL)(
         const conflict = await finish(one!.id, two!.claim_token, HASH_B, 1200);
         expect(conflict).toMatchObject({ ok: false, code: "23514" });
         await role(db, null);
+
         const frozen = await attempt(
           db,
           "UPDATE public.gift_receipt_files SET sha256 = $2 WHERE id = $1",
           [one!.id, HASH_B],
         );
+
         expect(frozen).toMatchObject({ ok: false, code: "55000" });
         expect(await claim(25, fx.A.tenant)).toEqual([]);
       }));
@@ -541,9 +576,11 @@ describe.skipIf(!ADMIN_URL)(
     it("(d) finish refuses an object that carries no size: a file is ready only when its size was checked", () =>
       inTx(db, async () => {
         const { fx, financeA, general } = await world();
+
         const id = await paidGift(fx.A, {
           lines: [{ fund: general, amount: 2500 }],
         });
+
         await approved(financeA, id);
         await first(fx.A.tenant);
         const [one] = await claim(1, fx.A.tenant);
@@ -583,9 +620,11 @@ describe.skipIf(!ADMIN_URL)(
     it("(d) an interrupted upload, a lapsed claim whose object is stored, is offered as stored, also past its third attempt, up to the sixth; past it the file is parked as render_failed, its stored object is left, and the operator words recover it from the stored bytes", () =>
       inTx(db, async () => {
         const { fx, financeA, general } = await world();
+
         const id = await paidGift(fx.A, {
           lines: [{ fund: general, amount: 2500 }],
         });
+
         await approved(financeA, id);
         await first(fx.A.tenant);
         const [file] = await filesOf(id);
@@ -608,6 +647,7 @@ describe.skipIf(!ADMIN_URL)(
           });
           await lapse(again!.id);
         }
+
         expect(await claim(25, fx.A.tenant)).toEqual([]);
         expect(await filesOf(id)).toEqual([
           expect.objectContaining({
@@ -637,9 +677,11 @@ describe.skipIf(!ADMIN_URL)(
     it("(d) a file that failed is not chosen again on any run, even with an object stored at its key: render_failed and template_unknown stay as they are until a person resets them", () =>
       inTx(db, async () => {
         const { fx, financeA, general } = await world();
+
         const id = await paidGift(fx.A, {
           lines: [{ fund: general, amount: 2500 }],
         });
+
         await approved(financeA, id);
         await first(fx.A.tenant);
         const [file] = await filesOf(id);
@@ -669,9 +711,11 @@ describe.skipIf(!ADMIN_URL)(
     it("three failed attempts: the file reads render_failed and is not claimed again on its own; the operator words in the migration's header make it pending again", () =>
       inTx(db, async () => {
         const { fx, financeA, general } = await world();
+
         const id = await paidGift(fx.A, {
           lines: [{ fund: general, amount: 2500 }],
         });
+
         await approved(financeA, id);
         await first(fx.A.tenant);
 
@@ -684,6 +728,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(r(await fail(c!.id, c!.claim_token, "render_failed"))).toEqual(
             { outcome: "pending", reason: expected },
           );
+
           if (expected === "awaiting_render") {
             expect(await claim(25, fx.A.tenant)).toEqual([]);
             await role(db, null);
@@ -697,6 +742,7 @@ describe.skipIf(!ADMIN_URL)(
             ).toEqual([{ id: c!.id }]);
           }
         }
+
         expect(await claim(25, fx.A.tenant)).toEqual([]);
         const [file] = await filesOf(id);
         expect(file).toMatchObject({
@@ -729,9 +775,11 @@ describe.skipIf(!ADMIN_URL)(
     it("(e) a template version the renderer does not know parks the file as template_unknown, and it is not claimed again", () =>
       inTx(db, async () => {
         const { fx, financeA, general } = await world();
+
         const id = await paidGift(fx.A, {
           lines: [{ fund: general, amount: 2500 }],
         });
+
         await approved(financeA, id);
         await first(fx.A.tenant);
         const [c] = await claim(1, fx.A.tenant);
@@ -749,6 +797,7 @@ describe.skipIf(!ADMIN_URL)(
     it("current version only, names from the frozen facts: worker lines by the frozen public name, organization lines by name and class; after a later version only its file is claimed, and its older line shapes read the worker's projection (never the fund's free text) and the fund's class", () =>
       inTx(db, async () => {
         const { fx, financeA, w, own, general } = await world();
+
         const id = await paidGift(fx.A, {
           lines: [
             { fund: own, amount: 2500 },
@@ -756,6 +805,7 @@ describe.skipIf(!ADMIN_URL)(
             { fund: general, amount: 1000 },
           ],
         });
+
         await approved(financeA, id);
         await first(fx.A.tenant);
 
@@ -884,6 +934,7 @@ describe.skipIf(!ADMIN_URL)(
     it("a do-not-publish worker with an alias prints Project in the stored file, on an older worker-fund line and on a worker line; the frozen facts stay as they are", () =>
       inTx(db, async () => {
         const { fx, financeA, w, own, general } = await world();
+
         const id = await paidGift(fx.A, {
           lines: [
             { fund: own, amount: 2500 },
@@ -891,6 +942,7 @@ describe.skipIf(!ADMIN_URL)(
             { fund: general, amount: 1000 },
           ],
         });
+
         await approved(financeA, id);
         const [facts] = await factsOf(id);
         await olderVersion(facts!.id, [
@@ -935,9 +987,11 @@ describe.skipIf(!ADMIN_URL)(
         ]);
         const html = printed(c!);
         expect(html).toContain("Project");
+
         for (const withheld of [ALIAS, FREE_TEXT, "Rest1 worker"]) {
           expect(html).not.toContain(withheld);
         }
+
         const history = await snapshotsOf(id);
         expect(history.slice(0, -1)).toEqual(frozen);
         expect(
@@ -951,6 +1005,7 @@ describe.skipIf(!ADMIN_URL)(
         const quiet = await frozenWorker(fx.A, "Frozen Quiet");
         const hidden = await frozenWorker(fx.A, "Frozen Hidden");
         const open = await frozenWorker(fx.A, "Frozen Open");
+
         const id = await paidGift(fx.A, {
           lines: [
             { missionary: quiet.id, amount: 1500 },
@@ -958,6 +1013,7 @@ describe.skipIf(!ADMIN_URL)(
             { missionary: open.id, amount: 500 },
           ],
         });
+
         await approved(financeA, id);
         const frozen = await snapshotsOf(id);
         expect(
@@ -985,6 +1041,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(html).toContain("Quiet partner");
         expect(html).toContain("Project");
         expect(html).toContain("Frozen Open");
+
         for (const withheld of [
           "Frozen Quiet",
           "Frozen Hidden",
@@ -992,6 +1049,7 @@ describe.skipIf(!ADMIN_URL)(
         ]) {
           expect(html).not.toContain(withheld);
         }
+
         const history = await snapshotsOf(id);
         expect(history.slice(0, -1)).toEqual(frozen);
         expect(
@@ -1002,12 +1060,15 @@ describe.skipIf(!ADMIN_URL)(
     it("(a)(note 1) when the file row cannot be written, because another session holds a lock on the file table, the posting still succeeds: the trigger's wait is bounded, no file row is written, and the next claim seeds it", async () => {
       const other = new pg.Client({ connectionString: ADMIN_URL });
       await other.connect();
+
       try {
         await inTx(db, async () => {
           const { fx, financeA, general } = await world();
+
           const id = await paidGift(fx.A, {
             lines: [{ fund: general, amount: 2500 }],
           });
+
           await other.query("BEGIN");
           await other.query(
             "LOCK TABLE public.gift_receipt_files IN SHARE MODE",
@@ -1036,14 +1097,17 @@ describe.skipIf(!ADMIN_URL)(
     it("hold: with no production renderer, waiting files read renderer_not_configured and nothing is claimed; once a renderer runs they are claimed", () =>
       inTx(db, async () => {
         const { fx, financeA, general } = await world();
+
         const id = await paidGift(fx.A, {
           lines: [{ fund: general, amount: 2500 }],
         });
+
         await approved(financeA, id);
 
         const held = await asService(
           "SELECT public.gift_receipt_file_hold() AS r",
         );
+
         expect(held.ok, held.message).toBe(true);
         expect(r(held).held as number).toBeGreaterThanOrEqual(1);
         expect(await filesOf(id)).toEqual([
@@ -1061,15 +1125,18 @@ describe.skipIf(!ADMIN_URL)(
     it("hold excludes superseded and queued predecessor files while holding current successor files", () =>
       inTx(db, async () => {
         const { fx, financeA, general, own, w } = await world();
+
         const restrictedGift = await paidGift(fx.A, {
           lines: [{ fund: own, amount: 2500 }],
         });
+
         await approved(financeA, restrictedGift);
         await withhold(await partyOf(w), ALIAS, true);
 
         const correctedGift = await paidGift(fx.A, {
           lines: [{ fund: general, amount: 3000 }],
         });
+
         await approved(financeA, correctedGift);
         await role(db, null);
         const [corrV1] = await factsOf(correctedGift);
@@ -1084,6 +1151,7 @@ describe.skipIf(!ADMIN_URL)(
         const held = await asService(
           "SELECT public.gift_receipt_file_hold() AS r",
         );
+
         expect(held.ok, held.message).toBe(true);
 
         const restrictedFiles = await filesOf(restrictedGift);
@@ -1149,6 +1217,7 @@ describe.skipIf(!ADMIN_URL)(
             config: ['search_path=""'],
           },
         ]);
+
         const key = (
           await db.query(
             `SELECT attgenerated, pg_get_expr(d.adbin, d.adrelid) AS expr
@@ -1157,6 +1226,7 @@ describe.skipIf(!ADMIN_URL)(
               WHERE a.attrelid = 'public.gift_receipt_files'::regclass AND a.attname = 'storage_key'`,
           )
         ).rows as Array<{ attgenerated: string; expr: string }>;
+
         expect(key).toHaveLength(1);
         expect(key[0]!.attgenerated).toBe("s");
         expect(key[0]!.expr.replace(/[()\s]/g, "")).toBe(
@@ -1164,23 +1234,29 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         const { fx, financeA, financeB, general } = await world();
+
         const id = await paidGift(fx.A, {
           lines: [{ fund: general, amount: 2500 }],
         });
+
         await approved(financeA, id);
+
         const read = await asCaller(
           db,
           financeB,
           "SELECT count(*)::int AS n FROM public.gift_receipt_files",
           [],
         );
+
         expect(read).toMatchObject({ ok: false, code: "42501" });
+
         const call = await asCaller(
           db,
           financeB,
           "SELECT public.gift_receipt_file_claim(25) AS r",
           [],
         );
+
         expect(call).toMatchObject({ ok: false, code: "42501" });
       }));
 
@@ -1188,6 +1264,7 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         await role(db, null);
         const roles = ["anon", "authenticated", "service_role", "tenant_guard"];
+
         const fns = [
           "public.gift_receipt_file_claim(integer)",
           "public.gift_receipt_file_finish(uuid,uuid,text,bigint)",
@@ -1196,6 +1273,7 @@ describe.skipIf(!ADMIN_URL)(
           "private.gift_receipt_files_seed()",
           "private.gift_receipt_files_ready_frozen()",
         ];
+
         const exec = (
           await db.query(
             `SELECT f AS fn, r AS role, has_function_privilege(r, f, 'EXECUTE') AS can
@@ -1204,6 +1282,7 @@ describe.skipIf(!ADMIN_URL)(
             [fns, roles],
           )
         ).rows as Array<{ fn: string; role: string; can: boolean }>;
+
         expect(
           exec.filter((e) => e.can).map((e) => `${e.fn} ${e.role}`),
         ).toEqual([
@@ -1212,6 +1291,7 @@ describe.skipIf(!ADMIN_URL)(
           "public.gift_receipt_file_finish(uuid,uuid,text,bigint) service_role",
           "public.gift_receipt_file_hold() service_role",
         ]);
+
         const tableGrants = async () =>
           (
             await db.query(
@@ -1225,6 +1305,7 @@ describe.skipIf(!ADMIN_URL)(
                 ORDER BY 1, 2`,
             )
           ).rows;
+
         expect(await tableGrants()).toEqual([
           { grantee: "service_role", privilege_type: "SELECT" },
         ]);
@@ -1250,9 +1331,11 @@ describe.skipIf(!ADMIN_URL)(
         const file = "20270121010000_wp8b_3_p6_receipt_reissue.sql";
         const replay = await openMailReplay(ADMIN_URL!, file);
         const catalog = new pg.Client({ connectionString: replay.url });
+
         try {
           await catalog.connect();
           const signature = "private.posted_receipt_claim_current(uuid,uuid)";
+
           if (
             (
               await catalog.query("SELECT to_regprocedure($1) AS oid", [
@@ -1265,6 +1348,7 @@ describe.skipIf(!ADMIN_URL)(
                 signature +
                 " RENAME TO test_previous_financial_claim",
             );
+
           if (variant === "changed")
             await catalog.query(
               "CREATE FUNCTION private.posted_receipt_claim_current(uuid,uuid) RETURNS boolean LANGUAGE sql AS 'SELECT false'",
@@ -1290,20 +1374,25 @@ describe.skipIf(!ADMIN_URL)(
     it("unrelated Party edits never read receipt facts and restrictions find the affected snapshots through the designation index", () =>
       inTx(db, async () => {
         const { fx, financeA, w, own } = await world();
+
         const id = await paidGift(fx.A, {
           lines: [{ fund: own, amount: 2500 }],
         });
+
         await approved(financeA, id);
         await role(db, null);
         const party = await partyOf(w);
+
         const donor = (
           await db.query(
             "INSERT INTO public.parties(tenant_id,display_name) VALUES ($1,'Donor contact') RETURNING id",
             [fx.A.tenant],
           )
         ).rows[0].id;
+
         expect(donor).toBeTruthy();
         await db.query("SET LOCAL enable_seqscan=off");
+
         const scans = async () =>
           Number(
             (
@@ -1314,6 +1403,7 @@ describe.skipIf(!ADMIN_URL)(
               )
             ).rows[0].reads,
           );
+
         const before = await scans();
         expect(
           (
@@ -1366,9 +1456,11 @@ describe.skipIf(!ADMIN_URL)(
     it("reissues a restricted worker-fund receipt once and refuses the previous renderer", () =>
       inTx(db, async () => {
         const { fx, financeA, own, w } = await world();
+
         const id = await paidGift(fx.A, {
           lines: [{ fund: own, amount: 2500 }],
         });
+
         await approved(financeA, id);
         await first(fx.A.tenant);
         const [old] = await claim(1, fx.A.tenant);
@@ -1381,12 +1473,14 @@ describe.skipIf(!ADMIN_URL)(
         ).toBe("stale_claim");
         await claim(25, fx.A.tenant);
         await claim(25, fx.A.tenant);
+
         const versions = await db.query(
           `SELECT fact_reason,receipt_number::text,donor_id,total_amount_cents::int,lines_snapshot->0->>'label' AS label
           FROM public.gift_receipt_facts WHERE posted_gift_id=(SELECT id FROM public.posted_gifts WHERE staged_gift_id=$1)
           ORDER BY facts_version`,
           [id],
         );
+
         expect(versions.rows).toHaveLength(2);
         expect(versions.rows[1]).toEqual({
           ...versions.rows[0],
@@ -1399,16 +1493,19 @@ describe.skipIf(!ADMIN_URL)(
     it("the rollback drains file and facts writers before deciding whether retained work permits any DDL", async () => {
       const writer = new pg.Client({ connectionString: ADMIN_URL });
       await writer.connect();
+
       try {
         await inTx(db, async () => {
           const guard = reissueDown().split("DO $guard$")[0]!;
           await db.query(guard);
           await writer.query("BEGIN");
+
           for (const table of ["gift_receipt_files", "gift_receipt_facts"]) {
             const write = await attempt(
               writer,
               "LOCK TABLE public." + table + " IN ROW EXCLUSIVE MODE NOWAIT",
             );
+
             expect(write).toMatchObject({ ok: false, code: "55P03" });
           }
         });
@@ -1421,9 +1518,11 @@ describe.skipIf(!ADMIN_URL)(
     it("the rollout cursor reaches a preexisting stale worker-fund receipt in one-row pages and retains its evidence on Down", () =>
       inTx(db, async () => {
         const { fx, financeA, own, w } = await world();
+
         const gift = await paidGift(fx.A, {
           lines: [{ fund: own, amount: 2500 }],
         });
+
         await approved(financeA, gift);
         const [fact] = await factsOf(gift);
         await withhold(await partyOf(w), ALIAS, true);
@@ -1436,16 +1535,19 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows,
         ).toEqual([{ previous_facts_id: fact!.id }]);
+
         const before = (
           await db.query(
             "SELECT id FROM public.gift_receipt_facts WHERE id<$1 ORDER BY id DESC LIMIT 2",
             [fact!.id],
           )
         ).rows;
+
         await db.query(
           "UPDATE private.receipt_reissue_rollout SET ceiling=$1,last_id=$2,finished=false WHERE singleton",
           [fact!.id, before[1]?.id ?? null],
         );
+
         for (let page = 0; page < 3; page++)
           await db.query("SELECT private.scan_receipt_reissue_rollout(1)");
         expect(
@@ -1455,17 +1557,21 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows,
         ).toEqual([{ last_id: fact!.id, finished: true }]);
+
         const due = (
           await db.query(
             "SELECT count(*)::int AS n FROM private.receipt_reissues WHERE completed_at IS NULL",
           )
         ).rows[0].n;
+
         for (let page = 0; page <= Math.ceil(due / 25); page++)
           await db.query("SELECT private.process_receipt_reissues(25)");
         const facts = await factsOf(gift);
         expect(facts.map((v) => v.facts_version)).toEqual([1, 2]);
+
         const lookup =
           "SELECT successor_facts_id FROM private.receipt_reissues WHERE tenant_id=$1 AND previous_facts_id=$2";
+
         expect((await db.query(lookup, [fx.A.tenant, fact!.id])).rows).toEqual([
           { successor_facts_id: facts[1]!.id },
         ]);
@@ -1482,9 +1588,11 @@ describe.skipIf(!ADMIN_URL)(
     it("a ready restriction version overtaken by a financial successor leaves the mail sweep permanently", () =>
       inTx(db, async () => {
         const { fx, financeA, own, w } = await world();
+
         const gift = await paidGift(fx.A, {
           lines: [{ fund: own, amount: 2500 }],
         });
+
         await approved(financeA, gift);
         await withhold(await partyOf(w), ALIAS, true);
         await role(db, null);
@@ -1515,14 +1623,17 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows,
         ).toEqual([{ obsolete: true }]);
+
         for (let i = 0; i < 2; i++) {
           const due = (
             await db.query("SELECT private.due_receipt_reissues(200) AS rows")
           ).rows[0].rows;
+
           expect(
             due.some((row: { facts_id: string }) => row.facts_id === safe!.id),
           ).toBe(false);
         }
+
         expect(
           (
             await db.query(
@@ -1536,19 +1647,23 @@ describe.skipIf(!ADMIN_URL)(
     it("mail_delivery_sweep reserves bounded capacity for ready reissues even when ordinary due rows fill p_limit", () =>
       inTx(db, async () => {
         const { fx, financeA, general, own, w } = await world();
+
         const dueGifts = [
           await paidGift(fx.A, { lines: [{ fund: general, amount: 1500 }] }),
           await paidGift(fx.A, { lines: [{ fund: general, amount: 1600 }] }),
         ];
+
         for (const giftId of dueGifts) {
           await approved(financeA, giftId);
           await role(db, null);
+
           const donorId = (
             await db.query(
               "SELECT donor_id FROM public.staged_gifts WHERE id=$1",
               [giftId],
             )
           ).rows[0].donor_id as string;
+
           await db.query(
             `INSERT INTO public.email_send_logs
                (tenant_id, idempotency_key, correlation_id, purpose, source_kind, source_id,
@@ -1558,9 +1673,11 @@ describe.skipIf(!ADMIN_URL)(
             [fx.A.tenant, "ordinary-" + randomUUID(), giftId, donorId],
           );
         }
+
         const reissueGift = await paidGift(fx.A, {
           lines: [{ fund: own, amount: 2500 }],
         });
+
         await approved(financeA, reissueGift);
         await withhold(await partyOf(w), ALIAS, true);
         await role(db, null);
@@ -1577,6 +1694,7 @@ describe.skipIf(!ADMIN_URL)(
             "SELECT public.mail_delivery_sweep(0, 'receipt', 'staged_gift') AS r",
           ),
         );
+
         expect(zero.reissues).toEqual([]);
 
         const swept = r(
@@ -1584,6 +1702,7 @@ describe.skipIf(!ADMIN_URL)(
             "SELECT public.mail_delivery_sweep(2, 'receipt', 'staged_gift') AS r",
           ),
         );
+
         expect(swept.rows as unknown[]).toHaveLength(2);
         expect(swept.reissues).toContainEqual({
           tenant_id: fx.A.tenant,
@@ -1595,12 +1714,15 @@ describe.skipIf(!ADMIN_URL)(
     it("mail_delivery_sweep retries uncertain reissues after earlier attempts settle and prioritizes fresh rows ahead of uncertain ones", () =>
       inTx(db, async () => {
         const { fx, financeA, own, w } = await world();
+
         const failedGift = await paidGift(fx.A, {
           lines: [{ fund: own, amount: 2100 }],
         });
+
         const sentGift = await paidGift(fx.A, {
           lines: [{ fund: own, amount: 2200 }],
         });
+
         await approved(financeA, failedGift);
         await approved(financeA, sentGift);
         await withhold(await partyOf(w), ALIAS, true);
@@ -1613,6 +1735,7 @@ describe.skipIf(!ADMIN_URL)(
         const [, sentSafe] = await factsOf(sentGift);
         expect(failedSafe).toBeDefined();
         expect(sentSafe).toBeDefined();
+
         for (const safe of [failedSafe!, sentSafe!]) {
           await db.query(
             "UPDATE public.gift_receipt_files SET status='ready',pending_reason=null,sha256=$2,byte_size=42,rendered_at=clock_timestamp() WHERE facts_id=$1",
@@ -1627,6 +1750,7 @@ describe.skipIf(!ADMIN_URL)(
               [giftId],
             )
           ).rows[0].donor_id as string;
+
           return (
             await db.query(
               `INSERT INTO public.email_send_logs
@@ -1639,6 +1763,7 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows[0].id as string;
         };
+
         const failedLogId = await insertSubmitting(failedGift);
         const sentLogId = await insertSubmitting(sentGift);
 
@@ -1647,6 +1772,7 @@ describe.skipIf(!ADMIN_URL)(
             "SELECT public.mail_delivery_sweep(25, 'receipt', 'staged_gift') AS r",
           ),
         );
+
         expect(
           (firstSweep.reissues as Array<{ staged_gift_id: string }>).filter(
             (row) =>
@@ -1686,13 +1812,16 @@ describe.skipIf(!ADMIN_URL)(
         const freshGift = await paidGift(fx.A, {
           lines: [{ fund: own, amount: 2300 }],
         });
+
         await role(db, null);
+
         const openHold = (
           await db.query(
             "SELECT id FROM public.staged_gift_holds WHERE staged_gift_id=$1 AND resolved_at IS NULL",
             [freshGift],
           )
         ).rows[0];
+
         if (openHold) {
           await asCaller(
             db,
@@ -1701,15 +1830,18 @@ describe.skipIf(!ADMIN_URL)(
             [fx.A.tenant, openHold.id],
           );
         }
+
         await approved(financeA, freshGift);
         await role(db, null);
         const [freshBase] = await factsOf(freshGift);
+
         const freshPostedId = (
           await db.query(
             "SELECT id FROM public.posted_gifts WHERE staged_gift_id=$1",
             [freshGift],
           )
         ).rows[0].id as string;
+
         const freshSafeId = (
           await db.query(
             `INSERT INTO public.gift_receipt_facts
@@ -1719,6 +1851,7 @@ describe.skipIf(!ADMIN_URL)(
             [freshBase!.id],
           )
         ).rows[0].id as string;
+
         await db.query(
           "UPDATE public.gift_receipt_files SET status='ready',pending_reason=null,sha256=$2,byte_size=42,rendered_at=clock_timestamp() WHERE facts_id=$1",
           [freshSafeId, HASH_A],
@@ -1734,6 +1867,7 @@ describe.skipIf(!ADMIN_URL)(
             "SELECT public.mail_delivery_sweep(1, 'receipt', 'staged_gift') AS r",
           ),
         );
+
         expect(prioritized.reissues).toEqual([
           {
             tenant_id: fx.A.tenant,
@@ -1747,6 +1881,7 @@ describe.skipIf(!ADMIN_URL)(
             "SELECT public.mail_delivery_sweep(25, 'receipt', 'staged_gift') AS r",
           ),
         );
+
         expect(recovered.reissues).toContainEqual({
           tenant_id: fx.A.tenant,
           staged_gift_id: failedGift,
@@ -1804,16 +1939,20 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(
           "GRANT SELECT ON storage.objects TO anon,authenticated,service_role",
         );
+
         for (const reader of ["anon", "authenticated", "service_role"]) {
           await role(db, reader);
+
           const rows = await db.query(
             "SELECT name,metadata->>'size' AS size FROM storage.objects WHERE bucket_id='gift-files' AND name=$1",
             [key],
           );
+
           expect(rows.rows).toEqual(
             reader === "service_role" ? [{ name: key, size: "64" }] : [],
           );
         }
+
         await role(db, null);
       }));
 
@@ -1826,7 +1965,9 @@ describe.skipIf(!ADMIN_URL)(
             ]),
           ).toMatchObject({ ok: false, code: "22023" });
         }
+
         const someone = randomUUID();
+
         for (const [sha, size] of [
           ["A".repeat(64), 10],
           ["a".repeat(63), 10],
@@ -1837,6 +1978,7 @@ describe.skipIf(!ADMIN_URL)(
             code: "22023",
           });
         }
+
         expect(await fail(someone, someone, "anything")).toMatchObject({
           ok: false,
           code: "22023",

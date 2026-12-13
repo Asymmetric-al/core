@@ -26,25 +26,30 @@ const roots: string[] = [];
 async function tree(files: Record<string, string>) {
   const root = await mkdtemp(path.join(tmpdir(), "next-docs-sync-test-"));
   roots.push(root);
+
   for (const [relative, content] of Object.entries(files)) {
     await mkdir(path.dirname(path.join(root, relative)), { recursive: true });
     await writeFile(path.join(root, relative), content);
   }
+
   return root;
 }
 
 async function snapshot(root: string, relative = ""): Promise<string[]> {
   const entries: string[] = [];
+
   for (const entry of await readdir(path.join(root, relative), {
     withFileTypes: true,
   })) {
     const child = path.posix.join(relative, entry.name);
+
     if (entry.isDirectory()) entries.push(...(await snapshot(root, child)));
     else
       entries.push(
         child + "\n" + (await readFile(path.join(root, child), "utf8")),
       );
   }
+
   return entries.sort();
 }
 
@@ -60,11 +65,13 @@ describe("Next.js fallback docs sync", () => {
       "01-app/error.md": "error: unknown\n",
       "01-app/new-page.md": "new\n",
     });
+
     const fallbackRoot = await tree({
       "index.mdx": "# Index\n",
       "01-app/error.mdx": "error: Error\n",
       "01-app/removed.mdx": "gone upstream\n",
     });
+
     const before = await snapshot(fallbackRoot);
 
     const result = await runNextDocsSync({
@@ -116,6 +123,7 @@ describe("Next.js fallback docs sync", () => {
       "01-app/error.md": "error: unknown\n",
       "01-app/new-page.md": "new\n",
     });
+
     const fallbackRoot = await tree({
       "index.mdx": "# Index\n",
       "01-app/error.mdx": "error: Error\n",
@@ -135,12 +143,14 @@ describe("Next.js fallback docs sync", () => {
       "01-app/new-page.mdx\nnew\n",
       "index.mdx\n# Index\n",
     ]);
+
     const checked = await runNextDocsSync({
       installedRoot,
       fallbackRoot,
       version: "0.0.0-test",
       write: false,
     });
+
     expect(checked).toMatchObject({
       ok: true,
       changed: [],
@@ -180,21 +190,27 @@ describe("Next.js fallback docs sync", () => {
   // This file system behaves that way on any host and records each operation.
   function caseInsensitiveFileSystem(fallbackRoot: string) {
     const operations: string[] = [];
+
     // Resolve every component below the root to the spelling already on disk.
     const physical = async (file: string) => {
       let current = fallbackRoot;
+
       for (const part of path.relative(fallbackRoot, file).split(path.sep)) {
         const match = existsSync(current)
           ? (await readdir(current)).find(
               (entry) => entry.toLowerCase() === part.toLowerCase(),
             )
           : undefined;
+
         current = path.join(current, match ?? part);
       }
+
       return current;
     };
+
     const label = (file: string) =>
       path.relative(fallbackRoot, file).split(path.sep).join("/");
+
     return {
       operations,
       fileSystem: {
@@ -221,10 +237,12 @@ describe("Next.js fallback docs sync", () => {
       "index.md": "# Index\n",
       "01-app/guide.md": "guide\n",
     });
+
     const fallbackRoot = await tree({
       "index.mdx": "# Index\n",
       "01-app/Guide.mdx": "old guide\n",
     });
+
     const { operations, fileSystem } = caseInsensitiveFileSystem(fallbackRoot);
 
     const result = await runNextDocsSync({
@@ -254,10 +272,12 @@ describe("Next.js fallback docs sync", () => {
       "index.md": "# Index\n",
       "01-app/guide.md": "guide\n",
     });
+
     const fallbackRoot = await tree({
       "index.mdx": "# Index\n",
       "01-App/guide.mdx": "guide\n",
     });
+
     const { fileSystem } = caseInsensitiveFileSystem(fallbackRoot);
 
     const result = await runNextDocsSync({
@@ -277,6 +297,7 @@ describe("Next.js fallback docs sync", () => {
 
   it("keeps a stale page's directory while other pages still use it", async () => {
     const installedRoot = await tree({ "01-app/kept.md": "kept\n" });
+
     const fallbackRoot = await tree({
       "01-app/kept.mdx": "kept\n",
       "01-app/removed.mdx": "gone\n",
@@ -298,6 +319,7 @@ describe("Next.js fallback docs sync", () => {
       "index.md": "# Index\n",
       "01-app/new-page.md": "new\n",
     });
+
     const fallbackRoot = await tree({ "index.mdx": "# Index\n" });
 
     const result = await runNextDocsSync({

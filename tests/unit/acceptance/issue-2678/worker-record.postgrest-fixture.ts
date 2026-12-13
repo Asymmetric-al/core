@@ -11,14 +11,18 @@ export const service = process.env.WP5_IDENTITY_IT_SERVICE_KEY;
 export const required = process.env.GITHUB_JOB === "local-supabase";
 
 let authSink: (auth: unknown) => void = () => {};
+
 export function onAuth(sink: (auth: unknown) => void) {
   authSink = sink;
 }
 
 export const PEOPLE = ["A", "P", "D", "M", "B", "DS", "R", "C"] as const;
+
 export type Person = (typeof PEOPLE)[number];
+
 export const TA = randomUUID();
 export const TB = randomUUID();
+
 export const id = Object.fromEntries(
   [
     "mA",
@@ -56,6 +60,7 @@ export const id = Object.fromEntries(
     "snap",
   ].map((k) => [k, randomUUID()]),
 ) as Record<string, string>;
+
 export const user = {} as Record<Person, string>;
 export const token = {} as Record<Person, string>;
 const extra: string[] = [];
@@ -74,6 +79,7 @@ export const IDENTITY = [
   "Country Rowan",
   "Place Rowan",
 ];
+
 export const IDENTITY_KEYS = [
   "legal_name",
   "legalname",
@@ -82,8 +88,10 @@ export const IDENTITY_KEYS = [
   "precise_location",
   "preciselocation",
 ];
+
 export const NOT_PERMITTED =
   "Only staff with the Restrict publication permission can change these settings.";
+
 export const REFUSAL_TEXT: Record<string, string> = {
   NOT_FOUND: "Worker not found.",
   NO_IDENTITY: "No legal name is recorded for this worker.",
@@ -103,8 +111,10 @@ export function restoreEnv(name: string, value: string | undefined) {
 
 export function absent(value: unknown, extra: string[] = []) {
   const text = JSON.stringify(value).toLowerCase();
+
   for (const word of [...IDENTITY, ...extra])
     expect(text, `the body holds ${word}`).not.toContain(word.toLowerCase());
+
   for (const key of IDENTITY_KEYS)
     expect(text, `the body holds the key ${key}`).not.toContain(`"${key}"`);
 }
@@ -136,7 +146,9 @@ export async function rpc(name: string, body: Record<string, unknown>) {
     },
     body: JSON.stringify(body),
   });
+
   const text = await response.text();
+
   return {
     status: response.status,
     body: text ? (JSON.parse(text) as Record<string, unknown>) : null,
@@ -144,6 +156,7 @@ export async function rpc(name: string, body: Record<string, unknown>) {
 }
 
 export type Role = "staff" | "missionary" | "donor";
+
 export const contexts: Record<
   string,
   {
@@ -248,10 +261,12 @@ export function as(key: keyof typeof contexts) {
       assignmentId: c.assignment,
     },
   });
+
   return c.who;
 }
 
 let db: pg.Client | undefined;
+
 const publicEnv = {
   url: process.env.NEXT_PUBLIC_SUPABASE_URL,
   anonKey: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
@@ -272,37 +287,47 @@ export async function provisionWorkerRecordStack(): Promise<pg.Client> {
   process.env.NEXT_PUBLIC_SUPABASE_URL = url;
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = anon;
   delete process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+
   for (const who of PEOPLE) {
     const credentials = {
       email: `r2b1-${who.toLowerCase()}-${TA}@example.test`,
       password: randomUUID(),
     };
+
     const created = await api("auth/v1/admin/users", {
       key: service,
       bearer: service,
       body: { ...credentials, email_confirm: true },
     });
+
     expect(created.ok, `Auth fixture ${who}: ${created.status}`).toBe(true);
     user[who] = (await created.json()).id;
+
     const login = await api("auth/v1/token?grant_type=password", {
       body: credentials,
     });
+
     expect(login.ok, `Sign-in ${who}: ${login.status}`).toBe(true);
     token[who] = (await login.json()).access_token;
   }
+
   db = new pg.Client({ connectionString: database });
   await db.connect();
   await db.query("begin");
+
   try {
     const v = { ...id, TA, TB, ...user } as Record<string, string>;
+
     const sql = (text: string, values: unknown[] = []) =>
       db.query(
         text.replace(/:(\w+)/g, (_m, key: string) => {
           if (!(key in v)) throw Error(`no fixture value ${key}`);
+
           return `'${v[key]}'`;
         }),
         values,
       );
+
     await sql(
       `insert into public.tenants (id, name, slug) values (:TA, 'r2b1 A', 'r2b1-a-' || :TA), (:TB, 'r2b1 B', 'r2b1-b-' || :TB)`,
     );
@@ -412,6 +437,7 @@ export async function provisionWorkerRecordStack(): Promise<pg.Client> {
     await db.query("rollback");
     throw error;
   }
+
   return db!;
 }
 
@@ -420,18 +446,23 @@ export async function freshLogin(tag: string) {
     email: `r2b1-${tag}-${randomUUID()}@example.test`,
     password: randomUUID(),
   };
+
   const created = await api("auth/v1/admin/users", {
     key: service,
     bearer: service,
     body: { ...credentials, email_confirm: true },
   });
+
   expect(created.ok, `Auth fixture ${tag}: ${created.status}`).toBe(true);
   const userId = (await created.json()).id as string;
   extra.push(userId);
+
   const login = await api("auth/v1/token?grant_type=password", {
     body: credentials,
   });
+
   expect(login.ok, `Sign-in ${tag}: ${login.status}`).toBe(true);
+
   return {
     userId,
     email: credentials.email,
@@ -443,11 +474,13 @@ export async function cleanupWorkerRecordStack() {
   restoreEnv("NEXT_PUBLIC_SUPABASE_URL", publicEnv.url);
   restoreEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", publicEnv.anonKey);
   restoreEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", publicEnv.publishable);
+
   try {
     if (db)
       try {
         await db.query("rollback").catch(() => undefined);
         await db.query("begin");
+
         try {
           for (const statement of [
             "delete from public.audit_logs where tenant_id = any($1::uuid[])",
@@ -478,6 +511,7 @@ export async function cleanupWorkerRecordStack() {
       }
   } finally {
     const failures: string[] = [];
+
     const logins: [string, string][] = [
       ...PEOPLE.filter((who) => user[who]).map((who): [string, string] => [
         who,
@@ -485,6 +519,7 @@ export async function cleanupWorkerRecordStack() {
       ]),
       ...extra.map((userId): [string, string] => [userId, userId]),
     ];
+
     for (const [who, userId] of logins)
       try {
         const deleted = await api(`auth/v1/admin/users/${userId}`, {
@@ -492,10 +527,12 @@ export async function cleanupWorkerRecordStack() {
           bearer: service,
           method: "DELETE",
         });
+
         if (!deleted.ok) failures.push(`${who}: ${deleted.status}`);
       } catch (error) {
         failures.push(`${who}: ${String(error)}`);
       }
+
     expect(failures, "auth users the fixture could not delete").toEqual([]);
   }
 }

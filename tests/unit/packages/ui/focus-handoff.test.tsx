@@ -14,6 +14,7 @@ function Page({
   land: (from: HTMLElement) => boolean;
 }) {
   const view = useFocusHandoff(land);
+
   return (
     <section aria-label="Page">
       <button type="button">Elsewhere</button>

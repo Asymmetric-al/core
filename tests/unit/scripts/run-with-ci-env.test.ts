@@ -20,6 +20,7 @@ const tempRoots: string[] = [];
 async function createTempDir(prefix: string) {
   const tempRoot = await mkdtemp(path.join(os.tmpdir(), `${prefix}-`));
   tempRoots.push(tempRoot);
+
   return tempRoot;
 }
 
@@ -95,12 +96,14 @@ describe("run-with-ci-env", () => {
 
   it("keeps explicit fixture mode independent of local credentials", async () => {
     const tempRoot = await createTempDir("run-with-ci-env-fixture");
+
     for (const file of [".env.local", ".env"]) {
       await writeFile(
         path.join(tempRoot, file),
         "SUPABASE_SERVICE_ROLE_KEY=synthetic-local-secret\nE2E_AUTH_BYPASS=true\n",
       );
     }
+
     const env: Record<string, string> = {
       ASYM_USE_CI_ENV_DEFAULTS: "1",
       E2E_AUTH_BYPASS: "false",
@@ -189,7 +192,9 @@ describe("run-with-ci-env sets E2E_AUTH_TENANT_ID beside E2E_AUTH_BYPASS (AL-267
         },
       },
     );
+
     expect(result.status, result.stderr).toBe(0);
+
     return JSON.parse(result.stdout) as [string, string];
   }
 
@@ -302,12 +307,14 @@ describe("run-with-ci-env options for one browser step (AL-2680)", () => {
       ["-c", "setsid sleep 300 >/dev/null 2>&1 < /dev/null & echo $!"],
       { encoding: "utf8" },
     );
+
     return Number(started.stdout.trim());
   }
 
   function alive(pid: number): boolean {
     try {
       process.kill(pid, 0);
+
       return true;
     } catch {
       return false;
@@ -316,9 +323,11 @@ describe("run-with-ci-env options for one browser step (AL-2680)", () => {
 
   function waitGone(pid: number): boolean {
     const deadline = Date.now() + 10_000;
+
     while (alive(pid) && Date.now() < deadline) {
       spawnSync("sleep", ["0.05"]);
     }
+
     return !alive(pid);
   }
 
@@ -327,6 +336,7 @@ describe("run-with-ci-env options for one browser step (AL-2680)", () => {
     async () => {
       const runnerTemp = await createTempDir("web-studio-step");
       const pids = { donor: startStandIn(), missionary: startStandIn() };
+
       try {
         for (const [app, pid] of Object.entries(pids)) {
           expect(alive(pid), app).toBe(true);
@@ -346,6 +356,7 @@ describe("run-with-ci-env options for one browser step (AL-2680)", () => {
           result.stdout.indexOf("Stopped the donor dev server"),
         ).toBeLessThan(result.stdout.indexOf("INCLUDE_DONOR=0"));
         expect(result.stdout).toContain("Stopped the missionary dev server");
+
         for (const [app, pid] of Object.entries(pids)) {
           expect(waitGone(pid), app).toBe(true);
           expect(existsSync(path.join(runnerTemp, `${app}-dev.pid`))).toBe(
@@ -366,11 +377,13 @@ describe("run-with-ci-env options for one browser step (AL-2680)", () => {
 
   it("names a server that was not started and runs the command", async () => {
     const runnerTemp = await createTempDir("web-studio-step-none");
+
     const result = runWrapper(
       ["--stop-e2e-apps=missionary"],
       "process.stdout.write('RAN')",
       { RUNNER_TEMP: runnerTemp },
     );
+
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout).toContain("No missionary dev server of this job");
     expect(result.stdout).toContain("RAN");
@@ -381,6 +394,7 @@ describe("run-with-ci-env options for one browser step (AL-2680)", () => {
       ["--stop-e2e-apps=donor"],
       "process.stdout.write('INCLUDE_DONOR=' + process.env.PLAYWRIGHT_INCLUDE_DONOR)",
     );
+
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout).toContain("RUNNER_TEMP is not set");
     expect(result.stdout).not.toContain("Stopped the donor dev server");
@@ -392,6 +406,7 @@ describe("run-with-ci-env options for one browser step (AL-2680)", () => {
       ["--stop-e2e-apps=donor,postgres"],
       "process.stdout.write('RAN')",
     );
+
     expect(result.status).not.toBe(0);
     expect(result.stderr).toContain('Unknown app "postgres"');
     expect(result.stdout).not.toContain("RAN");
@@ -411,6 +426,7 @@ describe("run-with-ci-env options for one browser step (AL-2680)", () => {
         ["--memory-report"],
         "process.stdout.write('COMMAND RAN\\n'); process.exit(3)",
       );
+
       expect(result.status).toBe(3);
       const out = result.stdout;
       const before = out.indexOf("==> Memory before the command");
@@ -419,18 +435,23 @@ describe("run-with-ci-env options for one browser step (AL-2680)", () => {
       expect(before).toBeGreaterThanOrEqual(0);
       expect(ran).toBeGreaterThan(before);
       expect(after).toBeGreaterThan(ran);
+
       for (const report of [out.slice(before, ran), out.slice(after)]) {
         expect(report).toMatch(/^Mem:/m);
         const lines = report.split("\n");
         const header = lines.findIndex((line) => /^\s*PID\s+RSS\b/.test(line));
         expect(header, report).toBeGreaterThan(0);
+
         const processes = lines
           .slice(header + 1)
           .filter((line) => /^\s*\d+\s+\d+\s/.test(line));
+
         expect(processes.length, report).toBe(5);
+
         const rss = processes.map((line) =>
           Number(line.trim().split(/\s+/)[1]),
         );
+
         expect(rss).toEqual([...rss].sort((a, b) => b - a));
       }
     },
@@ -441,6 +462,7 @@ describe("run-with-ci-env options for one browser step (AL-2680)", () => {
       [],
       "process.stdout.write(String(process.env.PLAYWRIGHT_INCLUDE_DONOR))",
     );
+
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout).toBe("undefined");
   });

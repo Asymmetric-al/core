@@ -15,6 +15,7 @@ const config: NextConfig = {
       path.resolve(import.meta.dirname, "node_modules"),
       ...(config.resolve.modules ?? []),
     ];
+
     return config;
   },
   async headers() {

@@ -29,6 +29,7 @@ type Call = {
 };
 
 const NOW = new Date("2026-11-11T03:30:00.000Z");
+
 const GIT_ENV = {
   ...process.env,
   GIT_AUTHOR_NAME: "Factory Test",
@@ -39,6 +40,7 @@ const GIT_ENV = {
 };
 
 const roots: string[] = [];
+
 afterEach(() => {
   for (const root of roots.splice(0))
     rmSync(root, { recursive: true, force: true });
@@ -50,6 +52,7 @@ afterEach(() => {
 function posixRoot() {
   const native = mkdtempSync(path.join(os.tmpdir(), "archon-ops-backup-"));
   roots.push(native);
+
   return native.split(path.sep).join("/");
 }
 
@@ -59,6 +62,7 @@ function git(cwd: string, ...args: string[]) {
 
 function factory() {
   const root = posixRoot();
+
   for (const dir of [
     "backups",
     "control",
@@ -73,6 +77,7 @@ function factory() {
   writeFileSync(`${root}/origin/readme.md`, "base\n");
   git(`${root}/origin`, "add", "readme.md");
   git(`${root}/origin`, "commit", "-q", "-m", "base");
+
   return root;
 }
 
@@ -98,7 +103,9 @@ function publishedClone(root: string, issue: number, { trusted = true } = {}) {
   mkdirSync(path.posix.dirname(repo), { recursive: true });
   git(root, "clone", "-q", `${root}/origin`, repo);
   git(repo, "checkout", "-q", "-B", `factory/${issue}-x`, "origin/develop");
+
   if (trusted) trust(root, issue);
+
   return repo;
 }
 
@@ -111,6 +118,7 @@ function unfinishedClone(root: string, issue: number, options = {}) {
   git(repo, "commit", "-q", "-m", "candidate");
   writeFileSync(`${repo}/readme.md`, "base\nchanged\n");
   writeFileSync(`${repo}/notes.txt`, "untracked\n");
+
   return repo;
 }
 
@@ -139,6 +147,7 @@ function runner(calls: Call[], { integrity = "ok" } = {}) {
       cwd: options.cwd,
       env: options.env,
     });
+
     if (command === "/usr/bin/git")
       return execFileSync("git", args, {
         encoding: "utf8",
@@ -148,18 +157,24 @@ function runner(calls: Call[], { integrity = "ok" } = {}) {
         // from the test process.
         env: { ...GIT_ENV, ...(options.env ?? {}) },
       });
+
     if (command === "/usr/bin/tar") {
       writeFileSync(args[args.indexOf("-czf") + 1], "archive");
+
       return "";
     }
+
     if (command === "/usr/bin/sqlite3") {
       if (String(args[1]).startsWith(".backup")) {
         const copy = /'(.*)'/.exec(args[1])![1];
         writeFileSync(copy, readFileSync(args[0]));
+
         return "";
       }
+
       return `${integrity}\n`;
     }
+
     throw new Error(`unexpected command ${command}`);
   };
 }
@@ -192,12 +207,14 @@ describe("factory backup: issue clones", () => {
     expect(manifest.failures).toEqual([]);
     expect(existsSync(`${target}/issue-12.bundle`)).toBe(false);
     expect(existsSync(`${target}/issue-13.bundle`)).toBe(true);
+
     const listed = git(
       root,
       "bundle",
       "list-heads",
       `${target}/issue-13.bundle`,
     );
+
     expect(listed).toContain("refs/heads/factory/13-x");
   });
 
@@ -211,15 +228,19 @@ describe("factory backup: issue clones", () => {
     const patch = readFileSync(`${target}/issue-13.worktree.patch`, "utf8");
     expect(patch).toContain("diff --git a/readme.md b/readme.md");
     expect(patch).toContain("+changed");
+
     const untracked = calls.find(
       (call) =>
         call.command === "/usr/bin/tar" &&
         call.args.includes(`${target}/issue-13.untracked.tgz`),
     );
+
     expect(untracked?.input).toBe("notes.txt");
+
     const entry = manifestOf(target).issues.find(
       (item: { issue: string }) => item.issue === "13",
     );
+
     expect(entry).toMatchObject({
       branch: "factory/13-x",
       untracked: 1,
@@ -283,6 +304,7 @@ describe("factory backup: host Git on candidate-writable clones", () => {
 
     const used = issueGit(calls, repo);
     expect(used.length).toBeGreaterThan(0);
+
     for (const call of used) {
       expect(call.env).toMatchObject({
         GIT_CONFIG_NOSYSTEM: "1",
@@ -298,6 +320,7 @@ describe("factory backup: host Git on candidate-writable clones", () => {
         ]),
       );
     }
+
     const diff = used.find((call) => call.args.includes("diff"))!;
     expect(diff.args).toEqual(
       expect.arrayContaining(["--no-ext-diff", "--no-textconv", "--binary"]),
@@ -391,6 +414,7 @@ describe("factory backup: engine store and run evidence", () => {
         call.command === "/usr/bin/tar" &&
         call.args.includes(`${target}/engine-runs.tgz`),
     );
+
     expect(engine).toBeDefined();
     const args = engine!.args;
     expect(args.slice(args.indexOf("-C"), args.indexOf("-C") + 2)).toEqual([
@@ -433,35 +457,43 @@ describe("factory backup: retention", () => {
   function previous(root: string, day: number, manifest: object | null) {
     const name = `2026-10-${String(day).padStart(2, "0")}T03-30-00-000Z`;
     mkdirSync(`${root}/backups/${name}`, { recursive: true });
+
     if (manifest)
       writeFileSync(
         `${root}/backups/${name}/manifest.json`,
         JSON.stringify(manifest),
       );
+
     return name;
   }
 
   it("keeps the newest fourteen finished backups and drops older unfinished leftovers", async () => {
     const root = factory();
+
     const finished = Array.from({ length: 15 }, (_, index) =>
       previous(root, index + 1, { createdAt: "x" }),
     );
+
     const leftovers = [previous(root, 20, null), previous(root, 21, null)];
 
     const { target } = await backup(root);
 
     const kept = readdirSync(`${root}/backups`).sort();
+
     const expected = [
       ...finished.slice(-13),
       path.posix.basename(target),
     ].sort();
+
     expect(kept).toEqual(expected);
+
     for (const name of leftovers) expect(kept).not.toContain(name);
   });
 
   it("never prunes the newest complete backup while recent ones are partial", async () => {
     const root = factory();
     const complete = previous(root, 1, { complete: true });
+
     for (let day = 2; day <= 16; day += 1)
       previous(root, day, { complete: false, failures: [{ part: "issue-9" }] });
 

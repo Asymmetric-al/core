@@ -14,13 +14,17 @@ function readPortalErrorMessage(payload: unknown): string | null {
   if (!payload || typeof payload !== "object") {
     return null;
   }
+
   const { error, message } = payload as { error?: unknown; message?: unknown };
+
   if (typeof error === "string" && error.trim().length > 0) {
     return error;
   }
+
   if (typeof message === "string" && message.trim().length > 0) {
     return message;
   }
+
   return null;
 }
 
@@ -37,6 +41,7 @@ export async function parseJsonResponse<T>(response: Response): Promise<T> {
   }
 
   const payload = (await response.json().catch(() => null)) as T | null;
+
   if (!payload) {
     throw new Error("Request returned an empty response.");
   }

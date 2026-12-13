@@ -18,7 +18,9 @@ const pageSchema = z
     }),
   )
   .max(20);
+
 type Binding = z.infer<typeof pageSchema>[number];
+
 interface Worker {
   rpc(
     name: "website_recheck_page" | "record_website_recheck",
@@ -28,7 +30,9 @@ interface Worker {
 
 async function frontServes(binding: Binding) {
   const key = process.env.FRONT_STAMP_KEY_ADMIN ?? process.env.FRONT_STAMP_KEY;
+
   if (!key || !Number.isSafeInteger(Number(binding.generation))) return false;
+
   const signed = await signDomainProbe({
     host: binding.host,
     target: "front",
@@ -36,11 +40,13 @@ async function frontServes(binding: Binding) {
     key,
     now: Date.now(),
   });
+
   const result = await createDefaultProbeTransportPort().fetchSignedProbe({
     host: binding.host,
     url: `https://${binding.host}${DOMAIN_PROBE_PATH}`,
     probeHeader: signed.header,
   });
+
   return (
     result.ok &&
     result.tlsValid &&
@@ -55,11 +61,13 @@ async function observe(binding: Binding) {
     binding.record_name && binding.digest
       ? { name: binding.record_name, digest: binding.digest }
       : null;
+
   const [health, front, registration] = await Promise.all([
     checkWebsite(binding.host, control, websitePorts()),
     frontServes(binding).catch(() => false),
     registrationExpiry(binding.host),
   ]);
+
   return {
     p_control: health.control,
     p_https: health.https && front,
@@ -77,22 +85,27 @@ export async function recheckPage(
   const { data, error } = await client.rpc("website_recheck_page", {
     p_after: after,
   });
+
   if (error) throw new Error("Website recheck listing unavailable");
   const page = pageSchema.parse(data);
+
   for (let offset = 0; offset < page.length; offset += 4) {
     await Promise.all(
       page.slice(offset, offset + 4).map(async (binding) => {
         const result = await inspect(binding);
+
         const saved = await client.rpc("record_website_recheck", {
           p_generation: binding.generation,
           p_observed_at: binding.observed_at,
           ...result,
         });
+
         if (saved.error || typeof saved.data !== "boolean")
           throw new Error("Website recheck record unavailable");
       }),
     );
   }
+
   return page.length === 20 ? page[19]!.generation : null;
 }
 
@@ -105,6 +118,7 @@ export const websiteRecheck = inngest.createFunction(
   },
   async ({ step }) => {
     let cursor: string | null = "0";
+
     while (cursor !== null) {
       const after: string = cursor;
       cursor = await step.run("website-page-" + after, () =>

@@ -85,6 +85,7 @@ type ConnectionStatus =
   | "connected"
   | "error"
   | "unread";
+
 type TestEmailStatus = "idle" | "sending" | "success" | "error" | "unknown";
 
 const CONNECTION_NOTICE_TITLES: Partial<Record<ConnectionStatus, string>> = {
@@ -166,6 +167,7 @@ function getRenderableErrors(field: {
 
     if (typeof error === "object" && "message" in error) {
       const message = error.message;
+
       if (typeof message === "string" && message.length > 0) {
         return [{ message }];
       }
@@ -198,8 +200,10 @@ const WARNING_TITLES: Record<string, string> = {
  */
 function warningBody(title: string, message: string): string {
   const match = /^(.*?[.!?])\s+(.+)$/s.exec(message.trim());
+
   if (!match) return message;
   const [, first, rest] = match;
+
   return first!.toLowerCase().includes(title.toLowerCase()) ? rest! : message;
 }
 
@@ -222,9 +226,11 @@ export function ResendConnectedView({
   const [disconnectError, setDisconnectError] = useState<string | null>(null);
   const sendDisabledReasonId = useId();
   const sendable = canSendTestEmail && !unconfirmed;
+
   const blockingWarning = connection.warnings.find(
     (warning) => warning.severity === "error",
   );
+
   const sendDisabledReason = unconfirmed
     ? DISCONNECT_UNCONFIRMED
     : !connection.hasValidationMetadata
@@ -236,9 +242,11 @@ export function ResendConnectedView({
         )
           ? "Verify a sending domain in Resend before sending a test."
           : "Reconnect Resend to refresh test-send readiness."));
+
   async function handleDisconnect() {
     setIsDisconnecting(true);
     setDisconnectError(null);
+
     try {
       if (!(await onDisconnect()))
         throw new Error("Unable to disconnect Resend. Try again.");
@@ -253,13 +261,16 @@ export function ResendConnectedView({
       setIsDisconnecting(false);
     }
   }
+
   const authenticatedDomains = connection.domainAuthentication.filter(
     (domain) => domain.valid,
   ).length;
+
   const proofTime =
     connection.inboundProof?.status === "proved"
       ? connection.inboundProof.provedAt
       : null;
+
   const proofTimeLabel = formatValidatedAtUtcLabel(proofTime ?? undefined);
   const validatedAtLabel = formatValidatedAtUtcLabel(connection.validatedAt);
 
@@ -312,6 +323,7 @@ export function ResendConnectedView({
               onOpenChange={(open) => {
                 if (isDisconnecting) return;
                 setDisconnectOpen(open);
+
                 if (open) setDisconnectError(null);
               }}
             >
@@ -514,6 +526,7 @@ export function ResendDisconnectedView({
   const noticeTitle = CONNECTION_NOTICE_TITLES[connectionStatus];
 
   const resendCredentialFieldId = "resend-api-key";
+
   const handleConnectSubmit = () => {
     if (connectHeld) return;
     void form.handleSubmit();

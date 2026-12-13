@@ -9,6 +9,7 @@ export {
   useInView,
   useReducedMotion,
 } from "motion/react";
+
 export type {
   HTMLMotionProps,
   Transition,

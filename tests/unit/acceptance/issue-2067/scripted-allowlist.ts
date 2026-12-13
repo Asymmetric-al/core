@@ -25,6 +25,7 @@ export const scriptedAllowlist = {
 function isScripted(target: unknown): boolean {
   if (scriptedAllowlist.text === null) return false;
   const value = target instanceof URL ? target.pathname : String(target ?? "");
+
   return value.replaceAll("\\", "/").endsWith(scriptedAllowlist.suffix);
 }
 
@@ -33,6 +34,7 @@ function encodeAs(text: string, options: unknown): string | Buffer {
     typeof options === "string"
       ? options
       : (options as { encoding?: string } | undefined)?.encoding;
+
   return encoding ? text : Buffer.from(text, "utf8");
 }
 
@@ -41,6 +43,7 @@ export function mockFs(
 ): Record<string, unknown> {
   const existsSync = actual.existsSync as (target: unknown) => boolean;
   const readFileSync = actual.readFileSync as (...args: unknown[]) => unknown;
+
   const wrapped: Record<string, unknown> = {
     ...actual,
     existsSync: (target: unknown) => isScripted(target) || existsSync(target),
@@ -49,6 +52,7 @@ export function mockFs(
         ? encodeAs(scriptedAllowlist.text as string, options)
         : readFileSync(target, options),
   };
+
   return { ...wrapped, default: wrapped };
 }
 
@@ -56,6 +60,7 @@ export function mockFsPromises(
   actual: Record<string, unknown>,
 ): Record<string, unknown> {
   const readFile = actual.readFile as (...args: unknown[]) => Promise<unknown>;
+
   const wrapped: Record<string, unknown> = {
     ...actual,
     readFile: async (target: unknown, options?: unknown) =>
@@ -63,5 +68,6 @@ export function mockFsPromises(
         ? encodeAs(scriptedAllowlist.text as string, options)
         : readFile(target, options),
   };
+
   return { ...wrapped, default: wrapped };
 }

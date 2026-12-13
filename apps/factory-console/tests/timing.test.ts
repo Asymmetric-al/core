@@ -102,6 +102,7 @@ describe("run intervals from lifecycle events", () => {
       ],
       { status: "completed", completedAt: T("11:00") },
     );
+
     expect(result.attempts).toEqual([
       { node: "build", start: T("10:00"), end: T("10:05"), outcome: "failed" },
       {
@@ -141,6 +142,7 @@ describe("run intervals from lifecycle events", () => {
       ],
       { status: "completed", completedAt: T("10:41") },
     );
+
     expect(crash.gaps).toEqual([
       {
         start: T("10:04"),
@@ -154,6 +156,7 @@ describe("run intervals from lifecycle events", () => {
       end: T("10:04"),
       outcome: "interrupted",
     });
+
     const failed = runIntervals(
       [
         event("node_started", "10:00", "build"),
@@ -164,6 +167,7 @@ describe("run intervals from lifecycle events", () => {
       ],
       { status: "running", completedAt: null },
     );
+
     expect(failed.gaps).toEqual([]);
     expect(failed.waits).toEqual([
       { kind: "failed", start: T("10:05"), end: T("10:20") },
@@ -178,6 +182,7 @@ describe("run intervals from lifecycle events", () => {
       ],
       { status: "paused", completedAt: null },
     );
+
     expect(paused.waits).toEqual([
       { kind: "paused", start: T("10:10"), end: null },
     ]);
@@ -214,11 +219,14 @@ describe("issue timing", () => {
       rounds: [reviews],
       now: at("12:00"),
     });
+
     expect(timing.wall.ms).toBe(ms(50));
     expect(timing.running).toEqual({ ms: ms(50), complete: true });
+
     const roles = Object.fromEntries(
       timing.roles.map((role) => [role.role, role.ms]),
     );
+
     expect(roles).toMatchObject({ Micaiah: ms(30), Luke: ms(15) });
     // Per-role totals overlap; their sum is not the issue's running time.
     expect(roles.Micaiah + roles.Luke).toBeGreaterThan(ms(40));
@@ -261,6 +269,7 @@ describe("issue timing", () => {
       ],
       now: at("12:00"),
     });
+
     expect(timing.wall.ms).toBe(ms(90));
     expect(timing.running.ms).toBe(ms(55));
     expect(timing.waiting).toEqual({
@@ -288,19 +297,23 @@ describe("issue timing", () => {
         ],
       }),
     });
+
     const input = {
       assignedAt: T("09:00"),
       finishedAt: null,
       rounds: [reviews, live],
     };
+
     const first = issueTiming({ ...input, now: at("10:20") });
     const later = issueTiming({ ...input, now: at("11:20") });
     expect(later.wall.ms! - first.wall.ms!).toBe(ms(60));
     expect((later.attempt?.ms ?? 0) - (first.attempt?.ms ?? 0)).toBe(ms(60));
     expect(first.attempt?.ms).not.toBeNull();
     expect(first.attempt).toMatchObject({ round: 2, state: "running" });
+
     const closed = (timing: typeof first) =>
       timing.rounds.find((entry) => entry.run === "r1")?.ms;
+
     expect(closed(later)).toBe(closed(first));
     expect(closed(first)).toBe(ms(50));
     expect(issueTiming({ ...input, now: at("11:20") })).toEqual(later);
@@ -322,6 +335,7 @@ describe("issue timing", () => {
       ],
       now: at("12:00"),
     });
+
     expect(timing.uncertain.ms).toBe(ms(30));
     expect(timing.running.ms).toBe(ms(30));
     expect(timing.waiting.ms).toBe(0);
@@ -343,6 +357,7 @@ describe("issue timing", () => {
       ],
       now: at("12:00"),
     });
+
     expect(timing.running).toEqual({ ms: ms(60), complete: false });
     expect(timing.waiting.ms).toBeNull();
     expect(timing.waiting.reason).toBe(
@@ -388,6 +403,7 @@ describe("issue timing", () => {
       ],
       now: at("11:00"),
     });
+
     expect(timing.checks).toEqual({
       localMs: ms(8),
       githubWaitMs: ms(30),
@@ -411,6 +427,7 @@ describe("issue timing", () => {
         ],
         now: at("10:30"),
       }).attempt;
+
     expect(
       attempt([
         { node: "cooldown", start: T("10:01"), end: null, outcome: "running" },

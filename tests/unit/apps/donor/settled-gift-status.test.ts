@@ -6,6 +6,7 @@ vi.mock("@asym/database/hooks", () => ({
 
 const { givenThisYear, lastSupported, supportedMissionaries } =
   await import("../../../../apps/donor/features/donor/components/overview/overview-model");
+
 const { monthlyGivingSeries, unsettledNote, yearSummary } =
   await import("../../../../apps/donor/app/(dashboard)/donor-dashboard/history/page-content");
 
@@ -47,6 +48,7 @@ describe("AL-2681 WP8b PR 2b Contradiction 2: only Paid (posted or legacy settle
       gift("Received"),
       gift("Failed", { id: "d-failed" }),
     ]);
+
     expect(givenThisYear(portal, NOW)).toMatchObject({
       totals: [{ currency: "USD", paidUnits: 0 }],
       paidCount: 0,
@@ -58,6 +60,7 @@ describe("AL-2681 WP8b PR 2b Contradiction 2: only Paid (posted or legacy settle
       gift("Paid"),
       gift("Received", { id: "d-r" }),
     ]);
+
     expect(givenThisYear(paidPortal, NOW)).toMatchObject({
       totals: [{ currency: "USD", paidUnits: 5000 }],
       paidCount: 1,
@@ -72,6 +75,7 @@ describe("AL-2681 WP8b PR 2b Contradiction 2: only Paid (posted or legacy settle
       { date: "2026-11-06T15:00:00.000Z", amount: 20, status: "Failed" },
       { date: "2026-11-07T15:00:00.000Z", amount: 30, status: "Paid" },
     ];
+
     expect(monthlyGivingSeries(transactions, "2026")[10]!.amount).toBe(30);
     expect(
       yearSummary(
@@ -93,6 +97,7 @@ describe("AL-2681 WP8b PR 2b Contradiction 2: a Received (awaiting review) gift 
       gift("Processing", { id: "d-p" }),
       gift("Failed", { id: "d-f" }),
     ];
+
     expect(unsettledNote(year)).toBe(
       "1 received, awaiting review · 1 processing · 1 failed",
     );

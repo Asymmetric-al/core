@@ -71,9 +71,11 @@ import {
   TooltipContent,
 } from "../../../packages/ui/components/shadcn/tooltip";
 import "virtual:base-ui-styles";
+
 function App() {
   const [count, setCount] = useState(1);
   const [insertedTag, setInsertedTag] = useState("");
+
   return (
     <main id="main-content" className="app-root" style={{ padding: 24 }}>
       <div
@@ -194,4 +196,5 @@ function App() {
     </main>
   );
 }
+
 createRoot(document.getElementById("root")!).render(<App />);

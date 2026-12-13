@@ -58,6 +58,7 @@ type Warning = {
 function timeOf(value: string | null | undefined): number | null {
   if (!value) return null;
   const time = Date.parse(value);
+
   return Number.isFinite(time) ? time : null;
 }
 
@@ -69,32 +70,41 @@ type Renewal = { at: number; deadlines: StaffDeadlines | null };
 function renewalOf(raw: string | null): Renewal | null {
   try {
     const value: unknown = JSON.parse(raw ?? "null");
+
     if (typeof value === "number") return { at: value, deadlines: null };
+
     if (value && typeof value === "object" && "at" in value) {
       const told = "deadlines" in value ? value.deadlines : null;
+
       if (typeof value.at === "number")
         return { at: value.at, deadlines: staffDeadlinesOf(told) };
     }
   } catch {}
+
   return null;
 }
 
 function stored(key: string, value?: string | null): string | null {
   try {
     if (value === undefined) return window.localStorage.getItem(key);
+
     if (value === null) window.localStorage.removeItem(key);
     else window.localStorage.setItem(key, value);
   } catch {}
+
   return null;
 }
 
 export function lastSentAt(now: number, own: number): number {
   let last = own <= now ? own : 0;
+
   for (const key of [STAFF_ACTIVITY_SENT_KEY, STAFF_ACTIVITY_SENDING_KEY]) {
     const at = renewalOf(stored(key))?.at;
+
     if (at !== undefined && Number.isFinite(at) && at > last && at <= now)
       last = at;
   }
+
   return last;
 }
 
@@ -124,6 +134,7 @@ const concealsPage = (status: SessionStatus) => !isVerified(status);
 
 function focusedElement(): HTMLElement | null {
   const active = document.activeElement;
+
   return active instanceof HTMLElement ? active : null;
 }
 
@@ -131,6 +142,7 @@ const CONCEALED = "data-staff-session-concealed";
 const ENDED = "data-staff-session-ended";
 
 type Sent = { wall: number; elapsed: number };
+
 type Anchor = Sent & { server: number };
 
 function sentNow(): Sent {
@@ -142,8 +154,10 @@ function documentRequestSent(): Sent | null {
     const [entry] = performance.getEntriesByType("navigation") as
       | PerformanceNavigationTiming[]
       | [];
+
     const elapsed = entry?.requestStart ?? 0;
     const wall = Date.now() - (performance.now() - elapsed);
+
     return Number.isFinite(wall) ? { wall, elapsed } : null;
   } catch {
     return null;
@@ -187,6 +201,7 @@ export function StaffIdleLimit({
     () => false,
     () => true,
   );
+
   const [start] = useState(() => {
     const known = kept.get(deadlines) ?? {
       deadlines,
@@ -195,9 +210,12 @@ export function StaffIdleLimit({
         (hydrating && documentRequestSent()) || sentNow(),
       ),
     };
+
     kept.set(deadlines, known);
+
     return known;
   });
+
   const given = useRef(deadlines);
   const [current, setCurrent] = useState(start.deadlines);
   const currentRef = useRef(start.deadlines);
@@ -210,10 +228,12 @@ export function StaffIdleLimit({
   const warningOpen = useRef(false);
   const acknowledged = useRef(0);
   const signingOut = useRef(false);
+
   const [signOutNotice, setSignOutNotice] = useState<{
     warning: NonNullable<Warning>;
     message: string | null;
   } | null>(null);
+
   const [status, setStatus] = useState<SessionStatus>("live");
   const session = useRef<SessionStatus>("live");
   const concealment = useRef<HTMLSpanElement>(null);
@@ -226,13 +246,16 @@ export function StaffIdleLimit({
   const mounted = useRef(false);
   useEffect(() => {
     mounted.current = true;
+
     return () => {
       mounted.current = false;
     };
   }, []);
+
   const transition = useCallback((next: SessionStatus) => {
     const wasConcealed = concealsPage(session.current);
     const concealed = signingOut.current || concealsPage(next);
+
     if (concealed && !wasConcealed)
       returnFocus.current = warningOpen.current
         ? focusBeforeWarning.current
@@ -240,33 +263,43 @@ export function StaffIdleLimit({
     const marker = concealment.current;
     marker?.toggleAttribute(CONCEALED, concealed);
     marker?.toggleAttribute(ENDED, next === "ended");
+
     if (marker && concealed) marker.textContent = "";
+
     if (wasConcealed && !concealed) setVerifiedReturns((count) => count + 1);
+
     if (next === "unavailable") setUnverified(true);
     else if (next !== "checking") setUnverified(false);
     session.current = next;
     setStatus(next);
   }, []);
+
   useEffect(() => {
     if (!verifiedReturns || !isVerified(session.current)) return;
     const target = returnFocus.current;
+
     if (target?.isConnected) target.focus({ preventScroll: true });
+
     if (concealment.current)
       concealment.current.textContent =
         "Session verified. You can continue working.";
   }, [verifiedReturns]);
+
   const showPageAfterEnd = useCallback(() => {
     if (session.current !== "ended") return;
     concealment.current?.removeAttribute(CONCEALED);
     setShownAfterEnd(true);
   }, []);
+
   useEffect(() => {
     if (!shownAfterEnd) return;
     const target = returnFocus.current;
     returnFocus.current = null;
+
     if (target?.isConnected) target.focus({ preventScroll: true });
   }, [shownAfterEnd]);
   const ended = status === "ended";
+
   const shown =
     status === "live"
       ? (warning ?? signOutNotice?.warning ?? null)
@@ -282,12 +315,14 @@ export function StaffIdleLimit({
     (next: StaffDeadlines | null, sent: Sent) => {
       if (!next || Date.parse(next.checkedAt) < anchor.current.server) return;
       anchor.current = anchorAt(next.checkedAt, sent);
+
       if (
         session.current !== "live" &&
         serverNow(anchor.current) < deadlineOf(next)
       )
         transition("live");
       const earlier = currentRef.current;
+
       if (
         earlier.idleEndsAt !== next.idleEndsAt ||
         earlier.endsAt !== next.endsAt
@@ -295,6 +330,7 @@ export function StaffIdleLimit({
         currentRef.current = next;
         setCurrent(next);
       }
+
       kept.set(given.current, {
         deadlines: currentRef.current,
         anchor: anchor.current,
@@ -309,6 +345,7 @@ export function StaffIdleLimit({
       signal?: AbortSignal,
     ): Promise<StaffDeadlines | null> => {
       const sent = sentNow();
+
       try {
         const response = await ownApiFetch(STAFF_ACTIVITY_PATH, {
           method,
@@ -319,8 +356,10 @@ export function StaffIdleLimit({
               ? { [STAFF_ACTIVITY_HEADER]: "1", accept: "application/json" }
               : { accept: "application/json" },
         });
+
         if (!response.ok && response.status !== 401) return null;
         const body = await response.json();
+
         if (
           !mounted.current ||
           signal?.aborted ||
@@ -328,20 +367,26 @@ export function StaffIdleLimit({
           session.current === "unrestricted"
         )
           return null;
+
         if (response.status === 401) {
           if (body?.code === "SESSION_EXPIRED") {
             transition("ended");
             runSessionEndCleanups();
             requestDocumentReload("refused");
           }
+
           return null;
         }
+
         if (body?.idleEndsAt === null && body.endsAt === null) {
           transition("unrestricted");
+
           return null;
         }
+
         const next = staffDeadlinesOf(body);
         accept(next, sent);
+
         return next;
       } catch {
         return null;
@@ -358,8 +403,10 @@ export function StaffIdleLimit({
   const signal = useCallback(
     (force: boolean) => {
       if (session.current !== "live") return Promise.resolve();
+
       if (inFlight.current) return inFlight.current;
       const at = pageNow();
+
       if (
         !force &&
         at - lastSentAt(at, sentAt.current) < STAFF_ACTIVITY_EVERY_MS
@@ -367,6 +414,7 @@ export function StaffIdleLimit({
         return Promise.resolve();
       const claim = String(at);
       stored(STAFF_ACTIVITY_SENDING_KEY, claim);
+
       const sending = ask("POST")
         .then((deadlines) => {
           if (!deadlines) return;
@@ -375,10 +423,13 @@ export function StaffIdleLimit({
         })
         .finally(() => {
           inFlight.current = null;
+
           if (stored(STAFF_ACTIVITY_SENDING_KEY) === claim)
             stored(STAFF_ACTIVITY_SENDING_KEY, null);
         });
+
       inFlight.current = sending;
+
       return sending;
     },
     [ask, pageNow],
@@ -386,10 +437,13 @@ export function StaffIdleLimit({
 
   useEffect(() => {
     let held = false;
+
     const onInput = (event: Event) => {
       const repeated =
         (event as KeyboardEvent).repeat || (event.type === "click" && held);
+
       held = event.type === "keydown" && (event as KeyboardEvent).repeat;
+
       if (
         !event.isTrusted ||
         repeated ||
@@ -399,19 +453,26 @@ export function StaffIdleLimit({
         return;
       void signal(false);
     };
+
     for (const name of PERSON_INPUTS)
       window.addEventListener(name, onInput, { capture: true, passive: true });
+
     const onStorage = (event: StorageEvent) => {
       if (event.key !== STAFF_ACTIVITY_SENT_KEY || session.current !== "live")
         return;
       const told = renewalOf(event.newValue);
+
       if (!told?.deadlines) {
         void ask("GET");
+
         return;
       }
+
       accept(told.deadlines, sentNow());
     };
+
     window.addEventListener("storage", onStorage);
+
     return () => {
       for (const name of PERSON_INPUTS)
         window.removeEventListener(name, onInput, { capture: true });
@@ -428,6 +489,7 @@ export function StaffIdleLimit({
     let rereadFor = 0;
     let verifying: AbortController | null = null;
     let disposed = false;
+
     const evaluate = () => {
       if (
         disposed ||
@@ -439,6 +501,7 @@ export function StaffIdleLimit({
       window.clearTimeout(timer);
       const at = serverNow(anchor.current);
       setNow(at);
+
       if (at >= deadline || session.current !== "live") {
         transition("checking");
         setWarning(null);
@@ -454,7 +517,9 @@ export function StaffIdleLimit({
             return;
           window.clearTimeout(timer);
           verifying = null;
+
           if (currentRef.current !== current) return;
+
           if (next && serverNow(anchor.current) < deadline) {
             evaluate();
           } else {
@@ -462,14 +527,19 @@ export function StaffIdleLimit({
             timer = window.setTimeout(evaluate, STAFF_REREAD_WAIT_MS);
           }
         });
+
         return;
       }
+
       const warnAt = deadline - STAFF_WARNING_BEFORE_MS;
+
       if (at < warnAt) {
         setWarning(null);
         timer = window.setTimeout(evaluate, warnAt - at);
+
         return;
       }
+
       if (
         absolute &&
         (acknowledged.current === deadline ||
@@ -477,8 +547,10 @@ export function StaffIdleLimit({
       ) {
         setWarning(null);
         timer = window.setTimeout(evaluate, deadline - at);
+
         return;
       }
+
       if (!absolute && rereadFor !== deadline) {
         rereadFor = deadline;
         void ask("GET").then(() => {
@@ -489,8 +561,10 @@ export function StaffIdleLimit({
           evaluate,
           Math.min(STAFF_REREAD_WAIT_MS, deadline - at),
         );
+
         return;
       }
+
       if (!warningOpen.current) focusBeforeWarning.current = focusedElement();
       setWarning((earlier) =>
         earlier?.endsAt === deadline
@@ -503,15 +577,20 @@ export function StaffIdleLimit({
       );
       timer = window.setTimeout(evaluate, (deadline - at) % 60_000 || 60_000);
     };
+
     evaluate();
+
     const onVisible = () => {
       if (document.visibilityState === "visible") evaluate();
     };
+
     const onPageShow = (event: PageTransitionEvent) => {
       if (event.persisted) evaluate();
     };
+
     window.addEventListener("pageshow", onPageShow);
     document.addEventListener("visibilitychange", onVisible);
+
     return () => {
       disposed = true;
       verifying?.abort();
@@ -540,12 +619,16 @@ export function StaffIdleLimit({
 
     const finish = async () => {
       const result = await signOutOnServer();
+
       if (!mounted.current || session.current === "ended") return;
+
       if (result.ok) {
         transition("ended");
         requestDocumentReload("refused");
+
         return;
       }
+
       failed(result.message ?? SIGN_OUT_FAILED);
     };
 
@@ -558,6 +641,7 @@ export function StaffIdleLimit({
 
   const keep = useCallback(() => {
     if (signingOut.current || !shown) return;
+
     if (shown.kind === "absolute") {
       acknowledged.current = shown.endsAt;
       stored(STAFF_ACKNOWLEDGED_KEY, String(shown.endsAt));
@@ -574,6 +658,7 @@ export function StaffIdleLimit({
       className="sr-only"
     />
   );
+
   if (status === "ended" && !shownAfterEnd) {
     return (
       <>
@@ -608,6 +693,7 @@ export function StaffIdleLimit({
       </>
     );
   }
+
   if (status === "checking" || status === "unavailable") {
     return (
       <>
@@ -618,6 +704,7 @@ export function StaffIdleLimit({
               if (!isVerified(session.current))
                 return session.current !== "ended";
               const target = returnFocus.current;
+
               return target?.isConnected ? target : false;
             }}
             portalProps={{
@@ -649,6 +736,7 @@ export function StaffIdleLimit({
 
   const left = warning ? minutesLeft(warning.endsAt, now) : 0;
   const signedOutAt = warning ? clockTime(warning.onDeviceAt) : "";
+
   return (
     <>
       {marker}

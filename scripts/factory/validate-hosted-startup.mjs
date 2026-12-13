@@ -4,12 +4,14 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 
 const roles = ["samson", "ezra", "bezalel", "micaiah", "luke", "agabus"];
+
 const requiredTools = [
   "collaboration.spawn_agent",
   "collaboration.followup_task",
   "collaboration.wait_agent",
   "update_plan",
 ];
+
 const markers = [
   "<!-- BEGIN Samson coordination policy -->",
   "<!-- END Samson coordination policy -->",
@@ -23,7 +25,9 @@ function readAsset(file, label) {
   try {
     const bytes = readFileSync(file);
     const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+
     if (!text.trim()) blocked(`Empty ${label}: ${file}`);
+
     return { bytes, text };
   } catch (error) {
     blocked(`Cannot read valid ${label}: ${file} (${error.message})`);
@@ -33,6 +37,7 @@ function readAsset(file, label) {
 function policyBlock(text, label) {
   const lines = text.split(/\r?\n/);
   const positions = markers.map((marker) => lines.indexOf(marker));
+
   if (
     markers.some((marker) => text.split(marker).length !== 2) ||
     positions[0] < 0 ||
@@ -46,6 +51,7 @@ function policyBlock(text, label) {
   // Compare the owned bytes, without requiring identical surrounding guidance.
   const start = text.indexOf(markers[0]);
   const end = text.indexOf(markers[1]) + markers[1].length;
+
   return text.slice(start, end);
 }
 
@@ -71,6 +77,7 @@ export function validateHostedStartup({
   }))
     if (typeof value !== "string" || !value.trim())
       blocked(`Explicit ${name} path is required`);
+
   for (const [tool, version] of [
     ["node", expectedNodeVersion],
     ["bun", expectedBunVersion],
@@ -80,15 +87,18 @@ export function validateHostedStartup({
       !/^\d+\.\d+\.\d+(?:-[\w.-]+)?$/.test(version)
     )
       blocked(`Explicit reviewed ${tool} version pin is required`);
+
   for (const tool of requiredTools)
     if (!Array.isArray(nativeTools) || !nativeTools.includes(tool))
       blocked(`Required registered native tool unavailable: ${tool}`);
 
   const assets = [];
+
   function matched(relative, installed, label) {
     const file = path.join(sourceRoot, relative);
     const source = readAsset(file, label);
     const personal = readAsset(path.join(home, installed), label);
+
     if (!source.bytes.equals(personal.bytes))
       blocked(`Mismatched retained and personal ${label}: ${file}`);
     assets.push({
@@ -96,23 +106,29 @@ export function validateHostedStartup({
       personalPath: path.join(home, installed),
       sha256: createHash("sha256").update(source.bytes).digest("hex"),
     });
+
     return source.text;
   }
+
   const skill = matched(
     "docs/ai/skills/samson-factory/SKILL.md",
     ".agents/skills/samson-factory/SKILL.md",
     "coordinator skill",
   );
+
   const frontmatter = skill.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
+
   if (!frontmatter || !/^#\s+\S/m.test(skill.slice(frontmatter[0].length)))
     blocked(
       "Malformed coordinator skill: expected samson-factory frontmatter and heading",
     );
+
   const protocol = matched(
     "docs/ai/skills/samson-factory/references/protocol.md",
     ".agents/skills/samson-factory/references/protocol.md",
     "coordinator protocol",
   );
+
   if (!/^#\s+\S/m.test(protocol))
     blocked("Malformed coordinator protocol: expected a Markdown heading");
 
@@ -121,6 +137,7 @@ export function validateHostedStartup({
     const consumedPath = path.join(consumedRoleRoot, `${role}.toml`);
     const source = readAsset(file, `${role} role source`);
     const consumed = readAsset(consumedPath, `${role} consumed role`);
+
     if (!source.bytes.equals(consumed.bytes))
       blocked(`Mismatched retained and consumed ${role} role: ${consumedPath}`);
     assets.push({
@@ -128,12 +145,15 @@ export function validateHostedStartup({
       consumedPath,
       sha256: createHash("sha256").update(consumed.bytes).digest("hex"),
     });
+
     return { role, text: consumed.text };
   });
+
   const policyFile = path.join(sourceRoot, ".codex/factory-AGENTS.md");
   const policy = readAsset(policyFile, "coordination policy");
   const workspaceFile = path.join(workspaceRoot, "AGENTS.md");
   const workspace = readAsset(workspaceFile, "workspace coordination policy");
+
   if (
     policyBlock(policy.text, policyFile) !==
     policyBlock(workspace.text, workspaceFile)
@@ -149,6 +169,7 @@ export function validateHostedStartup({
 
   function run(tool, args, input) {
     let result;
+
     try {
       result = execute(tool, args, {
         cwd: workspaceRoot,
@@ -159,6 +180,7 @@ export function validateHostedStartup({
     } catch (error) {
       blocked(`Required executable ${tool} failed: ${error.message}`);
     }
+
     if (result?.error || result?.status !== 0) {
       const diagnostic =
         result?.error?.message ||
@@ -166,13 +188,17 @@ export function validateHostedStartup({
         (tool === "python3"
           ? "Role parsing requires Python 3.11 or later with tomllib; verify the required runtime is available."
           : "No safe executable diagnostic available.");
+
       blocked(
         `Required executable ${tool} failed (status ${result?.status ?? "unavailable"}): ${diagnostic}`,
       );
     }
+
     return result.stdout?.trim() ?? "";
   }
+
   const versions = {};
+
   for (const [tool, pattern] of [
     ["bash", /^GNU bash, version \d+\.\d+/],
     ["git", /^git version \d+\.\d+/],
@@ -181,13 +207,16 @@ export function validateHostedStartup({
     ["bun", /^\d+\.\d+\.\d+(?:-[\w.-]+)?$/],
   ]) {
     const version = run(tool, ["--version"]);
+
     if (!pattern.test(version)) blocked(`Invalid ${tool} version output`);
     versions[tool] = version;
   }
+
   if (versions.node !== `v${expectedNodeVersion}`)
     blocked(
       `node version mismatch: expected ${expectedNodeVersion}, observed ${versions.node}`,
     );
+
   if (versions.bun !== expectedBunVersion)
     blocked(
       `bun version mismatch: expected ${expectedBunVersion}, observed ${versions.bun}`,
@@ -196,6 +225,7 @@ export function validateHostedStartup({
   // The pinned runtime supplies YAML parsing without dependencies or installation.
   // Pass retained metadata through stdin, never interpolate it into executable code.
   let metadata;
+
   try {
     metadata = JSON.parse(
       run(
@@ -210,6 +240,7 @@ export function validateHostedStartup({
   } catch (error) {
     blocked(`Malformed coordinator skill frontmatter: ${error.message}`);
   }
+
   if (
     metadata === null ||
     typeof metadata !== "object" ||
@@ -252,10 +283,13 @@ print(json.dumps({"requestedRoleSettings": settings, "roleInstructions": instruc
     ],
     JSON.stringify(roleAssets),
   );
+
   let requestedRoleSettings;
   let roleInstructions;
+
   try {
     ({ requestedRoleSettings, roleInstructions } = JSON.parse(parsed));
+
     if (
       roles.some(
         (role) =>
@@ -275,6 +309,7 @@ print(json.dumps({"requestedRoleSettings": settings, "roleInstructions": instruc
   } catch (error) {
     blocked(`Invalid python3 role validation response: ${error.message}`);
   }
+
   return {
     assets,
     versions,

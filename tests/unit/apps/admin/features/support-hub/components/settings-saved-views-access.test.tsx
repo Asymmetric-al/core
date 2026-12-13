@@ -23,6 +23,7 @@ const hooks = vi.hoisted(() => ({
     options: unknown,
   ) => Promise<boolean>,
 }));
+
 const toasts = vi.hoisted(() => ({
   success: vi.fn(),
   error: vi.fn(),
@@ -41,6 +42,7 @@ vi.mock(
     }),
   }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-mutations",
   () => ({
@@ -50,6 +52,7 @@ vi.mock(
     }),
   }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-agents",
   () => ({
@@ -77,10 +80,12 @@ vi.mock(
     }),
   }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/components/workspace/confirm-provider",
   () => ({ useConfirm: () => hooks.confirm }),
 );
+
 vi.mock("sonner", () => ({ toast: toasts }));
 
 function view(
@@ -124,16 +129,20 @@ beforeEach(() => {
     view("shared", "Team queue", "workspace", null),
   ];
 });
+
 afterEach(cleanup);
 
 async function menuItemsFor(name: string): Promise<string[]> {
   fireEvent.click(screen.getByRole("button", { name: `Actions for ${name}` }));
   const menu = await screen.findByRole("menu");
+
   const items = within(menu)
     .getAllByRole("menuitem")
     .map((item) => item.textContent?.trim() ?? "");
+
   fireEvent.keyDown(menu, { key: "Escape" });
   await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+
   return items;
 }
 
@@ -164,6 +173,7 @@ describe("Saved views settings access", () => {
   it("lets a support admin delete any view", async () => {
     hooks.access = { agentId: null, canManageAll: true };
     render(<SavedViewsList />);
+
     for (const name of ["My open", "Emily only", "Team queue"]) {
       expect(
         screen.getByRole("button", { name: `Delete ${name}` }),

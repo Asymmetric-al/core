@@ -3,10 +3,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { readBrowserStores } from "../../e2e/helpers/browser-stores";
 
 type StoreSpec = { rows: unknown[]; fails?: boolean };
+
 type DatabaseSpec = { fails?: boolean; stores: Record<string, StoreSpec> };
 
 function fakeStorage(items: Record<string, string>) {
   const keys = Object.keys(items);
+
   return {
     get length() {
       return keys.length;
@@ -22,14 +24,18 @@ function settle<T>(fails: boolean | undefined, result: T) {
     onsuccess: null | (() => void);
     onerror: null | (() => void);
   } = { onsuccess: null, onerror: null };
+
   queueMicrotask(() => {
     if (fails) {
       request.onerror?.();
+
       return;
     }
+
     request.result = result;
     request.onsuccess?.();
   });
+
   return request;
 }
 
@@ -39,6 +45,7 @@ function fakeIndexedDb(databases: Record<string, DatabaseSpec>) {
       Object.keys(databases).map((name) => ({ name, version: 1 })),
     open: (name: string) => {
       const spec = databases[name]!;
+
       return settle(spec.fails, {
         objectStoreNames: Object.keys(spec.stores),
         transaction: () => ({

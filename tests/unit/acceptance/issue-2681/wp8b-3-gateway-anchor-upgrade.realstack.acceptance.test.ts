@@ -18,6 +18,7 @@ async function inventory(db: pg.Client) {
     UNION ALL SELECT 'table '||c.oid::regclass||' '||a.privilege_type FROM pg_class c,aclexplode(c.relacl) a WHERE a.grantee='tenant_guard'::regrole
     UNION ALL SELECT 'column '||c.attrelid::regclass||'.'||c.attname||' '||a.privilege_type FROM pg_attribute c,aclexplode(c.attacl) a WHERE a.grantee='tenant_guard'::regrole
   ) SELECT item FROM items ORDER BY item`);
+
   return rows.map((r) => r.item);
 }
 
@@ -25,6 +26,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies the local database",
   () => expect(ADMIN_URL).toBeTruthy(),
 );
+
 it.runIf(ADMIN_URL)(
   "the documented pre-cutover rollback restores the prior worker grants, policies and objects",
   async () => {
@@ -32,14 +34,17 @@ it.runIf(ADMIN_URL)(
       "supabase/migrations/" + migration,
       "utf8",
     ).split(/^BEGIN;$/m)[0];
+
     const commands = header
       .split("\n")
       .filter((line) => /^-- (?:DROP|REVOKE) /.test(line))
       .map((line) => line.slice(3))
       .join("\n");
+
     expect(commands).toContain("REVOKE ");
     const replay = await openMailReplay(ADMIN_URL, migration);
     const db = new pg.Client({ connectionString: replay.url });
+
     try {
       await db.connect();
       const before = await inventory(db);

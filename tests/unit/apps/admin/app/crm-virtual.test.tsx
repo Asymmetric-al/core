@@ -68,12 +68,15 @@ describe("useCrmVirtualAllowance", () => {
     };
     Element.prototype.getBoundingClientRect = function (this: Element) {
       const rect = getBoundingClientRect.call(this);
+
       if (this.getAttribute("data-testid") === "panel") {
         return { ...rect, top: 400, height: 900 };
       }
+
       if (this.getAttribute("data-slot") === "data-grid-table-viewport") {
         return { ...rect, top: 520, height: 700 };
       }
+
       return rect;
     };
   });
@@ -87,6 +90,7 @@ describe("useCrmVirtualAllowance", () => {
   function Probe({ withBody = true }: { withBody?: boolean }) {
     const panelRef = useRef<HTMLDivElement | null>(null);
     const allowance = useCrmVirtualAllowance(panelRef);
+
     return (
       <div ref={panelRef} data-testid="panel">
         {withBody ? <div data-slot="data-grid-table-viewport" /> : null}

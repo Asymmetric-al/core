@@ -16,6 +16,7 @@ function failingAt(failing: Read) {
   const echo = {
     message: `could not read the rows for ${ADDRESS} (filter email.ilike.${ADDRESS})`,
   };
+
   return {
     rpc: async (name: string, args: Record<string, unknown>) =>
       name === failing
@@ -32,6 +33,7 @@ function failingAt(failing: Read) {
         table === failing
           ? { data: null, error: echo }
           : { data: [], error: null };
+
       const chain: Record<string, unknown> = {
         then: (
           resolve: (value: unknown) => unknown,
@@ -40,8 +42,10 @@ function failingAt(failing: Read) {
         maybeSingle: async () =>
           table === failing ? result : { data: null, error: null },
       };
+
       for (const method of ["select", "eq", "ilike", "in", "limit"])
         chain[method] = () => chain;
+
       return chain;
     },
   };
@@ -87,6 +91,7 @@ describe("AL-2681 P3b-2a fix 3: a consent read that fails throws no address", ()
         () => null,
         (error: unknown) => error,
       );
+
       expect(thrown).toBeInstanceOf(Error);
       expect((thrown as Error).message).toContain("[address]");
       expect((thrown as Error).message).not.toMatch(/@|example\.com|brien/);

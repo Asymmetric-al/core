@@ -60,9 +60,11 @@ describe("contribution operations core migration", () => {
     const correctionTypeStart = migrationSql.indexOf(
       "correction_type TEXT NOT NULL",
     );
+
     const statusStart = migrationSql.indexOf(
       "status TEXT NOT NULL DEFAULT 'applied'",
     );
+
     const correctionTypeConstraint = migrationSql.slice(
       correctionTypeStart,
       statusStart,

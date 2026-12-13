@@ -4,6 +4,7 @@ import { createFactory } from "../../../../server/wiring";
 
 async function handle(request: Request) {
   let config;
+
   try {
     config = configuration();
   } catch {
@@ -15,8 +16,11 @@ async function handle(request: Request) {
       { status: 503, headers: { "Cache-Control": "no-store" } },
     );
   }
+
   const denial = authorize(request, config);
+
   if (denial) return denial;
+
   return dispatch(request, createFactory(config));
 }
 

@@ -123,6 +123,7 @@ function asNumber(value: unknown): number {
 
 function rowRecord(row: JsonRecord, key: string): JsonRecord {
   const value = row[key];
+
   return isRecord(value) ? value : {};
 }
 
@@ -172,6 +173,7 @@ function determineInitialReview(input: DonationForStaging) {
 
   const needsDonorReview = !input.donor_id;
   const needsAllocationReview = !input.fund_id && !input.missionary_id;
+
   const reviewReasons = [
     needsDonorReview ? "donor_match_missing" : null,
     needsAllocationReview ? "allocation_missing" : null,
@@ -285,7 +287,9 @@ async function ensureInitialAllocation(input: {
     .eq("staged_gift_id", input.stagedGiftId)
     .limit(1)
     .maybeSingle();
+
   requireNoError(existing.error, "Failed to read staged gift allocations.");
+
   if (isRecord(existing.data)) {
     // Any allocation row (initial or reviewed admin split) blocks stale full re-insert on webhook replay.
     return;
@@ -302,10 +306,12 @@ async function ensureInitialAllocation(input: {
       memo: "Initial allocation from Stripe payment intent.",
       is_initial: true,
     });
+
   if (error?.code === "23505") {
     // A concurrent webhook delivery already inserted the initial allocation.
     return;
   }
+
   requireNoError(error, "Failed to stage gift allocation.");
 }
 
@@ -319,6 +325,7 @@ export async function stageGiftFromStripeDonation(
     .maybeSingle();
 
   requireNoError(existing.error, "Failed to read staged gift.");
+
   if (isRecord(existing.data)) {
     const existingGift = toStagedGiftRow(existing.data);
     await ensureInitialAllocation({
@@ -327,11 +334,13 @@ export async function stageGiftFromStripeDonation(
       stagedGiftId: existingGift.id,
       allocation: allocationFromStagedGift(existingGift),
     });
+
     return existingGift;
   }
 
   const initialReview = determineInitialReview(input.donation);
   const tenantId = input.donation.tenant_id;
+
   if (!tenantId) {
     throw new Error("Cannot stage a gift without tenant_id.");
   }
@@ -370,10 +379,13 @@ export async function stageGiftFromStripeDonation(
       .select("*")
       .eq("donation_id", input.donation.id)
       .single();
+
     requireNoError(duplicate.error, "Failed to read duplicate staged gift.");
+
     if (!isRecord(duplicate.data)) {
       throw new Error("Staged gift insert returned no row.");
     }
+
     const duplicateGift = toStagedGiftRow(duplicate.data);
     await ensureInitialAllocation({
       supabaseAdmin: input.supabaseAdmin,
@@ -381,13 +393,16 @@ export async function stageGiftFromStripeDonation(
       stagedGiftId: duplicateGift.id,
       allocation: allocationFromStagedGift(duplicateGift),
     });
+
     return duplicateGift;
   }
 
   requireNoError(inserted.error, "Failed to stage gift.");
+
   if (!isRecord(inserted.data)) {
     throw new Error("Staged gift insert returned no row.");
   }
+
   const stagedGift = toStagedGiftRow(inserted.data);
 
   await ensureInitialAllocation({
@@ -435,6 +450,7 @@ export async function markStagedGiftRefunded(input: {
     .eq("tenant_id", input.tenantId)
     .eq("donation_id", input.donationId)
     .maybeSingle();
+
   requireNoError(existing.error, "Failed to read staged gift for refund.");
 
   if (!isRecord(existing.data)) {
@@ -442,6 +458,7 @@ export async function markStagedGiftRefunded(input: {
   }
 
   const gift = toStagedGiftRow(existing.data);
+
   const hex = createHash("sha256")
     .update(
       JSON.stringify([
@@ -455,13 +472,17 @@ export async function markStagedGiftRefunded(input: {
       ]),
     )
     .digest("hex");
+
   const auditId = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
   const latest = rowRecord(gift.metadata, "latestRefund");
+
   const sameRefund =
     latest.auditId === auditId &&
     gift.stripeChargeId === input.stripeChargeId &&
     (!input.fullRefund || gift.status === "refunded");
+
   let result = gift;
+
   if (!sameRefund) {
     const { data, error } = await input.supabaseAdmin
       .from("staged_gifts")
@@ -483,9 +504,11 @@ export async function markStagedGiftRefunded(input: {
       .eq("id", gift.id)
       .select("*")
       .single();
+
     requireNoError(error, "Failed to update staged gift refund state.");
     result = toStagedGiftRow((data ?? {}) as JsonRecord);
   }
+
   const { error } = await input.supabaseAdmin
     .from("staged_gift_audit_events")
     .upsert(
@@ -500,7 +523,9 @@ export async function markStagedGiftRefunded(input: {
       },
       { onConflict: "id", ignoreDuplicates: true },
     );
+
   requireNoError(error, "Failed to write staged gift audit event.");
+
   return result;
 }
 

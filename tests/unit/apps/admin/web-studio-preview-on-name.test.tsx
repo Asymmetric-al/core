@@ -27,7 +27,9 @@ const state = vi.hoisted(() => ({
 }));
 
 vi.mock("next/headers", () => ({ headers: async () => state.headers }));
+
 vi.mock("next/server", () => ({ connection: async () => undefined }));
+
 vi.mock("next/navigation", () => ({
   notFound: () => {
     throw new Error("not-found");
@@ -40,8 +42,10 @@ vi.mock("next/navigation", () => ({
 async function runStrategies(args: Record<string, unknown>) {
   for (const strategy of state.strategies) {
     const result = await strategy.authenticate(args as never);
+
     if (result.user) return result;
   }
+
   return { user: null };
 }
 
@@ -82,6 +86,7 @@ vi.mock("../../../../apps/admin/src/cms/get-payload", () => ({
     findByID: state.findByID,
   }),
 }));
+
 vi.mock("../../../../apps/admin/src/cms/web-studio-access", () => ({
   requireWebStudioAccess: async () => ({
     scope: state.scope,
@@ -110,12 +115,14 @@ function row(id: string, user: string, tenant: string, staffRole: string) {
 
 const P_DEV = row("00000000-0000-4000-8000-000000000a01", P, TA, "development");
 const P_FIN = row("00000000-0000-4000-8000-000000000a02", P, TA, "finance");
+
 const Q_CARE = row(
   "00000000-0000-4000-8000-000000000a03",
   Q,
   TA,
   "member_care",
 );
+
 const R_DEV = row("00000000-0000-4000-8000-000000000b01", R, TB, "development");
 
 async function signedInAs(
@@ -131,10 +138,12 @@ async function signedInAs(
     assignmentId: selected.id,
     addressPrefix: "",
   };
+
   const cookie = await signWebStudioSelection(
     { tenantId: selected.tenant_id, assignmentId: selected.id },
     SECRET,
   );
+
   state.headers = new Headers({
     cookie: `sb=1; ${WEB_STUDIO_TENANT_COOKIE}=${cookie}`,
     "x-asym-name-tenant": TA,
@@ -149,6 +158,7 @@ beforeEach(() => {
   vi.stubEnv("E2E_AUTH_BYPASS", undefined);
   vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
   vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
+
   const strategy = createSupabaseAuthStrategy({
     createSupabaseClient: (() => ({
       auth: {
@@ -158,10 +168,12 @@ beforeEach(() => {
       },
       rpc: async (fn: string) => {
         if (fn !== "current_user_assignments") throw new Error(fn);
+
         return { data: state.rows, error: null };
       },
     })) as never,
   });
+
   state.strategies = [
     {
       name: strategy.name,
@@ -184,8 +196,10 @@ afterEach(() => {
 
 async function renderPreview() {
   vi.resetModules();
+
   const { default: PreviewPage } =
     await import("../../../../apps/admin/app/(payload)/web-studio/preview/[collection]/[id]/page");
+
   return render(
     await PreviewPage({
       params: Promise.resolve({ collection: "pages", id: "page-1" }),
@@ -195,6 +209,7 @@ async function renderPreview() {
 
 function actedAs() {
   const [call] = state.findByID.mock.calls;
+
   return (call?.[0] as { user: { assignmentId: string } } | undefined)?.user
     .assignmentId;
 }

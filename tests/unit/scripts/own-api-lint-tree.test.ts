@@ -96,6 +96,7 @@ describe("the own-API lint rule in the repository's lint configuration", () => {
       [],
     );
     expect([...linted, ...excluded].sort()).toEqual(everyWorkspace());
+
     for (const [workspace, reason] of Object.entries(
       ownApiWorkspaces.excluded,
     )) {
@@ -104,6 +105,7 @@ describe("the own-API lint rule in the repository's lint configuration", () => {
         `the reason ${workspace} is excluded`,
       ).toBeGreaterThan(40);
     }
+
     // Each linted workspace is checked below through its own lint config.
     expect(PRODUCT_WORKSPACES.map(({ workspace }) => workspace).sort()).toEqual(
       linted,
@@ -112,11 +114,14 @@ describe("the own-API lint rule in the repository's lint configuration", () => {
 
   it("refuses a direct call to an own-API path in every linted workspace through Oxlint", () => {
     const directory = policyFixture();
+
     try {
       const samples = new Map(
         PRODUCT_WORKSPACES.map(({ file }) => [file, OFFENDING_CALL]),
       );
+
       const findings = lintSamples(directory, samples, 1);
+
       for (const { workspace, file } of PRODUCT_WORKSPACES) {
         expect(
           findings.filter(
@@ -140,8 +145,10 @@ describe("the own-API lint rule in the repository's lint configuration", () => {
     // file with either is linted; a file with neither cannot fail it.
     const candidates = trackedSourceFiles().filter((file) => {
       const source = readFileSync(path.join(root, file), "utf8");
+
       return source.includes("/api") || source.includes("fetch");
     });
+
     expect(candidates.length).toBeGreaterThan(50);
 
     const eslint = new ESLint({
@@ -166,7 +173,9 @@ describe("the own-API lint rule in the repository's lint configuration", () => {
       // The tree passes as it is, with no inline switch either.
       allowInlineConfig: false,
     });
+
     const results = await eslint.lintFiles(candidates);
+
     const findings = results.flatMap((result) =>
       result.messages
         .filter((message) => message.ruleId === RULE || message.fatal)
@@ -175,6 +184,7 @@ describe("the own-API lint rule in the repository's lint configuration", () => {
             `${path.relative(root, result.filePath)}:${message.line} ${message.message}`,
         ),
     );
+
     expect(findings).toEqual([]);
   }, 120_000);
 
@@ -185,6 +195,7 @@ describe("the own-API lint rule in the repository's lint configuration", () => {
       ["grep", "-n", "-I", "-e", RULE, "--", "apps", "packages"],
       { cwd: root, encoding: "utf8" },
     );
+
     expect(grep.status, grep.stdout).toBe(1);
     expect(
       readFileSync(
@@ -192,6 +203,7 @@ describe("the own-API lint rule in the repository's lint configuration", () => {
         "utf8",
       ),
     ).not.toContain(RULE);
+
     for (const block of ownApiConfig) {
       expect(block).not.toHaveProperty("ignores");
       expect(block.rules[RULE]).toBe("error");

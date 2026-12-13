@@ -13,6 +13,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { StudioTopBar } from "../../../../apps/admin/src/cms-ui/web-studio/shell/studio-top-bar";
 
 const session = vi.hoisted(() => ({ signOut: vi.fn() }));
+
 vi.mock("@asym/auth/client-session", () => ({
   signOutClientSession: session.signOut,
 }));
@@ -24,6 +25,7 @@ const organization = vi.hoisted(() => ({
     missionControlHref: string;
   },
 }));
+
 vi.mock(
   "../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document",
   () => ({ useWebStudioOrganization: () => organization.current }),
@@ -44,6 +46,7 @@ vi.mock(
     }),
   }),
 );
+
 vi.mock("../../../../apps/admin/src/cms-ui/web-studio/routing", () => ({
   Link: ({ href, ...props }: React.ComponentProps<"a">) => (
     <a href={href} {...props} />
@@ -58,9 +61,11 @@ afterEach(() => {
 // The bar renders each width's form; CSS shows one per breakpoint.
 function byClass(container: HTMLElement, selector: string) {
   const element = container.querySelector(selector);
+
   if (!(element instanceof HTMLElement)) {
     throw new Error(`${selector} missing`);
   }
+
   return element;
 }
 
@@ -68,6 +73,7 @@ it("gives phones a back link to the section instead of a back row on the page", 
   const { container } = render(
     <StudioTopBar sectionLabel="Pages" currentLabel="Local CMS Home" />,
   );
+
   const back = byClass(container, "header a.sm\\:hidden");
   expect(back.textContent).toBe("Pages");
   // The document's own heading names it; the phone back link does not
@@ -79,6 +85,7 @@ it("gives small tablets a linked section crumb before the current page", () => {
   const { container } = render(
     <StudioTopBar sectionLabel="Pages" currentLabel="Local CMS Home" />,
   );
+
   const crumb = byClass(container, "header .sm\\:block.md\\:hidden");
   const link = crumb.querySelector("a");
   expect(link?.textContent).toBe("Pages");

@@ -141,6 +141,7 @@ export function PublishedFeedPane({
   onRetry?: () => void;
 }) {
   const loadRetryButton = useRef<HTMLButtonElement>(null);
+
   const { failureView, ...loadRetry } = useLoadRetry({
     retryRef: loadRetryButton,
     error: hasPosts || isLoading ? null : feedError,

@@ -23,6 +23,7 @@ describe("parseSupportInboxRouteState", () => {
       assignee: "me",
       id: "conv-1",
     });
+
     expect(state.view).toBe("mine");
     expect(state.layout).toBe("table");
     expect(state.status).toBe("open");
@@ -37,6 +38,7 @@ describe("parseSupportInboxRouteState", () => {
       view: "not-a-view",
       layout: "card",
     });
+
     expect(state.view).toBe("all");
     expect(state.layout).toBe("board");
   });

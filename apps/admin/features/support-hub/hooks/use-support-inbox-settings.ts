@@ -34,6 +34,7 @@ export function useSupportInboxes(): {
         .inboxes,
     ...supportApiQueryDefaults,
   });
+
   return {
     data: query.data ?? [],
     isLoading: query.isLoading,
@@ -75,6 +76,7 @@ export function useSupportInboxSettings(
 
   const data = React.useMemo<SupportInboxSettings | undefined>(() => {
     if (!inboxId) return all[0];
+
     return all.find((row) => row.inboxId === inboxId);
   }, [all, inboxId]);
 
@@ -107,6 +109,7 @@ export function useSupportBusinessHours(): {
       ).businessHours,
     ...supportApiQueryDefaults,
   });
+
   return {
     data: query.data ?? [],
     isLoading: query.isLoading,
@@ -135,6 +138,7 @@ export function useSupportSlaPolicies(): {
       ).slaPolicies,
     ...supportApiQueryDefaults,
   });
+
   return {
     data: query.data ?? [],
     isLoading: query.isLoading,

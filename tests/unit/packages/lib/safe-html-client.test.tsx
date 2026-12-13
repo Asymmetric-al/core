@@ -67,16 +67,20 @@ describe("safe rich HTML in a client DOM", () => {
         }
       />,
     );
+
     const root = container.firstElementChild!;
     expect(root.className).toBe("prose");
+
     for (const img of root.querySelectorAll("img")) {
       expect(img.hasAttribute("src")).toBe(false);
     }
+
     for (const link of root.querySelectorAll("a")) {
       expect(link.hasAttribute("target")).toBe(false);
       expect(link.hasAttribute("rel")).toBe(false);
       expect(link.hasAttribute("class")).toBe(false);
     }
+
     expect(root.querySelector("[class]")).toBeNull();
     expect(fetch).not.toHaveBeenCalled();
   });

@@ -17,8 +17,10 @@ export function serializePublishedPageLike(
     typeof doc.family === "string" && Object.hasOwn(CTA_PAGE_TYPES, doc.family)
       ? CTA_PAGE_TYPES[doc.family]!
       : null;
+
   const missionaryId =
     typeof doc.missionaryId === "string" ? doc.missionaryId : null;
+
   const fundId = typeof doc.fundId === "string" ? doc.fundId : null;
 
   return {
@@ -57,6 +59,7 @@ function serializePublicLayout(
 
   return value.flatMap((block) => {
     const mappedValue = serializePublicBlock(block, pageContext);
+
     return mappedValue ? [mappedValue] : [];
   });
 }
@@ -124,6 +127,7 @@ function serializePublicBlock(
         items: Array.isArray(block.items)
           ? block.items.flatMap((item) => {
               const serialized = serializeQuestionAnswer(item);
+
               return serialized ? [serialized] : [];
             })
           : [],
@@ -135,6 +139,7 @@ function serializePublicBlock(
         items: Array.isArray(block.items)
           ? block.items.flatMap((item) => {
               const serialized = serializeStat(item);
+
               return serialized ? [serialized] : [];
             })
           : [],
@@ -172,6 +177,7 @@ function serializeQuestionAnswer(value: unknown) {
   }
 
   const item = value as Record<string, unknown>;
+
   return {
     id: readOptionalString(item.id),
     question: readRequiredString(item.question),
@@ -185,6 +191,7 @@ function serializeStat(value: unknown) {
   }
 
   const item = value as Record<string, unknown>;
+
   return {
     id: readOptionalString(item.id),
     value: readRequiredString(item.value),
@@ -199,6 +206,7 @@ const HEX_UUID =
 function mediaRoute(id: unknown, variant?: "w320") {
   if (typeof id !== "string" || !HEX_UUID.test(id)) return null;
   const path = `/api/media/${id.toLowerCase()}`;
+
   return withAppBasePath(variant ? `${path}?variant=${variant}` : path);
 }
 
@@ -217,6 +225,7 @@ function serializePublicMedia(value: unknown) {
   }
 
   const media = value as Record<string, unknown>;
+
   const serialized: SerializedPublicMedia = {
     id:
       typeof media.id === "string" || typeof media.id === "number"

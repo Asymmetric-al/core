@@ -86,12 +86,15 @@ export function ownApiFetch(
 
   // One decision for this send (L1).
   const state = readDocumentScopeForSend();
+
   if (state.kind === "retired") {
     return Promise.resolve(refused());
   }
+
   const scope = state.kind === "scoped" ? state.scope : null;
   const headers = applyRequestScopeHeaders(new Headers(init.headers), scope);
   headers.delete(SCOPE_GENERATION_HEADER);
+
   if (scope?.generation !== undefined) {
     headers.set(SCOPE_GENERATION_HEADER, String(scope.generation));
   }
@@ -117,14 +120,17 @@ export function ownApiFetch(
       response.status === 403
         ? response.headers?.get?.("x-asym-fresh-proof")
         : null;
+
     if (response.status === 403 && proof && typeof window !== "undefined") {
       window.dispatchEvent(
         new CustomEvent(STAFF_PROOF_EVENT, { detail: proof }),
       );
     }
+
     if (scope && response.headers.has(SCOPE_REFUSED_HEADER)) {
       retireDocumentScope();
     }
+
     return response;
   });
 }
@@ -132,6 +138,7 @@ export function ownApiFetch(
 function fileNameFrom(response: Response, fallback: string): string {
   const disposition = response.headers.get("content-disposition") ?? "";
   const encoded = /filename\*=UTF-8''([^;]+)/i.exec(disposition)?.[1];
+
   if (encoded) {
     try {
       return decodeURIComponent(encoded);
@@ -139,6 +146,7 @@ function fileNameFrom(response: Response, fallback: string): string {
       // Fall through to the plain form.
     }
   }
+
   return /filename="?([^";]+)"?/i.exec(disposition)?.[1] ?? fallback;
 }
 
@@ -176,10 +184,12 @@ function releaseLastFile(): void {
 
 function keepFileAddress(url: string): void {
   releaseLastFile();
+
   const timer = setTimeout(() => {
     if (lastFile?.url === url) lastFile = null;
     URL.revokeObjectURL(url);
   }, FILE_ADDRESS_LIFETIME_MS);
+
   lastFile = { url, timer };
 }
 
@@ -198,10 +208,12 @@ export async function ownApiDownload(
   const response = await ownApiFetch(path, {
     signal: options.signal,
   });
+
   if (!response.ok) {
     const payload = (await response.json().catch(() => null)) as {
       error?: unknown;
     } | null;
+
     throw new OwnApiDownloadError(
       response.status,
       typeof payload?.error === "string" && payload.error
@@ -209,8 +221,10 @@ export async function ownApiDownload(
         : null,
     );
   }
+
   const blob = await response.blob();
   const url = URL.createObjectURL(blob);
+
   try {
     const link = document.createElement("a");
     link.href = url;

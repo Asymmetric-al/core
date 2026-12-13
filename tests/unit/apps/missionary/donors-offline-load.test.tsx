@@ -62,6 +62,7 @@ function serve(state: { failing: boolean }) {
     if (url.startsWith("/api/missionary/portal")) {
       return new Response(JSON.stringify({ portal }), { status: 200 });
     }
+
     return state.failing
       ? new Response(JSON.stringify({ error: "Fixture failure" }), {
           status: 500,
@@ -75,7 +76,9 @@ function serve(state: { failing: boolean }) {
           { status: 200 },
         );
   });
+
   vi.stubGlobal("fetch", fetchMock);
+
   return fetchMock;
 }
 
@@ -102,6 +105,7 @@ beforeEach(() => {
     dispatchEvent: () => false,
   }));
 });
+
 afterEach(() => {
   cleanup();
   setOnline(true);
@@ -198,6 +202,7 @@ it("shows the partner totals as loading, not as zeros, while the first load wait
   expect(screen.queryByText(/0 active/)).toBeNull();
   expect(screen.queryByText(/at risk/)).toBeNull();
   expect(screen.queryByText(/unavailable/i)).toBeNull();
+
   for (const label of [...TILES, "Need attention"] as const) {
     expect(tile(label).getAttribute("aria-busy")).toBe("true");
   }

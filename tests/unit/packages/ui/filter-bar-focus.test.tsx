@@ -20,6 +20,7 @@ function Harness({
 }) {
   const [search, setSearch] = useState("");
   const [filters, setFilters] = useState(["Type: Call", "Priority: High"]);
+
   return (
     <FilterBar
       search={{
@@ -49,6 +50,7 @@ it("keeps keyboard focus in the filter bar when chips are removed", () => {
   const first = screen.getByRole("button", {
     name: "Remove Type: Call filter",
   });
+
   act(() => first.focus());
   fireEvent.click(first);
   expect(document.activeElement).toBe(

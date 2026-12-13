@@ -19,6 +19,7 @@ export function getBulkContributionActionRiskLevel(
   actionType: ContributionActionType,
 ): ContributionBatchRiskLevel {
   const override = BULK_RISK_OVERRIDES[actionType];
+
   if (override) {
     return override;
   }

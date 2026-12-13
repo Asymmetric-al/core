@@ -21,6 +21,7 @@ import type { LinkAdapterProps } from "../../../apps/admin/node_modules/@payload
 
 const STORED_TITLE = "Stored title from another organization";
 const STUDIO_SLUGS = ["pages", "navigation", "media"];
+
 const OTHER_SLUGS = [
   "site-presentations",
   "principal-links",
@@ -41,6 +42,7 @@ const fixture = vi.hoisted(() => ({
   serverFunctionMissing: false,
   getPreference: vi.fn(async (key: string): Promise<unknown> => {
     if (key === "web-studio.navCollapsed") return { collapsed: false };
+
     if (key === "web-studio.pages.recent") {
       return [
         {
@@ -51,6 +53,7 @@ const fixture = vi.hoisted(() => ({
         },
       ];
     }
+
     return null;
   }),
   setPreference: vi.fn(),
@@ -67,6 +70,7 @@ vi.mock(
       await importOriginal<
         typeof import("../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js")
       >();
+
     return {
       ...actual,
       usePreferences: () => ({
@@ -83,6 +87,7 @@ vi.mock(
     };
   },
 );
+
 vi.mock("next/navigation", () => ({ usePathname: () => fixture.pathname }));
 
 function configured() {
@@ -121,6 +126,7 @@ function NativeLink({ href, ...props }: LinkAdapterProps) {
 
 function renderRail(pathname: string) {
   fixture.pathname = pathname;
+
   return render(
     <RouterAdapterContext
       value={{
@@ -149,6 +155,7 @@ async function settle(container: HTMLElement) {
       container.querySelector('aside[data-hydrated="true"]'),
     ).not.toBeNull(),
   );
+
   for (let turn = 0; turn < 5; turn += 1) {
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
@@ -167,16 +174,20 @@ it("offers the same enabled sections on mobile and closes after Payload navigati
   fireEvent.click(
     screen.getByRole("button", { name: "Open studio navigation" }),
   );
+
   const dialog = await screen.findByRole("dialog", {
     name: "Web Studio navigation",
   });
+
   const navigation = within(dialog).getByRole("navigation", {
     name: "Studio sections",
   });
+
   const pageLink = within(navigation).getByRole("link", {
     name: "Pages",
     exact: true,
   });
+
   expect(pageLink.getAttribute("aria-current")).toBe("page");
   expect(
     within(navigation).getByRole("link", {
@@ -205,11 +216,14 @@ it("offers the same enabled sections on mobile and closes after Payload navigati
   const trigger = screen.getByRole("button", {
     name: "Open studio navigation",
   });
+
   trigger.focus();
   fireEvent.click(trigger);
+
   const reopened = await screen.findByRole("dialog", {
     name: "Web Studio navigation",
   });
+
   fireEvent.keyDown(reopened, { key: "Escape" });
   await waitFor(() =>
     expect(
@@ -401,14 +415,18 @@ it("leaves administration out for users who cannot read it", async () => {
 it("names the collapse toggle by its next action without a contradictory pressed state", async () => {
   renderRail("/web-studio");
   await screen.findByTitle("Quarterly update");
+
   const toggle = screen.getByRole("button", {
     name: "Collapse studio navigation",
   });
+
   expect(toggle.hasAttribute("aria-pressed")).toBe(false);
   fireEvent.click(toggle);
+
   const expand = screen.getByRole("button", {
     name: "Expand studio navigation",
   });
+
   expect(expand.hasAttribute("aria-pressed")).toBe(false);
 });
 

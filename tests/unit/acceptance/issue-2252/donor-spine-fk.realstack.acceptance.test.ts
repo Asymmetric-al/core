@@ -55,6 +55,7 @@ describe.skipIf(!ADMIN_URL)("#2252 donor spine composite FKs (R)", () => {
   async function tx(fn: () => Promise<void>) {
     [TA, TB, DA, DB, XA] = [1, 2, 3, 4, 5].map(() => randomUUID());
     await db.query("begin");
+
     try {
       await db.query(
         `insert into public.tenants (id, name, slug) values ($1::uuid, 'acc2252 A', 'acc2252-' || $1::text), ($2::uuid, 'acc2252 B', 'acc2252-' || $2::text)`,
@@ -73,32 +74,41 @@ describe.skipIf(!ADMIN_URL)("#2252 donor spine composite FKs (R)", () => {
       await db.query("rollback");
     }
   }
+
   /** Runs one statement under a savepoint; returns the error (or null). */
   async function attempt(sql: string, args: unknown[] = []) {
     await db.query("savepoint a");
+
     try {
       await db.query(sql, args);
       await db.query("release savepoint a");
+
       return null;
     } catch (e) {
       await db.query("rollback to savepoint a");
       const { code, constraint, message } = e as PgErr;
+
       return { code, constraint, message };
     }
   }
+
   const insert = (tenant: string | null, donor: string | null) =>
     attempt(
       "insert into public.donations (tenant_id, donor_id, amount) values ($1, $2, 10)",
       [tenant, donor],
     );
+
   async function rows(): Promise<FkRow[]> {
     const r = await db.query(CATALOG_SQL, [SPINE.map(([, n]) => n)]);
+
     return r.rows as FkRow[];
   }
+
   const donationFks = async () =>
     (await rows()).filter(
       (r) => r.table === "donations" && r.refTable === "donors",
     );
+
   const exists = async (name: string) =>
     (
       await db.query(
@@ -116,6 +126,7 @@ describe.skipIf(!ADMIN_URL)("#2252 donor spine composite FKs (R)", () => {
        from pg_constraint where conrelid = 'public.donations'::regclass and conname = $1`,
       [NEW_FK],
     );
+
     expect(fk.rows, NEW_FK).toEqual([
       {
         contype: "f",
@@ -128,21 +139,26 @@ describe.skipIf(!ADMIN_URL)("#2252 donor spine composite FKs (R)", () => {
         ref: ["tenant_id", "id"],
       },
     ]);
+
     const ck = await db.query(
       "select convalidated, pg_get_constraintdef(oid) def from pg_constraint where conrelid = 'public.donations'::regclass and conname = $1",
       [NEW_CHECK],
     );
+
     expect(ck.rows, NEW_CHECK).toEqual([
       { convalidated: true, def: CHECK_DEF },
     ]);
+
     const single = (await donationFks()).filter(
       (r) => r.cols.join() === "donor_id",
     );
+
     expect(
       single.map((r) => r.name),
       "no FK from donations on (donor_id)",
     ).toEqual([]);
   }
+
   async function expectOneDonationFk(name: string) {
     expect(
       (await donationFks()).map((r) => r.name),
@@ -209,10 +225,12 @@ describe.skipIf(!ADMIN_URL)("#2252 donor spine composite FKs (R)", () => {
           code: "23503",
           constraint: NEW_FK,
         });
+
         const d = await db.query(
           "select x.tenant_id, x.donor_id, dn.tenant_id donor_tenant from public.donations x join public.donors dn on dn.id = x.donor_id where x.id = $1",
           [XA],
         );
+
         expect(d.rows).toEqual([
           { tenant_id: TA, donor_id: DA, donor_tenant: TA },
         ]);
@@ -220,6 +238,7 @@ describe.skipIf(!ADMIN_URL)("#2252 donor spine composite FKs (R)", () => {
 
   /** C3 + §2 In 1: NO ACTION / NO ACTION; the migration declares no DEFERRABLE. */
   const SPEC_ACTIONS = { upd: "a", del: "a", deferrable: false };
+
   const actions = async () =>
     (
       await db.query(
@@ -227,9 +246,11 @@ describe.skipIf(!ADMIN_URL)("#2252 donor spine composite FKs (R)", () => {
         [NEW_FK],
       )
     ).rows;
+
   it("C3 actions: NO ACTION on update and delete, not deferrable; CASCADE / SET NULL / RESTRICT / DEFERRABLE rebuilds are each red", () =>
     tx(async () => {
       expect(await actions()).toEqual([SPEC_ACTIONS]);
+
       for (const clause of [
         "on delete cascade",
         "on update cascade",
@@ -268,19 +289,24 @@ describe.skipIf(!ADMIN_URL)("#2252 donor spine composite FKs (R)", () => {
           [cx, tenant, donor],
         );
         await db.query("savepoint pre");
+
         const err = await db.query(body(MIGRATION)).then(
           () => null,
           (e: PgErr) => e,
         );
+
         await db.query("rollback to savepoint pre");
         expect(err?.code).toBe("23503");
         expect(err?.message).toContain(PREFLIGHT_PHRASE);
+
         for (const id of [cx, tenant, donor].filter(Boolean))
           expect(JSON.stringify(err), "no ids in the error").not.toContain(id);
+
         const row = await db.query(
           "select tenant_id, donor_id from public.donations where id = $1",
           [cx],
         );
+
         expect(row.rows).toEqual([{ tenant_id: tenant, donor_id: donor }]);
         expect([
           await exists(OLD_FK),
@@ -300,14 +326,17 @@ describe.skipIf(!ADMIN_URL)("#2252 donor spine composite FKs (R)", () => {
     tx(async () => {
       const r = await rows();
       expect(evaluate(r)).toEqual([]);
+
       const into = r
         .filter((x) => x.refTable === "donors")
         .map((x) => x.name)
         .sort();
+
       expect(into).toEqual(
         [...SPINE.map(([, n]) => n), ...FOLLOW_UPS, ...OTHER_COMPOSITE].sort(),
       );
       expect(into).toHaveLength(29);
+
       for (const n of OTHER_COMPOSITE) {
         const x = r.find((y) => y.name === n)!;
         expect([x.cols, x.refCols, x.validated], n).toEqual([
@@ -323,6 +352,7 @@ describe.skipIf(!ADMIN_URL)("#2252 donor spine composite FKs (R)", () => {
   /** Each mutation runs under a savepoint and must make the evaluator name `want`. */
   async function mutant(sql: string, want: string) {
     await db.query("savepoint m");
+
     try {
       await db.query(sql);
       const problems = evaluate(await rows());
@@ -334,6 +364,7 @@ describe.skipIf(!ADMIN_URL)("#2252 donor spine composite FKs (R)", () => {
       await db.query("rollback to savepoint m");
     }
   }
+
   it("C5 mutations: drop / single-column / NOT VALID on each of the 7, and dropping the CHECK with tenant_id nullable, each turn the evaluator red naming the FK (D-18, AL-2681 PR 2a, W8-R16: a NOT NULL tenant is itself tenant-complete, so the CHECK mutant also makes the column nullable)", () =>
     tx(async () => {
       for (const [t, n] of SPINE) {
@@ -351,6 +382,7 @@ describe.skipIf(!ADMIN_URL)("#2252 donor spine composite FKs (R)", () => {
           `${n}: NOT VALID`,
         );
       }
+
       await mutant(
         `alter table public.donations drop constraint ${NEW_CHECK}; alter table public.donations alter column tenant_id drop not null; alter table public.donations drop constraint donations_tenant_id_present`,
         `${NEW_FK}: not tenant-complete`,
@@ -376,9 +408,11 @@ describe.skipIf(!ADMIN_URL)("#2252 donor spine composite FKs (R)", () => {
       await db.query(
         `alter table public.donations add constraint ${OLD_FK} foreign key (donor_id) references public.donors(id)`,
       );
+
       const p = evaluate(await rows()).filter((x) =>
         x.includes("ambiguous embed (PGRST201)"),
       );
+
       expect(p).toHaveLength(1);
       expect(p[0]).toContain(OLD_FK);
       expect(p[0]).toContain(NEW_FK);
@@ -397,10 +431,12 @@ describe.skipIf(!ADMIN_URL)("#2252 donor spine composite FKs (R)", () => {
         [await exists(NEW_FK), await exists(NEW_CHECK)],
         "rollback drops both",
       ).toEqual([false, false]);
+
       const old = await db.query(
         "select convalidated, pg_get_constraintdef(oid) def from pg_constraint where conrelid = 'public.donations'::regclass and conname = $1",
         [OLD_FK],
       );
+
       expect(old.rows).toEqual([
         {
           convalidated: true,

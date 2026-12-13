@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 
 type Module =
   typeof import("../../../apps/admin/src/cms/access/tenant-context");
+
 let tenantContext: Module;
 
 beforeAll(async () => {
@@ -10,6 +11,7 @@ beforeAll(async () => {
 });
 
 const TENANT = "00000000-0000-4000-8000-000000000101";
+
 const user = (staffRole: string | null, isTenantAdmin = false) => ({
   id: "00000000-0000-4000-8000-0000000000a1",
   collection: "principal-links",
@@ -52,6 +54,7 @@ describe("tenant-context: the actor Web Studio acts for (D-18: WP6 part 2b repla
         user: { ...user("development"), collection: "cms-users" },
       } as never),
     ).toBeNull();
+
     for (const role of [
       "development",
       "finance",
@@ -64,6 +67,7 @@ describe("tenant-context: the actor Web Studio acts for (D-18: WP6 part 2b repla
         role,
       ).toBe(TENANT);
     }
+
     expect(
       tenantContext.readEditingActor({ user: user(null) } as never),
     ).toBeNull();
@@ -82,6 +86,7 @@ describe("tenant-context: the actor Web Studio acts for (D-18: WP6 part 2b repla
         user: user("finance", true),
       } as never)?.tenantId,
     ).toBe(TENANT);
+
     for (const role of ["finance", "hr", "member_care", "mobilizer", null]) {
       expect(
         tenantContext.readPublishingActor({ user: user(role) } as never),

@@ -36,6 +36,7 @@ describe("an emergency override is applied once per identity (R1)", () => {
       data: { overrideId: OVERRIDE_ID },
       error: null,
     });
+
     const { createEveBudgetEmergencyOverride } =
       await import("../../../../packages/api/src/eve/approval-budget/control");
 
@@ -64,6 +65,7 @@ describe("an emergency override is applied once per identity (R1)", () => {
       data: null,
       error: { code: "23505", message: "eve_budget_override_identity_reused" },
     });
+
     const { createEveBudgetEmergencyOverride } =
       await import("../../../../packages/api/src/eve/approval-budget/control");
 
@@ -89,7 +91,9 @@ describe("Eve approval and budget controls", () => {
       decision: "allow",
       reason: "operational_policy_allowed",
     };
+
     const rpc = vi.fn().mockResolvedValue({ data: result, error: null });
+
     const identity = {
       actorId: "github-app:123",
       identityMode: "service",
@@ -97,6 +101,7 @@ describe("Eve approval and budget controls", () => {
       initiatorType: "system",
       tenantId: auth.tenantId,
     } as EveSessionIdentity;
+
     const { executeEveRuntimePolicyConsult } =
       await import("../../../../packages/api/src/eve/approval-budget/control");
 
@@ -131,9 +136,12 @@ describe("Eve approval and budget controls", () => {
       decision: "allow",
       reason: "operational_policy_allowed",
     };
+
     const rpc = vi.fn().mockResolvedValue({ data: result, error: null });
+
     const { executeEvePolicyTracer } =
       await import("../../../../packages/api/src/eve/approval-budget/control");
+
     await expect(
       executeEvePolicyTracer({
         actionId: "engineering.review_artifact.write",
@@ -165,8 +173,10 @@ describe("Eve approval and budget controls", () => {
         message: "eve_budget_override_permission_required",
       },
     });
+
     const { createEveBudgetEmergencyOverride } =
       await import("../../../../packages/api/src/eve/approval-budget/control");
+
     await expect(
       createEveBudgetEmergencyOverride({
         overrideId: OVERRIDE_ID,
@@ -188,15 +198,18 @@ describe("Eve approval and budget controls", () => {
       data: { id: "00000000-0000-4000-8000-000000000003" },
       error: null,
     });
+
     const requestedByEq = vi.fn().mockReturnValue({ maybeSingle });
     const tenantEq = vi.fn().mockReturnValue({ eq: requestedByEq });
     const idEq = vi.fn().mockReturnValue({ eq: tenantEq });
     const select = vi.fn().mockReturnValue({ eq: idEq });
     const rpc = vi.fn().mockResolvedValue({ data: null, error: null });
+
     const supabaseAdmin = {
       from: vi.fn().mockReturnValue({ select }),
       rpc,
     } as unknown as AdminSupabaseClient;
+
     const { decideEvePolicyApproval } =
       await import("../../../../packages/api/src/eve/approval-budget/control");
 
@@ -233,6 +246,7 @@ describe("Eve approval and budget controls", () => {
     const idEq = vi.fn().mockReturnValue({ eq: tenantEq });
     const select = vi.fn().mockReturnValue({ eq: idEq });
     const rpc = vi.fn();
+
     const { decideEvePolicyApproval } =
       await import("../../../../packages/api/src/eve/approval-budget/control");
 

@@ -10,6 +10,7 @@ if (!logFile) {
   console.error("error: set AUTH_MAIL_ADMIN_LOG_FILE to the log file path.");
   process.exit(2);
 }
+
 if (!command) {
   console.error(
     "usage: node scripts/e2e/tee-dev-server.mjs <command> [args...]",
@@ -18,7 +19,9 @@ if (!command) {
 }
 
 const target = path.resolve(logFile);
+
 mkdirSync(path.dirname(target), { recursive: true });
+
 const log = createWriteStream(target, { flags: "w" });
 
 const child = spawn(command, args, {
@@ -30,6 +33,7 @@ child.stdout.on("data", (chunk) => {
   process.stdout.write(chunk);
   log.write(chunk);
 });
+
 child.stderr.on("data", (chunk) => {
   process.stderr.write(chunk);
   log.write(chunk);

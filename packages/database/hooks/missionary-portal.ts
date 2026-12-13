@@ -152,9 +152,11 @@ export function usePendingFollowRequestCount({
           method: "GET",
         },
       );
+
       const payload = await parseJsonResponse<{ requests?: unknown[] }>(
         response,
       );
+
       return payload.requests?.length ?? 0;
     },
   });

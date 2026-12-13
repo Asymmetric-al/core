@@ -11,6 +11,7 @@ const routeMocks = vi.hoisted(() => ({
 
 vi.mock("@asym/auth/context", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@asym/auth/context")>();
+
   return {
     ...actual,
     getAuthContext: routeMocks.getAuthContext,
@@ -19,6 +20,7 @@ vi.mock("@asym/auth/context", async (importOriginal) => {
 
 vi.mock("@asym/auth/e2e-auth", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@asym/auth/e2e-auth")>();
+
   return {
     ...actual,
     isE2EAuthBypassEnabled: routeMocks.isE2EAuthBypassEnabled,
@@ -51,6 +53,7 @@ const donation = {
   fund_id: null,
   missionary_id: null,
 };
+
 const line = {
   line_number: 1,
   fund_id: "fund",
@@ -60,6 +63,7 @@ const line = {
   amount: "6500",
   is_fee_cover: false,
 };
+
 const projection = {
   donation_id: "gift",
   correction_state: "applied",
@@ -88,7 +92,9 @@ function page(
       { tenant_id: "b", id: "fund", name: "Foreign name" },
     ],
   });
+
   const rpc = vi.fn(async () => ({ data, error }));
+
   const input = {
     tenantId: "a",
     donations: [
@@ -105,6 +111,7 @@ function page(
     readMissionaryLabels: async () => new Map([["worker", "Private name"]]),
     postedClient: { rpc },
   };
+
   return {
     rpc,
     load: () => loadSharedContributionRowInputs(client as never, input),
@@ -181,6 +188,7 @@ describe("staff posted contribution rows", () => {
         },
       ],
     };
+
     const { load } = page([second, splitProjection]);
     const result = await load();
     expect(
@@ -393,6 +401,7 @@ describe("GET /api/admin/contributions posted rows session routing", () => {
         },
       ],
     });
+
     const adminRpc = vi.fn((fn: string) => {
       if (fn === "line_based_gift_lines") {
         const page = {
@@ -413,8 +422,10 @@ describe("GET /api/admin/contributions posted rows session routing", () => {
             error: null,
           }),
         };
+
         return page;
       }
+
       return Promise.resolve({
         data: null,
         error: {
@@ -423,17 +434,21 @@ describe("GET /api/admin/contributions posted rows session routing", () => {
         },
       });
     });
+
     return {
       adminRpc,
       client: {
         from(table: string) {
           const query = base.from(table);
+
           if (table !== "donations") return query;
+
           const wrapped = Object.assign(query, {
             or() {
               return wrapped;
             },
           });
+
           return wrapped;
         },
         rpc: adminRpc,
@@ -447,6 +462,7 @@ describe("GET /api/admin/contributions posted rows session routing", () => {
 
   it("uses the caller-scoped staff_posted_contribution_rows RPC for real Supabase sessions", async () => {
     const { client, adminRpc } = makeAdminClient();
+
     const sessionRpc = vi.fn(async () => ({
       data: [
         {
@@ -468,6 +484,7 @@ describe("GET /api/admin/contributions posted rows session routing", () => {
       ],
       error: null,
     }));
+
     routeMocks.getAdminClient.mockReturnValue({ client, error: null });
     routeMocks.getAuthContext.mockResolvedValue(staffContext());
     routeMocks.requestCarriesSupabaseSession.mockReturnValue(true);
@@ -479,13 +496,16 @@ describe("GET /api/admin/contributions posted rows session routing", () => {
     const response = await contributionsGET(
       new NextRequest("http://localhost:3030/api/admin/contributions"),
     );
+
     expect(response.status).toBe(200);
+
     const body = (await response.json()) as {
       rows: Array<{
         id: string;
         shared: { amountCents: number; correctionState: string };
       }>;
     };
+
     expect(body.rows).toHaveLength(1);
     expect(body.rows[0]?.shared).toMatchObject({
       amountCents: 6_500,
@@ -511,13 +531,16 @@ describe("GET /api/admin/contributions posted rows session routing", () => {
     const response = await contributionsGET(
       new NextRequest("http://localhost:3030/api/admin/contributions"),
     );
+
     expect(response.status).toBe(200);
+
     const body = (await response.json()) as {
       rows: Array<{
         id: string;
         shared: { amountCents: number; correctionState: string };
       }>;
     };
+
     expect(body.rows).toHaveLength(1);
     expect(body.rows[0]?.shared).toMatchObject({
       amountCents: 6_500,
@@ -540,6 +563,7 @@ describe("GET /api/admin/contributions posted rows session routing", () => {
     const response = await contributionsGET(
       new NextRequest("http://localhost:3030/api/admin/contributions"),
     );
+
     expect(response.status).toBe(500);
     expect(routeMocks.createRequestSessionClient).not.toHaveBeenCalled();
     expect(adminRpc).not.toHaveBeenCalledWith(

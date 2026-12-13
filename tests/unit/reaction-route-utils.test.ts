@@ -17,6 +17,7 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
   ...(await importOriginal<typeof AuthModule>()),
   getAuthContext: async () => mocks.auth,
 }));
+
 vi.mock(
   "../../packages/api/src/shared/request-session-client",
   async (importOriginal) => ({
@@ -27,6 +28,7 @@ vi.mock(
     }),
   }),
 );
+
 vi.mock("next/cache", () => ({
   revalidateTag: mocks.revalidateTag,
 }));
@@ -34,6 +36,7 @@ vi.mock("next/cache", () => ({
 function donorIn(tenantId: string): AuthContext {
   const memberships = membershipsForRole("donor", tenantId);
   const first = memberships[0]!;
+
   return {
     userId: "user-1",
     email: null,
@@ -73,12 +76,14 @@ describe("reaction route handlers", () => {
     };
     const { POST } = await import("../../packages/api/src/posts/like");
     const postId = crypto.randomUUID();
+
     const res = await POST(
       new NextRequest(`http://localhost/api/posts/${postId}/like`, {
         method: "POST",
       }),
       { params: Promise.resolve({ postId }) },
     );
+
     expect(res.status).toBe(401);
     expect(mocks.rpc).not.toHaveBeenCalled();
   });
@@ -86,6 +91,7 @@ describe("reaction route handlers", () => {
   it("validates postId route params before any RPC call", async () => {
     mocks.auth = donorIn("tenant-1");
     const { POST } = await import("../../packages/api/src/posts/like");
+
     const res = await POST(
       new NextRequest("http://localhost/api/posts/not-a-uuid/like", {
         method: "POST",
@@ -93,6 +99,7 @@ describe("reaction route handlers", () => {
       }),
       { params: Promise.resolve({ postId: "not-a-uuid" }) },
     );
+
     expect(res.status).toBe(400);
     expect(mocks.rpc).not.toHaveBeenCalled();
   });
@@ -105,6 +112,7 @@ describe("reaction route handlers", () => {
     });
     const { POST } = await import("../../packages/api/src/posts/like");
     const postId = crypto.randomUUID();
+
     const res = await POST(
       new NextRequest(`http://localhost/api/posts/${postId}/like`, {
         method: "POST",
@@ -112,6 +120,7 @@ describe("reaction route handlers", () => {
       }),
       { params: Promise.resolve({ postId }) },
     );
+
     expect(res.status).toBe(404);
     expect(mocks.rpc).toHaveBeenCalledWith("react_to_ministry_update", {
       p_tenant_id: "tenant-1",
@@ -124,6 +133,7 @@ describe("reaction route handlers", () => {
     mocks.auth = donorIn("tenant-2");
     const { POST } = await import("../../packages/api/src/posts/like");
     const postId = crypto.randomUUID();
+
     const res = await POST(
       new NextRequest(`http://localhost/api/posts/${postId}/like`, {
         method: "POST",
@@ -131,6 +141,7 @@ describe("reaction route handlers", () => {
       }),
       { params: Promise.resolve({ postId }) },
     );
+
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ success: true, applied: true });
     expect(mocks.from).not.toHaveBeenCalled();

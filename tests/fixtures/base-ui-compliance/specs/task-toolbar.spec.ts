@@ -22,37 +22,46 @@ for (const viewport of [
       name: "Task view",
       exact: true,
     });
+
     const board = viewSwitch.getByRole("button", {
       name: "Board view",
       exact: true,
     });
+
     const list = viewSwitch.getByRole("button", {
       name: "List view",
       exact: true,
     });
+
     const refresh = page.getByRole("button", {
       name: "Refresh tasks",
       exact: true,
     });
+
     const toolbarSelector =
       '#task-toolbar-contracts div:has(> div > div > button[aria-label="Board view"])';
+
     const toolbar = page.locator(toolbarSelector);
     await expect(toolbar).toHaveCount(1);
     // Phones (below 768px) open on the list; wider screens open on the board.
     const phone = viewport.width < 768;
     const [initial, other] = phone ? [list, board] : [board, list];
+
     // Board comes first in the group, so the arrow toward it is ArrowLeft.
     const [toOther, toInitial] = phone
       ? ["ArrowLeft", "ArrowRight"]
       : ["ArrowRight", "ArrowLeft"];
+
     const boardHeading = page.getByRole("heading", {
       name: /^To do\s*1$/,
       exact: true,
     });
+
     const listCheckbox = page.getByRole("checkbox", {
       name: "Mark Call partner complete",
       exact: true,
     });
+
     const expectShowing = async (view: typeof board) => {
       if (view === board) {
         await expect(boardHeading).toBeVisible();
@@ -62,6 +71,7 @@ for (const viewport of [
         await expect(boardHeading).toHaveCount(0);
       }
     };
+
     await expect(initial).toHaveAttribute("aria-pressed", "true");
     await expect(other).toHaveAttribute("aria-pressed", "false");
     await expectShowing(initial);
@@ -72,8 +82,10 @@ for (const viewport of [
         ),
       )
       .toBe("none");
+
     const initialGeometry = await toolbar.evaluate((element) => {
       const bounds = element.getBoundingClientRect();
+
       return {
         viewportWidth: innerWidth,
         documentWidth: document.documentElement.scrollWidth,
@@ -87,10 +99,12 @@ for (const viewport of [
     // The group is one tab stop that starts on the pressed view.
     await page.keyboard.press("Tab");
     await expect(initial).toBeFocused();
+
     const focusIndicator = await initial.evaluate((element) => ({
       focusVisible: element.matches(":focus-visible"),
       boxShadow: getComputedStyle(element).boxShadow,
     }));
+
     expect(focusIndicator.focusVisible).toBe(true);
     expect(focusIndicator.boxShadow).not.toBe("none");
     await page.keyboard.press(toOther);
@@ -135,9 +149,11 @@ for (const viewport of [
     const axe = await new AxeBuilder({ page })
       .include(toolbarSelector)
       .analyze();
+
     const evidencePath = testInfo.outputPath(
       "task-toolbar-browser-evidence.json",
     );
+
     await writeFile(
       evidencePath,
       JSON.stringify(

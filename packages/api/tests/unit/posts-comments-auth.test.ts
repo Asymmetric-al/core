@@ -19,9 +19,11 @@ const { createClientMock, getAuthContextMock } = vi.hoisted(() => ({
 vi.mock("@asym/database/supabase/server", () => ({
   createClient: createClientMock,
 }));
+
 vi.mock("@asym/auth/context", async () => {
   const actual =
     await vi.importActual<typeof AuthContext>("@asym/auth/context");
+
   return { ...actual, getAuthContext: getAuthContextMock };
 });
 
@@ -37,6 +39,7 @@ const POST_ID = "00000000-0000-4000-8000-0000000000a1";
 function ctx(postId = POST_ID) {
   return { params: Promise.resolve({ postId }) };
 }
+
 const request = new Request(
   `https://example.com/api/posts/${POST_ID}/comments`,
 ) as unknown as NextRequest;
@@ -87,18 +90,22 @@ function signedIn(userId: string | null) {
 
 function mockClient() {
   const order = vi.fn().mockResolvedValue({ data: [], error: null });
+
   const maybeSingle = vi
     .fn()
     .mockResolvedValue({ data: { id: POST_ID }, error: null });
+
   const eq: ReturnType<typeof vi.fn> = vi.fn(() => ({
     eq,
     order,
     maybeSingle,
   }));
+
   const select = vi.fn(() => ({ eq }));
   const from = vi.fn(() => ({ select }));
   const rpc = vi.fn().mockResolvedValue({ data: [], error: null });
   createClientMock.mockResolvedValue({ from, rpc });
+
   return { from, rpc };
 }
 

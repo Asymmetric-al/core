@@ -3,8 +3,10 @@ import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 const workflow = readFileSync(".github/workflows/release.yml", "utf8");
+
 const job = (name: string) =>
   workflow.split(`\n  ${name}:\n`)[1]!.split(/\n  [a-z-]+:\n/)[0]!;
+
 const before = (text: string, first: string, second: string) =>
   text.indexOf(first) > 0 && text.indexOf(first) < text.indexOf(second);
 
@@ -31,10 +33,12 @@ describe("release workflow (plan 7.4)", () => {
     expect(workflow).toContain(
       "concurrency:\n  group: ${{ inputs.environment == 'preview' && 'preview-database' || 'release-production' }}\n  cancel-in-progress: false\n  queue: max\n",
     );
+
     const preview = readFileSync(
       ".github/workflows/qa-smoke-preview-deploy.yml",
       "utf8",
     );
+
     expect(preview).toContain(
       "    concurrency:\n      group: preview-database\n      cancel-in-progress: false\n      queue: max\n",
     );
@@ -77,8 +81,10 @@ describe("release workflow (plan 7.4)", () => {
     expect(approval).toMatch(/- name: Record the approval\n\s+id: approve\n/);
     expect(approval).toContain("ATTEMPT: ${{ github.run_attempt }}");
     expect(approval).toContain('echo "attempt=${ATTEMPT}" >> "$GITHUB_OUTPUT"');
+
     const sameAttempt =
       "needs.owner-approval.result == 'success' &&\\s+needs.owner-approval.outputs.attempt == github.run_attempt";
+
     expect(job("database")).toMatch(
       new RegExp(
         `\\(inputs\\.operation == 'first-rebuild' &&\\s+${sameAttempt.replaceAll(".", "\\.")}\\)`,
@@ -186,9 +192,11 @@ describe("release workflow (plan 7.4)", () => {
   // file the privileges harness reads too.
   it("replays the chain with hosted Supabase's default privileges before it fingerprints the replay", () => {
     const database = job("database");
+
     const replay = database
       .split("\n      - ")
       .find((step) => step.includes("Replay every migration"))!;
+
     expect(replay).toContain(
       "run: node scripts/verify/supabase-migrations.mjs --hosted-defaults",
     );
@@ -216,17 +224,21 @@ describe("release workflow (plan 7.4)", () => {
           "secrets.RELEASE_DATABASE_URL",
         ),
       );
+
     expect(holders.sort()).toEqual([
       "qa-smoke-preview-deploy.yml",
       "release.yml",
     ]);
+
     const preview = readFileSync(
       ".github/workflows/qa-smoke-preview-deploy.yml",
       "utf8",
     );
+
     expect(preview.split("\n  preview-database:")[0]).not.toContain(
       "RELEASE_DATABASE_URL",
     );
+
     for (const file of readdirSync(".github/workflows")) {
       expect(readFileSync(`.github/workflows/${file}`, "utf8")).not.toContain(
         "secrets.SUPABASE_DB_URL",
@@ -242,6 +254,7 @@ describe("release workflow (plan 7.4)", () => {
     ]) {
       expect(workflow).toContain(`- ${operation}`);
     }
+
     expect(job("marker")).toContain("release-database.mjs set-marker");
     expect(job("marker")).toContain("RELEASE_CONFIRMATION");
     expect(job("database")).toContain("release-database.mjs first-rebuild");
@@ -249,6 +262,7 @@ describe("release workflow (plan 7.4)", () => {
     expect(job("cms-role-passwords")).toContain(
       "release-database.mjs cms-role-passwords",
     );
+
     for (const name of ["database", "marker", "cms-role-passwords"]) {
       expect(job(name)).toContain("if: github.ref != 'refs/heads/production'");
     }
@@ -280,14 +294,17 @@ describe("release workflow (plan 7.4)", () => {
       workflow.indexOf("  workflow_dispatch:\n"),
       workflow.indexOf("\npermissions:\n"),
     );
+
     expect(dispatchInputs).toMatch(
       /      apps:\n        description: [^\n]*release only[^\n]*\n        required: false\n        default: changed\n        type: choice\n        options: \[changed, all\]\n/,
     );
 
     const deploy = job("deploy");
+
     const planStep = deploy
       .split("\n      - ")
       .find((step) => step.includes("vercel-release.mjs plan"))!;
+
     expect(planStep).toBeDefined();
     expect(planStep).toContain(
       "RELEASE_APPS_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.apps || 'changed' }}",
@@ -313,6 +330,7 @@ describe("release workflow (plan 7.4)", () => {
   it("counts the route probe's one time budget in the deploy job's worst case, which stays inside its limit (AL-2671 route probe R5)", async () => {
     const { PROBE_BUDGET_MS } =
       await import("../../../scripts/release/route-probe.mjs");
+
     const deploy = job("deploy");
     expect(PROBE_BUDGET_MS).toBe(6 * 60_000);
     expect(deploy).toContain(
@@ -330,9 +348,11 @@ describe("release workflow (plan 7.4)", () => {
 function supabaseCliInstall(jobText: string) {
   const sed = String.raw`sed -n 's/^const PINNED_SUPABASE_CLI_VERSION = "\([0-9.]*\)";$/\1/p' scripts/supabase-cli.mjs`;
   const wrapper = readFileSync("scripts/supabase-cli.mjs", "utf8");
+
   const pinned = /^const PINNED_SUPABASE_CLI_VERSION = "([0-9.]*)";$/m.exec(
     wrapper,
   )?.[1];
+
   return (
     /^\d+\.\d+\.\d+$/.test(pinned ?? "") &&
     jobText.includes(`version="$(${sed})"`) &&
@@ -349,10 +369,13 @@ function supabaseCliInstall(jobText: string) {
 describe("the project's CA in release.yml", () => {
   it("goes to every step that runs the release script", () => {
     const text = readFileSync(".github/workflows/release.yml", "utf8");
+
     const steps = text
       .split("\n      - ")
       .filter((step) => step.includes("scripts/release/release-database.mjs"));
+
     expect(steps.length).toBeGreaterThan(0);
+
     for (const step of steps)
       expect(step, step.split("\n")[0]).toContain(
         "RELEASE_DATABASE_SSL_CA: ${{ secrets.RELEASE_DATABASE_SSL_CA }}",

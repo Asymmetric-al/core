@@ -251,6 +251,7 @@ describe("bun.lock lockfileVersion ceiling", () => {
 
   it("findBunLockDrift returns the version ceiling before workspace drift", async () => {
     const dir = mkdtempSync(path.join(tmpdir(), "bun-lock-v2-"));
+
     try {
       writeFileSync(
         path.join(dir, "bun.lock"),

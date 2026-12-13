@@ -75,6 +75,7 @@ beforeEach(() => {
   ]) {
     cpSync(name, path.join(root, name), { recursive: true });
   }
+
   write("tooling/quality/lint.mts", "process.exitCode = 0;\n");
 
   chmodSync(path.join(root, ".husky/pre-commit"), 0o755);

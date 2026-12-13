@@ -10,6 +10,7 @@ vi.mock("@asym/ui/components/ministry-update", () => ({
   MinistryUpdateMediaUnavailable: () => <div>Photo unavailable</div>,
   ReactionBar: () => <div data-testid="reactions" />,
 }));
+
 // Use the real read-only renderer without loading the unrelated editor barrel.
 vi.mock("@asym/ui/components/shadcn/rich-text-editor", async () => ({
   PostContent: (

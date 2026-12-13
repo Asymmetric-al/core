@@ -7,18 +7,23 @@ const ROOT = path.resolve(__dirname, "../../..");
 const MODULE = "packages/api/src/auth/auth-links.ts";
 const KEY = ["SUPABASE", "SECRET", "KEY"].join("_");
 const SOURCE = /\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$/;
+
 const SKIP_DIR =
   /(^|\/)(node_modules|\.next|dist|\.turbo|coverage|\.eve|\.output)$/;
+
 const TEST_FILE = /\.(test|spec)\.|\.d\.ts$/;
 
 function sources(dir: string, found: string[] = []): string[] {
   for (const entry of readdirSync(path.join(ROOT, dir))) {
     const relative = path.posix.join(dir, entry);
+
     if (SKIP_DIR.test(relative)) continue;
     const full = path.join(ROOT, relative);
+
     if (statSync(full).isDirectory()) sources(relative, found);
     else if (SOURCE.test(entry) && !TEST_FILE.test(entry)) found.push(relative);
   }
+
   return found;
 }
 
@@ -27,6 +32,7 @@ describe("AL-2671 N4 2a (ruling D-266-Q2): the provider's secret key is named in
     const naming = [...sources("apps"), ...sources("packages")].filter((file) =>
       readFileSync(path.join(ROOT, file), "utf8").includes(KEY),
     );
+
     expect(naming).toEqual([MODULE]);
   });
 

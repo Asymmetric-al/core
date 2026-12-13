@@ -41,14 +41,17 @@ vi.mock("@asym/database/hooks", () => ({
     loadMore: async () => {},
   }),
 }));
+
 vi.mock("@asym/lib/hooks", () => ({
   useAuth: () => ({ profile: { id: "missionary-1" }, loading: false }),
   // Desktop layout: the roster and detail sit side by side.
   useMediaQuery: () => false,
 }));
+
 vi.mock("@asym/database/query-keys", () => ({
   invalidateSupabaseTableQuery: async () => {},
 }));
+
 vi.mock("../../../../apps/missionary/app/donors/donor-mutation-client", () => ({
   insertDonorActivity: vi.fn(),
 }));
@@ -81,6 +84,7 @@ function donor(index: number, anonymous = false): Donor {
 
 function ActionsProbe() {
   const view = useDonorsPageViewFields();
+
   return (
     <>
       <button type="button" onClick={() => view.donors.selectById("donor-1")}>
@@ -125,6 +129,7 @@ beforeEach(() => {
     })),
   );
 });
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -158,6 +163,7 @@ describe("Partners roster safety", () => {
   it("switches real detail panels without duplicate React child identities", async () => {
     mocks.rows = [donor(1)];
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+
     try {
       render(
         <QueryClientProvider client={new QueryClient()}>
@@ -324,6 +330,7 @@ describe("Partner detail header", () => {
     expect(action.getAttribute("aria-disabled")).toBe("true");
     expect(action.hasAttribute("disabled")).toBe(false);
     expect(action.tabIndex).toBe(0);
+
     return action;
   }
 

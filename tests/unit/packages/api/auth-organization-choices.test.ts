@@ -11,6 +11,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const TA = "00000000-0000-0000-0000-000000000001";
 const TB = "00000000-0000-0000-0000-000000000002";
 const TC = "00000000-0000-0000-0000-000000000003";
+
 const state = vi.hoisted(() => ({
   signedIn: null as unknown,
   headers: new Map<string, string>(),
@@ -23,9 +24,11 @@ vi.mock("next/headers", () => ({
 }));
 
 vi.mock("server-only", () => ({}));
+
 vi.mock("@asym/auth/context", () => ({
   getSignedInAssignments: async () => state.signedIn,
 }));
+
 const { loadOrganizationChoices } =
   await import("../../../../packages/api/src/auth/organization-choices");
 
@@ -108,6 +111,7 @@ describe("loadOrganizationChoices", () => {
       tenantId: TA,
       next: "/",
     });
+
     expect(result.kind === "ok" && result.organizations).toEqual([
       expect.objectContaining({
         tenantId: TA,
@@ -131,6 +135,7 @@ describe("loadOrganizationChoices", () => {
       tenantId: TB,
       next,
     });
+
     expect(result.kind === "ok" && result.organizations[0]!.options).toEqual([
       { subRole: "development", href: `/${TB}` },
     ]);
@@ -142,6 +147,7 @@ describe("loadOrganizationChoices", () => {
       tenantId: TB,
       next: `/${TA}~finance/contributions`,
     });
+
     expect(result.kind === "ok" && result.organizations[0]!.options).toEqual([
       { subRole: "development", href: `/${TB}/contributions` },
     ]);
@@ -150,12 +156,14 @@ describe("loadOrganizationChoices", () => {
   it("with the switch on, on Core's name, keeps the page the next address names under each row's address", async () => {
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
     state.headers = new Map([["x-asym-name-tenant", "core"]]);
+
     try {
       const result = await loadOrganizationChoices({
         roleClass: "staff",
         tenantId: TB,
         next: `/${TA}~finance/contributions`,
       });
+
       expect(result.kind === "ok" && result.organizations[0]!.options).toEqual([
         { subRole: "development", href: `/${TB}/contributions` },
       ]);
@@ -182,6 +190,7 @@ describe("loadOrganizationChoices", () => {
       // @ts-expect-error -- names come only from the person's own organizations (D-26)
       readOrganizationNames: async () => new Map([[TA, "Injected"]]),
     });
+
     expect(
       result.kind === "ok" && result.organizations.map((o) => o.name),
     ).toEqual(["Demo Mission", "Second Mission"]);

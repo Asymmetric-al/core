@@ -124,6 +124,7 @@ const RELEASES = [
   "releaseSupersededBySamePage",
   "releaseWithdrawn",
 ] as const;
+
 const PROFILES = [
   "profileApproved",
   "profileSafetyWithdrawn",
@@ -147,9 +148,11 @@ describe.skipIf(!ADMIN_URL)(
     const queryAs = asRole(db, id);
     const site = randomUUID();
     const host = `agree.${id.TA}.example.org`;
+
     const asset = Object.fromEntries(
       ALL_KEYS.map((key) => [key, randomUUID()]),
     ) as Record<UseKey, string>;
+
     const post = Object.fromEntries(
       POST_KEYS.map((key) => [key, randomUUID()]),
     ) as Record<PostKey, string>;
@@ -192,6 +195,7 @@ describe.skipIf(!ADMIN_URL)(
         user: id.UST,
         assignment: id.mST,
       } as Pick<AdmissionIds, "user" | "assignment">;
+
       for (const worker of [id.mA, id.m2])
         await insertRelease(db, publisher, {
           tenant: id.TA,
@@ -200,18 +204,21 @@ describe.skipIf(!ADMIN_URL)(
           kind: "page",
           subject: { kind: "missionary", worker },
         });
+
       const live = await insertRelease(db, publisher, {
         tenant: id.TA,
         site,
         path: "/live",
         kind: "page",
       });
+
       const superseded = await insertRelease(db, publisher, {
         tenant: id.TA,
         site,
         path: "/superseded",
         kind: "page",
       });
+
       const withdrawn = await insertRelease(db, publisher, {
         tenant: id.TA,
         site,
@@ -221,6 +228,7 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       await db.query("set local session_replication_role = replica");
+
       for (const key of ALL_KEYS)
         await db.query(
           `insert into public.media_assets
@@ -231,6 +239,7 @@ describe.skipIf(!ADMIN_URL)(
                    1000, 10, 10, $3)`,
           [asset[key], id.TA, id.UST],
         );
+
       for (const [key, release] of [
         ["releaseLive", live],
         ["releaseSupersededBySamePage", superseded],
@@ -241,6 +250,7 @@ describe.skipIf(!ADMIN_URL)(
            values ($1, $2, $3, $4)`,
           [id.TA, asset[key], release, id.UST],
         );
+
       for (const key of POST_KEYS) {
         const state = POSTS[key];
         await db.query(
@@ -272,11 +282,13 @@ describe.skipIf(!ADMIN_URL)(
           [post[key], id.UDA, id.TA],
         );
       }
+
       const revisions = {
         profileApproved: [id.mA, id.UM, "approved", false],
         profileSafetyWithdrawn: [id.m2, id.UM2, "approved", true],
         profileWithdrawn: [id.m2, id.UM2, "withdrawn", false],
       } as const;
+
       for (const key of PROFILES) {
         const [worker, author, review, safetyWithdrawn] = revisions[key];
         const revision = randomUUID();
@@ -301,6 +313,7 @@ describe.skipIf(!ADMIN_URL)(
           [id.TA, asset[key], revision, id.UST],
         );
       }
+
       await db.query("set local session_replication_role = origin");
       await insertSameDocumentRelease(db, superseded);
     }, 180_000);
@@ -314,7 +327,9 @@ describe.skipIf(!ADMIN_URL)(
       const r = caller
         ? await queryAs("authenticated", caller as never, sql)
         : await queryAs("anon", {}, sql);
+
       expect(r.code, `${sql}: ${r.message}`).toBeNull();
+
       return r.rows[0]!.v as boolean;
     };
 
@@ -330,8 +345,10 @@ describe.skipIf(!ADMIN_URL)(
         webStudioEditor as never,
         `select public.delete_media_asset(${lit(id.TA)}, ${lit(asset[key])})`,
       );
+
       if (r.code === "55006") return true;
       expect(r.code, `${key}: ${r.message}`).toBeNull();
+
       return false;
     };
 
@@ -346,21 +363,30 @@ describe.skipIf(!ADMIN_URL)(
       const admitted: UseKey[] = [];
       const kept: UseKey[] = [];
       const signedIn: UseKey[] = [];
+
       for (const key of ALL_KEYS) {
         const p1 = await publiclyAdmitted(key);
         const p2 = await deleteRefusedAsLive(key);
+
         if (p1) admitted.push(key);
+
         if (p2) kept.push(key);
+
         if (p1 && !p2)
           disagreements.push(`${key}: public read admits, deletion allows`);
+
         if (key in POSTS) {
           const state = POSTS[key as PostKey];
           const p3 = await liveForSignedIn(key as PostKey);
+
           if (p3) signedIn.push(key);
+
           if (p1 && !p3)
             disagreements.push(`${key}: public read admits, signed-in refuses`);
+
           if (p3 && !p2)
             disagreements.push(`${key}: signed-in admits, deletion allows`);
+
           if (p2 !== p3 && !state.withheld)
             disagreements.push(
               `${key}: deletion ${p2}, signed-in ${p3}, worker not withheld`,
@@ -369,6 +395,7 @@ describe.skipIf(!ADMIN_URL)(
           disagreements.push(`${key}: public read ${p1}, deletion ${p2}`);
         }
       }
+
       expect(disagreements).toEqual([]);
       expect(admitted).toEqual([
         "releaseLive",
@@ -410,31 +437,41 @@ describe.skipIf(!ADMIN_URL)(
         },
         reviewer: { as: reviewer, everyState: false },
       };
+
       const disagreements: string[] = [];
       const seen: string[] = [];
+
       for (const [name, caller] of Object.entries(callers))
         for (const key of POST_KEYS) {
           const state = POSTS[key];
+
           if (state.version !== state.useVersion) continue;
+
           if (!caller.everyState && !readable(state)) continue;
+
           const policy = await flag(
             caller.as,
             `select exists(select 1 from public.posts where id = ${lit(post[key])}) as v`,
           );
+
           const image = await flag(
             caller.as,
             `select exists(select 1 from authz.media_asset_candidates(${lit(asset[key])}) where post_id = ${lit(post[key])}) as v`,
           );
+
           const names = await flag(
             caller.as,
             `select exists(select 1 from authz.post_comment_author_names(${lit(post[key])})) as v`,
           );
+
           if (policy) seen.push(`${name} ${key}`);
+
           if (policy !== image || policy !== names)
             disagreements.push(
               `${name} ${key}: policy ${policy}, image ${image}, names ${names}`,
             );
         }
+
       expect(disagreements).toEqual([]);
       expect(seen.sort()).toEqual(
         [
@@ -465,6 +502,7 @@ describe.skipIf(!ADMIN_URL)(
           )
         ).rows.map((row) => [row.name, row.body]),
       );
+
       for (const name of [
         "media_asset_candidates",
         "post_comment_author_names",
@@ -476,6 +514,7 @@ describe.skipIf(!ADMIN_URL)(
           "private.approved_update_audience(",
         );
       }
+
       expect(definitions.get("delete_media_asset")).toContain(
         "public.ministry_media_uploads",
       );

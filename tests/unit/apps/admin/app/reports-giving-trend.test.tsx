@@ -9,9 +9,11 @@ const { authMock, loadMock, redirectMock } = vi.hoisted(() => ({
 }));
 
 vi.mock("@asym/auth/context", () => ({ getAuthContext: authMock }));
+
 vi.mock("@asym/auth/tenant-server", () => ({
   redirectInTenant: redirectMock,
 }));
+
 vi.mock("../../../../../apps/admin/app/(app)/dashboard-stats-loader", () => {
   class DashboardAuthorizationError extends Error {
     constructor(public readonly auth: unknown) {
@@ -19,6 +21,7 @@ vi.mock("../../../../../apps/admin/app/(app)/dashboard-stats-loader", () => {
       this.name = "DashboardAuthorizationError";
     }
   }
+
   return {
     DashboardAuthorizationError,
     loadDashboardStats: loadMock,
@@ -45,6 +48,7 @@ describe("apps/admin/app/(app)/reports/giving-trend-section", () => {
       tenantId: "tenant-7",
       role: "staff",
     };
+
     authMock.mockResolvedValue(auth);
     loadMock.mockResolvedValue({ givingTrend: trend });
 
@@ -63,6 +67,7 @@ describe("apps/admin/app/(app)/reports/giving-trend-section", () => {
       tenantId: "tenant-7",
       role: "staff",
     };
+
     authMock.mockResolvedValue(auth);
     loadMock.mockResolvedValue(null);
 
@@ -87,6 +92,7 @@ describe("apps/admin/app/(app)/reports/giving-trend-section", () => {
       tenantId: "tenant-7",
       role: "donor",
     };
+
     authMock.mockResolvedValue(refused);
     loadMock.mockRejectedValue(new DashboardAuthorizationError(refused));
 

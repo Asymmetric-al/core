@@ -28,6 +28,7 @@ type Schema = {
   additionalProperties?: boolean;
   items?: Schema;
 };
+
 type Node = {
   id: string;
   depends_on?: string[];
@@ -38,10 +39,12 @@ type Node = {
   output_format?: Schema;
   with?: Record<string, unknown>;
 };
+
 type Settled = {
   state: "completed" | "skipped";
   value?: Record<string, unknown>;
 };
+
 type Fixture = {
   fixture: { reached: string[]; expect?: string };
   [node: string]: unknown;
@@ -50,24 +53,32 @@ type Fixture = {
 const workflow = parseWorkflowSource(
   readFileSync(path.join(PACK, "deliver.yaml"), "utf8"),
 ) as unknown as { nodes: Node[] };
+
 const node = (id: string) => {
   const found = workflow.nodes.find((entry) => entry.id === id);
+
   if (!found) throw new Error(`deliver.yaml has no node ${id}`);
+
   return found;
 };
 
 function schemaErrors(value: unknown, schema: Schema, at = "$"): string[] {
   const errors: string[] = [];
+
   if (schema.enum && !schema.enum.includes(value))
     errors.push(`${at} must be one of ${schema.enum.join("|")}`);
+
   if (schema.type === "object") {
     if (!value || typeof value !== "object" || Array.isArray(value))
       return [...errors, `${at} must be an object`];
     const record = value as Record<string, unknown>;
+
     for (const key of schema.required ?? [])
       if (!(key in record)) errors.push(`${at}.${key} is required`);
+
     for (const [key, child] of Object.entries(record)) {
       const property = schema.properties?.[key];
+
       if (property)
         errors.push(...schemaErrors(child, property, `${at}.${key}`));
       else if (schema.additionalProperties === false)
@@ -82,6 +93,7 @@ function schemaErrors(value: unknown, schema: Schema, at = "$"): string[] {
     errors.push(`${at} must be a string`);
   else if (schema.type === "boolean" && typeof value !== "boolean")
     errors.push(`${at} must be a boolean`);
+
   return errors;
 }
 
@@ -91,15 +103,19 @@ function field(
   consumer: string,
 ) {
   const match = /^\$([\w-]+)\.output(?:\.(\w+))?$/.exec(reference.trim());
+
   if (!match)
     throw new Error(`${consumer}: unsupported reference ${reference}`);
   const producer = outputs.get(match[1]);
+
   if (!producer)
     throw new Error(`${consumer}: ${match[1]} has not settled before it`);
+
   if (producer.state !== "completed")
     throw new Error(
       `${consumer}: ${match[1]} did not run, so ${reference} fails the node`,
     );
+
   return match[2] === undefined ? producer.value : producer.value?.[match[2]];
 }
 
@@ -113,8 +129,10 @@ function condition(
     clause.split("&&").every((atom) => {
       const match =
         /^\s*(\$[\w-]+\.output\.\w+)\s*(==|!=)\s*'([^']*)'\s*$/.exec(atom);
+
       if (!match) throw new Error(`${consumer}: unsupported condition ${atom}`);
       const actual = String(field(match[1], outputs, consumer) ?? "");
+
       return match[2] === "==" ? actual === match[3] : actual !== match[3];
     }),
   );
@@ -122,28 +140,36 @@ function condition(
 
 function simulate(stubs: Record<string, unknown>) {
   const outputs = new Map<string, Settled>();
+
   for (const entry of workflow.nodes) {
     const states = (entry.depends_on ?? []).map((dependency) => {
       const settled = outputs.get(dependency);
+
       if (!settled)
         throw new Error(
           `${entry.id} depends on ${dependency}, declared after it`,
         );
+
       return settled.state;
     });
+
     const rule = entry.trigger_rule ?? "all_success";
     let runs: boolean;
+
     if (rule === "all_success")
       runs = states.every((state) => state === "completed");
     else if (rule === "none_failed_min_one_success")
       runs = states.some((state) => state === "completed");
     else if (rule === "all_done") runs = true;
     else throw new Error(`${entry.id}: unsupported trigger_rule ${rule}`);
+
     if (runs && entry.when) runs = condition(entry.when, outputs, entry.id);
+
     if (!runs) {
       outputs.set(entry.id, { state: "skipped" });
       continue;
     }
+
     for (const binding of Object.values(entry.with ?? {})) {
       if (typeof binding === "string") field(binding, outputs, entry.id);
       else if (binding && typeof binding === "object" && "from" in binding) {
@@ -151,6 +177,7 @@ function simulate(stubs: Record<string, unknown>) {
           /^\$([\w-]+)\.output/.exec(
             String((binding as { from: string }).from),
           )?.[1] ?? "";
+
         if (
           outputs.get(producer)?.state !== "completed" &&
           !("if_skipped" in binding)
@@ -160,33 +187,41 @@ function simulate(stubs: Record<string, unknown>) {
           );
       }
     }
+
     if (entry.wait && !(entry.id in stubs))
       return { outcome: "paused", outputs };
     const stub = stubs[entry.id];
+
     if (stub === undefined)
       throw new Error(`No stub for reachable node ${entry.id}`);
+
     if (entry.output_format) {
       const errors = schemaErrors(stub, entry.output_format);
+
       if (errors.length)
         throw new Error(
           `Stub for ${entry.id} does not satisfy its output_format: ${errors.join("; ")}`,
         );
     }
+
     outputs.set(entry.id, {
       state: "completed",
       value: stub as Record<string, unknown>,
     });
   }
+
   return { outcome: "completed", outputs };
 }
 
 const fixtures = readdirSync(path.join(PACK, "fixtures"))
   .filter((file) => file.endsWith(".stubs.yaml"))
   .sort();
+
 const load = (file: string) =>
   parseWorkflowSource(
     readFileSync(path.join(PACK, "fixtures", file), "utf8"),
   ) as unknown as Fixture;
+
 const completed = (outputs: Map<string, Settled>) =>
   [...outputs]
     .filter(([, settled]) => settled.state === "completed")
@@ -208,6 +243,7 @@ describe("core-deliver route fixtures", () => {
       reason: "Parked",
     };
     const parked = simulate(stubs);
+
     for (const id of ["feedback-facts", "dispose", "readiness"])
       expect(parked.outputs.get(id)?.state).toBe("skipped");
   });
@@ -222,6 +258,7 @@ describe("core-deliver route fixtures", () => {
   it("keeps a review-only route that skips scope, define and build", () => {
     const { fixture, ...stubs } = load("review-round.stubs.yaml");
     const run = simulate(stubs);
+
     for (const skipped of ["scope", "define", "build"])
       expect(run.outputs.get(skipped)?.state).toBe("skipped");
     expect(completed(run.outputs)).toEqual(fixture.reached);
@@ -230,6 +267,7 @@ describe("core-deliver route fixtures", () => {
   it("runs no AI stage after after-scope parks an issue on a reserved shared area (I4)", () => {
     const { fixture, ...stubs } = load("parked-round.stubs.yaml");
     const run = simulate(stubs);
+
     for (const skipped of [
       "define",
       "build",
@@ -255,6 +293,7 @@ describe("core-deliver route fixtures", () => {
   it("ends an oracle round whose correction left Bezalel nothing to do before the build (S5.16)", () => {
     const { fixture, ...stubs } = load("oracle-rereview.stubs.yaml");
     const run = simulate(stubs);
+
     for (const skipped of [
       "scope",
       "build",
@@ -272,8 +311,10 @@ describe("core-deliver route fixtures", () => {
   it("reviews a review round with a changed context, then returns it to Ezra instead of final (I1)", () => {
     const { fixture, ...stubs } = load("review-context-change.stubs.yaml");
     const run = simulate(stubs);
+
     for (const skipped of ["scope", "define", "build", "final", "publish"])
       expect(run.outputs.get(skipped)?.state, skipped).toBe("skipped");
+
     for (const reviewed of [
       "freeze",
       "micaiah",
@@ -292,10 +333,12 @@ describe("core-deliver route fixtures", () => {
       "implementation",
       "acceptance",
     ]);
+
     const command = readFileSync(
       path.join(PACK, "commands", "final.md"),
       "utf8",
     );
+
     expect(command).toMatch(/owner/);
     expect(command).toMatch(/implementation/);
     expect(command).toMatch(/acceptance/);
@@ -352,6 +395,7 @@ describe("core-deliver route fixtures", () => {
       implementationRepairs: 0,
       testsChanged: false,
     });
+
     for (const repair of [
       makeRepair({ reviewOnly: true, source: "readiness" }),
       { kind: "review-again", items: ["Reviews must be redone"] },
@@ -361,6 +405,7 @@ describe("core-deliver route fixtures", () => {
         repairRoute(normalizeRepair(repair, "readiness")),
         JSON.stringify(repair),
       ).toBe("review");
+
     const brief = {
       summary: "s",
       source_paths: ["apps/x/**"],
@@ -368,19 +413,23 @@ describe("core-deliver route fixtures", () => {
       contextFingerprint: "f1",
       repair: makeRepair({ reviewOnly: true, source: "readiness" }),
     };
+
     const scope = planScopeStages({
       route: "review",
       brief,
       contextChanged: false,
       fingerprint: "f1",
     });
+
     expect(scope).toMatchObject({ define: false, build: false });
+
     const define = afterDefinePlan({
       route: "review",
       planned: scope.build ? "yes" : "no",
       hasAcceptance: true,
       scopeStopped: false,
     });
+
     expect(define).toMatchObject({ build: false, freeze: true });
     const { fixture, ...stubs } = load("review-round.stubs.yaml");
     expect(stubs["after-scope"]).toMatchObject({
@@ -389,6 +438,7 @@ describe("core-deliver route fixtures", () => {
     });
     expect(stubs["after-define"]).toMatchObject({ build: "no", freeze: "yes" });
     const run = simulate(stubs);
+
     for (const reached of [
       "freeze",
       "micaiah",

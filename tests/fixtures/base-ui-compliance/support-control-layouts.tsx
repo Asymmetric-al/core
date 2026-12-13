@@ -12,6 +12,7 @@ import type {
 } from "@asym/database/hooks";
 
 const timestamp = "2026-10-01T00:00:00.000Z";
+
 const conversation: SupportConversation = {
   id: "conversation-a",
   tenantId: "tenant-a",

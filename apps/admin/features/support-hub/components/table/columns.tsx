@@ -38,6 +38,7 @@ function SubjectPrimary({
   onOpen: (id: string) => void;
 }) {
   const openId = React.use(OpenConversationContext);
+
   return (
     <DataGridRowPrimary
       aria-current={row.id === openId}

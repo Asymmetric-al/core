@@ -22,9 +22,12 @@ export function DonorsPageContent() {
   const [rendered, setRendered] = React.useState(false);
   const [loaded, setLoaded] = React.useState(false);
   const [inUse, setInUse] = React.useState(false);
+
   if (!rendered && !status.notSetUp) setRendered(true);
+
   if (!loaded && !status.notSetUp && !status.isLoading) setLoaded(true);
   const replacesPage = status.notSetUp && (loaded || inUse);
+
   return (
     <>
       <WorkerRecordStatus notSetUp={status.notSetUp} quiet={replacesPage} />

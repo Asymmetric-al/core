@@ -15,6 +15,7 @@ import { afterEach, describe, expect, it } from "vitest";
 const verifier = path.resolve("scripts/setup-verify.mjs");
 const roots = new Set<string>();
 const publicKey = "sb_publishable_synthetic-setup-fixture";
+
 const legacyKey = (role: string) =>
   [
     Buffer.from(JSON.stringify({ alg: "HS256", typ: "JWT" })).toString(
@@ -60,7 +61,9 @@ globalThis.fetch = async (url, options = {}) => {
 };
 `,
   );
+
   if (localEnv) writeFileSync(path.join(root, ".env.local"), localEnv);
+
   const result = spawnSync(
     process.execPath,
     ["--import", pathToFileURL(preload).href, verifier],
@@ -74,6 +77,7 @@ globalThis.fetch = async (url, options = {}) => {
       },
     },
   );
+
   return {
     ...result,
     output: result.stdout + result.stderr,
@@ -142,6 +146,7 @@ describe("setup verification with current Supabase public keys", () => {
       localEnv:
         "NEXT_PUBLIC_SUPABASE_ANON_KEY=sb_secret_local-fixture\nNEXT_PUBLIC_SUPABASE_URL=https://unused.invalid\n",
     });
+
     expect(result.status, result.output).toBe(0);
     expect(result.requests[1].headers).toEqual({ apikey: publicKey });
   });

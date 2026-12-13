@@ -170,14 +170,17 @@ describe("api/health/db", () => {
 describe("api/health/migrations", () => {
   it("reads the release health function through the health module's one service-key client, with no cron secret", async () => {
     process.env.CRON_SECRET = "secret";
+
     const rpc = vi.fn(async () => ({
       data: { environment: "shared", expected_heads: {} },
       error: null,
     }));
+
     getAdminClientMock.mockReturnValue({
       client: { rpc } as never,
       error: null,
     });
+
     // The detail goes only to the release job's bypass header (council
     // round 2, A6f).
     const response = await createMigrationHealthRoute("donor", {
@@ -188,6 +191,7 @@ describe("api/health/migrations", () => {
         headers: { "x-vercel-protection-bypass": "bypass-fixture" },
       }),
     );
+
     expect(getAdminClientMock).toHaveBeenCalled();
     expect(rpc).toHaveBeenCalledWith("platform_health");
     expect(response.headers.get("Cache-Control")).toBe("no-store");

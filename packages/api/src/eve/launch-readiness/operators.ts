@@ -27,6 +27,7 @@ export const GET = withOperation(
     const { data, error } = await sessionClient.rpc("tenant_operators", {
       p_tenant_id: auth.tenantId,
     });
+
     if (error) {
       if (error.code === "42501") {
         return NextResponse.json(
@@ -34,19 +35,24 @@ export const GET = withOperation(
           { status: 403, headers: NO_STORE },
         );
       }
+
       throw new Error(
         `The platform operators could not be read: ${error.message}`,
       );
     }
+
     const parsed = operatorsSchema.safeParse(data);
+
     if (!parsed.success) {
       throw new Error("The platform operators came back in an unknown shape.");
     }
+
     const operators: EveLaunchOperator[] = parsed.data.map((row) => ({
       id: row.id,
       displayName: row.display_name,
       email: row.email,
     }));
+
     return NextResponse.json({ operators }, { headers: NO_STORE });
   },
   { tenantAdministrator: true, platformOperator: true },

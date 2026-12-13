@@ -23,6 +23,7 @@ import { DOCUMENT_PURPOSE_CATALOG_SCHEMA_VERSION } from "../../../../../packages
 import type { DocumentPurposeCatalogManifest } from "../../../../../packages/api/src/generated-documents/purpose-catalog/types";
 
 const mutation = process.env.ACC_2068_SERIALIZER_MUTATION ?? "";
+
 const KNOWN = [
   "canonical_order",
   "serializer_version_bump",
@@ -30,13 +31,16 @@ const KNOWN = [
   "manifest_schema_version",
   "manifest_algorithm",
 ];
+
 if (!KNOWN.includes(mutation)) {
   throw new Error(`serialization mutant: unknown mutation ${mutation}`);
 }
 
 function reverseCanonicalize(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(reverseCanonicalize);
+
   if (typeof value !== "object" || value === null) return value;
+
   return Object.fromEntries(
     Object.entries(value as Record<string, unknown>)
       .filter(([, child]) => child !== undefined)
@@ -84,6 +88,7 @@ export function getDocumentPurposeCatalogDigest(): string {
       entries: sortedEntries(),
     });
   }
+
   return real.getDocumentPurposeCatalogDigest();
 }
 
@@ -92,17 +97,20 @@ export function buildDocumentPurposeCatalogManifest(): DocumentPurposeCatalogMan
     ...real.buildDocumentPurposeCatalogManifest(),
     digest: getDocumentPurposeCatalogDigest(),
   };
+
   if (mutation === "manifest_schema_version") {
     return {
       ...manifest,
       schema_version: `${manifest.schema_version}.mutated`,
     };
   }
+
   if (mutation === "manifest_algorithm") {
     return {
       ...manifest,
       digest_algorithm: "sha512" as unknown as "sha256",
     };
   }
+
   return manifest;
 }

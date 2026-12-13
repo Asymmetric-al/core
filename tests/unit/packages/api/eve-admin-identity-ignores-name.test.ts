@@ -25,6 +25,7 @@ function sessionClient() {
     },
     from: (table: string) => {
       if (table !== "profiles") throw new Error(table);
+
       return {
         select: () => ({
           eq: () => ({
@@ -35,6 +36,7 @@ function sessionClient() {
     },
     rpc: async (fn: string) => {
       if (fn !== "current_user_assignments") throw new Error(fn);
+
       return { data: state.rows, error: null };
     },
   };
@@ -50,6 +52,7 @@ vi.mock("@asym/auth/staff-bearer-session", () => ({
 }));
 
 vi.mock("next/server", () => ({ connection: async () => undefined }));
+
 vi.mock("next/headers", () => ({
   cookies: async () => {
     throw new Error("the assistant has no Next request scope");
@@ -59,12 +62,14 @@ vi.mock("next/headers", () => ({
     throw new Error("the assistant has no Next request scope");
   },
 }));
+
 vi.mock("@asym/database/supabase/config", () => ({
   getSupabasePublicConfig: () => ({
     url: "https://project.supabase.co",
     key: "public-key",
   }),
 }));
+
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => sessionClient(),
   parseCookieHeader: (header: string) =>
@@ -74,9 +79,11 @@ vi.mock("@supabase/ssr", () => ({
       .filter(Boolean)
       .map((pair) => {
         const [name, ...value] = pair.split("=");
+
         return { name: name!, value: value.join("=") };
       }),
 }));
+
 vi.mock("@supabase/supabase-js", () => ({
   createClient: () => sessionClient(),
 }));
@@ -141,12 +148,15 @@ describe.each([
         const without = await resolveAdminEveSessionIdentity(
           eveRequest(credential, {}),
         );
+
         const foreign = await resolveAdminEveSessionIdentity(
           eveRequest(credential, { [NAME]: TB }),
         );
+
         const malformed = await resolveAdminEveSessionIdentity(
           eveRequest(credential, { [NAME]: "not-a-uuid" }),
         );
+
         expect(without).toMatchObject({ ok: true, identity: { tenantId: TA } });
         expect(foreign).toEqual(without);
         expect(malformed).toEqual(without);

@@ -25,12 +25,14 @@ const USER = "00000000-0000-4000-8000-0000000000c1";
 const TA = "00000000-0000-0000-0000-000000000001";
 const TB = "00000000-0000-0000-0000-000000000002";
 let nextId = 0x200;
+
 function row(
   tenant: string,
   role: "donor" | "missionary" | "staff",
   staffRole: string | null = null,
 ) {
   nextId += 1;
+
   return {
     id: `00000000-0000-4000-8000-${nextId.toString(16).padStart(12, "0")}`,
     user_id: USER,
@@ -77,12 +79,15 @@ vi.mock("@supabase/ssr", () => ({
             "Cache-Control": "private, no-store",
           });
         }
+
         return { data: { user: state.userId ? { id: state.userId } : null } };
       },
     },
     rpc: async (fn: string) => {
       state.rpcCalls += 1;
+
       if (fn !== "current_user_assignments") throw new Error(fn);
+
       return { data: state.rows, error: null };
     },
   }),
@@ -90,6 +95,7 @@ vi.mock("@supabase/ssr", () => ({
 
 const { createAuthMiddleware } =
   await import("../../../packages/auth/middleware");
+
 const { resolveUserRoleFromDatabase } =
   await import("../../../packages/auth/resolve-user-role");
 
@@ -120,8 +126,10 @@ function forwarded(response: Response, name: string) {
 
 function location(response: Response) {
   const value = response.headers.get("location");
+
   if (!value) return null;
   const url = new URL(value, "http://localhost:3330");
+
   return url.pathname + url.search;
 }
 
@@ -171,10 +179,12 @@ describe("Payload's REST routes under /web-studio/api", () => {
           },
         ),
       );
+
       expect(response.status).toBe(200);
       expect(response.headers.get("x-middleware-next")).toBe("1");
       expect(location(response)).toBeNull();
     }
+
     expect(state.rpcCalls).toBe(0);
   });
 
@@ -213,12 +223,14 @@ describe("Payload's REST routes under /web-studio/api", () => {
     // a scope header the browser sent: those are an API request's only
     // (council r2: the redirect above forwards nothing, so it proved nothing).
     state.rows = [row(TA, "staff", "development")];
+
     const page = await adminProxy()(
       request("/web-studio/api", {
         "x-asym-tenant": TB,
         "x-asym-assignment": "00000000-0000-4000-8000-0000000000bb",
       }),
     );
+
     expect(page.headers.get("x-middleware-next")).toBe("1");
     expect(forwarded(page, "x-asym-tenant")).not.toBe(TB);
     expect(forwarded(page, "x-asym-assignment")).not.toBe(
@@ -329,9 +341,11 @@ describe("Web Studio's pages", () => {
       row(TA, "staff", "development"),
       row(TB, "staff", "development"),
     ];
+
     const chooser = await adminProxy()(
       request("/web-studio/organization?next=%2Fweb-studio"),
     );
+
     expect(chooser.headers.get("x-middleware-next")).toBe("1");
 
     state.userId = null;
@@ -339,12 +353,14 @@ describe("Web Studio's pages", () => {
     expect(location(signedOut)).toBe(
       "/login?next=%2Fweb-studio%2Forganization",
     );
+
     // The chooser's own return address survives sign-in (council C11).
     const withNext = await adminProxy()(
       request(
         "/web-studio/organization?next=%2Fweb-studio%2Fcollections%2Fpages",
       ),
     );
+
     expect(location(withNext)).toBe(
       `/login?next=${encodeURIComponent(
         "/web-studio/organization?next=%2Fweb-studio%2Fcollections%2Fpages",
@@ -354,8 +370,10 @@ describe("Web Studio's pages", () => {
 
   it("judge an E2E bypass identity by the same rule", async () => {
     vi.stubEnv("E2E_AUTH_BYPASS", "true");
+
     try {
       state.userId = null;
+
       const memberships = [
         {
           id: "00000000-0000-4000-8000-0000000e2e31",
@@ -372,6 +390,7 @@ describe("Web Studio's pages", () => {
           isTenantAdmin: false,
         },
       ];
+
       const e2e = `${E2E_AUTH_COOKIE_NAMES.admin}=${await createE2EAuthCookieValue(
         {
           userId: "00000000-0000-4000-8000-0000000e2e30",
@@ -380,11 +399,13 @@ describe("Web Studio's pages", () => {
           memberships,
         },
       )}`;
+
       const host = { host: "localhost:3030" };
 
       const none = await adminProxy()(
         request("/web-studio", { ...host, cookie: e2e }),
       );
+
       expect(location(none)).toBe(
         "/web-studio/organization?next=%2Fweb-studio",
       );
@@ -395,6 +416,7 @@ describe("Web Studio's pages", () => {
           cookie: `${e2e}; ${await cookieFor(TB, memberships[1]!.id)}`,
         }),
       );
+
       expect(chosen.headers.get("x-middleware-next")).toBe("1");
     } finally {
       vi.unstubAllEnvs();

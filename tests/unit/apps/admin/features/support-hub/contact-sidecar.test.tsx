@@ -27,6 +27,7 @@ describe("buildCrmLinks", () => {
       },
       "anita@example.com",
     );
+
     expect(links.map((link) => link.key)).toEqual([
       "contact-search",
       "donor",
@@ -47,6 +48,7 @@ describe("buildCrmLinks", () => {
       },
       null,
     );
+
     expect(links.find((l) => l.key === "donor")?.href).toContain(
       "/crm?donor=donor-99",
     );

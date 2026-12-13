@@ -267,9 +267,12 @@ function useContributionGridState(
           ]
         : [],
   );
+
   const [sorting, setSortingState] = useState<SortingState>(INITIAL_SORTING);
+
   const [pagination, setPagination] =
     useState<PaginationState>(INITIAL_PAGINATION);
+
   const [moreFiltersOpen, setMoreFiltersOpen] = useState(
     initialNeedsAttentionKeys.length > 0,
   );
@@ -279,6 +282,7 @@ function useContributionGridState(
       previous.pageIndex === 0 ? previous : { ...previous, pageIndex: 0 },
     );
   }, []);
+
   const setColumnFilters = useCallback(
     (updater: Updater<ColumnFiltersState>) => {
       setColumnFilterState(updater);
@@ -286,6 +290,7 @@ function useContributionGridState(
     },
     [toFirstPage],
   );
+
   const setSorting = useCallback(
     (updater: Updater<SortingState>) => {
       setSortingState(updater);
@@ -311,18 +316,23 @@ function indexNeedsAttentionGroups(
   groups: readonly MissionControlNeedsAttentionGroup[],
 ): ReadonlyMap<string, string[]> {
   const index = new Map<string, string[]>();
+
   for (const group of groups) {
     for (const item of group.items) {
       if (!item.contributionId) {
         continue;
       }
+
       const keys = index.get(item.contributionId) ?? [];
+
       if (!keys.includes(group.key)) {
         keys.push(group.key);
       }
+
       index.set(item.contributionId, keys);
     }
   }
+
   return index;
 }
 
@@ -345,7 +355,9 @@ function needsAttentionFilterColumn(
       if (!Array.isArray(filterValue) || filterValue.length === 0) {
         return true;
       }
+
       const keys = index.get(row.original.id) ?? [];
+
       return keys.some((key) => filterValue.includes(key));
     },
   };
@@ -361,27 +373,35 @@ function useElementWidth<T extends HTMLElement>(ref: RefObject<T | null>) {
 
   useLayoutEffect(() => {
     const element = ref.current;
+
     if (!element) {
       return;
     }
+
     const update = (next: number) => {
       if (next > 0) {
         setWidth(Math.round(next));
       }
     };
+
     // Measure before the first paint so a narrow panel never flashes the
     // wide column set.
     update(element.getBoundingClientRect().width);
+
     if (typeof ResizeObserver === "undefined") {
       return;
     }
+
     const observer = new ResizeObserver((entries) => {
       const entry = entries.find((candidate) => candidate.target === element);
+
       if (entry) {
         update(entry.contentRect.width);
       }
     });
+
     observer.observe(element);
+
     return () => observer.disconnect();
   }, [ref]);
 
@@ -402,14 +422,17 @@ function describeResendChoice({
 }): string {
   const donors = alreadySentCount === 1 ? "this donor" : "these donors";
   const getsCopy = `${donors} will get a second copy.`;
+
   if (resendLocked) {
     const saved = batchMayBeSaved
       ? "This batch may already be saved with this choice"
       : "This batch is saved with this choice";
+
     return includeResends
       ? `${saved}, so ${getsCopy}`
       : `${saved}, so ${donors} ${alreadySentCount === 1 ? "is" : "are"} not sent another copy.`;
   }
+
   return includeResends
     ? `${getsCopy.charAt(0).toUpperCase()}${getsCopy.slice(1)}`
     : `Not sent unless ticked. If ticked, ${getsCopy}`;
@@ -435,16 +458,20 @@ function describeResendOnly({
   resendLocked: boolean;
 }): string {
   const one = alreadySentCount === 1;
+
   if (includeResends) {
     return one
       ? "Sends another copy of the receipt for the 1 gift that already has one."
       : `Sends another copy of the receipt for each of the ${alreadySentCount} gifts that already have one.`;
   }
+
   const rest =
     skippedCount > 0
       ? "none of the others can be sent a first receipt"
       : "none need a first one";
+
   const state = `${alreadySentCount} of ${formatSelectedContributionCount(selectedCount)} already ${one ? "has" : "have"} a receipt, and ${rest}.`;
+
   return resendLocked
     ? state
     : `${state} Tick the box below to send another copy.`;
@@ -462,10 +489,12 @@ function describeBulkReceiptOutcome(
   if (status === "failed" || status === "cancelled") {
     return `The receipt batch ${status === "failed" ? "failed" : "was cancelled"}: ${succeeded} sent, ${failed} failed.`;
   }
+
   const problems = [
     failed > 0 ? `${failed} failed` : null,
     skipped > 0 ? `${skipped} skipped` : null,
   ].filter(Boolean);
+
   return problems.length > 0
     ? `Sent ${formatReceiptCount(succeeded)}; ${problems.join(" and ")}.`
     : `Sent ${formatReceiptCount(succeeded)}.`;
@@ -481,8 +510,10 @@ function describeEarlierBatch(
   { selected, outside }: EarlierBatchSelection,
 ): string {
   const intro = `An earlier receipt batch for ${formatGiftCount(earlierCount)} may not have finished. Resume it first.`;
+
   if (outside === 0) return intro;
   const verb = outside === 1 ? "isn’t" : "aren’t";
+
   return outside === selected
     ? `${intro} The ${formatGiftCount(outside)} selected now ${verb} part of it and won’t be sent.`
     : `${intro} Of the ${formatGiftCount(selected)} selected now, ${outside} ${verb} part of it and won’t be sent.`;
@@ -537,6 +568,7 @@ function BulkReceiptConfirmDialog({
   const overLimit = eligibleCount > MAX_CONTRIBUTION_BATCH_RECORDS;
   const canSend = hasEligibleReceipts && !overLimit;
   const onlyResends = plan.ready.length === 0 && alreadySentCount > 0;
+
   // Only the gifts the batch sends count toward progress.
   const actionLabel = submitting
     ? processedCount === null
@@ -752,6 +784,7 @@ function describeSummaryScope(
   if (isLoadingOlder) {
     return `Loading all gifts · ${totalCount.toLocaleString("en-US")} so far`;
   }
+
   return isContributionLoadCapped(totalCount) || loadIssue?.kind === "older"
     ? `Most recent ${formatGiftCount(totalCount)}`
     : `All ${formatGiftCount(totalCount)}`;
@@ -797,11 +830,13 @@ function ContributionSummarySection({
   loadIssue: ContributionsLoadIssue | null;
 }) {
   const headingId = useId();
+
   const scope = describeSummaryScope(
     summary.totalCount,
     isLoadingOlder,
     loadIssue,
   );
+
   // Totals climb as older pages land; showing them mid-load would pass a
   // partial sum off as the total.
   const metricState = isLoadingOlder ? "loading" : "ready";
@@ -893,6 +928,7 @@ function toastBulkReceiptOutcome({
   summary,
 }: ContributionBatchResponse["batch"]) {
   const outcome = describeBulkReceiptOutcome(status, summary);
+
   if (status === "failed" || status === "cancelled") {
     toast.error(outcome);
   } else if (status === "complete_with_issues") {
@@ -906,6 +942,7 @@ async function runHeldBulkReceipt(
   held: HeldBulkReceipt,
 ): Promise<ContributionBatchResponse> {
   const current = () => heldBulkReceipt === held;
+
   try {
     held.continuation ??= await createContributionBatch((signal) =>
       ownApiFetch("/api/admin/contribution-batches", {
@@ -922,6 +959,7 @@ async function runHeldBulkReceipt(
         signal,
       }),
     );
+
     const body = await continueContributionBatch({
       fetcher: ownApiFetch,
       initialResponse: held.continuation,
@@ -938,13 +976,16 @@ async function runHeldBulkReceipt(
         held.showProgress?.(batch.summary.processed);
       },
     });
+
     if (current()) {
       heldBulkReceipt = null;
       toastBulkReceiptOutcome(body.batch);
     }
+
     return body;
   } catch (error) {
     if (!current()) throw error;
+
     if (isUnknownOutcome(error)) {
       held.message = error.message;
       toast.warning(error.message);
@@ -956,6 +997,7 @@ async function runHeldBulkReceipt(
           : "Could not send receipts in bulk.",
       );
     }
+
     throw error;
   }
 }
@@ -964,6 +1006,7 @@ function sendHeldBulkReceipt(held: HeldBulkReceipt) {
   held.running ??= runHeldBulkReceipt(held).finally(() => {
     held.running = null;
   });
+
   return held.running;
 }
 
@@ -1020,32 +1063,42 @@ export function ContributionsMainBody({
   const gridState = useContributionGridState(initialNeedsAttentionKeys);
   const { setColumnFilters, setMoreFiltersOpen } = gridState;
   const gridFrameRef = useRef<HTMLDivElement>(null);
+
   const [pendingBulkReceiptRows, setPendingBulkReceiptRows] = useState<
     Contribution[]
   >([]);
+
   const [pendingExcludedCount, setPendingExcludedCount] = useState(0);
+
   const [bulkReceiptProcessedCount, setBulkReceiptProcessedCount] = useState<
     number | null
   >(null);
+
   const [isBulkReceiptSubmitting, setIsBulkReceiptSubmitting] = useState(false);
+
   // Gifts that already have a receipt are resent only on explicit opt-in.
   const [includeBulkReceiptResends, setIncludeBulkReceiptResends] =
     useState(false);
+
   // Set once the batch is saved: its records, and so the resend choice,
   // are fixed for any retry.
   const [bulkReceiptBatchLock, setBulkReceiptBatchLock] = useState<
     "saved" | "held" | null
   >(null);
+
   const [bulkReceiptHeldMessage, setBulkReceiptHeldMessage] = useState<
     string | null
   >(null);
+
   const [bulkReceiptEarlierBatch, setBulkReceiptEarlierBatch] =
     useState<EarlierBatchSelection | null>(null);
+
   const isBulkReceiptSubmittingRef = useRef(false);
   const bulkReceiptOpenedForRef = useRef<HeldBulkReceipt | null>(null);
   const bulkReceiptDialogOpenRef = useRef(false);
 
   const summary = useMemo(() => summarizeContributions(data), [data]);
+
   const selectedIds = useMemo(
     () => data.filter((row) => rowSelection[row.id]).map((row) => row.id),
     [data, rowSelection],
@@ -1066,10 +1119,12 @@ export function ContributionsMainBody({
       if (rows.length === 0) {
         return;
       }
+
       const held = heldBulkReceipt;
       bulkReceiptDialogOpenRef.current = true;
       bulkReceiptOpenedForRef.current = held;
       setBulkReceiptProcessedCount(null);
+
       if (held) {
         const settled = () => {
           if (
@@ -1078,13 +1133,17 @@ export function ContributionsMainBody({
           ) {
             return;
           }
+
           if (heldBulkReceipt !== held) {
             closeBulkReceiptDialog();
+
             return;
           }
+
           setBulkReceiptBatchLock(held.continuation ? "saved" : "held");
           setBulkReceiptHeldMessage(held.message);
         };
+
         void held.running?.then(settled, settled);
         const heldIds = new Set(held.records.map((record) => record.id));
         const outside = selectedIds.filter((id) => !heldIds.has(id)).length;
@@ -1098,8 +1157,10 @@ export function ContributionsMainBody({
         setBulkReceiptHeldMessage(held.message);
         setPendingExcludedCount(held.excludedCount);
         setPendingBulkReceiptRows(held.rows);
+
         return;
       }
+
       setIncludeBulkReceiptResends(false);
       setBulkReceiptBatchLock(null);
       setBulkReceiptHeldMessage(null);
@@ -1126,10 +1187,12 @@ export function ContributionsMainBody({
       window.requestAnimationFrame(() => {
         const frame = gridFrameRef.current;
         frame?.scrollIntoView?.({ block: "start" });
+
         const target =
           frame?.querySelector<HTMLElement>(
             `[data-slot="${NEEDS_ATTENTION_FILTER_SLOT}"] button`,
           ) ?? frame?.querySelector<HTMLElement>('input[type="search"]');
+
         target?.focus({ preventScroll: true });
       });
     },
@@ -1140,16 +1203,20 @@ export function ContributionsMainBody({
   // else the grid box itself (an empty workspace has nothing focusable).
   const skipToGifts = useCallback((event: MouseEvent<HTMLAnchorElement>) => {
     const frame = gridFrameRef.current;
+
     if (!frame) {
       return;
     }
+
     event.preventDefault();
+
     const target =
       frame.querySelector<HTMLElement>(
         `[${DATA_GRID_ROW_PRIMARY_ATTRIBUTE}]`,
       ) ??
       frame.querySelector<HTMLElement>('input[type="search"]') ??
       frame;
+
     frame.scrollIntoView?.({ block: "start" });
     target.focus({ preventScroll: true });
   }, []);
@@ -1166,16 +1233,20 @@ export function ContributionsMainBody({
   const submitBulkReceipt = useCallback(async () => {
     if (!bulkReceiptDialogOpenRef.current) return;
     const openedFor = bulkReceiptOpenedForRef.current;
+
     if (openedFor && heldBulkReceipt !== openedFor) {
       if (!isBulkReceiptSubmittingRef.current) closeBulkReceiptDialog();
+
       return;
     }
+
     // Send only gifts the server would receipt; the dialog listed the rest
     // as skipped, and sending them would only fail and open follow-up tasks.
     // Gifts that already have a receipt go only when the admin opted in.
     const held = heldBulkReceipt;
     const selectedRows = held?.rows ?? pendingBulkReceiptRows;
     const includeResends = held?.includeResends ?? includeBulkReceiptResends;
+
     const records =
       held?.records ??
       bulkReceiptRowsToSend(planBulkReceipt(selectedRows), includeResends).map(
@@ -1185,6 +1256,7 @@ export function ContributionsMainBody({
           stagedGiftId,
         }),
       );
+
     // A saved batch continues with its own records, whatever the rows say.
     if (
       (records.length === 0 && !held?.continuation) ||
@@ -1205,10 +1277,12 @@ export function ContributionsMainBody({
       running: null,
       showProgress: null,
     });
+
     batch.showProgress = setBulkReceiptProcessedCount;
     bulkReceiptOpenedForRef.current = batch;
     isBulkReceiptSubmittingRef.current = true;
     setIsBulkReceiptSubmitting(true);
+
     try {
       await sendHeldBulkReceipt(batch);
       closeBulkReceiptDialog();
@@ -1226,6 +1300,7 @@ export function ContributionsMainBody({
       setPendingBulkReceiptRows(selectedRows);
       bulkReceiptDialogOpenRef.current = true;
       const kept = heldBulkReceipt === batch;
+
       if (!kept) bulkReceiptOpenedForRef.current = null;
       setBulkReceiptBatchLock(
         kept ? (batch.continuation ? "saved" : "held") : null,
@@ -1293,10 +1368,13 @@ export function ContributionsMainBody({
         onRetry={onRetryNeedsAttention}
         onOpenContribution={(contributionId) => {
           const contribution = data.find((row) => row.id === contributionId);
+
           if (contribution) {
             onSelectContribution(contribution);
+
             return;
           }
+
           onOpenContributionById?.(contributionId);
         }}
         onShowInGrid={showNeedsAttentionInGrid}
@@ -1501,6 +1579,7 @@ function ContributionResultsGrid({
   onRefresh?: () => void;
 }) {
   const moreFiltersId = useId();
+
   const {
     columnFilters,
     setColumnFilters,
@@ -1511,22 +1590,28 @@ function ContributionResultsGrid({
     moreFiltersOpen,
     setMoreFiltersOpen,
   } = gridState;
+
   const frameWidth = useElementWidth(frameRef);
   const [view, setView] = useState<DataGridView>("table");
+
   const [columnVisibility, setColumnVisibility] = useState<VisibilityState>(
     INITIAL_COLUMN_VISIBILITY,
   );
+
   // Null until staff show or hide Fund / designation themselves in View.
   const [fundColumnChoice, setFundColumnChoice] = useState<boolean | null>(
     null,
   );
+
   const [columnPinning, setColumnPinning] = useState(
     CONTRIBUTION_PINNED_COLUMNS,
   );
 
   const gridWidth = frameWidth == null ? null : frameWidth - PANEL_BORDER_PX;
+
   const fundColumnFits =
     gridWidth == null || gridWidth >= CONTRIBUTION_DEFAULT_COLUMNS_WIDTH;
+
   const visibleColumns = useMemo<VisibilityState>(
     () => ({
       ...columnVisibility,
@@ -1534,6 +1619,7 @@ function ContributionResultsGrid({
     }),
     [columnVisibility, fundColumnChoice, fundColumnFits],
   );
+
   const columnsOverflow =
     gridWidth != null &&
     getVisibleContributionColumnsWidth(visibleColumns) > gridWidth;
@@ -1541,19 +1627,24 @@ function ContributionResultsGrid({
   const handleColumnVisibilityChange = (updater: Updater<VisibilityState>) => {
     const next =
       typeof updater === "function" ? updater(visibleColumns) : updater;
+
     const nextFundVisible = next.fundName !== false;
+
     if (nextFundVisible !== visibleColumns.fundName) {
       setFundColumnChoice(nextFundVisible);
     }
+
     setColumnVisibility(next);
   };
 
   const showAvatar = fundColumnFits;
   const fundInDonorLine = visibleColumns.fundName === false;
+
   const needsAttentionIndex = useMemo(
     () => indexNeedsAttentionGroups(needsAttentionGroups),
     [needsAttentionGroups],
   );
+
   const columns = useMemo(
     () => [
       ...getContributionColumns({
@@ -1595,6 +1686,7 @@ function ContributionResultsGrid({
 
   const filteredRows = table.getFilteredRowModel().rows;
   const filteredCount = filteredRows.length;
+
   // When the list shrinks under staff (a refresh, or a filter matching
   // fewer gifts), stay on the last page that still has gifts. Runs before
   // paint, so an empty page never shows.
@@ -1602,6 +1694,7 @@ function ContributionResultsGrid({
     0,
     Math.ceil(filteredCount / pagination.pageSize) - 1,
   );
+
   useLayoutEffect(() => {
     if (pagination.pageIndex > lastPageIndex) {
       setPagination((previous) => ({ ...previous, pageIndex: lastPageIndex }));
@@ -1614,35 +1707,45 @@ function ContributionResultsGrid({
   const selectedRows = filteredRows
     .filter((row) => rowSelection[row.id])
     .map((row) => row.original);
+
   const selectedTotal = data.reduce(
     (count, row) => (rowSelection[row.id] ? count + 1 : count),
     0,
   );
+
   const hiddenSelectedCount = selectedTotal - selectedRows.length;
+
   const searchValue =
     (columnFilters.find((filter) => filter.id === SEARCH_COLUMN_ID)?.value as
       | string
       | undefined) ?? "";
+
   const isCompactToolbar = useMediaQuery(COMPACT_TOOLBAR_MEDIA_QUERY);
+
   const primaryFilters = isCompactToolbar
     ? PRIMARY_FILTERS.filter((filter) => filter.id === "status")
     : PRIMARY_FILTERS;
+
   const overflowFilters = isCompactToolbar
     ? PRIMARY_FILTERS.filter((filter) => filter.id !== "status")
     : [];
+
   const moreFilterCount = columnFilters.filter(
     (filter) =>
       MORE_FILTER_IDS.has(filter.id) ||
       overflowFilters.some((overflow) => overflow.id === filter.id),
   ).length;
+
   const isFiltered = columnFilters.length > 0;
   const isWideSearch = useMediaQuery(XL_MEDIA_QUERY);
   // Before the first gift arrives there is nothing to search, filter, sort
   // or page: the workspace is one empty state, not an empty table.
   const isEmptyWorkspace = !isLoading && data.length === 0 && !isFiltered;
+
   const hasNeedsAttentionFilter = columnFilters.some(
     (filter) => filter.id === NEEDS_ATTENTION_FILTER_ID,
   );
+
   const needsAttentionOptions = needsAttentionGroups.map((group) => ({
     label: needsAttentionGroupLabel(group),
     value: group.key,

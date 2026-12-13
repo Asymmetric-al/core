@@ -16,6 +16,7 @@ const REQUEST_ID = "88888888-8888-4888-8888-888888888888";
 const PARTY_ID = "99999999-9999-4999-8999-999999999999";
 
 const AUTH_HEADERS = { authorization: "Bearer test-token" };
+
 const JSON_AUTH_HEADERS = {
   authorization: "Bearer test-token",
   "content-type": "application/json",
@@ -59,6 +60,7 @@ vi.mock("next/cache", () => ({
 
 function makeAuth(role: "missionary" | "donor" | "staff") {
   const memberships = membershipsForRole(role, TENANT_ID);
+
   return {
     isAuthenticated: true,
     userId: USER_ID,
@@ -83,6 +85,7 @@ function makeChain(result: { data: unknown; error: unknown }) {
   const singleData = Array.isArray(result.data)
     ? (result.data[0] ?? null)
     : result.data;
+
   const chain: Record<string, unknown> = {
     select: () => chain,
     eq: () => chain,
@@ -100,6 +103,7 @@ function makeChain(result: { data: unknown; error: unknown }) {
     then: (resolve: (v: unknown) => unknown) =>
       Promise.resolve(result).then(resolve),
   };
+
   return chain;
 }
 
@@ -123,6 +127,7 @@ describe("AL-2677 WP4b Wave 2A zero getAdminClient fallback and refusal hardenin
       if (table === "field_policies") {
         return makeChain({ data: [], error: null });
       }
+
       if (table === "profiles") {
         return makeChain({
           data: {
@@ -139,12 +144,14 @@ describe("AL-2677 WP4b Wave 2A zero getAdminClient fallback and refusal hardenin
           error: null,
         });
       }
+
       if (table === "account_links") {
         return makeChain({
           data: [{ party_id: PARTY_ID }],
           error: null,
         });
       }
+
       if (table === "donors") {
         return makeChain({
           data: [
@@ -181,15 +188,18 @@ describe("AL-2677 WP4b Wave 2A zero getAdminClient fallback and refusal hardenin
           error: null,
         });
       }
+
       if (table === "donor_feed_preferences") {
         return makeChain({ data: null, error: null });
       }
+
       if (table === "missionaries") {
         return makeChain({
           data: { id: WORKER_ID, tenant_id: TENANT_ID },
           error: null,
         });
       }
+
       return makeChain({ data: [], error: null });
     });
     mocks.sessionRpc.mockImplementation((fn: string) => {
@@ -217,18 +227,23 @@ describe("AL-2677 WP4b Wave 2A zero getAdminClient fallback and refusal hardenin
           error: null,
         });
       }
+
       if (fn === "update_missionary_partner") {
         return Promise.resolve({ data: null, error: null });
       }
+
       if (fn === "decide_follower_request" || fn === "write_missionary_task") {
         return makeChain({ data: null, error: null });
       }
+
       if (fn === "react_to_ministry_update") {
         return Promise.resolve({ data: { applied: true }, error: null });
       }
+
       if (fn === "delete_own_ministry_update") {
         return Promise.resolve({ data: POST_ID, error: null });
       }
+
       if (fn === "update_own_profile") {
         return Promise.resolve({
           data: {
@@ -244,6 +259,7 @@ describe("AL-2677 WP4b Wave 2A zero getAdminClient fallback and refusal hardenin
           error: null,
         });
       }
+
       if (fn === "update_donor_portal_profile") {
         return Promise.resolve({
           data: {
@@ -254,30 +270,37 @@ describe("AL-2677 WP4b Wave 2A zero getAdminClient fallback and refusal hardenin
           error: null,
         });
       }
+
       if (fn === "donor_own_avatar_state") {
         return Promise.resolve({
           data: [{ state: "none", asset_id: null }],
           error: null,
         });
       }
+
       if (fn === "donor_own_donations") {
         return Promise.resolve({ data: [], error: null });
       }
+
       if (fn === "donor_own_gift_page") {
         return Promise.resolve({ data: [], error: null });
       }
+
       if (fn === "donor_own_lifetime") {
         return Promise.resolve({
           data: [{ given_cents: 0, gift_count: 0 }],
           error: null,
         });
       }
+
       if (fn === "donor_own_refund_entry_count") {
         return Promise.resolve({ data: 0, error: null });
       }
+
       if (fn === "donor_own_pledges") {
         return Promise.resolve({ data: [], error: null });
       }
+
       return makeChain({ data: [], error: null });
     });
 
@@ -285,6 +308,7 @@ describe("AL-2677 WP4b Wave 2A zero getAdminClient fallback and refusal hardenin
 
     const followerIndex =
       await import("../../../../packages/api/src/follower-requests/index");
+
     expect(
       (
         await followerIndex.GET(
@@ -297,6 +321,7 @@ describe("AL-2677 WP4b Wave 2A zero getAdminClient fallback and refusal hardenin
 
     const followerReq =
       await import("../../../../packages/api/src/follower-requests/request");
+
     expect(
       (
         await followerReq.DELETE(
@@ -311,6 +336,7 @@ describe("AL-2677 WP4b Wave 2A zero getAdminClient fallback and refusal hardenin
 
     const missionariesIndex =
       await import("../../../../packages/api/src/missionaries/index");
+
     expect(
       (
         await missionariesIndex.GET(
@@ -323,6 +349,7 @@ describe("AL-2677 WP4b Wave 2A zero getAdminClient fallback and refusal hardenin
 
     const missionaryMetrics =
       await import("../../../../packages/api/src/missionaries/metrics");
+
     expect(
       (
         await missionaryMetrics.GET(
@@ -337,6 +364,7 @@ describe("AL-2677 WP4b Wave 2A zero getAdminClient fallback and refusal hardenin
 
     const missionaryPortalIndex =
       await import("../../../../packages/api/src/missionary-portal/index");
+
     expect(
       (
         await missionaryPortalIndex.GET(
@@ -349,6 +377,7 @@ describe("AL-2677 WP4b Wave 2A zero getAdminClient fallback and refusal hardenin
 
     const missionaryPortalDonors =
       await import("../../../../packages/api/src/missionary-portal/donors");
+
     expect(
       (
         await missionaryPortalDonors.GET(
@@ -361,6 +390,7 @@ describe("AL-2677 WP4b Wave 2A zero getAdminClient fallback and refusal hardenin
 
     const missionaryPortalDonor =
       await import("../../../../packages/api/src/missionary-portal/donor");
+
     expect(
       (
         await missionaryPortalDonor.PATCH(
@@ -379,6 +409,7 @@ describe("AL-2677 WP4b Wave 2A zero getAdminClient fallback and refusal hardenin
 
     const missionaryPortalTasks =
       await import("../../../../packages/api/src/missionary-portal/tasks");
+
     expect(
       (
         await missionaryPortalTasks.GET(
@@ -391,6 +422,7 @@ describe("AL-2677 WP4b Wave 2A zero getAdminClient fallback and refusal hardenin
 
     const missionaryPortalTask =
       await import("../../../../packages/api/src/missionary-portal/task");
+
     expect(
       (
         await missionaryPortalTask.DELETE(
@@ -444,6 +476,7 @@ describe("AL-2677 WP4b Wave 2A zero getAdminClient fallback and refusal hardenin
 
     const donorPortalIndex =
       await import("../../../../packages/api/src/donor-portal/index");
+
     expect(
       (
         await donorPortalIndex.GET(
@@ -467,6 +500,7 @@ describe("AL-2677 WP4b Wave 2A zero getAdminClient fallback and refusal hardenin
 
     const donationsIndex =
       await import("../../../../packages/api/src/donations/index");
+
     expect(
       (
         await donationsIndex.GET(
@@ -479,6 +513,7 @@ describe("AL-2677 WP4b Wave 2A zero getAdminClient fallback and refusal hardenin
 
     const profileIndex =
       await import("../../../../packages/api/src/profile/index");
+
     expect(
       (
         await profileIndex.GET(
@@ -513,6 +548,7 @@ describe("AL-2677 WP4b Wave 2A zero getAdminClient fallback and refusal hardenin
           error: null,
         });
       }
+
       if (table === "donations") {
         return makeChain({
           data: null,
@@ -522,11 +558,13 @@ describe("AL-2677 WP4b Wave 2A zero getAdminClient fallback and refusal hardenin
           },
         });
       }
+
       return makeChain({ data: [], error: null });
     });
 
     const { GET } =
       await import("../../../../packages/api/src/missionaries/metrics");
+
     const response = await GET(
       new NextRequest(
         `http://localhost/api/missionaries/${WORKER_ID}/metrics`,
@@ -534,6 +572,7 @@ describe("AL-2677 WP4b Wave 2A zero getAdminClient fallback and refusal hardenin
       ),
       { params: Promise.resolve({ id: WORKER_ID }) },
     );
+
     expect(response.status).toBe(403);
     const body = (await response.json()) as Record<string, unknown>;
     expect(body.limited).toBeUndefined();
@@ -545,11 +584,13 @@ describe("AL-2677 WP4b Wave 2A zero getAdminClient fallback and refusal hardenin
       await import("../../../../packages/api/src/feed-preferences/index");
 
     mocks.getAuthContext.mockResolvedValue(makeAuth("missionary"));
+
     const nonDonorRes = await GET(
       new Request("http://localhost/api/donor/feed-preferences", {
         headers: AUTH_HEADERS,
       }),
     );
+
     expect(nonDonorRes.status).toBe(403);
 
     mocks.getAuthContext.mockResolvedValue(makeAuth("donor"));
@@ -557,11 +598,13 @@ describe("AL-2677 WP4b Wave 2A zero getAdminClient fallback and refusal hardenin
       data: null,
       error: { code: "42501", message: "active donor assignment required" },
     });
+
     const revokedRes = await GET(
       new Request("http://localhost/api/donor/feed-preferences", {
         headers: AUTH_HEADERS,
       }),
     );
+
     expect(revokedRes.status).toBe(403);
   });
 
@@ -575,6 +618,7 @@ describe("AL-2677 WP4b Wave 2A zero getAdminClient fallback and refusal hardenin
       },
     });
     const { POST } = await import("../../../../packages/api/src/posts/like");
+
     const response = await POST(
       new NextRequest(`http://localhost/api/posts/${POST_ID}/like`, {
         method: "POST",
@@ -582,6 +626,7 @@ describe("AL-2677 WP4b Wave 2A zero getAdminClient fallback and refusal hardenin
       }),
       { params: Promise.resolve({ postId: POST_ID }) },
     );
+
     expect(response.status).toBe(403);
     expect(mocks.getAdminClient).not.toHaveBeenCalled();
   });

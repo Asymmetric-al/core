@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { inboxContentState } from "../../../../../../apps/admin/features/support-hub/lib/inbox-content-state";
+
 describe("inbox content states", () => {
   it.each([
     [{ isError: true, isLoading: false, total: 0, matching: 0 }, "error"],

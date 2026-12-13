@@ -204,8 +204,10 @@ describe.skipIf(!ADMIN_URL)(
 
     async function undone(sql: string, params: unknown[]) {
       await db.query("SAVEPOINT wp5_expand_undone");
+
       try {
         const result = await db.query(sql, params);
+
         return result.rowCount === 1 ? null : `${result.rowCount ?? 0} rows`;
       } catch (error) {
         return (error as { code?: string }).code ?? "unknown";
@@ -217,13 +219,16 @@ describe.skipIf(!ADMIN_URL)(
 
     async function outcome(sql: string) {
       await db.query("SAVEPOINT wp5_expand_preflight");
+
       try {
         await db.query(sql);
         await db.query("RELEASE SAVEPOINT wp5_expand_preflight");
+
         return { code: null as string | null, message: "" };
       } catch (error) {
         await db.query("ROLLBACK TO SAVEPOINT wp5_expand_preflight");
         const { code, message } = error as { code?: string; message: string };
+
         return { code: code ?? null, message };
       }
     }
@@ -244,6 +249,7 @@ describe.skipIf(!ADMIN_URL)(
                   WHERE (SELECT count(*) FROM public.account_links AS al
                           WHERE al.tenant_id = m.tenant_id AND al.party_id = m.party_id) > 1) AS shared`,
       );
+
       return [rows[0]!.donors, rows[0]!.workers, rows[0]!.shared];
     }
 
@@ -300,10 +306,12 @@ describe.skipIf(!ADMIN_URL)(
         expect(refused.message).not.toContain(id.UBS!);
 
         const text = readFileSync(EXPAND, "utf8");
+
         const body = text.slice(
           text.indexOf("\nBEGIN;\n") + "\nBEGIN;\n".length,
           text.indexOf("\nCOMMIT;\n"),
         );
+
         const whole = await outcome(body);
         expect(whole.code).toBe("55000");
         expect(whole.message).toBe(refused.message);
@@ -374,6 +382,7 @@ describe.skipIf(!ADMIN_URL)(
            ${ROUTINES}
             AND p.prokind IN ('f', 'p')`,
       );
+
       return rows;
     }
 
@@ -391,17 +400,20 @@ describe.skipIf(!ADMIN_URL)(
 
     async function pinProblems() {
       const built = await builtDynamicSql();
+
       const { rows } = await db.query<{ name: string; digest: string }>(
         `SELECT ${SIGNATURE} AS name, ${PIN_DIGEST} AS digest
            ${ROUTINES}
             AND (${SIGNATURE}) = ANY ($1::text[])`,
         [[...DYNAMIC_SQL_ROUTINES.keys()]],
       );
+
       const changed = rows
         .filter(
           (row) => DYNAMIC_SQL_ROUTINES.get(row.name)?.digest !== row.digest,
         )
         .map((row) => row.name);
+
       return [...new Set([...built, ...DYNAMIC_SQL_ROUTINES.keys()])]
         .filter(
           (name) =>
@@ -421,11 +433,14 @@ describe.skipIf(!ADMIN_URL)(
           WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f')
           GROUP BY n.nspname, c.relname`,
       );
+
       const columns = Object.fromEntries(
         catalog.rows.map((row) => [row.table_name, row.columns]),
       );
+
       const rows = await routineDefinitions();
       const schemas = new Set(rows.map((row) => row.name.split(".")[0]));
+
       return {
         schemas,
         retired: rows
@@ -444,6 +459,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("no live function or missionaries trigger outside the 16 signatures retired for the contract drop names a dropped column, in any schema, and each retired signature exists exactly (red: 31 functions and 3 triggers still do)", async () => {
       const { live, retired, schemas } = await liveReaders();
+
       for (const schema of [
         "authz",
         "document_cutover",
@@ -454,6 +470,7 @@ describe.skipIf(!ADMIN_URL)(
       ]) {
         expect(schemas, schema).toContain(schema);
       }
+
       expect(live).toEqual([]);
       expect(retired).toEqual([...RETIRED_FOR_CONTRACT_DROP].sort());
 
@@ -464,6 +481,7 @@ describe.skipIf(!ADMIN_URL)(
             AND t.tgrelid IN ('public.missionaries'::regclass, 'public.donors'::regclass, 'public.profiles'::regclass)
             AND pg_catalog.pg_get_triggerdef(t.oid) ~ '\\m(profile_id|role)\\M'`,
       );
+
       expect(triggers.rows).toEqual([]);
     });
 
@@ -542,16 +560,20 @@ describe.skipIf(!ADMIN_URL)(
           [...DYNAMIC_SQL_ROUTINES.keys()].sort(),
         );
         expect(await pinProblems(), PIN_CHANGED).toEqual([]);
+
         for (const { digest, reason } of DYNAMIC_SQL_ROUTINES.values()) {
           expect(digest).toMatch(/^[0-9a-f]{32}$/);
           expect(reason.length).toBeGreaterThan(80);
         }
+
         const crm = "public.crm_donor_text_page(uuid, text, boolean, integer)";
         const guard = "p_column NOT IN ('name', 'type', 'status')";
         await db.query("SAVEPOINT wp5_widened_guard");
+
         const current = await db.query<{ def: string }>(
           `SELECT pg_catalog.pg_get_functiondef('${crm}'::regprocedure) AS def`,
         );
+
         expect(current.rows[0]!.def).toContain(guard);
         await db.query(
           current.rows[0]!.def.replace(
@@ -587,6 +609,7 @@ describe.skipIf(!ADMIN_URL)(
             AND (d.refobjid, a.attname) IN ${LEGACY_COLUMN_KEYS}
           ORDER BY 1`,
       );
+
       expect(rows.map((row) => row.dependent)).toEqual(COLUMN_DEPENDENTS);
       expect([...new Set(rows.map((row) => row.kind))].sort()).toEqual([
         "pg_attrdef",
@@ -608,6 +631,7 @@ describe.skipIf(!ADMIN_URL)(
                             AND (a.attrelid, a.attname) IN ${LEGACY_COLUMN_KEYS}))
           ORDER BY 1`,
       );
+
       expect(keys.rows.map((row) => row.key)).toEqual([
         "public.donors donors_profile_id_fkey FOREIGN KEY (profile_id) REFERENCES profiles(id)",
         "public.missionaries missionaries_profile_id_fkey FOREIGN KEY (profile_id) REFERENCES profiles(id) ON DELETE CASCADE",
@@ -629,17 +653,21 @@ describe.skipIf(!ADMIN_URL)(
             AND a.attname = 'missionary_id'
           ORDER BY 1`,
           );
+
           return rows
             .map((row) => row.key)
             .filter((key) => !PROFILE_KEYED_MISSIONARY_IDS.includes(key));
         };
+
         for (const removedBefore of [false, true]) {
           await db.query("SAVEPOINT wp5_removed_key");
+
           if (removedBefore) {
             await db.query(
               "ALTER TABLE public.posts DROP CONSTRAINT IF EXISTS posts_missionary_id_fkey",
             );
           }
+
           expect(await unpinned()).toEqual([]);
           await db.query(
             "ALTER TABLE public.posts DROP CONSTRAINT IF EXISTS posts_missionary_id_fkey",
@@ -659,11 +687,13 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         for (const heldBefore of [false, true]) {
           await db.query("SAVEPOINT wp5_safe_overload");
+
           if (heldBefore) {
             await db.query(
               "DO $probe$ BEGIN IF to_regprocedure('public.missionary_directory(boolean)') IS NULL THEN CREATE FUNCTION public.missionary_directory(boolean) RETURNS boolean LANGUAGE sql AS 'SELECT $1'; END IF; IF to_regprocedure('private.review_safe_call()') IS NULL THEN CREATE FUNCTION private.review_safe_call() RETURNS boolean LANGUAGE sql AS ' SELECT public.missionary_directory(true) '; END IF; END $probe$",
             );
           }
+
           await db.query(
             "DO $plant$ BEGIN IF to_regprocedure('public.missionary_directory(boolean)') IS NULL THEN CREATE FUNCTION public.missionary_directory(boolean) RETURNS boolean LANGUAGE sql AS 'SELECT $1'; END IF; END $plant$",
           );
@@ -706,6 +736,7 @@ describe.skipIf(!ADMIN_URL)(
           await db.query(
             `CREATE FUNCTION private.wp5_planted_quoted_safe_call() RETURNS void LANGUAGE plpgsql AS $$BEGIN PERFORM public."missionary_directory"(true); END$$`,
           );
+
           const { rows } = await db.query<{
             sig: string;
             oid: number;
@@ -720,9 +751,11 @@ describe.skipIf(!ADMIN_URL)(
            JOIN pg_catalog.pg_namespace AS n ON n.oid = p.pronamespace
           WHERE n.nspname IN ('public', 'authz')`,
           );
+
           const retired = rows.filter((row) =>
             RETIRED_FOR_CONTRACT_DROP.has(row.sig),
           );
+
           expect(retired.map((row) => row.sig).sort()).toEqual(
             [...RETIRED_FOR_CONTRACT_DROP].sort(),
           );
@@ -735,6 +768,7 @@ describe.skipIf(!ADMIN_URL)(
             AND d.deptype = 'n'`,
             [retired.map((row) => row.oid)],
           );
+
           expect(dependents.rows).toEqual([]);
 
           const callers = await db.query<{
@@ -750,6 +784,7 @@ describe.skipIf(!ADMIN_URL)(
           WHERE n.nspname NOT IN ('pg_catalog', 'information_schema')
             AND n.nspname !~ '^pg_(toast|temp)'`,
           );
+
           expect(
             callers.rows
               .filter((row) => !RETIRED_FOR_CONTRACT_DROP.has(row.sig))
@@ -807,6 +842,7 @@ describe.skipIf(!ADMIN_URL)(
             )
             .map((row) => `${row.table_name} ${row.name}`)
             .sort();
+
         expect(await reading()).toEqual([]);
 
         await db.query(`CREATE FUNCTION private.wp5_planted_row_read() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -846,6 +882,7 @@ describe.skipIf(!ADMIN_URL)(
             WHERE t.tgrelid = 'public.missionaries'::regclass
               AND a.attname = 'profile_id'`,
         );
+
         expect(tgattr.rows).toEqual([]);
 
         const id = fixtureIds();
@@ -885,6 +922,7 @@ describe.skipIf(!ADMIN_URL)(
           plantedParty: randomUUID(),
           planted: randomUUID(),
         };
+
         await db.query(
           "INSERT INTO public.parties (id, tenant_id, display_name) VALUES ($1, $4, 'Fresh donor'), ($2, $4, 'Fresh worker'), ($3, $4, 'Planted donor')",
           [fresh.donorParty, fresh.workerParty, fresh.plantedParty, id.TA],
@@ -913,6 +951,7 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(
           `CREATE TRIGGER wp5_planted_delete_row BEFORE DELETE ON public.donors FOR EACH ROW WHEN (OLD.id = '${fresh.planted}'::uuid) EXECUTE FUNCTION private.wp5_planted_delete_row()`,
         );
+
         const deletions = [
           ["donors", "fixture", id.dA],
           ["donors", "fresh", fresh.donor],
@@ -923,15 +962,19 @@ describe.skipIf(!ADMIN_URL)(
           ["profiles", "fixture", id.US],
           ["profiles", "fresh", fresh.login],
         ] as const;
+
         const deleteEach = async () => {
           const codes: string[] = [];
+
           for (const [table, kind, row] of deletions) {
             const code = await undone(
               `DELETE FROM public.${table} WHERE id = $1`,
               [row],
             );
+
             codes.push(`${table} ${kind} ${code ?? "ok"}`);
           }
+
           return codes;
         };
 
@@ -952,6 +995,7 @@ describe.skipIf(!ADMIN_URL)(
         expect((await liveReaders()).retired).toEqual([]);
 
         await db.query(CALL_EVERY_ROUTINE("after"));
+
         const called = await db.query<{
           sig: string;
           before: string | null;
@@ -963,6 +1007,7 @@ describe.skipIf(!ADMIN_URL)(
             WHERE a.pass = 'after'
             ORDER BY a.sig`,
         );
+
         expect(called.rows.length).toBeGreaterThan(900);
         expect(
           called.rows
@@ -977,6 +1022,7 @@ describe.skipIf(!ADMIN_URL)(
         ]);
 
         await db.query(LOGIN_EVERY_ACCOUNT("after"));
+
         const logins = await db.query<{
           fn: string;
           account: string;
@@ -993,17 +1039,21 @@ describe.skipIf(!ADMIN_URL)(
             WHERE a.pass = 'after'
             ORDER BY 1, 2`,
         );
+
         const real = logins.rows.filter(
           (row) => row.fn === "private.login_party",
         );
+
         expect(real.filter((row) => row.backfilled).length).toBeGreaterThan(5);
         expect(
           real.find((row) => row.account === `${id.TA} ${id.UDA}`)?.before,
         ).toBe(id.pDA);
         expect(real.filter((row) => row.before !== row.after)).toEqual([]);
+
         const planted = logins.rows.filter(
           (row) => row.fn === "private.wp5_planted_login_party",
         );
+
         expect(planted.length).toBe(real.length);
         expect(
           planted
@@ -1060,9 +1110,11 @@ describe.skipIf(!ADMIN_URL)(
               END;
             END LOOP;
           END $recompile$`);
+
         const recompiled = await db.query<{ sig: string; code: string | null }>(
           "SELECT sig, code FROM pg_temp.wp5_recompiled ORDER BY sig",
         );
+
         expect(recompiled.rows.length).toBeGreaterThan(300);
         expect(
           recompiled.rows
@@ -1085,10 +1137,12 @@ describe.skipIf(!ADMIN_URL)(
             { tenant_id: id.TA },
           ],
         );
+
         const profile = await db.query(
           "SELECT id, user_id, email, first_name, last_name, full_name, avatar_url FROM public.profiles WHERE id = $1",
           [login],
         );
+
         expect(profile.rows).toEqual([
           {
             id: login,
@@ -1105,12 +1159,14 @@ describe.skipIf(!ADMIN_URL)(
           "UPDATE public.parties SET security_level = 'restricted', security_level_source = 'manual', public_alias = 'Alder' WHERE id = $1",
           [id.pMA],
         );
+
         const post = await db.query(
           `INSERT INTO public.posts (tenant_id, missionary_id, ministry_assignment_id, content, visibility, status)
            VALUES ($1, $2, $3, 'wp5 expand restricted', 'public', 'published')
            RETURNING ministry_assignment_id, worker_withheld`,
           [id.TA, id.UM, id.mA],
         );
+
         expect(post.rows).toEqual([
           { ministry_assignment_id: id.mA, worker_withheld: true },
         ]);
@@ -1122,6 +1178,7 @@ describe.skipIf(!ADMIN_URL)(
               [id.dA],
             )
             .then((r) => r.rows[0].r as boolean);
+
         expect(await restricted()).toBe(false);
         await db.query(
           "UPDATE public.parties SET security_level = 'restricted', security_level_source = 'manual', public_alias = 'Birch' WHERE id = $1",
@@ -1133,10 +1190,13 @@ describe.skipIf(!ADMIN_URL)(
           link: true,
           partyName: "Linked Giver",
         });
+
         const intake = await giftIntake(db, payments.A, {
           actor: { user: giver.user, email: giver.email, confirmed: true },
         });
+
         await pay(db, intake);
+
         const gift = await db.query(
           `SELECT d.party_id, (SELECT count(*)::int FROM public.donors AS o
                                  WHERE o.tenant_id = d.tenant_id AND o.party_id = d.party_id) AS donors
@@ -1145,6 +1205,7 @@ describe.skipIf(!ADMIN_URL)(
             WHERE g.id = $1`,
           [intake.donationId],
         );
+
         expect(gift.rows).toEqual([{ party_id: giver.party, donors: 1 }]);
 
         const worker = randomUUID();
@@ -1157,12 +1218,14 @@ describe.skipIf(!ADMIN_URL)(
           "INSERT INTO public.parties (id, tenant_id, display_name) VALUES ($1, $2, 'Invited worker')",
           [worker, id.TA],
         );
+
         const workerRow = (
           await db.query(
             "INSERT INTO public.missionaries (tenant_id, party_id, legal_entity_id) VALUES ($1, $2, $1) RETURNING id",
             [id.TA, worker],
           )
         ).rows[0].id as string;
+
         await db.query(
           "INSERT INTO public.posts (tenant_id, missionary_id, content, visibility, status) VALUES ($1, $2, 'written before', 'public', 'published')",
           [id.TA, invited],
@@ -1170,16 +1233,20 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("SELECT set_config('app.current_tenant_id', $1, true)", [
           id.TA,
         ]);
+
         const accepted = await db.query(
           "SELECT private.accept_worker_invitation($1, $2, $3) AS r",
           [id.TA, worker, invited],
         );
+
         expect(accepted.rows).toEqual([{ r: workerRow }]);
+
         const written = await db.query(
           `SELECT (SELECT array_agg(linked_via) FROM public.account_links WHERE tenant_id = $1 AND user_id = $2) AS links,
                   (SELECT array_agg(ministry_assignment_id) FROM public.posts WHERE tenant_id = $1 AND missionary_id = $2) AS keys`,
           [id.TA, invited],
         );
+
         expect(written.rows).toEqual([
           { links: ["invitation"], keys: [workerRow] },
         ]);
@@ -1196,22 +1263,26 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("SELECT set_config('app.current_tenant_id', $1, true)", [
           id.TA,
         ]);
+
         const claimedParty = (
           await db.query(
             "SELECT public.donor_party_for_insert($1, null, 'Claimed giver', $2) AS p",
             [id.TA, claimEmail],
           )
         ).rows[0].p as string;
+
         await db.query(
           "SELECT private.insert_giver_donor($1, $2, 'Claimed giver', $3, null)",
           [id.TA, claimedParty, claimEmail],
         );
         await db.query("SELECT set_config('app.current_tenant_id', '', true)");
         const as = keepAs(db, { claimant, TA: id.TA });
+
         const inTenant = {
           sub: "claimant",
           headers: { "x-asym-tenant": id.TA },
         };
+
         expect(
           await as(
             "authenticated",
@@ -1223,12 +1294,15 @@ describe.skipIf(!ADMIN_URL)(
           code: null,
           message: "",
         });
+
         const pending = await db.query(
           "SELECT id FROM public.account_claim_requests WHERE tenant_id = $1 AND requested_by = $2 AND status = 'pending'",
           [id.TA, claimant],
         );
+
         expect(pending.rows).toHaveLength(1);
         const token = randomBytes(32).toString("base64url");
+
         const issued = await db.query(
           "SELECT public.issue_account_claim_token($1, $2) AS r",
           [
@@ -1236,6 +1310,7 @@ describe.skipIf(!ADMIN_URL)(
             createHash("sha256").update(token, "utf8").digest(),
           ],
         );
+
         expect(issued.rows[0].r).toMatchObject({ issued: true });
         await db.query("SELECT set_config('app.current_tenant_id', '', true)");
         expect(
@@ -1249,10 +1324,12 @@ describe.skipIf(!ADMIN_URL)(
           code: null,
           message: "",
         });
+
         const claimed = await db.query(
           "SELECT party_id FROM public.account_links WHERE tenant_id = $1 AND user_id = $2",
           [id.TA, claimant],
         );
+
         expect(claimed.rows).toEqual([{ party_id: claimedParty }]);
       }));
   },

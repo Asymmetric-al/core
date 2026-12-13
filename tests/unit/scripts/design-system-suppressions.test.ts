@@ -19,11 +19,14 @@ import { lintInvocation } from "../../../tooling/eslint-config/lint.mjs";
 
 const coreRoot = process.cwd();
 const requireFromCore = createRequire(path.join(coreRoot, "package.json"));
+
 const eslintCli = path.join(
   path.dirname(requireFromCore.resolve("eslint/package.json")),
   "bin/eslint.js",
 );
+
 const fixtures: string[] = [];
+
 const rules = [
   "no-restyle",
   "no-raw-colors",
@@ -32,9 +35,12 @@ const rules = [
   "no-unknown-classes",
   "require-static-classes",
 ].map((rule) => `shadcn/${rule}`);
+
 const legacyFile = "apps/donor/legacy.tsx";
+
 const cleanSource =
   'export const Legacy = () => <div className="bg-background" />;';
+
 const legacySource =
   'export const Legacy = () => <div className="bg-zinc-500" />;';
 
@@ -55,6 +61,7 @@ function fixture() {
   const root = realpathSync(
     mkdtempSync(path.join(tmpdir(), "core-lint-suppression-")),
   );
+
   fixtures.push(root);
   write(
     root,
@@ -82,12 +89,15 @@ function fixture() {
     path.join(root, "node_modules/tailwindcss"),
     process.platform === "win32" ? "junction" : "dir",
   );
+
   const parser = pathToFileURL(
     requireFromCore.resolve("@typescript-eslint/parser"),
   ).href;
+
   const policy = pathToFileURL(
     path.join(coreRoot, "tooling/eslint-config/design-system.mjs"),
   ).href;
+
   const config = `
     import parser from ${JSON.stringify(parser)};
     import { designSystemConfig } from ${JSON.stringify(policy)};
@@ -96,9 +106,11 @@ function fixture() {
       ...designSystemConfig({ workspace: "apps/donor", rootDir: ${JSON.stringify(root)} }),
     ];
   `;
+
   write(root, "tooling/quality/eslint-ui.config.mjs", config);
   write(root, "tooling/eslint-config/suppressions.json", "{}\n");
   write(root, legacyFile, legacySource);
+
   return root;
 }
 
@@ -113,12 +125,15 @@ function lint(
     cwd,
     rootDir: root,
   });
+
   const result = spawnSync(process.execPath, [eslintCli, ...invocation.args], {
     cwd: invocation.cwd,
     encoding: "utf8",
     timeout: 20_000,
   });
+
   if (result.error) throw result.error;
+
   return {
     status: result.status,
     stderr: result.stderr,
@@ -140,12 +155,15 @@ function baseline(root: string) {
     ...rules.flatMap((rule) => ["--suppress-rule", rule]),
     "apps/donor",
   ];
+
   const result = spawnSync(process.execPath, [eslintCli, ...args], {
     cwd: root,
     encoding: "utf8",
     timeout: 20_000,
   });
+
   if (result.error) throw result.error;
+
   return result;
 }
 
@@ -252,14 +270,17 @@ describe("native design-system suppressions", () => {
 
   it("keeps normal entrypoints read-only and rejects baseline expansion and file caching flags", () => {
     const root = fixture();
+
     const invocation = lintInvocation({
       args: ["."],
       cwd: path.join(root, "apps/donor"),
       rootDir: root,
     });
+
     expect(invocation.args).not.toContain("--suppress-rule");
     expect(invocation.args).not.toContain("--suppress-all");
     expect(invocation.args).not.toContain("--prune-suppressions");
+
     for (const args of [
       ["--suppress-all"],
       ["--suppress-rule", "shadcn/no-raw-colors"],

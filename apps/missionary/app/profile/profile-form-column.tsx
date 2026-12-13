@@ -92,6 +92,7 @@ export function ProfileFormColumn({
       ?.querySelector<HTMLElement>('[aria-invalid="true"]')
       ?.focus();
   }, [rejectedSaveCount]);
+
   return (
     <motion.form
       ref={columnRef}

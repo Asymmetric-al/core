@@ -65,16 +65,21 @@ const NOT_TEXT_INPUTS = [
 ]
   .map((type) => `:not([type="${type}"])`)
   .join("");
+
 const EDITABLE = `input${NOT_TEXT_INPUTS}, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"]`;
+
 const OVERLAY =
   '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]';
+
 const OPEN_MODAL =
   '[role="dialog"][data-open], [role="alertdialog"][data-open]';
 
 // UI SDK only pauses page shortcuts for its own popups, so find Base UI's.
 function overlayOwningKeyboard(active: Element | null) {
   const around = active?.closest(OVERLAY);
+
   if (around) return around;
+
   return !active || active === document.body
     ? document.querySelector(OPEN_MODAL)
     : null;
@@ -90,12 +95,16 @@ function canRun({
   if (when && !when()) return false;
   const active = document.activeElement;
   const region = elementOf(within);
+
   if (within && !region?.contains(active)) return false;
   const owner = allowInOverlay ? null : overlayOwningKeyboard(active);
   const opened = elementOf(overlay);
   const inOpened = Boolean(owner && opened && owner.contains(opened));
+
   if (!allowInInput && !inOpened && active?.closest(EDITABLE)) return false;
+
   if (!owner) return true;
+
   return inOpened || Boolean(region && owner.contains(region));
 }
 
@@ -110,11 +119,13 @@ const regionClaims = new Map<string, Set<() => boolean>>();
 function keysId(keys: string) {
   const parts = ariaKeyshortcuts(keys).toLowerCase().split("+");
   const key = parts.pop() ?? "";
+
   return [...parts.sort(), key].join("+");
 }
 
 function claimedByRegion(keys: string) {
   for (const claim of regionClaims.get(keys) ?? []) if (claim()) return true;
+
   return false;
 }
 
@@ -126,15 +137,18 @@ type HeldShortcut = {
   takes: () => boolean;
   repeat: (event: KeyboardEvent) => void;
 };
+
 const held = new Set<HeldShortcut>();
 
 function takeHeldKey(event: KeyboardEvent) {
   if (!event.repeat || event.defaultPrevented || event.isComposing) return;
+
   // Newest first, as UI SDK picks among same-key shortcuts for the first press.
   for (const shortcut of [...held].reverse()) {
     if (matchesShortcut(event, shortcut.keys) && shortcut.takes()) {
       event.preventDefault();
       shortcut.repeat(event);
+
       return;
     }
   }
@@ -143,8 +157,10 @@ function takeHeldKey(event: KeyboardEvent) {
 function holdKeys(shortcut: HeldShortcut) {
   if (!held.size) document.addEventListener("keydown", takeHeldKey);
   held.add(shortcut);
+
   return () => {
     held.delete(shortcut);
+
     if (!held.size) document.removeEventListener("keydown", takeHeldKey);
   };
 }
@@ -167,14 +183,17 @@ export function useShortcut(
   useEffect(() => {
     latest.current = options;
   });
+
   const takes = () =>
     canRun(latest.current) &&
     (Boolean(latest.current.within) || !keys || !claimedByRegion(keysId(keys)));
+
   useEffect(() => {
     if (!claimKeys) return;
     const claim = () => canRun(latest.current);
     const claims = regionClaims.get(claimKeys) ?? new Set();
     regionClaims.set(claimKeys, claims.add(claim));
+
     return () => {
       claims.delete(claim);
     };
@@ -189,6 +208,7 @@ export function useShortcut(
   // key picks among same-key shortcuts in the order the first press did.
   useEffect(() => {
     if (!keys) return;
+
     return holdKeys({
       keys,
       takes: () => latestRun.current.takes(),
@@ -215,11 +235,13 @@ const subscribeToNothing = () => () => {};
  */
 export function useShortcutHint(keys: string) {
   const hint = useSdkShortcutHint(keys);
+
   const platformKnown = useSyncExternalStore(
     subscribeToNothing,
     () => true,
     () => false,
   );
+
   // UI SDK's hint starts on the server's platform and corrects in an effect,
   // which a hint mounted after hydration would paint for one frame.
   return platformKnown
@@ -237,6 +259,7 @@ export function ShortcutHint({
   ...props
 }: { keys: string } & Omit<ComponentProps<typeof Kbd>, "children">) {
   const { text, platformKnown } = useShortcutHint(keys);
+
   return platformKnown ? (
     <Kbd aria-hidden="true" {...props}>
       {text}

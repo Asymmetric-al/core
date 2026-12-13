@@ -44,11 +44,13 @@ const http = vi.hoisted(() => ({
 
 vi.mock("@asym/database/supabase/admin", async () => {
   const harness = await import("./wp8b-3-p3-harness");
+
   return {
     getAdminClient: () => {
       const client = harness.serviceClient(
         process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "",
       );
+
       return {
         client: {
           ...client,
@@ -112,6 +114,7 @@ vi.mock("@asym/api/eve/approval-budget", () => ({
         tenantId: input.identity.tenantId,
       });
       const refused = consults.refused.has(input.identity.tenantId);
+
       return {
         actionId: "engineering.notification.deliver",
         decision: refused ? "pause" : "allow",
@@ -126,18 +129,22 @@ vi.mock("@asym/api/eve/approval-budget", () => ({
 async function provider(input: RequestInfo | URL, init?: RequestInit) {
   const url = String(input instanceof Request ? input.url : input);
   const headers = new Headers(init?.headers);
+
   const body = JSON.parse(String(init?.body ?? "{}")) as Record<
     string,
     unknown
   >;
+
   http.calls.push({
     url,
     authorization: headers.get("authorization"),
     body,
   });
+
   const id = url.startsWith("https://api.resend.com/")
     ? `re_${randomUUID()}`
     : `discord-${randomUUID()}`;
+
   return new Response(JSON.stringify({ id }), {
     status: http.status,
     headers: { "content-type": "application/json" },
@@ -154,14 +161,17 @@ describe.skipIf(!ADMIN_URL)(
   () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
     const orgs: LaneOrg[] = [];
+
     const org = async (
       label: string,
       channel?: Parameters<typeof laneOrg>[2],
     ) => {
       const made = await laneOrg(db, label, channel);
       orgs.push(made);
+
       return made;
     };
+
     const sessionOrg = async (id: string, attempt = 1) =>
       (
         await db.query(
@@ -169,6 +179,7 @@ describe.skipIf(!ADMIN_URL)(
           [`notification:${id}:${attempt}`],
         )
       ).rows[0]?.tenant_id as string | undefined;
+
     const auditOrgs = async (id: string) =>
       (
         await db.query(
@@ -176,6 +187,7 @@ describe.skipIf(!ADMIN_URL)(
           [`notification:${id}`],
         )
       ).rows.map((row) => row.tenant_id as string | null);
+
     const mailOrg = async (label: string) => {
       const made = await org(label, null);
       await laneChannel(db, made.tenant, "email");
@@ -187,6 +199,7 @@ describe.skipIf(!ADMIN_URL)(
         fromName: `Operations ${label}`,
         sealedKey: encryptResendApiKey(key),
       });
+
       return { ...made, admin, key, fromEmail };
     };
 
@@ -220,23 +233,29 @@ describe.skipIf(!ADMIN_URL)(
       const mailB = await mailOrg("MailB");
       const off = await org("Sweep off", { enabled: true, paused: true });
       const old = await org("Sweep old");
+
       try {
         const offRecords: string[] = [];
+
         for (let i = 0; i < 51; i += 1)
           offRecords.push(
             await laneRecord(db, off.tenant, { nextIn: -3_600 - i }),
           );
+
         const pastDeadline = await laneRecord(db, old.tenant, {
           createdIn: -8 * 3_600,
           nextIn: -7 * 3_600,
           deliveryIn: -2 * 3_600,
         });
+
         const aRecord = await laneRecord(db, a.tenant, { nextIn: -30 });
+
         const aMail = await laneRecord(db, mailA.tenant, {
           channel: "email",
           recipientProfileId: mailA.admin.profile,
           nextIn: -25,
         });
+
         const bMail = await laneRecord(db, mailB.tenant, {
           channel: "email",
           recipientProfileId: mailB.admin.profile,
@@ -246,28 +265,35 @@ describe.skipIf(!ADMIN_URL)(
         const result = await runEveNotificationSweep();
 
         expect(result.claimed).toBeGreaterThanOrEqual(3);
+
         const discord = http.calls.filter((call) =>
           call.url.startsWith(WEBHOOK),
         );
+
         expect(discord).toHaveLength(1);
         expect(await laneRow(db, aRecord)).toMatchObject({
           status: "delivered",
           provider_message_id: expect.stringMatching(/^discord-/u),
         });
+
         const mails = http.calls.filter((call) =>
           call.url.startsWith("https://api.resend.com/"),
         );
+
         expect(mails).toHaveLength(2);
+
         for (const side of [mailA, mailB]) {
           const sent = mails.filter(
             (call) => call.authorization === `Bearer ${side.key}`,
           );
+
           expect(sent).toHaveLength(1);
           expect(String(sent[0]!.body.from)).toContain(side.fromEmail);
           const to = sent[0]!.body.to as string[];
           expect(to).toHaveLength(1);
           expect(to[0]).toContain(side.admin.email);
         }
+
         for (const [side, id] of [
           [a, aRecord],
           [mailA, aMail],
@@ -280,6 +306,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(await sessionOrg(id)).toBe(side.tenant);
           expect(await auditOrgs(id)).toEqual([side.tenant]);
         }
+
         for (const id of [...offRecords, pastDeadline]) {
           expect(await laneRow(db, id)).toMatchObject({
             status: "pending",
@@ -296,6 +323,7 @@ describe.skipIf(!ADMIN_URL)(
     it("item 2: a claim that fails after an earlier one succeeded: the earlier record is delivered, the failed one is left as it was to be listed again, and the sweep reports the failure", async () => {
       const a = await org("Sweep fault");
       vi.stubEnv("EVE_GITHUB_TENANT_ID", a.tenant);
+
       try {
         const first = await laneRecord(db, a.tenant, { nextIn: -40 });
         const faulty = await laneRecord(db, a.tenant, { nextIn: -30 });
@@ -321,6 +349,7 @@ describe.skipIf(!ADMIN_URL)(
       const a = await org("Discord own");
       const b = await org("Discord other");
       vi.stubEnv("EVE_GITHUB_TENANT_ID", a.tenant);
+
       try {
         const own = await laneRecord(db, a.tenant, { nextIn: -50 });
         const foreign = await laneRecord(db, b.tenant, { nextIn: -45 });
@@ -340,12 +369,14 @@ describe.skipIf(!ADMIN_URL)(
         expect(await laneAttempts(db, foreign)).toEqual([
           { tenant_id: b.tenant, attempt_number: 1, status: "terminal_failed" },
         ]);
+
         const audits = (
           await db.query(
             "SELECT tenant_id, action, to_jsonb(e)::text AS written FROM public.eve_audit_events AS e WHERE target = $1",
             [`notification:${foreign}`],
           )
         ).rows as Array<{ tenant_id: string; action: string; written: string }>;
+
         expect(audits.map((row) => [row.tenant_id, row.action])).toEqual([
           [b.tenant, "notification.delivery_failed"],
         ]);
@@ -364,36 +395,43 @@ describe.skipIf(!ADMIN_URL)(
     it("item 5: with the worker's clock an hour ahead or behind, the sweep sends the same records, and a failed send's next attempt is set on the database's clock", async () => {
       const a = await org("Sweep clock");
       vi.stubEnv("EVE_GITHUB_TENANT_ID", a.tenant);
+
       const sweepAt = async (offset: number) => {
         vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + offset });
+
         try {
           return await runEveNotificationSweep();
         } finally {
           vi.useRealTimers();
         }
       };
+
       try {
         for (const offset of [3_600_000, -3_600_000]) {
           const soon = await laneRecord(db, a.tenant, {
             nextIn: -30,
             deliveryIn: 1_800,
           });
+
           await sweepAt(offset);
           expect(await laneRow(db, soon)).toMatchObject({
             status: "delivered",
           });
 
           http.status = 500;
+
           const failing = await laneRecord(db, a.tenant, {
             nextIn: -30,
             deliveryIn: 1_800,
           });
+
           await sweepAt(offset);
           http.status = 200;
           expect(await laneRow(db, failing)).toMatchObject({
             status: "retryable_failed",
             attempt_count: 1,
           });
+
           const lag = Number(
             (
               await db.query(
@@ -402,6 +440,7 @@ describe.skipIf(!ADMIN_URL)(
               )
             ).rows[0].s,
           );
+
           expect(lag).toBeGreaterThan(50);
           expect(lag).toBeLessThanOrEqual(60);
         }
@@ -414,13 +453,16 @@ describe.skipIf(!ADMIN_URL)(
       const a = await org("Consult own");
       vi.stubEnv("EVE_GITHUB_TENANT_ID", a.tenant);
       const b = await mailOrg("ConsultB");
+
       try {
         const aRecord = await laneRecord(db, a.tenant, { nextIn: -40 });
+
         const bRecord = await laneRecord(db, b.tenant, {
           channel: "email",
           recipientProfileId: b.admin.profile,
           nextIn: -35,
         });
+
         consults.refused.add(b.tenant);
 
         await runEveNotificationSweep();
@@ -429,30 +471,36 @@ describe.skipIf(!ADMIN_URL)(
           [aRecord, a.tenant],
           [bRecord, b.tenant],
         ]);
+
         const mine = consults.calls.filter((call) =>
           owners.has(call.targetKey.split(":")[1]!),
         );
+
         expect(mine.map((call) => call.targetKey).sort()).toEqual(
           [
             `eve_notification:${aRecord}:1`,
             `eve_notification:${bRecord}:1`,
           ].sort(),
         );
+
         for (const call of mine) {
           const id = call.targetKey.split(":")[1]!;
           expect(call.tenantId).toBe(owners.get(id));
           expect(call.sessionId).toBe(`notification:${id}:1`);
+
           const owner = (
             await db.query(
               "SELECT tenant_id, owner_actor_id FROM public.eve_session_ownership WHERE session_id = $1",
               [call.sessionId],
             )
           ).rows[0];
+
           expect(owner).toEqual({
             tenant_id: owners.get(id),
             owner_actor_id: call.actorId,
           });
         }
+
         expect(await laneRow(db, aRecord)).toMatchObject({
           status: "delivered",
         });
@@ -480,12 +528,15 @@ describe.skipIf(!ADMIN_URL)(
       const big = await org("Backlog big");
       vi.stubEnv("EVE_GITHUB_TENANT_ID", big.tenant);
       const small = await mailOrg("Backlogsmall");
+
       try {
         const backlog: string[] = [];
+
         for (let i = 0; i < 51; i += 1)
           backlog.push(
             await laneRecord(db, big.tenant, { nextIn: -3_600 - i }),
           );
+
         const newer = await laneRecord(db, small.tenant, {
           channel: "email",
           recipientProfileId: small.admin.profile,
@@ -498,15 +549,19 @@ describe.skipIf(!ADMIN_URL)(
         expect(await laneRow(db, newer)).toMatchObject({
           status: "delivered",
         });
+
         const states = (
           await db.query(
             "SELECT status, count(*)::int AS n FROM public.eve_notification_records WHERE id = ANY($1::uuid[]) GROUP BY status",
             [backlog],
           )
         ).rows as Array<{ status: string; n: number }>;
+
         const pending = states.find((row) => row.status === "pending")?.n ?? 0;
+
         const delivered =
           states.find((row) => row.status === "delivered")?.n ?? 0;
+
         expect(pending).toBeGreaterThanOrEqual(2);
         expect(delivered).toBeGreaterThanOrEqual(1);
         expect(delivered + pending).toBe(51);
@@ -519,12 +574,14 @@ describe.skipIf(!ADMIN_URL)(
       const spent = await org("Hour spent");
       const fresh = await org("Hour fresh");
       const actor = "eve-notification-delivery";
+
       const consult = async (tenant: string) => {
         const session = `notification:${randomUUID()}:1`;
         await db.query(
           "INSERT INTO public.eve_session_ownership (session_id, tenant_id, owner_actor_id, identity_mode, initiator_type, initiator_id) VALUES ($1, $2, $3, 'service', 'schedule', $1)",
           [session, tenant, actor],
         );
+
         return (
           await db.query(
             "SELECT public.consult_eve_runtime_budget_policy('engineering.notification.deliver', $1, gen_random_uuid(), gen_random_uuid(), $2, $3, $4) AS res",
@@ -532,7 +589,9 @@ describe.skipIf(!ADMIN_URL)(
           )
         ).rows[0].res as { decision: string; reason: string };
       };
+
       await db.query("BEGIN");
+
       try {
         await db.query(
           "UPDATE public.eve_governance_state SET release_enabled = true, emergency_off = false, policy_status = 'ready' WHERE id = 'global'",
@@ -571,6 +630,7 @@ describe.skipIf(!ADMIN_URL)(
       const w = await laneOrg(db, "Sweep switch");
       orgs.push(w);
       const saved = process.env.EVE_GITHUB_TENANT_ID;
+
       try {
         const id = await laneRecord(db, w.tenant);
         delete process.env.EVE_GITHUB_TENANT_ID;

@@ -34,6 +34,7 @@ type RelationshipsPage = {
 
 function readPage(data: unknown): RelationshipsPage {
   const page = data as Partial<RelationshipsPage> | null;
+
   if (
     !page ||
     typeof page.totalCount !== "number" ||
@@ -43,6 +44,7 @@ function readPage(data: unknown): RelationshipsPage {
   ) {
     throw new ApiHttpError(500, "Invalid CRM relationships page.");
   }
+
   return page as RelationshipsPage;
 }
 
@@ -56,6 +58,7 @@ export async function listMissionControlCrmRelationships(options: {
 
   const { actor, supabase, params } = options;
   const offset = params.cursor?.offset ?? 0;
+
   const { data, error } = await supabase.rpc("crm_relationships_page", {
     p_tenant_id: actor.tenantId,
     p_search: params.search,
@@ -66,12 +69,14 @@ export async function listMissionControlCrmRelationships(options: {
     p_limit: params.limit,
     p_now: options.now ?? new Date().toISOString(),
   });
+
   if (error) {
     throw new ApiHttpError(
       500,
       `Failed to load CRM relationships: ${error.message}`,
     );
   }
+
   const page = readPage(data);
   const nextOffset = offset + page.rows.length;
   const hasMore = nextOffset < page.totalCount;

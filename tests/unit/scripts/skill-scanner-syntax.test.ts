@@ -9,6 +9,7 @@ const repo = process.cwd();
 const roots: string[] = [];
 const token = ["pass", "word"].join("");
 const pragma = "pragma: allowlist secret";
+
 const source = [
   "---",
   "name: fixture",
@@ -53,14 +54,17 @@ describe("skill scanner example syntax", () => {
       const root = await mkdtemp(path.join(repo, ".tmp", "scanner-syntax-"));
       roots.push(root);
       await mkdir(path.join(root, "scripts"), { recursive: true });
+
       const script =
         operation === "sync"
           ? "sync-agent-skills.mjs"
           : "refresh-upstream-skills.mjs";
+
       await cp(
         path.join(repo, "scripts", script),
         path.join(root, "scripts", script),
       );
+
       // Both CLIs import their shared helpers from scripts/lib.
       if (existsSync(path.join(repo, "scripts/lib")))
         await cp(
@@ -77,10 +81,12 @@ describe("skill scanner example syntax", () => {
         operation === "sync" ? source : "# Original\n",
       );
       await writeFile(path.join(ecosystem, "SKILL.md"), source);
+
       const output = path.join(
         operation === "sync" ? ecosystem : canonical,
         "SKILL.md",
       );
+
       const run = () =>
         spawnSync(
           process.execPath,
@@ -90,6 +96,7 @@ describe("skill scanner example syntax", () => {
           ],
           { cwd: root, encoding: "utf8" },
         );
+
       const result = run();
       expect(result.status, result.stdout + result.stderr).toBe(0);
       const fixed = await readFile(output, "utf8");
@@ -109,9 +116,11 @@ describe("skill scanner example syntax", () => {
       expect(JSON.parse(json)).toEqual({ [token]: "demo" });
       // Parse the Python example: the old // comment is valid syntax but fails at runtime.
       const python = fixed.split("```python\n")[1]!.split("\n```")[0]!;
+
       const executed = spawnSync("python3", ["-c", python], {
         encoding: "utf8",
       });
+
       expect(executed.status, executed.stderr).toBe(0);
       const again = run();
       expect(again.status, again.stdout + again.stderr).toBe(0);

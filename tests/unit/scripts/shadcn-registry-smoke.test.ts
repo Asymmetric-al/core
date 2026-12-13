@@ -16,6 +16,7 @@ describe("shadcn registry smoke helpers", () => {
         "utf8",
       ),
     );
+
     expect(
       buildRegistrySmokePlan({
         registries: { "@shadcnuikit": config.registries["@shadcnuikit"] },
@@ -38,10 +39,12 @@ describe("shadcn registry smoke helpers", () => {
         "utf8",
       ),
     );
+
     const input = {
       registries: { "@reui": config.registries["@reui"] },
       canaries: { "@reui": "settings-2" },
     };
+
     expect(buildRegistrySmokePlan({ ...input, env: {} })).toEqual([
       {
         namespace: "@reui",
@@ -72,6 +75,7 @@ describe("shadcn registry smoke helpers", () => {
         "utf8",
       ),
     );
+
     const registry = config.registries["@shadcnblocks"];
     expect(registry).toBeDefined();
     expect(registry.url).toBe("https://www.shadcnblocks.com/r/{style}/{name}");
@@ -98,6 +102,7 @@ describe("shadcn registry smoke helpers", () => {
         "utf8",
       ),
     );
+
     const plan = buildRegistrySmokePlan({
       registries: { "@ss-blocks": config.registries["@ss-blocks"] },
       env: {

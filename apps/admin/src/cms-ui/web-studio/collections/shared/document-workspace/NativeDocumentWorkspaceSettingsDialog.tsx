@@ -71,6 +71,7 @@ function WorkspaceSettingsInner({
   onDismiss: () => void;
 }) {
   const { getPreference } = usePreferences();
+
   const [initialValues, setInitialValues] = useState<WorkspaceValues | null>(
     null,
   );

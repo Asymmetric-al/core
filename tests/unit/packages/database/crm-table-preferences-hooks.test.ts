@@ -37,8 +37,10 @@ describe("useSaveCrmTenantDefault", () => {
     const queryClient = getQueryClient();
     queryClient.clear();
     const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
+
     const wrapper = ({ children }: { children: React.ReactNode }) =>
       React.createElement(QueryProvider, null, children);
+
     const rendered = renderHook(
       () => useSaveCrmTenantDefault("crm.giftHistory"),
       { wrapper },
@@ -59,6 +61,7 @@ describe("useSaveCrmTenantDefault", () => {
         requestId: "req-1",
       }),
     });
+
     vi.stubGlobal("fetch", fetchMock);
 
     const { invalidateSpy, result } = renderTenantDefaultHook();

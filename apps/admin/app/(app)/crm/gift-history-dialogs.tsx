@@ -252,6 +252,7 @@ function viewNameDialogTitle(state: ViewNameDialogState): string {
       return "Duplicate view";
     default: {
       const exhaustiveState: never = state;
+
       return exhaustiveState;
     }
   }

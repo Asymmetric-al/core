@@ -28,12 +28,15 @@ async function loginLocationFor(
   basePath?: string,
 ): Promise<string | null> {
   const request = requestFor(url, host, basePath);
+
   const response = await staffSessionRefusal(request, expired, {
     api: false,
     policy,
     touch: false,
   });
+
   expect(response?.status).toBe(307);
+
   return response?.headers.get("location") ?? null;
 }
 

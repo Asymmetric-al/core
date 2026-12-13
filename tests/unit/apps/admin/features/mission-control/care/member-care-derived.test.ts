@@ -128,6 +128,7 @@ describe("member care derivations", () => {
       },
       { ...personnel[1]!, id: "never", lastCheckIn: null },
     ];
+
     const saved = [
       {
         id: "weekly-1",
@@ -148,10 +149,12 @@ describe("member care derivations", () => {
         intervalDays: 90,
       },
     ];
+
     const lastContacts = {
       weekly: { "Video Call": "2026-04-01T00:00:00Z" },
       quarterly: { "Video Call": "2026-02-01T00:00:00Z" },
     };
+
     const input = {
       personnel: people,
       activities: [],
@@ -159,6 +162,7 @@ describe("member care derivations", () => {
       lastContacts,
       now,
     };
+
     const gaps = getAttentionGaps(input);
     expect(gaps.filter((gap) => gap.personnelId === "weekly")).toHaveLength(1);
     expect(gaps.find((gap) => gap.personnelId === "weekly")).toMatchObject({
@@ -188,6 +192,7 @@ describe("member care derivations", () => {
       { ...personnel[0]!, birthDate: "1990-04-12" },
       { ...personnel[1]!, birthDate: "1990-04-11" },
     ];
+
     expect(
       getUpcomingBirthdays(people, new Date("2026-04-11T12:00:00")),
     ).toEqual([people[1], people[0]]);
@@ -196,6 +201,7 @@ describe("member care derivations", () => {
   it("uses the later valid logged contact or check-in, ignoring thread posts", () => {
     const person = { ...personnel[1]!, lastCheckIn: "2026-04-10T12:00:00Z" };
     expect(getLastContactDate(person, activities)).toBe(person.lastCheckIn);
+
     const contacts = [
       {
         ...activities[0]!,
@@ -208,6 +214,7 @@ describe("member care derivations", () => {
         kind: "thread" as const,
       },
     ];
+
     expect(getLastContactDate(person, contacts)).toBe(contacts[0]!.date);
     expect(getLastContactDate({ ...person, lastCheckIn: null }, [])).toBeNull();
     expect(getRecentCheckInCount([contacts[1]!], new Date("2026-04-13"))).toBe(

@@ -17,11 +17,13 @@ import {
 } from "../helpers/workflow-yaml";
 
 const API_CONTRACT_WORKFLOW = ".github/workflows/api-contract.yml";
+
 const LOCAL_STACK_CHECKS = [
   "local-supabase",
   "local-supabase-auth-mail-a",
   "local-supabase-auth-mail-b",
 ];
+
 const PULL_REQUEST_FILTERS = [
   "paths",
   "paths-ignore",
@@ -39,6 +41,7 @@ function expectEveryPullRequestPushAndQueue(workflow: string) {
     "workflow_dispatch",
   ]);
   const pullRequest = (triggers.pull_request ?? {}) as Record<string, unknown>;
+
   for (const filter of PULL_REQUEST_FILTERS)
     expect(
       pullRequest,
@@ -73,6 +76,7 @@ describe("AL-2671 lane A3: the local-stack suites run and report on every pull r
       const document = loadWorkflowDocument(workflow) as {
         concurrency?: Record<string, unknown>;
       };
+
       expect(document.concurrency?.["cancel-in-progress"], workflow).toBe(
         "${{ github.event_name == 'pull_request' }}",
       );
@@ -83,6 +87,7 @@ describe("AL-2671 lane A3: the local-stack suites run and report on every pull r
     const { concurrency } = loadWorkflowDocument(LOCAL_SUPABASE_WORKFLOW) as {
       concurrency: { group: string };
     };
+
     expect(concurrency.group).toBe(
       "local-supabase-${{ github.event.pull_request.number && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}",
     );
@@ -92,11 +97,13 @@ describe("AL-2671 lane A3: the local-stack suites run and report on every pull r
     const localJobs = loadWorkflowJobs(LOCAL_SUPABASE_WORKFLOW);
     expect(Object.keys(localJobs).sort()).toEqual(LOCAL_STACK_CHECKS);
     const apiJobs = loadWorkflowJobs(API_CONTRACT_WORKFLOW);
+
     for (const [id, job] of [
       ...Object.entries(localJobs),
       ["api-contract", apiJobs["api-contract"]] as const,
     ]) {
       expect(job, id).toBeDefined();
+
       for (const key of ["if", "needs", "continue-on-error", "name"])
         expect(job, `${id}.${key}`).not.toHaveProperty(key);
     }
@@ -122,36 +129,44 @@ describe("AL-2671 lane A3: the local-stack suites run and report on every pull r
 
   it("reads a pull request trigger the way GitHub does: a listed path starts it, a later negation or a paths-ignore entry stops it, no filter starts it for every file, and no pull_request trigger never starts it", () => {
     const dir = mkdtempSync(path.join(os.tmpdir(), "pull-request-trigger-"));
+
     const write = (name: string, trigger: string) => {
       const file = path.join(dir, name);
       writeFileSync(
         file,
         `on:\n${trigger}jobs:\n  j:\n    runs-on: ubuntu-latest\n    steps:\n      - run: "true"\n`,
       );
+
       return file;
     };
+
     try {
       const filtered = write(
         "filtered.yml",
         '  pull_request:\n    paths:\n      - packages/api/**\n      - "!packages/api/src/generated/**"\n',
       );
+
       expect(pullRequestStarts(filtered, "packages/api/src/a.ts")).toBe(true);
       expect(
         pullRequestStarts(filtered, "packages/api/src/generated/b.ts"),
       ).toBe(false);
       expect(pullRequestStarts(filtered, "README.md")).toBe(false);
+
       const ignored = write(
         "ignored.yml",
         "  pull_request:\n    paths-ignore:\n      - docs/**\n",
       );
+
       expect(pullRequestStarts(ignored, "docs/ci.md")).toBe(false);
       expect(pullRequestStarts(ignored, "README.md")).toBe(true);
       const open = write("open.yml", "  pull_request:\n");
       expect(pullRequestStarts(open, "anything/at/all.ts")).toBe(true);
+
       const pushOnly = write(
         "push-only.yml",
         "  push:\n    branches: [develop]\n",
       );
+
       expect(pullRequestStarts(pushOnly, "README.md")).toBe(false);
     } finally {
       rmSync(dir, { recursive: true, force: true });

@@ -101,6 +101,7 @@ export const TENANT_CONSTRAINTS: readonly TenantConstraint[] = Object.freeze([
 ]);
 
 type Columns = Record<string, { name?: string }>;
+
 type SchemaHook = NonNullable<
   Parameters<typeof postgresAdapter>[0]["afterSchemaInit"]
 >[number];
@@ -109,7 +110,9 @@ function column(columns: Columns, name: string) {
   const found = Object.values(columns).find(
     (candidate) => candidate?.name === name,
   );
+
   if (!found) throw new Error(`cms constraint: no column ${name}`);
+
   return found as never;
 }
 
@@ -117,7 +120,9 @@ function tableColumns(table: unknown): Columns {
   const symbol = Object.getOwnPropertySymbols(table).find((candidate) =>
     candidate.description?.includes("Columns"),
   );
+
   if (!symbol) throw new Error("cms constraint: table has no columns");
+
   return (table as Record<symbol, Columns>)[symbol] as Columns;
 }
 
@@ -131,11 +136,13 @@ export const addTenantConstraints: SchemaHook = ({ schema, extendTable }) => {
   const presentationId = column(presentationColumns, "id");
   const presentationTenant = column(presentationColumns, "tenant");
   const byTable = new Map<string, TenantConstraint[]>();
+
   for (const constraint of TENANT_CONSTRAINTS) {
     const list = byTable.get(constraint.table) ?? [];
     list.push(constraint);
     byTable.set(constraint.table, list);
   }
+
   for (const [tableName, constraints] of byTable) {
     extendTable({
       table: tables[tableName] as never,
@@ -166,6 +173,7 @@ export const addTenantConstraints: SchemaHook = ({ schema, extendTable }) => {
                 ];
               case "foreign key": {
                 const prefix = tableName === "_pages_v" ? "version_" : "";
+
                 return [
                   constraint.name,
                   foreignKey({
@@ -178,6 +186,7 @@ export const addTenantConstraints: SchemaHook = ({ schema, extendTable }) => {
                   }).onDelete("restrict"),
                 ];
               }
+
               default: {
                 const unknownKind: never = constraint.kind;
                 throw new Error(
@@ -189,5 +198,6 @@ export const addTenantConstraints: SchemaHook = ({ schema, extendTable }) => {
         ),
     });
   }
+
   return schema;
 };

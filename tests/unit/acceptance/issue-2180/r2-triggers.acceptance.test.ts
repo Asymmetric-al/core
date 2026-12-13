@@ -29,8 +29,10 @@ const BANNED: Record<string, string> = {
   repository_dispatch: "",
   release: "\n    types: [published]",
 };
+
 const block = (t: string) => `\n  ${t}:${BANNED[t]}`;
 const reachable = (on: string) => workflow(on, runsOnJob(PROXMOX));
+
 const caller = (on: string) =>
   workflow(on, "    uses: ./.github/workflows/runner-probe.yml", "call");
 
@@ -49,6 +51,7 @@ describe("#2180 criterion 4: R2 rejects unmodelled triggers, naming them", () =>
           expectProblem(problems, file, 2, "on", trigger);
         });
       }
+
       it("added to a new reachable workflow (not tied to file names)", async () => {
         const g = await guard();
         const on = `\n  pull_request:${block(trigger)}`;
@@ -59,15 +62,18 @@ describe("#2180 criterion 4: R2 rejects unmodelled triggers, naming them", () =>
       it("added to a hosted caller of a locally reachable fixture", async () => {
         const g = await guard();
         const on = `\n  pull_request:${block(trigger)}`;
+
         const tree = {
           ...treeWith("caller.yml", caller(on)),
           "runner-probe.yml": reachable("push"),
         };
+
         const problems = g.selfHostedRunnerProblems(tree);
         expectProblem(problems, "caller.yml", 2, "on", trigger);
       });
     });
   }
+
   it("string form `on: pull_request_target` on a reachable workflow", async () => {
     const g = await guard();
     const tree = treeWith("runner-probe.yml", reachable("pull_request_target"));
@@ -76,10 +82,12 @@ describe("#2180 criterion 4: R2 rejects unmodelled triggers, naming them", () =>
   });
   it("list form `on: [push, issue_comment]` on a reachable workflow", async () => {
     const g = await guard();
+
     const tree = treeWith(
       "runner-probe.yml",
       reachable("[push, issue_comment]"),
     );
+
     const problems = g.selfHostedRunnerProblems(tree);
     expectProblem(problems, "runner-probe.yml", 2, "on", "issue_comment");
   });

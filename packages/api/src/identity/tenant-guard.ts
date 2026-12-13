@@ -43,6 +43,7 @@ function canonicalTenantId(value: unknown): string {
   if (typeof value !== "string" || !UUID_PATTERN.test(value)) {
     throw new TenantGuardError("tenant id must be a canonical UUID");
   }
+
   return value.toLowerCase();
 }
 
@@ -62,10 +63,13 @@ export async function withTenant<T>(
   client?: AdminSupabaseClient,
 ): Promise<T> {
   const tenant = canonicalTenantId(tenantId);
+
   const resolveClient = (): AdminSupabaseClient => {
     if (client) return client;
     const admin = getAdminClient();
+
     if (!admin.client) throw new TenantGuardError(admin.error);
+
     return admin.client;
   };
 
@@ -74,6 +78,7 @@ export async function withTenant<T>(
       if (!GUARDED_RPCS.has(name)) {
         throw new TenantGuardError(`${name} is not a guarded RPC`);
       }
+
       if (
         args.p_tenant_id !== undefined &&
         !sameTenant(args.p_tenant_id, tenant)
@@ -85,12 +90,15 @@ export async function withTenant<T>(
         ...args,
         p_tenant_id: tenant,
       });
+
       if (error) throw new Error(error.message);
 
       const payload = (data ?? null) as Record<string, unknown> | null;
+
       if (!payload || !sameTenant(payload.tenant_id, tenant)) {
         throw new TenantGuardError(`${name} did not echo the guard tenant`);
       }
+
       return payload;
     },
   };

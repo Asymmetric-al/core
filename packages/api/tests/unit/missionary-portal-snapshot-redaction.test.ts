@@ -359,6 +359,7 @@ describe("mapMissionaryTask redaction (also covers standalone task endpoints)", 
     const t = mapMissionaryTask(
       tasks[0] as Parameters<typeof mapMissionaryTask>[0],
     );
+
     expect(t.donor?.name).toBe("Anonymous partner");
     expect(t.donor?.email).toBeNull();
     expect(JSON.stringify(t)).not.toContain("ada@example.com");
@@ -366,6 +367,7 @@ describe("mapMissionaryTask redaction (also covers standalone task endpoints)", 
 
   it("keeps the joined donor when the task reader names that donor to the worker (AL-2671 lane A4b: the reader's flag, not the preferences)", () => {
     const task = tasks.find((candidate) => candidate.id === "task-B")!;
+
     const mapped = mapMissionaryTask(
       task as Parameters<typeof mapMissionaryTask>[0],
     );
@@ -381,9 +383,11 @@ describe("mapMissionaryTask redaction (also covers standalone task endpoints)", 
   it("redacts joined donors when giving_preferences are empty, null, or missing", () => {
     for (const id of ["task-D", "task-E", "task-F"]) {
       const task = tasks.find((candidate) => candidate.id === id)!;
+
       const mapped = mapMissionaryTask(
         task as Parameters<typeof mapMissionaryTask>[0],
       );
+
       expect(mapped.donor?.name).toBe("Anonymous partner");
       expect(mapped.donor?.email).toBeNull();
       expect(mapped.donor?.avatar_url).toBeNull();

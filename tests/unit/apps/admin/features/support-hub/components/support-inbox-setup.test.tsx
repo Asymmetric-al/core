@@ -23,6 +23,7 @@ const ownApiFetch = vi.hoisted(() =>
 );
 
 vi.mock("@asym/database/own-api", () => ({ ownApiFetch }));
+
 vi.mock("@asym/lib/mission-control/context", () => ({
   useMC: () => ({ user: { id: "staff-user", email: "staff@example.test" } }),
 }));
@@ -56,6 +57,7 @@ function renderInbox() {
 }
 
 const access = { agentId: null, canManageAll: true };
+
 const inboxResponses: Record<string, unknown> = {
   agents: { agents: [] },
   "saved-views": { savedViews: [], access },
@@ -86,12 +88,15 @@ it.each(["agents", "saved-views"])(
     let attempts = 0;
     ownApiFetch.mockImplementation(async (path) => {
       const read = path.split("/").at(-1) ?? "";
+
       if (read === failedRead) {
         attempts += 1;
+
         return attempts === 1
           ? Response.json({ error: "Unavailable" }, { status: 500 })
           : response.promise;
       }
+
       return Response.json(inboxResponses[read]);
     });
 
@@ -99,9 +104,11 @@ it.each(["agents", "saved-views"])(
 
     expect(screen.getByRole("status", { name: "Loading inbox" })).toBeTruthy();
     await waitFor(() => expect(attempts).toBe(2));
+
     const statusFilter = await screen.findByRole("combobox", {
       name: "Status filter",
     });
+
     expect(screen.queryByRole("status", { name: "Loading inbox" })).toBeNull();
     expect(screen.queryByText("Support agent setup")).toBeNull();
     act(() => statusFilter.focus());
@@ -139,6 +146,7 @@ it("keeps the inbox mounted when initially paused setup reads start on reconnect
   const agents = Promise.withResolvers<Response>();
   ownApiFetch.mockImplementation(async (path) => {
     const read = path.split("/").at(-1) ?? "";
+
     return read === "agents"
       ? agents.promise
       : Response.json(inboxResponses[read]);

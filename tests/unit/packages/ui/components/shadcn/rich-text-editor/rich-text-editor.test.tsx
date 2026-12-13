@@ -25,11 +25,13 @@ afterEach(() => {
 
 function ContextProbe() {
   const { editor } = useEditorContext();
+
   return <div data-testid="has-editor">{String(Boolean(editor))}</div>;
 }
 
 function EditorSetContentProbe() {
   const { editor } = useEditorContext();
+
   return (
     <button
       type="button"
@@ -50,6 +52,7 @@ function EditorRoundTripProbe({
   onRoundTrip: (before: unknown, after: unknown) => void;
 }) {
   const { editor } = useEditorContext();
+
   return (
     <button
       type="button"
@@ -151,6 +154,7 @@ describe("rich-text-editor/rich-text-editor", () => {
     });
 
     const onChange = vi.fn();
+
     const { rerender } = render(
       <EditorRoot value={jsonValue} onChange={onChange}>
         <EditorContent />
@@ -191,6 +195,7 @@ describe("rich-text-editor/rich-text-editor", () => {
 
   it("preserves formatted stored content through a real JSON to HTML round trip", () => {
     const onRoundTrip = vi.fn();
+
     const value = JSON.stringify({
       type: "doc",
       content: [
@@ -254,12 +259,14 @@ describe("rich-text-editor/rich-text-editor", () => {
 
   it("syncs external value changes and avoids update loops", async () => {
     const onChange = vi.fn();
+
     const initial = JSON.stringify({
       type: "doc",
       content: [
         { type: "paragraph", content: [{ type: "text", text: "one" }] },
       ],
     });
+
     const next = JSON.stringify({
       type: "doc",
       content: [
@@ -323,6 +330,7 @@ describe("rich-text-editor/rich-text-editor", () => {
     const disabledEditable = container.querySelector(
       '[contenteditable="false"]',
     );
+
     expect(disabledEditable).toBeTruthy();
 
     rerender(
@@ -379,6 +387,7 @@ describe("rich-text-editor/rich-text-editor", () => {
         <EditorContent />
       </EditorRoot>
     );
+
     const { container, rerender } = render(editor("care-note-help"));
 
     const textbox = await screen.findByRole("textbox", { name: "Care note" });
@@ -444,11 +453,13 @@ describe("rich-text-editor/rich-text-editor", () => {
 
   it("does not report a change when only the disabled state flips", async () => {
     const onChange = vi.fn();
+
     const { rerender } = render(
       <EditorRoot value="<p>Legacy note</p>" onChange={onChange}>
         <EditorContent />
       </EditorRoot>,
     );
+
     await screen.findByText("Legacy note");
 
     rerender(
@@ -466,12 +477,15 @@ describe("rich-text-editor/rich-text-editor", () => {
     const { container } = render(
       <LegacyRichTextEditor value="" onChange={vi.fn()} disabled />,
     );
+
     await waitFor(() => {
       expect(container.querySelector('[contenteditable="false"]')).toBeTruthy();
     });
+
     const dimmed = [...container.querySelectorAll("div")].filter((node) =>
       node.classList.contains("opacity-50"),
     );
+
     expect(dimmed).toHaveLength(1);
   });
 });

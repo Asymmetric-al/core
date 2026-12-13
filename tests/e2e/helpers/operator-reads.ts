@@ -16,10 +16,13 @@ export type Read = {
 export function operatorDocumentProblems(reads: Read[]) {
   const problems: string[] = [];
   const canceled = reads.filter((read) => read.noBrowserResponse);
+
   if (canceled.length > 1)
     problems.push("multiple operator documents canceled before any response");
+
   for (const navigation of ["enrolment", "challenge", "delisting"] as const) {
     const status = navigation === "delisting" ? 404 : 200;
+
     if (
       !reads.some(
         (read) =>
@@ -32,6 +35,7 @@ export function operatorDocumentProblems(reads: Read[]) {
       problems.push(navigation + ": no delivered operator document");
     }
   }
+
   return problems;
 }
 
@@ -45,6 +49,7 @@ const NOT_REPLAYED = new Set([
 
 function isRouteDataTheRouterAborted(request: Request, failure: string) {
   const headers = request.headers();
+
   return (
     request.method() === "GET" &&
     failure === "net::ERR_ABORTED" &&
@@ -62,6 +67,7 @@ export async function readFailedRequest(
   named: boolean,
 ): Promise<Read> {
   const failure = request.failure()?.errorText ?? "failed";
+
   if (
     named &&
     failure === "net::ERR_ABORTED" &&
@@ -78,20 +84,25 @@ export async function readFailedRequest(
       noBrowserResponse: true,
     };
   }
+
   if (!named || !isRouteDataTheRouterAborted(request, failure)) {
     return { where, named, text: null, reason: failure };
   }
+
   try {
     const sent = await request.allHeaders();
+
     const headers = Object.fromEntries(
       Object.entries(sent).filter(
         ([name]) => !name.startsWith(":") && !NOT_REPLAYED.has(name),
       ),
     );
+
     const response = await api.get(request.url(), {
       headers,
       maxRedirects: 0,
     });
+
     if (response.status() !== 200) {
       return {
         where,
@@ -100,7 +111,9 @@ export async function readFailedRequest(
         reason: `${failure}; read again: ${response.status()}`,
       };
     }
+
     const body = (await response.body()).toString("utf8");
+
     return {
       where,
       named: true,
@@ -110,6 +123,7 @@ export async function readFailedRequest(
     };
   } catch (error) {
     const message = error instanceof Error ? error.message.split("\n")[0]! : "";
+
     return {
       where,
       named: true,

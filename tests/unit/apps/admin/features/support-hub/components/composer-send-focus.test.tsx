@@ -35,26 +35,32 @@ vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-canned-responses",
   () => ({ useSupportCannedResponses: () => ({ data: [] }) }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-agents",
   () => ({ useSupportAgents: () => ({ data: [] }) }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-conversation",
   () => ({ useSupportConversation: () => ({ data: undefined }) }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/lib/current-agent",
   () => ({ useCurrentSupportAgentId: () => "agent-1" }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/lib/activity-log",
   () => ({ logSupportActivity: vi.fn() }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/components/macros/MacroLauncher",
   () => ({ MacroLauncher: () => null }),
 );
+
 vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
 }));
@@ -71,13 +77,17 @@ const conversation = {
  */
 function dropFocusLikeABrowser() {
   const drops: string[] = [];
+
   const observer = new MutationObserver(() => {
     const focused = document.activeElement;
+
     if (!(focused instanceof HTMLElement) || focused === document.body) return;
+
     const unfocusable =
       focused.matches(":disabled") ||
       (focused.getAttribute("contenteditable") === "false" &&
         !focused.hasAttribute("tabindex"));
+
     if (!unfocusable) return;
     drops.push(
       focused.getAttribute("aria-label") ?? focused.textContent ?? "element",
@@ -86,28 +96,34 @@ function dropFocusLikeABrowser() {
     document.body.focus();
     document.body.removeAttribute("tabindex");
   });
+
   observer.observe(document.body, {
     subtree: true,
     attributes: true,
     attributeFilter: ["disabled", "contenteditable"],
   });
+
   return { drops, stop: () => observer.disconnect() };
 }
 
 const UNKNOWN_CHANGE =
   "The change may have been made, but its answer couldn’t be read. What is stored is being read again: check it before you try again.";
+
 const MESSAGES_PATH =
   "/api/admin/support/conversations/conversation-1/messages";
 
 function holdRequests() {
   const waiting: Array<(response: Response) => void> = [];
+
   const fetchMock = vi.fn(
     (_path: string, _init?: RequestInit) =>
       new Promise<Response>((resolve) => {
         waiting.push(resolve);
       }),
   );
+
   vi.stubGlobal("fetch", fetchMock);
+
   return {
     fetchMock,
     respond: (status: number, body: unknown) =>
@@ -137,6 +153,7 @@ function renderComposer(beside?: ReactNode) {
 
 function ThreadProbe() {
   const thread = useSupportMessages(conversation.id);
+
   return (
     <section aria-label="Thread">
       {thread.data.map((message) => (
@@ -189,18 +206,23 @@ type Plan = (() => Response) | "wait";
 
 function planRequests(reads: Plan[], sends: Plan[]) {
   const waiting: Array<(response: Response) => void> = [];
+
   const take = (plans: Plan[]) => {
     const plan = plans.shift() ?? "wait";
+
     return plan === "wait"
       ? new Promise<Response>((resolve) => {
           waiting.push(resolve);
         })
       : Promise.resolve(plan());
   };
+
   const fetchMock = vi.fn((_path: string, init?: RequestInit) =>
     take(init?.method === "POST" ? sends : reads),
   );
+
   vi.stubGlobal("fetch", fetchMock);
+
   return {
     fetchMock,
     sends: () =>
@@ -220,15 +242,18 @@ async function sendReplyFrom(requests: ReturnType<typeof planRequests>) {
     "Reply message",
     `<p>${REPLY}</p>`,
   );
+
   const send = screen.getByRole("button", {
     name: "Record reply",
     exact: true,
   });
+
   await waitFor(() => expect(send.hasAttribute("disabled")).toBe(false));
   fireEvent.click(send);
   await waitFor(() => expect(requests.sends()).toHaveLength(1));
   await waitFor(() => expect(toast.error).toHaveBeenCalledWith(UNKNOWN_CHANGE));
   await waitFor(() => expect(editor.isEditable).toBe(true));
+
   return screen.findByRole("button", { name: "Retry" });
 }
 
@@ -244,6 +269,7 @@ async function focusedEditorWith(name: string, html: string) {
   const textbox = await screen.findByRole("textbox", { name });
   // Tiptap keeps its editor on the editor element for tests.
   const editor = (textbox as HTMLElement & { editor?: Editor }).editor;
+
   if (!editor) throw new Error(`No editor behind ${name}`);
   await act(async () => {
     editor.commands.setContent(html);
@@ -251,6 +277,7 @@ async function focusedEditorWith(name: string, html: string) {
   });
   await waitFor(() => expect(document.activeElement).toBe(textbox));
   await nextFrame();
+
   return { textbox, editor };
 }
 
@@ -271,6 +298,7 @@ beforeEach(() => {
     value: () => document.createElement("span").getClientRects(),
   });
 });
+
 afterEach(() => {
   browserFocus?.stop();
   browserFocus = null;
@@ -296,7 +324,9 @@ const modes = [
     done: "Internal note added.",
   },
 ] as const;
+
 const triggers = ["Ctrl+Enter", "the Send button"] as const;
+
 const cases = modes.flatMap((mode) =>
   triggers.flatMap((trigger) =>
     (["success", "failure"] as const).map((outcome) => ({
@@ -314,15 +344,18 @@ async function startSend(
 ) {
   const requests = holdRequests();
   renderComposer();
+
   if (mode.tab !== "Reply") {
     fireEvent.click(screen.getByRole("tab", { name: mode.tab }), {
       detail: 1,
     });
   }
+
   const { textbox, editor } = await focusedEditorWith(
     mode.textbox,
     "<p>Thanks for your gift.</p>",
   );
+
   const send = screen.getByRole("button", { name: mode.send, exact: true });
   await waitFor(() => expect(send.hasAttribute("disabled")).toBe(false));
   browserFocus = dropFocusLikeABrowser();
@@ -347,6 +380,7 @@ async function startSend(
   // The editor is read-only for the whole send.
   await waitFor(() => expect(editor.isEditable).toBe(false));
   await act(async () => undefined);
+
   return { requests, textbox, editor, send, focus: browserFocus };
 }
 
@@ -390,9 +424,11 @@ describe("Support composer focus through a send", () => {
     await waitFor(() =>
       expect(paths().filter((path) => path !== MESSAGES_PATH)).toHaveLength(2),
     );
+
     const sends = requests.fetchMock.mock.calls.filter(
       ([path]) => path !== MESSAGES_PATH,
     );
+
     expect(sends[1]?.[1]?.body).toBe(sends[0]?.[1]?.body);
     await requests.respond(200, {
       message: { id: "message-1", conversationId: conversation.id },
@@ -423,10 +459,13 @@ describe("Support composer focus through a send", () => {
           }),
       ],
     );
+
     renderComposer(<ThreadProbe />);
+
     const thread = within(
       await screen.findByRole("region", { name: "Thread" }),
     );
+
     await thread.findByText(EARLIER);
 
     const retry = await sendReplyFrom(requests);
@@ -446,6 +485,7 @@ describe("Support composer focus through a send", () => {
           }),
       ],
     );
+
     renderComposer();
     const retry = await sendReplyFrom(requests);
     await waitFor(() => expect(requests.reads()).toHaveLength(1));
@@ -487,10 +527,13 @@ describe("Support composer focus through a send", () => {
           }),
       ],
     );
+
     renderComposer(<ThreadProbe />);
+
     const thread = within(
       await screen.findByRole("region", { name: "Thread" }),
     );
+
     await thread.findByText(EARLIER);
     await sendReplyFrom(requests);
     await waitFor(() => expect(requests.reads().length).toBeGreaterThan(1));
@@ -519,15 +562,18 @@ describe("Support composer focus through a send", () => {
         "wait",
       ],
     );
+
     renderComposer();
     fireEvent.click(screen.getByRole("tab", { name: "Internal note" }), {
       detail: 1,
     });
     await focusedEditorWith("Internal note", "<p>Called the donor.</p>");
+
     const send = screen.getByRole("button", {
       name: "Add internal note",
       exact: true,
     });
+
     await waitFor(() => expect(send.hasAttribute("disabled")).toBe(false));
     fireEvent.click(send);
     await waitFor(() =>
@@ -572,6 +618,7 @@ describe("Support composer focus through a send", () => {
         testCase,
         testCase.trigger,
       );
+
       const composer = screen.getByRole("group", {
         name: "Conversation composer",
       });
@@ -613,10 +660,12 @@ describe("Support composer focus through a send", () => {
   it("returns focus to the editor after a saved draft", async () => {
     const requests = holdRequests();
     renderComposer();
+
     const { textbox, editor } = await focusedEditorWith(
       "Reply message",
       "<p>Half a reply.</p>",
     );
+
     const draft = screen.getByRole("button", { name: "Save draft" });
     browserFocus = dropFocusLikeABrowser();
     draft.focus();
@@ -650,14 +699,17 @@ describe("Support composer focus through a send", () => {
   it("does not take focus for a send started outside the composer", async () => {
     const requests = holdRequests();
     renderComposer();
+
     const { editor } = await focusedEditorWith(
       "Reply message",
       "<p>Thanks for your gift.</p>",
     );
+
     const send = screen.getByRole("button", {
       name: "Record reply",
       exact: true,
     });
+
     const elsewhere = screen.getByRole("button", { name: "Next conversation" });
     elsewhere.focus();
     // A pointer press that does not move focus (Safari) starts the send.
@@ -679,6 +731,7 @@ const ASSIGN = "PATCH /api/admin/support/conversations/conversation-1/assign";
 
 function holdByRequest() {
   const waiting = new Map<string, Array<(response: Response) => void>>();
+
   const fetchMock = vi.fn(
     (path: string, init?: RequestInit) =>
       new Promise<Response>((resolve) => {
@@ -686,7 +739,9 @@ function holdByRequest() {
         waiting.set(key, [...(waiting.get(key) ?? []), resolve]);
       }),
   );
+
   vi.stubGlobal("fetch", fetchMock);
+
   return {
     count: (key: string) =>
       fetchMock.mock.calls.filter(
@@ -743,6 +798,7 @@ function ConversationViews() {
   useSupportConversations();
   useOpenConversation(conversation.id);
   const assign = useAssignSupportConversation();
+
   return (
     <button
       type="button"
@@ -761,12 +817,14 @@ function ConversationViews() {
 
 function OpenConversation() {
   useOpenConversation(conversation.id);
+
   return null;
 }
 
 function ListWithClosableConversation({ open }: { open: boolean }) {
   useSupportConversations();
   const assign = useAssignSupportConversation();
+
   return (
     <>
       {open ? <OpenConversation /> : null}
@@ -792,6 +850,7 @@ function renderClosable(open: boolean) {
       <ListWithClosableConversation open={open} />
     </QueryProvider>,
   );
+
   return {
     view,
     setOpen: (next: boolean) =>
@@ -821,6 +880,7 @@ describe("Support Hub holds over more than one view", () => {
     await requests.answerLatest(DETAIL, 200, {
       conversation: storedConversation,
     });
+
     const assign = screen.getByRole("button", {
       name: "Assign by round robin",
     });
@@ -858,6 +918,7 @@ describe("Support Hub holds over more than one view", () => {
     });
     setOpen(false);
     await settle();
+
     const assign = screen.getByRole("button", {
       name: "Assign by round robin",
     });
@@ -888,6 +949,7 @@ describe("Support Hub holds over more than one view", () => {
     setOpen(false);
     await settle();
     expect(requests.signalOf(DETAIL)?.aborted).toBe(true);
+
     const assign = screen.getByRole("button", {
       name: "Assign by round robin",
     });
@@ -922,6 +984,7 @@ describe("Support Hub holds over more than one view", () => {
     await requests.answerLatest(DETAIL, 200, {
       conversation: storedConversation,
     });
+
     const assign = screen.getByRole("button", {
       name: "Assign by round robin",
     });

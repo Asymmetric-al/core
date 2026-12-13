@@ -59,6 +59,7 @@ function renderSortedBy(sorting: SortingState) {
       rowActions={[{ label: "Open", onClick: () => {} }]}
     />,
   );
+
   return (name: string) =>
     screen.getByRole("columnheader", { name }).getAttribute("aria-sort");
 }

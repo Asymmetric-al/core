@@ -16,9 +16,11 @@ import { expect, test, type Page } from "@playwright/test";
 const root = process.cwd();
 const rootRequire = createRequire(path.join(root, "package.json"));
 const tailwindPostcss = rootRequire("@tailwindcss/postcss");
+
 const postcss = createRequire(rootRequire.resolve("@tailwindcss/postcss"))(
   "postcss",
 );
+
 const fixture = "tests/e2e/fixtures/ui-sdk-pattern-conformance.tsx";
 let temporaryDirectory: string;
 let javascript: string;
@@ -74,6 +76,7 @@ async function mount(page: Page) {
   await page.addStyleTag({ content: css });
   await page.addScriptTag({ content: javascript });
   await page.locator('main[data-ready="true"]').waitFor();
+
   return errors;
 }
 
@@ -120,9 +123,11 @@ test("settings tabs are vertical on a desktop and follow the tabs pattern at bot
   page,
 }) => {
   const errors = await mount(page);
+
   const list = widget(page, "vertical-tabs").getByRole("tablist", {
     name: "Settings sections",
   });
+
   await expect(list).toHaveAttribute("aria-orientation", "vertical");
   expect(await check(page, "vertical-tabs", "tabs")).toEqual([]);
   await list.getByRole("tab", { name: "Profile" }).focus();
@@ -162,9 +167,11 @@ test("an open filterable menu filters as you type while the arrow keys reach its
   page,
 }) => {
   const errors = await mount(page);
+
   const trigger = widget(page, "filter-menu").getByRole("button", {
     name: "Merge tag",
   });
+
   await trigger.click();
   const menu = page.getByRole("menu");
   const search = page.getByRole("searchbox", { name: "Search merge tags" });
@@ -177,6 +184,7 @@ test("an open filterable menu filters as you type while the arrow keys reach its
     "First name",
     "Last name",
   ]);
+
   for (const name of ["First name", "Last name"]) {
     await page.keyboard.press("ArrowDown");
     const item = menu.getByRole("menuitem", { name });
@@ -187,6 +195,7 @@ test("an open filterable menu filters as you type while the arrow keys reach its
     );
     await expect(search).toBeFocused();
   }
+
   await page.keyboard.press("Enter");
   expect(await page.evaluate(() => window.__menuActions)).toEqual([
     "Last name",
@@ -218,10 +227,12 @@ test("an open form select is a listbox named by its field label", async ({
   page,
 }) => {
   const errors = await mount(page);
+
   const trigger = widget(page, "form-select").getByRole("combobox", {
     name: "Giving frequency",
     exact: true,
   });
+
   await expect(trigger).toContainText("Monthly");
   await trigger.click();
   await expect(
@@ -256,6 +267,7 @@ test("an open combobox follows the combobox pattern and shows its empty state", 
     .click();
   const search = page.getByRole("combobox", { name: "Search partners" });
   await expect(search).toBeFocused();
+
   for (const name of ["Amara Okafor", "Lucas Silva"]) {
     await page.keyboard.press("ArrowDown");
     await expect(search).toHaveAttribute(
@@ -264,6 +276,7 @@ test("an open combobox follows the combobox pattern and shows its empty state", 
     );
     await expect(search).toBeFocused();
   }
+
   await search.fill("zzz");
   await expect(page.getByRole("option")).toHaveCount(0);
   await expect(page.getByText("No partners found.")).toBeVisible();
@@ -286,8 +299,10 @@ test("an open multiple combobox follows the combobox pattern and keeps its selec
     .getByRole("combobox", { name: "Labels, 1 selected" })
     .click();
   const listbox = page.getByRole("listbox");
+
   const option = (name: string) =>
     listbox.getByRole("option", { name, exact: true });
+
   const selection = async () => {
     await expect(option("Urgent")).toHaveAttribute("aria-selected", "true");
     await expect(option("Billing")).toHaveAttribute("aria-selected", "false");
@@ -296,10 +311,12 @@ test("an open multiple combobox follows the combobox pattern and keeps its selec
       "false",
     );
   };
+
   await expect(listbox).toHaveAttribute("aria-multiselectable", "true");
   await selection();
   const search = page.getByRole("combobox", { name: "Search labels" });
   await expect(search).toBeFocused();
+
   for (const [key, name] of [
     [null, "Urgent"],
     ["ArrowDown", null],
@@ -310,6 +327,7 @@ test("an open multiple combobox follows the combobox pattern and keeps its selec
     ["ArrowUp", "Billing"],
   ] as const) {
     if (key) await page.keyboard.press(key);
+
     if (name) {
       await expect(search).toHaveAttribute(
         "aria-activedescendant",
@@ -320,8 +338,10 @@ test("an open multiple combobox follows the combobox pattern and keeps its selec
       await expect(search).not.toHaveAttribute("aria-activedescendant", /.+/);
       await expect(listbox.locator("[data-highlighted]")).toHaveCount(0);
     }
+
     await expect(search).toBeFocused();
   }
+
   await selection();
   await search.fill("zzz");
   await expect(page.getByText("No labels.")).toBeVisible();
@@ -340,9 +360,11 @@ test("an open command dialog follows the combobox pattern, except that Escape cl
   page,
 }) => {
   const errors = await mount(page);
+
   const opener = widget(page, "command").getByRole("button", {
     name: "Search pages",
   });
+
   await opener.click();
   const search = page.getByRole("combobox", { name: "Search pages" });
   await expect(search).toBeFocused();
@@ -406,6 +428,7 @@ for (const [id, role, trigger] of [
         role,
       ),
     ).toBe(true);
+
     // Tab stays inside it.
     for (let step = 0; step < 6; step += 1) {
       await page.keyboard.press("Tab");
@@ -419,6 +442,7 @@ for (const [id, role, trigger] of [
         )
         .toBe(true);
     }
+
     // Escape closes it and returns focus to what opened it.
     await page.keyboard.press("Escape");
     await expect(popup).toBeHidden();
@@ -433,9 +457,11 @@ test("an open popover is a named non-modal dialog that Escape closes back to its
   page,
 }) => {
   const errors = await mount(page);
+
   const opener = widget(page, "popover").getByRole("button", {
     name: "Personnel details",
   });
+
   await opener.click();
   const popup = page.getByRole("dialog", { name: "Amara Okafor" });
   await expect(popup).toBeVisible();
@@ -479,13 +505,16 @@ test("a radio group has one tab stop and moves, checks and wraps with the arrow 
 }) => {
   const errors = await mount(page);
   const group = page.getByRole("radiogroup", { name: "Receipt delivery" });
+
   const radio = (name: string) =>
     group.getByRole("radio", { name, exact: true });
+
   const checked = () =>
     group.locator('[role="radio"][aria-checked="true"]').count();
 
   expect(await group.locator('[role="radio"][tabindex="0"]').count()).toBe(1);
   await radio("Email").focus();
+
   for (const [key, name] of [
     ["ArrowDown", "Mail"],
     ["ArrowRight", "None"],
@@ -499,6 +528,7 @@ test("a radio group has one tab stop and moves, checks and wraps with the arrow 
     expect(await checked()).toBe(1);
     expect(await group.locator('[role="radio"][tabindex="0"]').count()).toBe(1);
   }
+
   // One Tab leaves the group: it never walks the other radios.
   await page.keyboard.press("Tab");
   expect(

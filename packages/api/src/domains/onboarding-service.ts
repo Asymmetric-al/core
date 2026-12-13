@@ -48,11 +48,14 @@ function txtMatchesDigestHex(
   expectedHex: string,
 ): boolean {
   const expectedDigest = Buffer.from(expectedHex, "hex");
+
   if (expectedDigest.length !== 32) {
     return false;
   }
+
   for (const candidate of records) {
     const candidateDigest = sha256Buffer(candidate);
+
     if (
       candidateDigest.length === expectedDigest.length &&
       timingSafeEqual(candidateDigest, expectedDigest)
@@ -60,6 +63,7 @@ function txtMatchesDigestHex(
       return true;
     }
   }
+
   return false;
 }
 
@@ -68,8 +72,10 @@ function txtMatchesChallenge(
   expected: string,
 ): boolean {
   const expectedDigest = sha256Buffer(expected);
+
   for (const candidate of records) {
     const candidateDigest = sha256Buffer(candidate);
+
     if (
       candidateDigest.length === expectedDigest.length &&
       timingSafeEqual(candidateDigest, expectedDigest)
@@ -77,6 +83,7 @@ function txtMatchesChallenge(
       return true;
     }
   }
+
   return false;
 }
 
@@ -84,6 +91,7 @@ function resolveProbeKey(
   env: Record<string, string | undefined>,
 ): string | null {
   const primary = env.FRONT_STAMP_KEY_ADMIN ?? env.FRONT_STAMP_KEY;
+
   return hasValidStampKey(primary) ? primary : null;
 }
 
@@ -99,6 +107,7 @@ export async function verifyAndClaimAttempt(input: {
 }): Promise<DomainCheckOutcome> {
   const { attempt, ports, touchCheck } = input;
   const nowMs = input.now ?? Date.now();
+
   if (attempt.attempt_status !== "pending") {
     return {
       ok: false,
@@ -108,7 +117,9 @@ export async function verifyAndClaimAttempt(input: {
       message: "This domain verification challenge is no longer pending.",
     };
   }
+
   const expiresMs = Date.parse(attempt.expires_at);
+
   if (!Number.isNaN(expiresMs) && expiresMs <= nowMs) {
     return {
       ok: false,
@@ -118,6 +129,7 @@ export async function verifyAndClaimAttempt(input: {
       message: "This verification challenge has expired. Start a new one.",
     };
   }
+
   if (!isWebsiteName(attempt)) {
     return {
       ok: false,
@@ -127,6 +139,7 @@ export async function verifyAndClaimAttempt(input: {
       message: "Only a website name can be checked.",
     };
   }
+
   if (!attempt.challenge_token) {
     return {
       ok: false,
@@ -140,6 +153,7 @@ export async function verifyAndClaimAttempt(input: {
   }
 
   let txtRecords: string[];
+
   try {
     txtRecords = await ports.dns.resolveTxt(attempt.challenge_record_name);
   } catch {
@@ -151,6 +165,7 @@ export async function verifyAndClaimAttempt(input: {
       message: "Could not reach DNS right now. Please try again.",
     };
   }
+
   if (!txtMatchesChallenge(txtRecords, attempt.challenge_token)) {
     return {
       ok: false,
@@ -163,6 +178,7 @@ export async function verifyAndClaimAttempt(input: {
 
   if (touchCheck) {
     const touched = await touchCheck();
+
     if (!touched.ok) {
       return {
         ok: false,
@@ -183,6 +199,7 @@ export async function verifyAndClaimAttempt(input: {
         matched: true,
       },
     });
+
     if (!claimed.claimed) {
       return {
         ok: false,
@@ -192,6 +209,7 @@ export async function verifyAndClaimAttempt(input: {
         message: "This domain could not be claimed right now.",
       };
     }
+
     return {
       ok: true,
       phase: "claimed",
@@ -202,6 +220,7 @@ export async function verifyAndClaimAttempt(input: {
       typeof error === "object" && error !== null && "code" in error
         ? String((error as { code?: unknown }).code ?? "")
         : "";
+
     if (code === "23505") {
       return {
         ok: false,
@@ -211,6 +230,7 @@ export async function verifyAndClaimAttempt(input: {
         message: "This domain could not be claimed right now.",
       };
     }
+
     if (code === "42501") {
       return {
         ok: false,
@@ -220,6 +240,7 @@ export async function verifyAndClaimAttempt(input: {
         message: "Authority to claim this domain is no longer active.",
       };
     }
+
     return {
       ok: false,
       status: 409,
@@ -244,9 +265,11 @@ async function withinRecordDeadline<T>(
   work: () => PromiseLike<T>,
 ): Promise<Awaited<T> | typeof RECORD_UNCONFIRMED> {
   let timer: ReturnType<typeof setTimeout> | undefined;
+
   const unconfirmed = new Promise<typeof RECORD_UNCONFIRMED>((resolve) => {
     timer = setTimeout(() => resolve(RECORD_UNCONFIRMED), RECORD_DEADLINE_MS);
   });
+
   try {
     return await Promise.race([work(), unconfirmed]);
   } finally {
@@ -327,6 +350,7 @@ export async function verifyAndRecordLiveProofs(
 
   const recordName = domain.claim_challenge_record_name;
   const challengeSha = domain.claim_challenge_sha256;
+
   if (input.recheckControl && (!recordName || !challengeSha)) {
     return {
       ok: false,
@@ -339,6 +363,7 @@ export async function verifyAndRecordLiveProofs(
   }
 
   const frontKey = resolveProbeKey(env);
+
   if (!frontKey) {
     return {
       ok: false,
@@ -353,6 +378,7 @@ export async function verifyAndRecordLiveProofs(
   let open = true;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const deadline = new AbortController();
+
   const expired = new Promise<typeof DEADLINE_PASSED>((resolve) => {
     timer = setTimeout(() => {
       open = false;
@@ -360,6 +386,7 @@ export async function verifyAndRecordLiveProofs(
       deadline.abort();
     }, CHECK_DEADLINE_MS);
   });
+
   try {
     return await checkBeforeDeadline(input, {
       frontKey,
@@ -394,7 +421,9 @@ async function checkBeforeDeadline(
     missingProof: input.recheckControl ? "control" : "routing",
     message: "Could not start the check right now. Please try again.",
   };
+
   let started: string | typeof DEADLINE_PASSED;
+
   try {
     started = await within(() =>
       input.workerClient
@@ -404,14 +433,18 @@ async function checkBeforeDeadline(
   } catch {
     return startUnavailable;
   }
+
   if (started === DEADLINE_PASSED) return startUnavailable;
   const observedAt = started;
 
   const expectedProjectId = EXPECTED_PROJECT_IDS[domain.expected_project];
+
   const attachment = await within(() =>
     ports.projectReadback.readAttachment(domain.host, domain.expected_project),
   );
+
   if (attachment === DEADLINE_PASSED) return deadlinePassed("routing");
+
   if (attachment.kind === "unavailable") {
     return {
       ok: false,
@@ -421,6 +454,7 @@ async function checkBeforeDeadline(
       message: "Hosting provider verification is temporarily unavailable.",
     };
   }
+
   if (attachment.kind === "not_attached") {
     return {
       ok: false,
@@ -430,6 +464,7 @@ async function checkBeforeDeadline(
       message: "This domain is not attached to the expected hosting project.",
     };
   }
+
   if (attachment.kind === "attached") {
     if (attachment.projectId !== expectedProjectId) {
       return {
@@ -440,6 +475,7 @@ async function checkBeforeDeadline(
         message: "This domain is attached to a different hosting project.",
       };
     }
+
     if (attachment.verificationTxt !== null) {
       return {
         ok: false,
@@ -472,14 +508,17 @@ async function checkBeforeDeadline(
         observedAssignmentId: actor.assignmentId,
         observations,
       };
+
       const recorded = await withinRecordDeadline(() =>
         input.workerClient
           ? recordDomainCheck(payload, input.workerClient)
           : recordDomainCheck(payload),
       );
+
       if (recorded === RECORD_UNCONFIRMED) {
         return { ok: false, outcome: recordUnconfirmed(failedStep) };
       }
+
       if (!recorded.recorded) {
         return {
           ok: false,
@@ -492,15 +531,18 @@ async function checkBeforeDeadline(
           },
         };
       }
+
       return { ok: true, domain: recorded.domain };
     } catch (error) {
       const code =
         typeof error === "object" && error !== null && "code" in error
           ? String((error as { code?: unknown }).code ?? "")
           : "";
+
       if (!SQLSTATE.test(code) || OUTCOME_UNKNOWN.test(code)) {
         return { ok: false, outcome: recordUnconfirmed(failedStep) };
       }
+
       if (code === "55P03") {
         return {
           ok: false,
@@ -514,6 +556,7 @@ async function checkBeforeDeadline(
           },
         };
       }
+
       return {
         ok: false,
         outcome: {
@@ -531,6 +574,7 @@ async function checkBeforeDeadline(
 
   if (input.recheckControl && recordName && challengeSha) {
     let controlTxt: string[] | typeof DEADLINE_PASSED;
+
     try {
       controlTxt = await within(() => ports.dns.resolveTxt(recordName));
     } catch {
@@ -542,7 +586,9 @@ async function checkBeforeDeadline(
         message: "Could not reach DNS right now. Please try again.",
       };
     }
+
     if (controlTxt === DEADLINE_PASSED) return deadlinePassed("control");
+
     if (!txtMatchesDigestHex(controlTxt, challengeSha)) {
       observations.push({
         proofStep: "control",
@@ -554,7 +600,9 @@ async function checkBeforeDeadline(
         },
       });
       const saved = await persistObservations(observations, "control");
+
       if (!saved.ok) return saved.outcome;
+
       return {
         ok: false,
         status: 409,
@@ -564,6 +612,7 @@ async function checkBeforeDeadline(
           "The verification TXT record for this domain was not found. Keep it published or start a new verification before activating.",
       };
     }
+
     observations.push({
       proofStep: "control",
       passed: true,
@@ -577,6 +626,7 @@ async function checkBeforeDeadline(
   let dnsAddresses:
     | Awaited<ReturnType<DomainOnboardingPorts["dns"]["resolveAddress"]>>
     | typeof DEADLINE_PASSED;
+
   try {
     dnsAddresses = await within(() => ports.dns.resolveAddress(domain.host));
   } catch {
@@ -588,11 +638,14 @@ async function checkBeforeDeadline(
       message: "Could not reach DNS right now. Please try again.",
     };
   }
+
   if (dnsAddresses === DEADLINE_PASSED) return deadlinePassed("routing");
+
   const hasDnsPointing =
     dnsAddresses.a.length > 0 ||
     dnsAddresses.aaaa.length > 0 ||
     dnsAddresses.cname.length > 0;
+
   if (!hasDnsPointing) {
     observations.push({
       proofStep: "routing",
@@ -605,7 +658,9 @@ async function checkBeforeDeadline(
       },
     });
     const saved = await persistObservations(observations, "routing");
+
     if (!saved.ok) return saved.outcome;
+
     return {
       ok: false,
       status: 200,
@@ -632,6 +687,7 @@ async function checkBeforeDeadline(
           aaaaCount: dnsAddresses.aaaa.length,
           cnameCount: dnsAddresses.cname.length,
         };
+
   observations.push({
     proofStep: "routing",
     passed: true,
@@ -647,7 +703,9 @@ async function checkBeforeDeadline(
       now: input.now ?? Date.now(),
     }),
   );
+
   if (frontProbe === DEADLINE_PASSED) return deadlinePassed("https");
+
   const frontAnswer = await within((signal) =>
     ports.probeTransport.fetchSignedProbe({
       url: `https://${domain.host}${DOMAIN_PROBE_PATH}`,
@@ -656,7 +714,9 @@ async function checkBeforeDeadline(
       signal,
     }),
   );
+
   if (frontAnswer === DEADLINE_PASSED) return deadlinePassed("https");
+
   if (!frontAnswer.ok && frontAnswer.outage) {
     return {
       ok: false,
@@ -666,6 +726,7 @@ async function checkBeforeDeadline(
       message: "Could not reach DNS right now. Please try again.",
     };
   }
+
   if (
     !frontAnswer.ok ||
     !frontAnswer.tlsValid ||
@@ -676,6 +737,7 @@ async function checkBeforeDeadline(
     const reason = !frontAnswer.ok
       ? frontAnswer.reason
       : "HTTPS certificate and front routing probe did not verify yet.";
+
     observations.push({
       proofStep: "https",
       passed: false,
@@ -686,7 +748,9 @@ async function checkBeforeDeadline(
       },
     });
     const saved = await persistObservations(observations, "https");
+
     if (!saved.ok) return saved.outcome;
+
     return {
       ok: false,
       status: 200,
@@ -695,6 +759,7 @@ async function checkBeforeDeadline(
       message: reason,
     };
   }
+
   observations.push({
     proofStep: "https",
     passed: true,
@@ -717,18 +782,22 @@ async function checkBeforeDeadline(
       ),
     ),
   );
+
   const requests: Array<Record<string, unknown>> = [];
   let refused = true;
   let outage = false;
   let unfinished = false;
+
   for (const [index, probe] of REFUSAL_PROBES.entries()) {
     const answer = answers[index]!;
+
     if (answer === DEADLINE_PASSED || answer.kind === "lookup_outage") {
       outage = true;
       unfinished ||= answer === DEADLINE_PASSED;
       requests.push({ method: probe.method, path: probe.path, outage: true });
       continue;
     }
+
     const passed = isRefused(answer);
     refused &&= passed;
     requests.push(
@@ -750,8 +819,10 @@ async function checkBeforeDeadline(
           },
     );
   }
+
   if (refused && outage) {
     if (unfinished) return deadlinePassed("refusals");
+
     return {
       ok: false,
       status: 503,
@@ -769,7 +840,9 @@ async function checkBeforeDeadline(
       : { code: "REFUSALS_PROOF_MISSING", requests },
   });
   const saved = await persistObservations(observations, "refusals");
+
   if (!saved.ok) return saved.outcome;
+
   if (!refused) {
     return {
       ok: false,

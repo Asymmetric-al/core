@@ -16,6 +16,7 @@ it("distinguishes an account lookup in progress from an unavailable sign-in emai
     "fetch",
     vi.fn(async () => Response.json({ user: null })),
   );
+
   try {
     render(<SettingsPage />);
     expect(screen.getByText("Loading…")).toBeTruthy();
@@ -56,6 +57,7 @@ it.each([
   "offers the change of sign-in e-mail with the switch %s (AL-2671 N4 2c, ruling D3)",
   (_mode, value) => {
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", value);
+
     try {
       render(<SettingsPage />);
       const email = screen.getByRole("group", { name: "Sign-in email" });

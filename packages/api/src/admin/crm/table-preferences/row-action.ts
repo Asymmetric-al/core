@@ -61,9 +61,11 @@ export function normalizeCrmPinnedActionId(
   }
 
   const migrated = migrateCrmRowActionId(actionId);
+
   if (!migrated) {
     throw new ApiHttpError(400, `Unknown operation id "${actionId}".`);
   }
+
   return migrated;
 }
 
@@ -99,18 +101,22 @@ function validatePreference(
   }
 
   const migrated = migrateCrmRowActionId(preference.actionId);
+
   if (!migrated) {
     notes.push(
       `${label} "${humanizeActionId(preference.actionId)}" no longer exists, so it was skipped.`,
     );
+
     return null;
   }
 
   const entry = entries.find((candidate) => candidate.actionType === migrated);
+
   if (!entry) {
     notes.push(
       `${label} "${humanizeActionId(migrated)}" isn't available to you on this gift, so it was skipped.`,
     );
+
     return null;
   }
 
@@ -119,6 +125,7 @@ function validatePreference(
     notes.push(
       `${label} "${humanizeActionId(migrated)}" is blocked: ${reason}`,
     );
+
     return null;
   }
 
@@ -138,6 +145,7 @@ export function resolveCrmRowAction(input: {
     input.entries,
     notes,
   );
+
   if (pinnedAction) {
     return { actionType: pinnedAction, source: "user_pin", explanation: null };
   }
@@ -148,6 +156,7 @@ export function resolveCrmRowAction(input: {
     input.entries,
     notes,
   );
+
   if (tenantAction) {
     return {
       actionType: tenantAction,

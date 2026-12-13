@@ -16,10 +16,13 @@ async function fetchAdminCrmTagOptions(
     headers: { Accept: "application/json" },
     signal,
   });
+
   if (!response.ok) {
     throw new Error(`Failed to load CRM tags (${response.status})`);
   }
+
   const payload = (await response.json()) as { tags?: unknown };
+
   return Array.isArray(payload.tags)
     ? payload.tags.filter((tag): tag is string => typeof tag === "string")
     : [];

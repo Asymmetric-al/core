@@ -17,6 +17,7 @@ test.beforeEach(async ({ request }) => {
 
 async function controlCalls(page: Page) {
   const response = await page.request.get(`${FIXTURE}/fixture/calls`);
+
   return ((await response.json()) as { calls: string[][] }).calls;
 }
 
@@ -30,6 +31,7 @@ async function openIssue(page: Page, issue: number) {
   await expect(
     sheet.getByRole("heading", { name: `Issue #${issue}` }),
   ).toBeVisible();
+
   return sheet;
 }
 

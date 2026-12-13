@@ -34,15 +34,19 @@ export function formatFailures(failures: readonly Failure[]): string {
   const lines = [
     `${failures.length} select(s) do not match the migrated schema as PostgREST serves it:`,
   ];
+
   for (const failure of failures) {
     const [first, ...rest] = failure.sites;
     const site = first!;
+
     const more = rest.length
       ? ` (also ${rest.map((s) => `${s.file === site.file ? "" : s.file}:${s.line}`).join(", ")})`
       : "";
+
     const target = site.schema
       ? `schema("${site.schema}").from("${site.table}")`
       : `from("${site.table}")`;
+
     const select = compact(site.select ?? "");
     lines.push(
       `- ${site.file}:${site.line}${more}`,
@@ -50,6 +54,7 @@ export function formatFailures(failures: readonly Failure[]): string {
       `  ${failure.code}: ${failure.message}${failure.details ? ` (${failure.details})` : ""}`,
     );
   }
+
   return lines.join("\n");
 }
 
@@ -61,6 +66,7 @@ describeLive("packages/api selects against the migrated schema", (stack) => {
   it("executes every resolvable select through PostgREST without an error", async () => {
     const client = serviceClient(stack);
     const groups = new Map<string, SelectSite[]>();
+
     for (const site of resolved) {
       const key = `${site.schema ?? ""}|${site.table}|${compact(site.select!)}`;
       groups.set(key, [...(groups.get(key) ?? []), site]);
@@ -69,6 +75,7 @@ describeLive("packages/api selects against the migrated schema", (stack) => {
     const probe = async (c: typeof client, s: SelectSite) => {
       const from = s.schema ? c.schema(s.schema) : c;
       const { error } = await from.from(s.table!).select(s.select!).limit(0);
+
       return error
         ? {
             code: error.code ?? "unknown",
@@ -77,19 +84,24 @@ describeLive("packages/api selects against the migrated schema", (stack) => {
           }
         : null;
     };
+
     const serviceFailures: Failure[] = [];
     const queue = [...groups.values()];
+
     const worker = async () => {
       for (let group = queue.shift(); group; group = queue.shift()) {
         const error = await probe(client, group[0]!);
+
         if (error) serviceFailures.push({ sites: group, ...error });
       }
     };
+
     await Promise.all(Array.from({ length: 6 }, worker));
 
     const db = await adminDatabase(stack);
     let fixture: Awaited<ReturnType<typeof createTenantFixture>> | null = null;
     let session: Awaited<ReturnType<typeof verifySessionSelects>>;
+
     try {
       fixture = await createTenantFixture(db, "Sweep");
       const user = await userClient(stack, db, fixture.userId);
@@ -103,6 +115,7 @@ describeLive("packages/api selects against the migrated schema", (stack) => {
       await db.end();
       expect(problems, "fixture cleanup").toEqual([]);
     }
+
     const { failures } = session;
 
     console.info(
@@ -121,10 +134,12 @@ describeLive("packages/api selects against the migrated schema", (stack) => {
         `${b.sites[0]!.file}:${b.sites[0]!.line}`,
       ),
     );
+
     const { unexpected, known, stale, ambiguous } = triageFailures(
       failures,
       KNOWN_SELECT_DEFECTS,
     );
+
     if (known.length > 0)
       console.info(
         `Known product defects, reported and not yet fixed (known-defects.ts):\n${formatFailures(known.map((k) => k.failure))}`,
@@ -167,6 +182,7 @@ describeLive("packages/api selects against the migrated schema", (stack) => {
       .from("memberships")
       .select("user_id")
       .limit(0);
+
     expect(error?.code).toBe("PGRST106");
   });
 });

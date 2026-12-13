@@ -36,6 +36,7 @@ describe("issue #2206 C4: the digest unit test", () => {
         /["'`]([0-9a-fA-F]{64})["'`]/g,
       ),
     ].map((match) => (match[1] as string).toLowerCase());
+
     expect(literals).toContain(PINNED_CATALOG_DIGEST);
   });
 

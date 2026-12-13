@@ -22,5 +22,6 @@ export function mergeBaseUIClassName<State>(
   if (typeof className === "function") {
     return (state) => cn(baseClassName, className(state));
   }
+
   return cn(baseClassName, className);
 }

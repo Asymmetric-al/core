@@ -17,10 +17,12 @@ export const REPO_ROOT = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   "../../..",
 );
+
 export const PRODUCTION_SCRIPT = path.join(
   REPO_ROOT,
   "scripts/release/production.mjs",
 );
+
 const PRE_PUSH_SCRIPT = path.join(REPO_ROOT, "scripts/git/pre-push.mjs");
 
 export type DuringTheGate = "" | "commit" | "edit-tracked" | "leave-untracked";
@@ -28,8 +30,10 @@ export type DuringTheGate = "" | "commit" | "edit-tracked" | "leave-untracked";
 function which(name: string): string {
   for (const dir of (process.env.PATH ?? "").split(path.delimiter)) {
     const candidate = path.join(dir, name);
+
     if (dir && existsSync(candidate)) return candidate;
   }
+
   throw new Error(`${name} not found on PATH`);
 }
 
@@ -107,6 +111,7 @@ export function createReleaseSandbox({
   mkdirSync(work);
   writeLoggingGit(bin);
   symlinkSync(process.execPath, path.join(bin, "node"));
+
   for (const [name, body] of [
     ["bun", FAKE_BUN],
     ["gh", FAKE_GH],
@@ -114,8 +119,10 @@ export function createReleaseSandbox({
     writeFileSync(path.join(bin, name), body);
     chmodSync(path.join(bin, name), 0o755);
   }
+
   const bunLog = path.join(root, "bun.log");
   const gitLog = path.join(root, "git.log");
+
   const env: Record<string, string> = {
     PATH: bin,
     HOME: root,
@@ -125,13 +132,17 @@ export function createReleaseSandbox({
     RELEASE_TEST_FAILING_SCRIPT: failingScript,
     RELEASE_TEST_DURING_GATE: duringTheGate,
   };
+
   const git = (cwd: string, ...args: string[]) => {
     const result = spawnSync("git", args, { cwd, env, encoding: "utf8" });
+
     if (result.status !== 0) {
       throw new Error(`git ${args.join(" ")}: ${result.stderr}`);
     }
+
     return result.stdout.trim();
   };
+
   const identity = ["-c", "user.name=t", "-c", "user.email=t@example.invalid"];
   git(root, "init", "-q", "--bare", origin);
   git(work, "init", "-q", "-b", "production");
@@ -146,6 +157,7 @@ export function createReleaseSandbox({
   installPrePushHook(work);
   const head = git(work, "rev-parse", "HEAD");
   const productionBefore = git(origin, "rev-parse", "production");
+
   const elsewhere = branchNamedAsTheCommit
     ? git(
         work,
@@ -158,7 +170,9 @@ export function createReleaseSandbox({
         "3",
       )
     : "";
+
   if (elsewhere) git(work, "update-ref", `refs/heads/${head}`, elsewhere);
+
   const lines = (file: string) =>
     existsSync(file)
       ? readFileSync(file, "utf8")
@@ -166,6 +180,7 @@ export function createReleaseSandbox({
           .filter(Boolean)
           .map((line) => JSON.parse(line) as string[])
       : [];
+
   return {
     head,
     productionBefore,
@@ -177,6 +192,7 @@ export function createReleaseSandbox({
         encoding: "utf8",
         timeout: 120_000,
       });
+
       return {
         status: result.status,
         output: `${result.stdout}\n${result.stderr}`,

@@ -1,18 +1,25 @@
 "use client";
 
 export { collectionRegistry } from "./registry";
+
 export type {
   CollectionMutationPolicy,
   CollectionRegistryEntry,
   CollectionRegistryKind,
 } from "./registry";
+
 export * from "./schemas/content";
+
 export * from "./schemas/giving";
+
 export * from "./schemas/people";
+
 export * from "./schemas/app";
 
 export { adminLocationsCollection } from "./admin-locations";
+
 export { donorHistoryTransactionsCollection } from "./donor-history";
+
 export { supportHubReadModel } from "./support-workspace";
 
 export {
@@ -68,7 +75,9 @@ export type {
   AdminLinkedMissionary,
   AdminLocationLinkedEntities,
 } from "./admin-locations";
+
 export type { DonorHistoryTransaction } from "./donor-history";
+
 export type {
   SupportContact,
   SupportHubReadModel,

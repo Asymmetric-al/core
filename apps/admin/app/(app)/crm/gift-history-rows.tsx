@@ -54,6 +54,7 @@ function giftStatusSegments(
   shared: CrmGiftHistoryRow["shared"],
 ): StatusSegment[] {
   const receipt = SHARED_RECEIPT_STATUS_LABELS[shared.receiptStatus];
+
   return [
     {
       key: "receipt",
@@ -75,6 +76,7 @@ function GiftStatusLine({
   shared: CrmGiftHistoryRow["shared"];
 }) {
   const segments = giftStatusSegments(shared);
+
   const flagged = segments.reduce<StatusSegment | null>(
     (worst, segment) =>
       segment.tone !== "ok" &&
@@ -83,6 +85,7 @@ function GiftStatusLine({
         : worst,
     null,
   );
+
   return (
     <span
       id={id}
@@ -119,7 +122,9 @@ function GiftPaymentState({
 }) {
   const showPayment = shared.paymentStatus !== "completed";
   const partlyRefunded = shared.refundState === "partial_refund";
+
   if (!showPayment && !partlyRefunded) return null;
+
   return (
     <span id={id} className="flex flex-wrap items-center gap-1">
       {showPayment ? (
@@ -153,15 +158,19 @@ function GiftHistoryRow({
   const dateId = useId();
   const paymentId = useId();
   const shared = gift.shared;
+
   const formattedAmount = formatSharedContributionAmount(
     shared.amountCents,
     shared.currencyCode,
   );
+
   const giftDate = formatCrmDate(shared.giftDate);
   const { designation, statusLine } = viewSettings.columns;
+
   const hasPaymentState =
     shared.paymentStatus !== "completed" ||
     shared.refundState === "partial_refund";
+
   // Names the row's actions menu, so each gift's menu is told apart.
   const giftLabel = `${formattedAmount} gift${giftDate ? ` on ${giftDate}` : ""} to ${shared.designationSummary.fundName}`;
 
@@ -237,12 +246,14 @@ function GiftHistoryPinnedActionNote({
   tablePreferences: CrmTablePreferencesResponse | undefined;
 }) {
   if (!tablePreferences?.user?.actionId) return null;
+
   const pinned = giftRows
     .map(
       (gift) =>
         resolveGiftRowAction(gift.inlineActions, tablePreferences).resolved,
     )
     .find((resolved) => resolved.source === "user_pin");
+
   // A pinned receipt action reads "Send receipt" or "Resend receipt" per
   // row (by receipt state), so the note names both.
   const title =
@@ -251,7 +262,9 @@ function GiftHistoryPinnedActionNote({
       : pinned?.actionType
         ? OPERATION_DEFINITIONS[pinned.actionType]?.title
         : undefined;
+
   if (!title) return null;
+
   // One muted line (each pinned row action already carries the pin glyph)
   // and, beside it or under it on phones, a small button back to each
   // gift's own next step (the unpinned default).
@@ -332,6 +345,7 @@ function giftListSummary(
   viewSettings: CrmGiftHistoryViewSettings,
 ): string {
   const { sortField, sortDirection } = viewSettings.filtersSort;
+
   const order =
     sortField === "amountCents"
       ? sortDirection === "desc"
@@ -340,5 +354,6 @@ function giftListSummary(
       : sortDirection === "desc"
         ? "newest first"
         : "oldest first";
+
   return `Showing ${count} ${count === 1 ? "gift" : "gifts"}, ${order}`;
 }

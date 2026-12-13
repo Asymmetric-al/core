@@ -39,6 +39,7 @@ export function RouteMainViewTransitionTemplate({
 }: RouteMainTemplateProps) {
   const reduceMotion = useReducedMotion();
   const supportsViewTransitions = useSupportsViewTransitions();
+
   const enabled =
     isViewTransitionsFeatureEnabled() &&
     supportsViewTransitions &&

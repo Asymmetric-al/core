@@ -24,6 +24,7 @@ const state = vi.hoisted(() => {
     configurable: true,
     value: "MacIntel",
   });
+
   return { send: vi.fn() };
 });
 
@@ -31,24 +32,29 @@ vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-canned-responses",
   () => ({ useSupportCannedResponses: () => ({ data: [] }) }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-agents",
   () => ({ useSupportAgents: () => ({ data: [] }) }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/lib/activity-log",
   () => ({ logSupportActivity: vi.fn() }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/components/macros/MacroLauncher",
   () => ({ MacroLauncher: () => null }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/components/detail/composer/use-conversation-composer",
   () => ({
     useConversationComposer: () => {
       const [mode, setMode] = React.useState<"reply" | "note">("reply");
       const [drafts, setDrafts] = React.useState({ reply: "", note: "" });
+
       return {
         mode,
         setMode,
@@ -89,12 +95,14 @@ beforeEach(() => {
     value: () => document.createElement("span").getClientRects(),
   });
 });
+
 afterEach(() => cleanup());
 
 async function focusedEditorWith(name: string, html: string) {
   const textbox = await screen.findByRole("textbox", { name });
   // Tiptap keeps its editor on the editor element for tests.
   const editor = (textbox as HTMLElement & { editor?: Editor }).editor;
+
   if (!editor) throw new Error(`No editor behind ${name}`);
   await act(async () => {
     editor.commands.setContent(html);
@@ -102,6 +110,7 @@ async function focusedEditorWith(name: string, html: string) {
   });
   await waitFor(() => expect(document.activeElement).toBe(textbox));
   expect(editor.isEditable).toBe(true);
+
   return editor;
 }
 
@@ -113,9 +122,11 @@ describe("Support composer send shortcut on a Mac", () => {
     "sends once from the $textbox editor with Cmd+Enter, adding no line break",
     async ({ tab, textbox }) => {
       render(<ConversationComposer conversation={conversation} />);
+
       if (tab !== "Reply") {
         fireEvent.click(screen.getByRole("tab", { name: tab }), { detail: 1 });
       }
+
       const editor = await focusedEditorWith(textbox, "<p>Ready to send.</p>");
 
       const notTaken = fireEvent.keyDown(editor.view.dom, {

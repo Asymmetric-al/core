@@ -50,28 +50,34 @@ describe.skipIf(!ADMIN_URL)(
       const a = await retentionOrg(db, "Governance view A");
       const b = await retentionOrg(db, "Governance view B");
       orgs.push(a, b);
+
       const olderA = await runSummary(db, a.profile, {
         createdIn: -40,
         expiresIn: MONTH,
       });
+
       const newerA = await runSummary(db, a.profile, {
         createdIn: -30,
         expiresIn: MONTH,
       });
+
       const ofB = await runSummary(db, b.profile, {
         createdIn: -20,
         expiresIn: MONTH,
       });
+
       const lonely = await runSummary(db, null, {
         createdIn: -10,
         expiresIn: MONTH,
       });
+
       runSummaries.push(lonely);
 
       const viewA = await loadEveGovernanceAdminView({
         supabaseAdmin: service(),
         tenantId: a.tenant,
       });
+
       const viewB = await loadEveGovernanceAdminView({
         supabaseAdmin: service(),
         tenantId: b.tenant,
@@ -86,25 +92,30 @@ describe.skipIf(!ADMIN_URL)(
       const b = await retentionOrg(db, "Retention view B");
       orgs.push(a, b);
       const heldA = await lifecycleEvent(db, a.tenant, "hold.set", -50);
+
       const expiredA = await lifecycleEvent(
         db,
         a.tenant,
         "artifact.expired",
         -40,
       );
+
       await lifecycleEvent(db, a.tenant, "records.expired", -35);
+
       const newestRecordsA = await lifecycleEvent(
         db,
         a.tenant,
         "records.expired",
         -30,
       );
+
       const heldB = await lifecycleEvent(db, b.tenant, "hold.set", -25);
       await lifecycleEvent(db, b.tenant, "records.expired", -20);
       lifecycleEvents.push(
         await lifecycleEvent(db, null, "artifact.expired", -10),
         await lifecycleEvent(db, null, "records.expired", -5),
       );
+
       const createdAt = async (id: string) =>
         new Date(
           (
@@ -120,6 +131,7 @@ describe.skipIf(!ADMIN_URL)(
         tenantId: a.tenant,
         ownerProfileId: a.profile,
       });
+
       const viewB = await loadEveRetentionAdminView({
         supabaseAdmin: service(),
         tenantId: b.tenant,

@@ -61,6 +61,7 @@ describe.skipIf(!ADMIN_URL)(
       await onOperatorList(db, opA);
       const opB = await caller(db, B, "admin");
       await onOperatorList(db, opB);
+
       return { A, B, opA, opB, adminA: await caller(db, A, "admin") };
     }
 
@@ -71,10 +72,12 @@ describe.skipIf(!ADMIN_URL)(
       options: Options = {},
     ): Promise<Answer> {
       const ctx = await humanContext(db, who, options.headers ?? null);
+
       const claims = JSON.stringify({
         ...(JSON.parse(ctx.claims) as Record<string, unknown>),
         aal: options.aal ?? "aal2",
       });
+
       await db.query(
         `SELECT set_config('request.jwt.claims', $1, true),
                 set_config('request.jwt.claim.sub', '', true),
@@ -88,6 +91,7 @@ describe.skipIf(!ADMIN_URL)(
       await db.query(
         "SELECT set_config('request.jwt.claims', '', true), set_config('request.headers', '', true)",
       );
+
       return answer;
     }
 
@@ -127,6 +131,7 @@ describe.skipIf(!ADMIN_URL)(
 
     const answer = (a: Answer) => {
       if (!a.ok) throw new Error(`refused: ${a.code} ${a.message}`);
+
       return a.rows[0]!.r as Record<string, unknown>;
     };
 
@@ -135,6 +140,7 @@ describe.skipIf(!ADMIN_URL)(
         (await db.query(sql, [tenant])).rows.map(
           (r: { row: Record<string, unknown> }) => r.row,
         );
+
       return {
         channels: await rows(
           "SELECT to_jsonb(c) AS row FROM public.eve_notification_channel_configs AS c WHERE c.tenant_id = $1 ORDER BY c.channel",
@@ -409,10 +415,12 @@ describe.skipIf(!ADMIN_URL)(
           const { A, B, opA, adminA } = await world();
           const beforeA = await notificationState(A);
           const beforeB = await notificationState(B);
+
           const elsewhere = {
             "x-asym-tenant": B,
             "x-asym-assignment": opA.assignment!,
           };
+
           const nowhere = { "x-asym-assignment": opA.assignment! };
 
           for (const [headers, code] of [
@@ -426,6 +434,7 @@ describe.skipIf(!ADMIN_URL)(
               await setRecipient(opA, adminA.user, true, false, { headers }),
             ).toMatchObject({ ok: false, code });
           }
+
           expect(await notificationState(A)).toEqual(beforeA);
           expect(await notificationState(B)).toEqual(beforeB);
         }));
@@ -450,18 +459,24 @@ describe.skipIf(!ADMIN_URL)(
           const { A, opA, opB, adminA } = await world();
           let who: Caller = opA;
           let options: Options = {};
+
           if (kind === "staff" || kind === "donor") {
             who = await caller(db, A, kind);
             await onOperatorList(db, who);
           }
+
           if (kind === "revoked") {
             who = await caller(db, A, "admin");
             await onOperatorList(db, who);
             await revoke(db, who);
           }
+
           if (kind === "suspended") await suspend(db, A);
+
           if (kind === "not_operator") who = adminA;
+
           if (kind === "aal1") options = { aal: "aal1" };
+
           if (kind === "elsewhere") {
             who = opB;
             options = {
@@ -471,6 +486,7 @@ describe.skipIf(!ADMIN_URL)(
               },
             };
           }
+
           const before = await notificationState(A);
 
           for (const refused of [
@@ -547,6 +563,7 @@ describe.skipIf(!ADMIN_URL)(
         "eve_notification_recipient_configs",
         "eve_run_summaries",
       ];
+
       const SERVICE_KEY_TABLE_PRIVILEGES = `
         SELECT c.relname, array_agg(a.privilege_type ORDER BY a.privilege_type) AS privileges
           FROM pg_class AS c
@@ -556,6 +573,7 @@ describe.skipIf(!ADMIN_URL)(
            AND a.grantee = 'service_role'::regrole
          GROUP BY c.relname
          ORDER BY c.relname`;
+
       const SERVICE_KEY_COLUMN_PRIVILEGES = `
         SELECT c.relname || '.' || att.attname || ' ' || a.privilege_type AS grant
           FROM pg_attribute AS att
@@ -565,6 +583,7 @@ describe.skipIf(!ADMIN_URL)(
            AND c.relname = ANY($1)
            AND a.grantee = 'service_role'::regrole
          ORDER BY 1`;
+
       const SERVICE_KEY_KEEPS = [
         { relname: "eve_notification_channel_configs", privileges: ["SELECT"] },
         {
@@ -588,6 +607,7 @@ describe.skipIf(!ADMIN_URL)(
         ).toEqual([]);
 
         const hosted = new Replay(ADMIN_URL, true);
+
         try {
           await hosted.build();
           expect(
@@ -724,18 +744,21 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT public.prepare_eve_replay_artifact(NULL, 'replay', 'Replay of a failed run.') AS r",
           [],
         );
+
       const complete = (who: Caller, id: string) =>
         asOperator(
           who,
           "SELECT public.complete_eve_replay_artifact($1::uuid, 'application/json', 42, $2) AS r",
           [id, "ab".repeat(32)],
         );
+
       const abandon = (who: Caller, id: string) =>
         asOperator(
           who,
           "SELECT public.abandon_eve_replay_artifact($1::uuid) AS r",
           [id],
         );
+
       const asService = async (sql: string, params: unknown[]) =>
         answer(await asRoleInTx(db, "service_role", sql, params));
 

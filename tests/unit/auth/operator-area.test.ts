@@ -22,6 +22,7 @@ function headersOf(entries: Record<string, string>) {
   const values = new Map(
     Object.entries(entries).map(([name, value]) => [name.toLowerCase(), value]),
   );
+
   return { get: (name: string) => values.get(name.toLowerCase()) ?? null };
 }
 
@@ -245,6 +246,7 @@ describe("AL-2675 WP2c part 2a, T1: OPERATIONS_NAMES read at run time", () => {
     const env = {
       OPERATIONS_NAMES: "ops.example:443,https://secret-host.example/x",
     };
+
     expect(operationsNamesFromEnv(env)).toEqual(["ops.example:443"]);
     expect(operationsNamesFromEnv(env)).toEqual(["ops.example:443"]);
     expect(logged).toEqual([["[operator] OPERATIONS_NAMES is invalid"]]);
@@ -301,6 +303,7 @@ describe("the operator area refuses every front header alike (fix round R9)", ()
         }),
         { OPERATIONS_NAMES: "ops.example.test" },
       );
+
       expect(response?.status).toBe(404);
     },
   );
@@ -352,6 +355,7 @@ describe("N5 PR 1 operator API paths (ADR 0018 amendment)", () => {
         }),
         { OPERATIONS_NAMES: "ops.example.test" },
       );
+
       expect(response?.status).toBe(404);
     },
   );

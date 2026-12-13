@@ -39,6 +39,7 @@ vi.mock("@supabase/ssr", () => ({
       options: { global?: { headers?: Record<string, string> } },
     ) => {
       store.headers = options.global?.headers ?? {};
+
       return {
         auth: {
           getSession: async () => ({
@@ -48,23 +49,29 @@ vi.mock("@supabase/ssr", () => ({
         rpc: async () => ({ data: null, error: null }),
         from: (table: string) => {
           const filters: Record<string, unknown> = { table };
+
           const chain = {
             select: (columns: string) => {
               filters.select = columns;
+
               return chain;
             },
             eq: (column: string, value: unknown) => {
               filters[column] = value;
+
               return chain;
             },
             is: (column: string, value: unknown) => {
               filters[column] = value;
+
               return chain;
             },
             maybeSingle: async () => {
               store.reads.push({ ...filters });
+
               if (store.readError)
                 return { data: null, error: store.readError };
+
               const row = store.rows.find(
                 (candidate) =>
                   table === "media_assets" &&
@@ -75,9 +82,11 @@ vi.mock("@supabase/ssr", () => ({
                   ) &&
                   candidate.tenant_id === filters.tenant_id,
               );
+
               return { data: row ?? null, error: null };
             },
           };
+
           return chain;
         },
       };
@@ -91,6 +100,7 @@ vi.mock("../../../apps/admin/src/cms/ports/service-port", () => ({
 }));
 
 type Handler = (req: unknown) => Promise<Response>;
+
 let register: Handler;
 let remove: Handler;
 let paths: string[];
@@ -151,6 +161,7 @@ function makeReq(
 
 async function call(handler: Handler, ...args: Parameters<typeof makeReq>) {
   const response = await handler(makeReq(...args));
+
   return {
     status: response.status,
     body: (await response.json()) as Record<string, unknown>,
@@ -177,11 +188,13 @@ describe("the media library's registration and removal under /web-studio/api (WP
 
   it("registers an asset the person's own token reads as ready in this organization, ids and tenant lower-cased", async () => {
     store.rows = [{ id: ASSET, tenant_id: TENANT_A, status: "ready" }];
+
     const { status, body } = await call(register, {
       assetId: ASSET.toUpperCase(),
       alt: "  A well  ",
       credit: "Field team",
     });
+
     expect(status).toBe(200);
     expect(body).toEqual({ id: ASSET });
     expect(store.register).toHaveBeenCalledTimes(1);
@@ -289,9 +302,11 @@ describe("the media library's registration and removal under /web-studio/api (WP
 
   it("removes the record of a deleted asset, giving the service port the organization", async () => {
     store.rows = [{ id: ASSET, tenant_id: TENANT_A, status: "deleted" }];
+
     const { status, body } = await call(remove, {
       assetId: ASSET.toUpperCase(),
     });
+
     expect(status).toBe(200);
     expect(body).toEqual({ id: ASSET });
     expect(store.remove).toHaveBeenCalledWith(payload, ASSET, TENANT_A);
@@ -301,6 +316,7 @@ describe("the media library's registration and removal under /web-studio/api (WP
     const { status } = await call(remove, {
       assetId: FIXTURE_ASSET.toUpperCase(),
     });
+
     expect(status).toBe(200);
     expect(store.remove).toHaveBeenCalledWith(payload, FIXTURE_ASSET, TENANT_A);
   });
@@ -348,10 +364,12 @@ describe("the media library's registration and removal under /web-studio/api (WP
     store.rows = [];
     const absentRegister = await call(register, { assetId: ASSET, alt: "Alt" });
     store.rows = [{ id: ASSET, tenant_id: TENANT_B, status: "ready" }];
+
     const foreignRegister = await call(register, {
       assetId: ASSET,
       alt: "Alt",
     });
+
     expect(foreignRegister).toEqual(absentRegister);
     expect(store.register).not.toHaveBeenCalled();
   });
@@ -366,15 +384,19 @@ describe("the media library's registration and removal under /web-studio/api (WP
       for (const handler of [register, remove]) {
         const req = makeReq({ assetId: ASSET, alt: "Alt" }, { user: null });
         markWebStudioRefusal(req, refusal);
+
         const error = await handler(req).then(
           () => null,
           (thrown: unknown) => thrown,
         );
+
         expect(error).toMatchObject({ name: "Forbidden" });
+
         const answer = await webStudioRefusalAfterError({
           error,
           req,
         } as never);
+
         expect(answer).toMatchObject({ status });
         expect(
           (req as { responseHeaders?: Headers }).responseHeaders?.get(
@@ -382,6 +404,7 @@ describe("the media library's registration and removal under /web-studio/api (WP
           ),
         ).toBe(refusal);
       }
+
       expect(store.register).not.toHaveBeenCalled();
       expect(store.remove).not.toHaveBeenCalled();
     },
@@ -389,10 +412,12 @@ describe("the media library's registration and removal under /web-studio/api (WP
 
   it("R6: refuses registration (404) and removal before deletion (409) without 500 when media custody status is contained", async () => {
     store.rows = [{ id: ASSET, tenant_id: TENANT_A, status: "contained" }];
+
     const registerRes = await call(register, {
       assetId: ASSET,
       alt: "Contained photo",
     });
+
     expect(registerRes.status).toBe(404);
     expect(store.register).not.toHaveBeenCalled();
 

@@ -5,13 +5,17 @@ import os from "node:os";
 import path from "node:path";
 
 import { expect, test, type Page } from "@playwright/test";
+
 const root = process.cwd();
 const rootRequire = createRequire(path.join(root, "package.json"));
 const tailwindPostcss = rootRequire("@tailwindcss/postcss");
+
 const postcss = createRequire(rootRequire.resolve("@tailwindcss/postcss"))(
   "postcss",
 );
+
 let temporaryDirectory: string, javascript: string, css: string;
+
 test.beforeAll(async () => {
   temporaryDirectory = await mkdtemp(
     path.join(os.tmpdir(), "core-popover-positioning-"),
@@ -57,21 +61,25 @@ async function renderFixture(page: Page, theme = "light") {
   await page.addStyleTag({ content: css });
   await page.addScriptTag({ content: javascript });
 }
+
 async function openCalendar(page: Page) {
   const trigger = page.getByRole("button", {
     name: "Open calendar",
     exact: true,
   });
+
   await trigger.click();
   const popup = page.locator('[data-slot="popover-content"]');
   await expect(popup).toBeVisible();
   await expect(popup.locator('[data-selected-single="true"]')).toBeFocused();
   const grid = popup.locator("table");
   await expect(grid.locator("thead th")).toHaveCount(7);
+
   const geometry = await grid.evaluate((table) => ({
     width: table.getBoundingClientRect().width,
     parentWidth: table.parentElement!.getBoundingClientRect().width,
   }));
+
   expect(geometry.width).toBeGreaterThan(0);
   expect(Math.abs(geometry.width - geometry.parentWidth)).toBeLessThan(1);
   await page.keyboard.press("ArrowRight");
@@ -84,6 +92,7 @@ async function openCalendar(page: Page) {
       ),
     )
     .toBe(true);
+
   return { trigger, popup };
 }
 
@@ -93,8 +102,10 @@ test("popover preserves anchored placement when collision preference is omitted"
   await page.setViewportSize({ width: 1280, height: 800 });
   await renderFixture(page);
   const { trigger, popup } = await openCalendar(page);
+
   const anchor = await trigger.boundingBox(),
     bounds = await popup.boundingBox();
+
   expect(bounds!.y).toBeGreaterThanOrEqual(anchor!.y + anchor!.height);
   await popup.getByRole("button", { name: /next month/i }).click();
   await expect(popup).toContainText("February 2026");
@@ -104,6 +115,7 @@ test("popover preserves anchored placement when collision preference is omitted"
   await expect(popup).toBeHidden();
   await expect(trigger).toBeFocused();
 });
+
 for (const theme of ["light", "dark"])
   for (const viewport of [
     { width: 320, height: 568 },

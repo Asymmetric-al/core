@@ -40,17 +40,21 @@ vi.mock("../../../../apps/admin/src/cms/web-studio-access", () => ({
   requireWebStudioAccess: async (pathname: string) => {
     state.gate.push(pathname);
     state.order.push("gate");
+
     return {
       scope: SCOPE_B,
       organization: { name: "Bravo Mission", canSwitch: true },
     };
   },
 }));
+
 vi.mock("next/server", () => ({ connection: async () => undefined }));
+
 vi.mock("next/headers", () => ({
   headers: async () =>
     new Headers({ "x-asym-pathname": "/web-studio/collections/pages/7" }),
 }));
+
 vi.mock("next/navigation", () => ({
   notFound: () => {
     throw new Error("NEXT_NOT_FOUND");
@@ -62,14 +66,17 @@ vi.mock("next/navigation", () => ({
 
 // The catch-all page: Payload's own admin view.
 vi.mock("@payload-config", () => ({ default: {} }));
+
 vi.mock("../../../../apps/admin/app/(payload)/web-studio/importMap", () => ({
   importMap: {},
 }));
+
 vi.mock(
   "../../../../apps/admin/node_modules/@payloadcms/next/dist/exports/views.js",
   () => ({
     RootPage: async () => {
       state.order.push("payload");
+
       return <p>Payload view</p>;
     },
     generatePageMetadata: async () => ({}),
@@ -80,16 +87,19 @@ vi.mock(
 vi.mock("../../../../apps/admin/src/cms/get-payload", () => ({
   getPayloadClient: async () => {
     state.order.push("payload");
+
     return {
       auth: async () => ({ user: { id: "editor" } }),
       findByID: async () => ({ id: "7", _status: "draft" }),
     };
   },
 }));
+
 vi.mock("../../../../apps/admin/node_modules/payload/dist/index.js", () => ({
   createPayloadRequest: async () => ({}),
   executeAuthStrategies: async () => ({ user: { id: "editor" } }),
 }));
+
 vi.mock("../../../../apps/admin/src/cms/preview/authenticated-preview", () => ({
   isWebStudioPreviewCollection: () => true,
   buildWebStudioPreviewModel: () => ({
@@ -101,15 +111,18 @@ vi.mock("../../../../apps/admin/src/cms/preview/authenticated-preview", () => ({
   }),
   getWebStudioPreviewCollectionLabel: () => "Pages",
 }));
+
 vi.mock("../../../../packages/lib/cms/public-page-renderer", () => ({
   renderPublicCmsPageContent: () => null,
 }));
+
 vi.mock("../../../../packages/ui/components/public/blocks", () => ({
   renderPublicBlocks: () => [],
 }));
 
 const { default: CatchAllPage } =
   await import("../../../../apps/admin/app/(payload)/web-studio/[[...segments]]/page");
+
 const { default: PreviewPage } =
   await import("../../../../apps/admin/app/(payload)/web-studio/preview/[collection]/[id]/page");
 
@@ -145,19 +158,23 @@ describe.each([
     expect(state.gate).toEqual([pathname]);
     expect(state.order[0]).toBe("gate");
     expect(isValidElement(page)).toBe(true);
+
     const element = page as ReactElement<{
       scope: unknown;
       children: ReactNode;
     }>;
+
     // Web Studio's own client wrapper of DocumentScopeProvider: the segment
     // carries a function, which cannot pass from this server component
     // (council on the joined release, JC1).
     expect(element.type).toBe(WebStudioPageScope);
     expect(element.props.scope).toEqual(SCOPE_B);
+
     // Valid on Web Studio's pages only, as its document's scope is.
     const provider = WebStudioPageScope(
       element.props as Parameters<typeof WebStudioPageScope>[0],
     ) as ReactElement<{ scope: unknown; segment?: unknown }>;
+
     expect(provider.type).toBe(DocumentScopeProvider);
     expect(provider.props.scope).toEqual(SCOPE_B);
     expect(provider.props.segment).toBe(WEB_STUDIO_SEGMENT);

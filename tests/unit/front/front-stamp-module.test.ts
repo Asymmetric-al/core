@@ -17,11 +17,14 @@ import * as stamp from "../../../packages/auth/front-stamp";
 
 const network = vi.hoisted(() => {
   const reached: string[] = [];
+
   const fetchSpy = vi.fn(async (input: unknown) => {
     reached.push(String(input));
     throw new Error("a test reached the network");
   });
+
   vi.stubGlobal("fetch", fetchSpy);
+
   return { reached, fetchSpy };
 });
 
@@ -63,6 +66,7 @@ function filesUnder(directory: string): string[] {
     )
     .flatMap((entry) => {
       const entryPath = path.join(directory, entry.name);
+
       return entry.isDirectory() ? filesUnder(entryPath) : [entryPath];
     });
 }
@@ -83,12 +87,14 @@ async function stampedRequest(options: {
   headers?: Record<string, string>;
 }) {
   const origin = options.origin ?? FRONT;
+
   const value = await stamp.signFrontStamp(
     origin,
     options.prefix ?? "/admin",
     options.key,
     NOW,
   );
+
   return new Request(options.url ?? STAFF_URL, {
     method: "POST",
     headers: {
@@ -126,6 +132,7 @@ describe("one stamp implementation that imports nothing from Next.js", () => {
     const manifest = JSON.parse(readRepo("packages/auth/package.json")) as {
       exports: Record<string, string>;
     };
+
     expect(manifest.exports["./front-stamp"]).toBe("./front-stamp.ts");
     expect(manifest.exports["./front"]).toBe("./front.ts");
   });
@@ -134,7 +141,9 @@ describe("one stamp implementation that imports nothing from Next.js", () => {
     const files = filesUnder(
       path.join(process.cwd(), "packages/eve-runtime"),
     ).filter((file) => /\.(?:ts|tsx|js|jsx|mjs|cjs)$/u.test(file));
+
     expect(files.length).toBeGreaterThan(0);
+
     for (const file of files) {
       const source = readFileSync(file, "utf8");
       expect(source, file).not.toMatch(/\bfrom\s*["']next(?:\/[^"']*)?["']/);
@@ -149,6 +158,7 @@ describe("one stamp implementation that imports nothing from Next.js", () => {
     const imported = specifiers(
       readRepo("packages/eve-runtime/src/admin-session-auth.ts"),
     );
+
     expect(imported).toContain("@asym/auth/operations-address");
     expect(imported).not.toContain("@asym/auth/front");
   });
@@ -203,16 +213,20 @@ describe("verifiedStampedOriginForRequest", () => {
 
   it("refuses a blank x-forwarded-host when the request has no host either", async () => {
     const key = freshKey();
+
     const request = await stampedRequest({
       key,
       headers: { "x-forwarded-host": "" },
     });
+
     const headers = new Headers(request.headers);
     headers.delete("host");
+
     const hostless = new Request(request.url, {
       method: "POST",
       headers,
     });
+
     expect(hostless.headers.get("host")).toBeNull();
     await expect(
       stamp.verifiedStampedOriginForRequest(hostless, "/admin", { key }, NOW),
@@ -221,17 +235,21 @@ describe("verifiedStampedOriginForRequest", () => {
 
   it("refuses a stamp whose scheme is not the request's", async () => {
     const key = freshKey();
+
     const httpStamp = await stampedRequest({
       key,
       origin: "http://front.test",
     });
+
     await expect(
       stamp.verifiedStampedOriginForRequest(httpStamp, "/admin", { key }, NOW),
     ).resolves.toBeNull();
+
     const httpRequest = await stampedRequest({
       key,
       url: "http://staff.example.test/eve/v1/session",
     });
+
     await expect(
       stamp.verifiedStampedOriginForRequest(
         httpRequest,
@@ -244,10 +262,12 @@ describe("verifiedStampedOriginForRequest", () => {
 
   it("refuses another prefix, an unset or short key, a missing or stale stamp", async () => {
     const key = freshKey();
+
     const missionary = await stampedRequest({
       key,
       prefix: "/missionary",
     });
+
     await expect(
       stamp.verifiedStampedOriginForRequest(missionary, "/admin", { key }, NOW),
     ).resolves.toBeNull();

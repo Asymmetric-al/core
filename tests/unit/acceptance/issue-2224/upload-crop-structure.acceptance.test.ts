@@ -81,14 +81,17 @@ describe("#2224 criterion 12: Playwright lists upload-crop under [chromium-donor
         timeout: 120_000,
       },
     );
+
     const out = `${r.stdout}\n${r.stderr}`;
     expect(r.status, out).toBe(0);
+
     const lines = out
       .split("\n")
       .filter(
         (l) =>
           l.includes("[chromium-donor]") && l.includes("upload-crop.spec.ts"),
       );
+
     expect(lines.length, out).toBe(EXPECTED_E2E_COUNT);
     expect(
       lines.some((l) => l.includes(TITLES.apiInvalidToken)),
@@ -102,6 +105,7 @@ describe("#2224 criterion 12: Playwright lists upload-crop under [chromium-donor
 
   it(`both API tests stay in the "${TITLES.apiSuite}" suite, unrenamed`, () => {
     const reg = loadSpec();
+
     for (const title of [TITLES.apiInvalidToken, TITLES.apiMissingAuth]) {
       const t = reg.tests.filter((x) => x.title === title);
       expect(t, title).toHaveLength(1);
@@ -145,6 +149,7 @@ describe("#2224 criterion 14 (repo side): the spec's test inventory matches the 
     const titles = loadSpec().tests.map((t) =>
       [...t.describes, t.title].join(" > "),
     );
+
     expect(new Set(titles).size).toBe(titles.length);
   });
 });
@@ -184,9 +189,11 @@ describe("#2224 criterion 15: no change to package.json, playwright.config.ts, C
     expect(src).not.toMatch(
       /\bretries\b|test\.slow|\.setTimeout\(|describe\.configure/,
     );
+
     const timeouts = [...src.matchAll(/timeout:\s*([\d_]+)/g)].map((m) =>
       Number(m[1]!.replace(/_/g, "")),
     );
+
     expect(timeouts.filter((t) => t > 5000)).toEqual([]);
   });
 
@@ -200,9 +207,11 @@ describe("#2224 criterion 15: no change to package.json, playwright.config.ts, C
     expect(utils).toMatch(/MAX_SAFEGUARD_SIZE_MB = 50\b/);
     expect(utils).toContain("file.size > MAX_SAFEGUARD_SIZE_BYTES");
     expect(utils).toContain("!isValidMime && !isValidExtension");
+
     const upload = read(
       path.join(ROOT, "packages/ui/components/primitives/image-upload.tsx"),
     );
+
     expect(upload).toContain(
       'const acceptTypes = "image/jpeg,image/png,image/webp,image/gif";',
     );

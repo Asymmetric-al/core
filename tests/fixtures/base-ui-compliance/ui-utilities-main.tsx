@@ -27,18 +27,22 @@ const mapStyles = {
   light: "/ui-map-light.json",
   dark: "/ui-map-dark.json",
 };
+
 const initialMapView = { longitude: 0, latitude: 20, zoom: 2 };
 
 function MapObservation() {
   const { map, isLoaded } = useMap();
+
   const [view, setView] = useState({
     zoom: 0,
     style: "",
     features: 0,
     circleColor: "",
   });
+
   useEffect(() => {
     if (!map || !isLoaded) return;
+
     const update = () => {
       if (!map.isStyleLoaded()) return;
       setView({
@@ -51,12 +55,15 @@ function MapObservation() {
           .length,
       });
     };
+
     map.on("idle", update);
     update();
+
     return () => {
       map.off("idle", update);
     };
   }, [map, isLoaded]);
+
   return (
     <output aria-label="Map observation" className="sr-only">
       {JSON.stringify(view)}
@@ -66,6 +73,7 @@ function MapObservation() {
 
 function UrlState() {
   const state = useDataTableUrlState({ history: "push" });
+
   return (
     <section aria-label="Partner URL state" className="space-y-3">
       <h2>Partner filters</h2>
@@ -103,6 +111,7 @@ function UrlState() {
 
 function App() {
   const [showMotion, setShowMotion] = useState(false);
+
   return (
     <main className="space-y-6 p-4">
       <h1>Shared UI upgrade contracts</h1>

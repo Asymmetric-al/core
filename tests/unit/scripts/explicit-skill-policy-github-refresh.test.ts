@@ -17,6 +17,7 @@ const SKILL = "thermo-nuclear-code-quality-review";
 const NATIVE_EXPLICIT_POLICY = "policy:\n  allow_implicit_invocation: false\n";
 const OLD_CANONICAL = "# Old skill\n";
 const roots: string[] = [];
+
 const cleanEnv = Object.fromEntries(
   Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")),
 );
@@ -27,7 +28,9 @@ function git(cwd: string, args: string[]) {
     env: cleanEnv,
     encoding: "utf8",
   });
+
   expect(result.status, result.stderr).toBe(0);
+
   return result.stdout.trim();
 }
 
@@ -38,9 +41,11 @@ function git(cwd: string, args: string[]) {
  */
 async function fixture(options: { linkedSkillDirectory?: boolean } = {}) {
   await mkdir(path.join(repo, ".tmp"), { recursive: true });
+
   const root = await mkdtemp(
     path.join(repo, ".tmp", "explicit-policy-github-refresh-"),
   );
+
   roots.push(root);
   await mkdir(path.join(root, "scripts"), { recursive: true });
   await cp(path.join(repo, "scripts/lib"), path.join(root, "scripts/lib"), {
@@ -49,9 +54,11 @@ async function fixture(options: { linkedSkillDirectory?: boolean } = {}) {
 
   const source = path.join(root, "upstream");
   const skillsRoot = path.join(source, "cursor-team-kit/skills");
+
   const realSkill = options.linkedSkillDirectory
     ? path.join(source, "elsewhere", SKILL)
     : path.join(skillsRoot, SKILL);
+
   await mkdir(realSkill, { recursive: true });
   await mkdir(skillsRoot, { recursive: true });
   // Upstream marks the skill explicit-only and ships no Codex metadata.
@@ -68,6 +75,7 @@ async function fixture(options: { linkedSkillDirectory?: boolean } = {}) {
       "",
     ].join("\n"),
   );
+
   if (options.linkedSkillDirectory)
     await symlink(
       path.join("..", "..", "elsewhere", SKILL),
@@ -75,6 +83,7 @@ async function fixture(options: { linkedSkillDirectory?: boolean } = {}) {
       "dir",
     );
   await mkdir(path.join(source, "cursor-team-kit/agents"), { recursive: true });
+
   for (const agent of ["ci-watcher.md", `${SKILL}.md`])
     await cp(
       path.join(repo, ".cursor/agents", agent),
@@ -95,10 +104,12 @@ async function fixture(options: { linkedSkillDirectory?: boolean } = {}) {
   ]);
 
   const upstreamUrl = 'repo: "https://github.com/cursor/plugins.git"';
+
   const script = await readFile(
     path.join(repo, "scripts/refresh-upstream-skills.mjs"),
     "utf8",
   );
+
   expect(script).toContain(upstreamUrl);
   await writeFile(
     path.join(root, "scripts/refresh-upstream-skills.mjs"),
@@ -115,6 +126,7 @@ async function fixture(options: { linkedSkillDirectory?: boolean } = {}) {
       skills: { [SKILL]: { source: "cursor/plugins", computedHash: "old" } },
     }) + "\n",
   );
+
   return { root, canonical, realSkill };
 }
 

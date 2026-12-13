@@ -28,6 +28,7 @@ import {
 
 type ContributionDetailSheetComponent =
   typeof import("../../../../../apps/admin/app/(app)/contributions/contribution-detail-sheet").ContributionDetailSheet;
+
 type ContributionsDataModule =
   typeof import("../../../../../apps/admin/app/(app)/contributions/data");
 
@@ -37,14 +38,17 @@ let boneyardContributionsFixture: ContributionsDataModule["boneyardContributions
 function render(ui: Parameters<typeof renderBase>[0]) {
   return renderBase(ui, { wrapper: QueryProvider });
 }
+
 let testDom: ContributionTestDom | undefined;
 
 beforeAll(async () => {
   testDom = installContributionTestDom();
+
   const [detailSheetModule, dataModule] = await Promise.all([
     import("../../../../../apps/admin/app/(app)/contributions/contribution-detail-sheet"),
     import("../../../../../apps/admin/app/(app)/contributions/data"),
   ]);
+
   ContributionDetailSheet = detailSheetModule.ContributionDetailSheet;
   boneyardContributionsFixture = dataModule.boneyardContributionsFixture;
 });
@@ -64,9 +68,11 @@ function detailFieldValue(
   label: string,
 ): string {
   const term = view.getAllByText(label).find((node) => node.tagName === "DT");
+
   if (!term) {
     throw new Error(`No detail field labelled ${label}`);
   }
+
   return term.nextElementSibling?.textContent ?? "";
 }
 
@@ -82,6 +88,7 @@ describe("ContributionDetailSheet a11y", () => {
     const closeButton = view.getByRole("button", {
       name: /close contribution details/i,
     });
+
     expect(closeButton).toBeTruthy();
 
     fireEvent.click(closeButton);
@@ -97,14 +104,17 @@ describe("ContributionDetailSheet gift calendar date", () => {
         { locale: "en-US", timeZone },
         true,
       );
+
       const formatSpy = vi
         .spyOn(localeFormat, "useLocaleFormat")
         .mockReturnValue(formatters);
+
       try {
         const contribution = {
           ...boneyardContributionsFixture[0]!,
           date: "2026-07-01",
         };
+
         const view = render(
           <ContributionDetailSheet
             contribution={contribution}
@@ -257,6 +267,7 @@ describe("ContributionDetailSheet staged gift workflow", () => {
       stagedGiftStatus: "needs_review" as const,
       receiptSent: false,
     };
+
     const view = render(
       <ContributionDetailSheet
         contribution={contribution}
@@ -315,6 +326,7 @@ describe("ContributionDetailSheet honest presentation", () => {
     "shows a %s receipt as %s, not a sent/pending boolean",
     (receiptStatus, label) => {
       const base = boneyardContributionsFixture[0]!;
+
       const contribution = {
         ...base,
         receiptSent: receiptStatus === "sent",
@@ -414,6 +426,7 @@ describe("ContributionDetailSheet honest presentation", () => {
 
   it("names the fund without printing its internal fund id", () => {
     const fundUuid = "a5cbf3d4-5798-4ed6-999f-103e02890c84";
+
     const contribution = {
       ...boneyardContributionsFixture[0]!,
       fundCode: fundUuid,
@@ -430,6 +443,7 @@ describe("ContributionDetailSheet honest presentation", () => {
 
   it("shows how much of a partially refunded gift went back to the donor", () => {
     const base = boneyardContributionsFixture[0]!;
+
     const contribution = {
       ...base,
       shared: { ...base.shared, refundedAmountCents: 5000 },
@@ -455,6 +469,7 @@ describe("ContributionDetailSheet refund entry point", () => {
     nextStep: null,
     riskLevel: "high" as const,
   };
+
   const blockedRefundEntry = {
     actionType: "refund" as const,
     available: false,
@@ -508,9 +523,11 @@ describe("ContributionDetailSheet refund entry point", () => {
     ).toBeTruthy();
     // A blocked action that renders keeps its reason inline beside it.
     const actions = view.getByRole("region", { name: "Actions" });
+
     const refundReason = within(actions).getByText(
       /no payment provider charge to refund against/i,
     );
+
     expect(refundReason.closest('[data-slot="collapsible"]')).toBeNull();
 
     fireEvent.click(refundButton);
@@ -562,6 +579,7 @@ describe("ContributionDetailSheet refund entry point", () => {
         actionAvailability={[availableRefundEntry]}
       />,
     );
+
     expect(
       withoutHandler.queryByRole("button", { name: /refund gift/i }),
     ).toBeNull();
@@ -575,6 +593,7 @@ describe("ContributionDetailSheet refund entry point", () => {
         onRefund={vi.fn()}
       />,
     );
+
     expect(
       withoutEntry.queryByRole("button", { name: /refund gift/i }),
     ).toBeNull();
@@ -589,6 +608,7 @@ describe("ContributionDetailSheet pending action focus", () => {
     nextStep: null,
     riskLevel: "low" as const,
   };
+
   const refundEntry = {
     actionType: "refund" as const,
     available: true,
@@ -603,8 +623,10 @@ describe("ContributionDetailSheet pending action focus", () => {
       stagedGiftId: "staged-receipt",
       receiptSent: false,
     };
+
     const onSendReceipt = vi.fn();
     const onRefund = vi.fn();
+
     const props = {
       contribution,
       onClose: vi.fn(),
@@ -612,6 +634,7 @@ describe("ContributionDetailSheet pending action focus", () => {
       onSendReceipt,
       onRefund,
     };
+
     const view = render(<ContributionDetailSheet {...props} />);
     const receipt = view.getByRole("button", { name: "Send receipt" });
     const refund = view.getByRole("button", { name: "Refund gift" });
@@ -665,6 +688,7 @@ describe("ContributionDetailSheet pending action focus", () => {
         stagedGiftId: "staged-sent",
         receiptSent: true,
       };
+
       const view = render(
         <ContributionDetailSheet
           contribution={contribution}
@@ -674,6 +698,7 @@ describe("ContributionDetailSheet pending action focus", () => {
           receiptAttempt={{ id: "reviewed", status }}
         />,
       );
+
       expect(view.getByText(line)).toBeTruthy();
       expect(
         view.getByRole("button", { name: "Resend receipt" }),
@@ -683,11 +708,13 @@ describe("ContributionDetailSheet pending action focus", () => {
 
   it("shows the retired corrected-receipt boundary and disables resend on a legacy corrected gift without snapshot PDF download", () => {
     const send = vi.fn();
+
     const contribution = {
       ...boneyardContributionsFixture[0]!,
       stagedGiftId: "staged",
       receiptSent: false,
     };
+
     const view = render(
       <ContributionDetailSheet
         contribution={contribution}
@@ -699,6 +726,7 @@ describe("ContributionDetailSheet pending action focus", () => {
         receiptAttempt={{ id: "earlier", status: "failed" }}
       />,
     );
+
     expect(
       view.getByText(
         "No corrected receipt is issued for legacy corrections; corrected receipts are issued only with posted corrections",
@@ -719,11 +747,13 @@ describe("ContributionDetailSheet pending action focus", () => {
 
   it("disables resend for a completed legacy gift with an applied correction and ordinary sent receipt while keeping resend enabled for uncorrected gifts", async () => {
     const correctedSend = vi.fn();
+
     const contribution = {
       ...boneyardContributionsFixture[0]!,
       stagedGiftId: "staged-sent-legacy",
       receiptSent: true,
     };
+
     const correctedView = render(
       <ContributionDetailSheet
         contribution={contribution}
@@ -734,12 +764,15 @@ describe("ContributionDetailSheet pending action focus", () => {
         receiptAttempt={{ id: "sent-1", status: "sent" }}
       />,
     );
+
     expect(
       correctedView.getByText(CORRECTED_RECEIPT_BOUNDARY_MESSAGE),
     ).toBeTruthy();
+
     const disabledResend = correctedView.getByRole("button", {
       name: "Resend receipt",
     });
+
     expect(disabledResend).toHaveProperty("disabled", true);
     fireEvent.click(disabledResend);
     expect(correctedView.queryByRole("alertdialog")).toBeNull();
@@ -747,6 +780,7 @@ describe("ContributionDetailSheet pending action focus", () => {
     correctedView.unmount();
 
     const uncorrectedSend = vi.fn();
+
     const uncorrectedView = render(
       <ContributionDetailSheet
         contribution={contribution}
@@ -757,9 +791,11 @@ describe("ContributionDetailSheet pending action focus", () => {
         receiptAttempt={{ id: "sent-1", status: "sent" }}
       />,
     );
+
     const enabledResend = uncorrectedView.getByRole("button", {
       name: "Resend receipt",
     });
+
     expect(enabledResend).toHaveProperty("disabled", false);
     fireEvent.click(enabledResend);
     fireEvent.click(
@@ -780,6 +816,7 @@ describe("ContributionDetailSheet pending action focus", () => {
       stagedGiftId: "staged-recompleted",
       receiptSent: false,
     };
+
     const view = render(
       <ContributionDetailSheet
         contribution={contribution}
@@ -790,6 +827,7 @@ describe("ContributionDetailSheet pending action focus", () => {
         correctedReceiptPending
       />,
     );
+
     expect(
       view.getByText("The corrected receipt is waiting for its verified PDF."),
     ).toBeTruthy();
@@ -818,6 +856,7 @@ describe("ContributionDetailSheet pending action focus", () => {
         correctedReceiptPending
       />,
     );
+
     expect(view.getByText("Not sent")).toBeTruthy();
     expect(
       view.getByText(
@@ -840,6 +879,7 @@ describe("ContributionDetailSheet pending action focus", () => {
         factsVersion: 2,
       }),
     ) as typeof fetch;
+
     try {
       const view = render(
         <ContributionDetailSheet
@@ -851,6 +891,7 @@ describe("ContributionDetailSheet pending action focus", () => {
           receiptFileVisible
         />,
       );
+
       expect(await view.findByText("Being reissued")).toBeTruthy();
       expect(view.queryByRole("button", { name: "Download PDF" })).toBeNull();
     } finally {
@@ -863,13 +904,17 @@ describe("ContributionDetailSheet pending action focus", () => {
       ...boneyardContributionsFixture[0]!,
       stagedGiftId: "80000000-0000-4000-8000-000000000003",
     };
+
     const parent = "80000000-0000-4000-8000-000000000001";
     const calls: Record<string, unknown>[] = [];
     const prior = globalThis.fetch;
+
     const request = vi.fn(async (_url: unknown, init?: RequestInit) => {
       if (!init?.body) return Response.json({});
       calls.push(JSON.parse(String(init.body)));
+
       if (calls.length === 1) throw new Error("network unavailable");
+
       return Response.json(
         {
           error:
@@ -878,7 +923,9 @@ describe("ContributionDetailSheet pending action focus", () => {
         { status: 400 },
       );
     });
+
     globalThis.fetch = request as typeof fetch;
+
     try {
       const view = render(
         <ContributionDetailSheet
@@ -891,12 +938,15 @@ describe("ContributionDetailSheet pending action focus", () => {
           }}
         />,
       );
+
       fireEvent.click(
         view.getByRole("button", { name: "Review linked resend" }),
       );
+
       const confirm = view.getByRole("button", {
         name: "Authorize one resend",
       });
+
       expect(confirm).toHaveProperty("disabled", true);
       expect(view.getByText(/one email will go to the donor/i)).toBeTruthy();
       fireEvent.change(
@@ -955,6 +1005,7 @@ describe("ContributionDetailSheet pending action focus", () => {
         }}
       />,
     );
+
     expect(
       view.queryByRole("button", { name: "Review linked resend" }),
     ).toBeNull();
@@ -969,7 +1020,9 @@ describe("ContributionDetailSheet pending action focus", () => {
       stagedGiftId: "staged-sent",
       receiptSent: true,
     };
+
     const onSendReceipt = vi.fn();
+
     const view = render(
       <ContributionDetailSheet
         contribution={contribution}
@@ -1005,11 +1058,13 @@ describe("ContributionDetailSheet pending action focus", () => {
   it("keeps readiness-blocked receipt and refund controls natively disabled during another action", () => {
     const onSendReceipt = vi.fn();
     const onRefund = vi.fn();
+
     const contribution = {
       ...boneyardContributionsFixture[0]!,
       stagedGiftId: null,
       receiptSent: false,
     };
+
     const view = render(
       <ContributionDetailSheet
         contribution={contribution}
@@ -1019,6 +1074,7 @@ describe("ContributionDetailSheet pending action focus", () => {
         isActionPending
       />,
     );
+
     const receipt = view.getByRole("button", { name: "Send receipt" });
     expect(receipt).toHaveProperty("disabled", true);
     fireEvent.click(receipt);
@@ -1045,6 +1101,7 @@ describe("ContributionDetailSheet pending action focus", () => {
       stagedGiftId: "staged-current",
       receiptSent: false,
     };
+
     const view = render(
       <ContributionDetailSheet
         contribution={contribution}
@@ -1071,7 +1128,9 @@ describe("ContributionDetailSheet pending action focus", () => {
       stagedGiftId: "staged-current",
       receiptSent: false,
     };
+
     const onSendReceipt = vi.fn();
+
     const view = render(
       <ContributionDetailSheet
         contribution={contribution}
@@ -1380,6 +1439,7 @@ describe("ContributionDetailSheet designation set", () => {
 
   it("offers a disclosure only on designation lines that have context to show", () => {
     const contribution = boneyardContributionsFixture[0]!;
+
     const line = {
       currencyCode: "USD",
       missionaryId: null,
@@ -1433,11 +1493,13 @@ describe("ContributionDetailSheet designation set", () => {
     // Both rows share one geometry: fund name, amount and chevron (or its
     // spacer) sit on the first line, never centred against the fund type.
     const plainRow = withoutContext.closest("li")!.firstElementChild!;
+
     for (const row of [lineTrigger!, plainRow]) {
       const classes = row.className.split(" ");
       expect(classes).toContain("items-start");
       expect(classes).not.toContain("items-center");
     }
+
     const chevron = lineTrigger!.querySelector(":scope > svg");
     expect(chevron).not.toBeNull();
     expect(lineTrigger!.className.split(" ")).toContain("[&>svg]:mt-0.5");
@@ -1476,6 +1538,7 @@ describe("ContributionDetailSheet designation set", () => {
         }}
       />,
     );
+
     expect(view.queryByText(/Lines with an arrow/)).toBeNull();
   });
 
@@ -1555,11 +1618,13 @@ describe("ContributionDetailSheet CRM post state (ADR-CD-012)", () => {
     );
 
     expect(view.getByText("Historical CRM posting")).toBeTruthy();
+
     // Scope to the CRM section: the gift's own staged review status also
     // reads "Posted" in the details grid.
     const crmSection = within(
       view.getByRole("region", { name: "Historical CRM posting" }),
     );
+
     const rows = crmSection.getAllByRole("listitem");
     expect(rows[0]?.textContent).toMatch(/Parent gift record/);
     expect(crmSection.getAllByText("Posted").length).toBe(2);
@@ -1571,9 +1636,11 @@ describe("ContributionDetailSheet CRM post state (ADR-CD-012)", () => {
     expect(rows.some((row) => row.textContent?.includes("twenty-"))).toBe(
       false,
     );
+
     const trigger = crmSection.getByRole("button", {
       name: "Historical record IDs",
     });
+
     expect(trigger.getAttribute("aria-expanded")).toBe("false");
     fireEvent.click(trigger);
     expect(trigger.getAttribute("aria-expanded")).toBe("true");
@@ -1596,14 +1663,17 @@ describe("ContributionDetailSheet CRM post state (ADR-CD-012)", () => {
     const success = vi.spyOn(toast, "success").mockImplementation(() => "");
     const failure = vi.spyOn(toast, "error").mockImplementation(() => "");
     const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+
     const writeText = vi
       .fn()
       .mockResolvedValueOnce(undefined)
       .mockRejectedValueOnce(new Error("denied"));
+
     Object.defineProperty(navigator, "clipboard", {
       configurable: true,
       value: { writeText },
     });
+
     try {
       const view = render(
         <ContributionDetailSheet
@@ -1621,12 +1691,15 @@ describe("ContributionDetailSheet CRM post state (ADR-CD-012)", () => {
           }}
         />,
       );
+
       fireEvent.click(
         view.getByRole("button", { name: "Historical record IDs" }),
       );
+
       const copy = await view.findByRole("button", {
         name: "Copy parent gift record ID",
       });
+
       fireEvent.click(copy);
       await waitFor(() =>
         expect(success).toHaveBeenCalledWith("Record ID copied"),
@@ -1639,6 +1712,7 @@ describe("ContributionDetailSheet CRM post state (ADR-CD-012)", () => {
     } finally {
       success.mockRestore();
       failure.mockRestore();
+
       if (clipboard) Object.defineProperty(navigator, "clipboard", clipboard);
       else Reflect.deleteProperty(navigator, "clipboard");
     }
@@ -1661,9 +1735,11 @@ describe("ContributionDetailSheet CRM post state (ADR-CD-012)", () => {
         }}
       />,
     );
+
     const history = within(
       view.getByRole("region", { name: "Historical CRM posting" }),
     );
+
     expect(history.getByText(/timed out while creating/i)).toBeTruthy();
     expect(
       history.queryByRole("button", { name: "Historical record IDs" }),
@@ -1739,17 +1815,21 @@ describe("ContributionDetailSheet CRM post state (ADR-CD-012)", () => {
     );
 
     const limitation = view.getByText(/single parent record/i);
+
     // History, not an alarm: no live alert region, and the limitation sits
     // in the one "CRM posting is retired" note instead of a second callout.
     const history = view.getByRole("region", {
       name: "Historical CRM posting",
     });
+
     expect(within(history).queryAllByRole("alert")).toHaveLength(0);
     const note = limitation.closest("[data-slot='crm-history-note']");
     expect(note).not.toBeNull();
+
     const trigger = within(history).getByRole("button", {
       name: /CRM posting is retired/i,
     });
+
     expect(trigger.getAttribute("aria-expanded")).toBe("false");
     const disclosure = trigger.closest('[data-slot="collapsible"]');
     expect(disclosure?.contains(limitation)).toBe(true);
@@ -1811,6 +1891,7 @@ describe("ContributionDetailSheet receipt file field (note 9)", () => {
     const hidden = render(
       <ContributionDetailSheet contribution={contribution} onClose={vi.fn()} />,
     );
+
     expect(receiptFileTerms(hidden)).toHaveLength(0);
     cleanup();
 
@@ -1821,15 +1902,18 @@ describe("ContributionDetailSheet receipt file field (note 9)", () => {
         receiptFileVisible
       />,
     );
+
     expect(receiptFileTerms(shown)).toHaveLength(1);
   });
 
   it("with a ready answer, sits right after Receipt, moves no other field, and offers Download PDF", async () => {
     const contribution = boneyardContributionsFixture[0]!;
+
     const fetchDescriptor = Object.getOwnPropertyDescriptor(
       globalThis,
       "fetch",
     );
+
     const fetchMock = vi.fn(
       async () =>
         new Response(
@@ -1842,14 +1926,17 @@ describe("ContributionDetailSheet receipt file field (note 9)", () => {
           { status: 200, headers: { "content-type": "application/json" } },
         ),
     );
+
     Object.defineProperty(globalThis, "fetch", {
       configurable: true,
       value: fetchMock,
     });
+
     const terms = (view: ReturnType<typeof render>) =>
       [...view.container.ownerDocument.querySelectorAll("dt")].map(
         (node) => node.textContent ?? "",
       );
+
     try {
       const hidden = render(
         <ContributionDetailSheet
@@ -1857,6 +1944,7 @@ describe("ContributionDetailSheet receipt file field (note 9)", () => {
           onClose={vi.fn()}
         />,
       );
+
       const before = terms(hidden);
       cleanup();
 
@@ -1867,6 +1955,7 @@ describe("ContributionDetailSheet receipt file field (note 9)", () => {
           receiptFileVisible
         />,
       );
+
       const after = terms(shown);
       expect(after.indexOf("Receipt file")).toBe(after.indexOf("Receipt") + 1);
       expect(after.filter((term) => term !== "Receipt file")).toEqual(before);

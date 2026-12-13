@@ -12,6 +12,7 @@ import type { ReactElement, ReactNode } from "react";
  */
 
 const TENANT = "00000000-0000-0000-0000-000000000001";
+
 const SCOPE = {
   userId: "user-1",
   tenantId: TENANT,
@@ -27,7 +28,9 @@ const state = vi.hoisted(() => ({
 }));
 
 vi.mock("server-only", () => ({}));
+
 vi.mock("@asym/ui/fonts", () => ({ fontVariables: "" }));
+
 // The shell's reads take their request scope from the real `requestScopeOf`
 // (slice B, AL-2675); only the session and the role check are stubbed.
 vi.mock("@asym/auth/context", async (importOriginal) => ({
@@ -35,21 +38,26 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
   getAuthContext: async () => state.auth,
   hasAnyContextRole: () => state.allowed,
 }));
+
 vi.mock("@asym/auth/tenant-server", () => ({
   readDocumentScope: async () => state.scope,
   redirectInTenant: async (to: string) => {
     throw Object.assign(new Error("NEXT_REDIRECT"), { to });
   },
 }));
+
 vi.mock("next/headers", () => ({
   headers: async () => new Headers({ "x-asym-pathname": state.pathname }),
 }));
+
 vi.mock("@asym/database/supabase/config", () => ({
   getSupabasePublicConfig: () => ({ url: "https://example.supabase.co" }),
 }));
+
 vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: () => ({ client: null }),
 }));
+
 vi.mock("@asym/database/supabase/server", () => ({
   createClient: async () => ({
     rpc: async () => ({
@@ -63,6 +71,7 @@ vi.mock("@asym/database/supabase/server", () => ({
     }),
   }),
 }));
+
 vi.mock("@asym/lib/mission-control/bootstrap", () => ({
   createMCBootstrapState: (input: unknown) => input,
 }));
@@ -79,9 +88,11 @@ async function redirectOf(run: () => Promise<unknown>): Promise<string> {
     await run();
   } catch (error) {
     const to = (error as { to?: string }).to;
+
     if (typeof to === "string") return to;
     throw error;
   }
+
   throw new Error("expected a redirect");
 }
 
@@ -96,6 +107,7 @@ describe("Mission Control's tenant shell", () => {
   it("sends a page that arrives without a document scope to the chooser, keeping the page", async () => {
     const { getTenantShell } =
       await import("../../../apps/admin/lib/admin-access");
+
     state.scope = null;
     expect(await redirectOf(() => getTenantShell("/care/directory"))).toBe(
       `/choose-organization?next=${encodeURIComponent("/care/directory")}`,
@@ -105,12 +117,14 @@ describe("Mission Control's tenant shell", () => {
   it("gives the page its scope when the proxy decided one", async () => {
     const { getTenantShell } =
       await import("../../../apps/admin/lib/admin-access");
+
     expect((await getTenantShell("/care")).scope).toEqual(SCOPE);
   });
 
   it("sends a signed-out person to sign-in and a person without access to /no-access", async () => {
     const { getTenantShell } =
       await import("../../../apps/admin/lib/admin-access");
+
     state.auth = { isAuthenticated: false, userId: null };
     expect(await redirectOf(() => getTenantShell("/care"))).toBe(
       `/login?next=${encodeURIComponent("/care")}`,
@@ -127,19 +141,27 @@ function findElement(
   type: unknown,
 ): ReactElement<Record<string, unknown>> | null {
   if (!node || typeof node !== "object") return null;
+
   if (Array.isArray(node)) {
     for (const child of node) {
       const found = findElement(child, type);
+
       if (found) return found;
     }
+
     return null;
   }
+
   const element = node as ReactElement<Record<string, unknown>>;
+
   if (element.type === type) return element;
+
   for (const value of Object.values(element.props ?? {})) {
     const found = findElement(value, type);
+
     if (found) return found;
   }
+
   return null;
 }
 
@@ -148,11 +170,15 @@ async function missionaryWorkspace(): Promise<{
 }> {
   const { default: RootLayout } =
     await import("../../../apps/missionary/app/layout");
+
   const { MissionaryLayoutShell } =
     await import("../../../apps/missionary/app/_providers/missionary-layout-shell");
+
   const tree = RootLayout({ children: (<p>page</p>) as ReactNode });
   const shell = findElement(tree, MissionaryLayoutShell);
+
   if (!shell) throw new Error("MissionaryLayoutShell not found in the layout");
+
   return {
     run: async () =>
       (await resolveAsyncElement(

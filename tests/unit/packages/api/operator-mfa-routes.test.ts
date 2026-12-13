@@ -4,10 +4,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const SECRET = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP";
 const URI = `otpauth://totp/Asym%20operations:owner?secret=${SECRET}`;
 const CODE = "492039";
+
 const OPERATOR = {
   id: "0a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c5d",
   email: "owner@example.test",
 };
+
 const FACTOR = {
   id: "f-1",
   friendly_name: "Authenticator",
@@ -38,6 +40,7 @@ const h = vi.hoisted(() => ({
 vi.mock("@asym/database/supabase/server", () => ({
   createClient: async (_scope: unknown, transport: unknown) => {
     h.transport(transport);
+
     return {
       auth: {
         getUser: h.getUser,
@@ -60,23 +63,28 @@ vi.mock("@asym/database/supabase/server", () => ({
     };
   },
 }));
+
 vi.mock("../../../../packages/api/src/identity/sign-in-limits", () => ({
   takeSignInAttempt: h.take,
   settleSignInAttempt: h.settle,
 }));
+
 vi.mock("../../../../packages/api/src/identity/protected-links", () => ({
   takeLinkIssuanceLease: async () => "00000000-0000-4000-8000-000000000001",
   releaseLinkIssuanceLease: async () => undefined,
 }));
+
 vi.mock("../../../../packages/api/src/identity/operator-code-ledger", () => ({
   operatorCodesLeft: async () => true,
   recordRefusedCode: async () => undefined,
 }));
+
 vi.mock("../../../../packages/api/src/auth/auth-links", () => ({
   visitorForwardingFetch: (visitor: string | null) =>
     Object.assign(
       async () => {
         h.forwarded(visitor);
+
         return Response.json({});
       },
       { visitor },
@@ -134,9 +142,12 @@ beforeEach(() => {
   h.rpc.mockReset().mockImplementation(async (fn: string) => {
     if (fn === "caller_is_platform_operator")
       return { data: h.operator, error: null };
+
     if (fn === "platform_operator_session")
       return { data: { operator_id: OPERATOR.id }, error: null };
+
     if (fn === "platform_eve_history") return { data: h.history, error: null };
+
     return { data: null, error: { code: "42883" } };
   });
   h.take
@@ -146,6 +157,7 @@ beforeEach(() => {
   h.transport.mockReset();
   h.forwarded.mockReset();
   logged = [];
+
   for (const level of ["log", "info", "warn", "error", "debug"] as const)
     vi.spyOn(console, level).mockImplementation((...args) => {
       logged.push(args);
@@ -159,6 +171,7 @@ afterEach(() => {
 
 const neverLogged = (...secrets: string[]) => {
   const text = JSON.stringify(logged);
+
   for (const secret of secrets) expect(text).not.toContain(secret);
 };
 
@@ -253,8 +266,10 @@ describe("AL-2671 N6 PR 1, invariant 4: the operator's second factor runs on the
       const response = await verifyPOST(
         post("/api/operator/mfa/verify", { factorId: "f-1", code }),
       );
+
       expect(response.status, code).toBe(400);
     }
+
     expect(h.take).not.toHaveBeenCalled();
     expect(h.challengeAndVerify).not.toHaveBeenCalled();
   });
@@ -263,6 +278,7 @@ describe("AL-2671 N6 PR 1, invariant 4: the operator's second factor runs on the
     const response = await verifyPOST(
       post("/api/operator/mfa/verify", { factorId: "f-1", code: CODE }),
     );
+
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ ok: true });
     expect(h.take).toHaveBeenCalledWith({
@@ -274,9 +290,11 @@ describe("AL-2671 N6 PR 1, invariant 4: the operator's second factor runs on the
       factorId: "f-1",
       code: CODE,
     });
+
     const { fetch: sent } = h.transport.mock.calls.at(-1)![0] as {
       fetch: typeof fetch;
     };
+
     await sent("https://example.supabase.co/auth/v1/user");
     expect(h.forwarded).toHaveBeenCalledWith(VISITOR);
     expect(h.settle).toHaveBeenCalledWith(
@@ -290,9 +308,11 @@ describe("AL-2671 N6 PR 1, invariant 4: the operator's second factor runs on the
     h.challengeAndVerify.mockResolvedValue({
       error: { code: "mfa_verification_failed", message: "Invalid TOTP code" },
     });
+
     const response = await verifyPOST(
       post("/api/operator/mfa/verify", { factorId: "f-1", code: CODE }),
     );
+
     const body = await response.json();
     expect(body).toMatchObject({ ok: false, mismatch: true });
     expect(JSON.stringify(body)).not.toContain("Invalid TOTP code");
@@ -305,9 +325,11 @@ describe("AL-2671 N6 PR 1, invariant 4: the operator's second factor runs on the
 
   it("a spent limit answers the rate-limit text with 429 and no provider call", async () => {
     h.take.mockResolvedValue(null);
+
     const response = await verifyPOST(
       post("/api/operator/mfa/verify", { factorId: "f-1", code: CODE }),
     );
+
     expect(response.status).toBe(429);
     expect(await response.json()).toMatchObject({
       ok: false,
@@ -325,6 +347,7 @@ describe("AL-2671 N6 PR 1, invariant 4: the operator's second factor runs on the
         body: JSON.stringify({ factorId: "f-1", code: CODE }),
       }),
     );
+
     expect(response.status).toBe(503);
     expect(h.challengeAndVerify).not.toHaveBeenCalled();
   });
@@ -332,9 +355,11 @@ describe("AL-2671 N6 PR 1, invariant 4: the operator's second factor runs on the
   it("removal unenrols the factor and refreshes the session on the server", async () => {
     h.level = "aal2";
     h.factors = [FACTOR, { ...FACTOR, id: "f-3" }];
+
     const response = await removePOST(
       post("/api/operator/mfa/remove", { factorId: "f-3" }),
     );
+
     expect(await response.json()).toEqual({ ok: true });
     expect(h.unenroll).toHaveBeenCalledWith({ factorId: "f-3" });
     expect(h.refreshSession).toHaveBeenCalledTimes(1);

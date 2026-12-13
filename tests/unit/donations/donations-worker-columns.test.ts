@@ -73,42 +73,54 @@ vi.mock("@asym/auth/context", async (orig) => ({
   ...(await orig<typeof AuthModule>()),
   getAuthContext: async () => s.auth,
 }));
+
 vi.mock(
   "../../../packages/api/src/shared/request-session-client",
   async (orig) => {
     const actual = await orig<Record<string, unknown>>();
+
     const fetchStub = async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(String(input));
       const table = url.pathname.split("/").pop();
+
       const one = (new Headers(init?.headers).get("accept") ?? "").includes(
         "vnd.pgrst.object",
       );
+
       if (url.pathname.endsWith("/rpc/donor_own_donations") && s.donation)
         return Response.json([s.donation]);
+
       if (table === "field_policies") {
         const recordType = url.searchParams
           .get("record_type")
           ?.replace(/^eq\./, "");
+
         const surface = url.searchParams.get("surface")?.replace(/^eq\./, "");
+
         const matched = POLICY_ROWS.filter(
           (r: Record<string, unknown>) =>
             (!recordType || r.record_type === recordType) &&
             (!surface || r.surface === surface),
         );
+
         return Response.json(matched);
       }
+
       return Response.json(one ? null : []);
     };
+
     const client = createClient("http://postgrest.test", "anon-key", {
       auth: { persistSession: false, autoRefreshToken: false },
       global: { fetch: fetchStub },
     });
+
     return {
       ...actual,
       createRequestSessionClient: async () => client,
     };
   },
 );
+
 vi.mock("next/cache", () => ({ revalidateTag: vi.fn() }));
 
 const donor: AuthContext = {
@@ -154,10 +166,13 @@ beforeEach(() => {
 
 async function listedWorker() {
   const response = await GET(request("GET"));
+
   const body = (await response.json()) as {
     donations: Array<{ missionary: Row & { profile: Row } }>;
   };
+
   expect(response.status, JSON.stringify(body)).toBe(200);
+
   return body.donations[0]!.missionary;
 }
 

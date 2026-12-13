@@ -108,14 +108,17 @@ describe("#2224 criterion 3: the mobile test asserts boundingBox() is not null b
     const r = await runFresh(pick.mobile, {
       dialogBox: { x: 0, y: 0, width: 400, height: 500 },
     });
+
     expect(r.outcome).toBe("failed");
   });
 
   it("the not-null assertion comes before the width check", () => {
     const src = pick.mobile(loadSpec()).src;
+
     const nn = src.search(
       /\.not\s*\.\s*toBeNull\(|\.toBeTruthy\(|\.toBeDefined\(|\.not\s*\.\s*toBe\(\s*null|\.not\s*\.\s*toBeFalsy\(|if\s*\(\s*!\s*\w+\s*\)\s*throw/,
     );
+
     const width = src.search(/toBeLessThanOrEqual\(\s*375\s*\)/);
     expect(nn, "a not-null assertion on the box").toBeGreaterThanOrEqual(0);
     expect(width, "the width <= 375 check").toBeGreaterThanOrEqual(0);
@@ -136,6 +139,7 @@ describe("#2224 criterion 4: cancel observes the real avatar and checks nothing 
         fallback: "DD",
       },
     });
+
     expect(r.outcome, r.details.join("\n")).toBe("passed");
   });
 
@@ -165,6 +169,7 @@ describe("#2224 criterion 4: cancel observes the real avatar and checks nothing 
       avatar,
       cancelChangesAvatar: true,
     });
+
     expect(r.outcome).toBe("failed");
   });
 

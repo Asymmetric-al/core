@@ -35,12 +35,14 @@ import {
  */
 
 const SERVER_HOST = "127.0.0.1";
+
 const SERVER_TIMEOUT_MS = Number(
   process.env.PLAYWRIGHT_WEB_SERVER_TIMEOUT_MS || 600_000,
 );
 
 const ports = authMailPorts();
 const cmsSpec = "**/cms-local-happy-path.spec.ts";
+
 const surfaces = [
   {
     app: "donor",
@@ -60,10 +62,12 @@ const surfaces = [
 ] as const;
 
 const adminSurface = surfaces.find(({ app }) => app === "admin");
+
 if (adminSurface === undefined)
   throw new Error(
     "the auth-mail surfaces list no admin app to take its port from",
   );
+
 const ADMIN_PORT = adminSurface.port;
 const TEE = "node scripts/e2e/tee-dev-server.mjs";
 
@@ -94,13 +98,16 @@ function binding(app: string): {
   env: Record<string, string | undefined>;
 } {
   const inherited = serverEnv.NODE_OPTIONS?.trim();
+
   const env = {
     ...serverEnv,
     NODE_OPTIONS: [inherited, "--dns-result-order=ipv4first"]
       .filter(Boolean)
       .join(" "),
   };
+
   if (app !== "admin") return { hostname: "localhost", env };
+
   return {
     hostname: "localhost",
     env: {
@@ -113,8 +120,10 @@ function binding(app: string): {
 
 function serverCommand(app: string, port: number): string {
   const command = devServerCommand(app, port, binding(app).hostname);
+
   if (app !== "admin") return command;
   const start = `bun run --cwd apps/${app} `;
+
   return command.replace(start, `${TEE} ${start}`);
 }
 

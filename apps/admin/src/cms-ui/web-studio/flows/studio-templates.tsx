@@ -39,6 +39,7 @@ export const STUDIO_PAGE_FAMILIES: Record<
 
 export function pageFamilyLabel(family: string | undefined): string | null {
   if (!family) return null;
+
   return family in STUDIO_PAGE_FAMILIES
     ? STUDIO_PAGE_FAMILIES[family as StudioPageFamily].label
     : null;

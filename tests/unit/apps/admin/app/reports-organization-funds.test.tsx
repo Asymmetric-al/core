@@ -263,12 +263,15 @@ describe("AL-2681 WP8d PR 2: Reports, organization funds", () => {
         report={fundReport()}
       />,
     );
+
     const grid = view.getByRole("region", { name: "Funds" });
     const classes = within(grid).getAllByText(/restricted/i);
     expect(classes.length).toBeGreaterThan(0);
+
     for (const label of classes) {
       expect(label.textContent).toBe("Purpose-restricted");
     }
+
     expect(within(grid).queryByText("Unrestricted")).toBeNull();
   });
 
@@ -278,9 +281,11 @@ describe("AL-2681 WP8d PR 2: Reports, organization funds", () => {
       ...report.rows[0]!.metadata,
       currencies: ["eur", "usd"],
     };
+
     const view = render(
       <ReportsPageView isError={false} isLoading={false} report={report} />,
     );
+
     const grid = view.getByRole("region", { name: "Funds" });
     expect(within(grid).getAllByText("EUR and USD").length).toBeGreaterThan(0);
     expect(within(grid).queryByText("$100.00")).toBeNull();
@@ -294,12 +299,14 @@ describe("AL-2681 WP8d PR 2: Reports, organization funds", () => {
   function twoCurrencyReport() {
     const report = fundReport();
     report.rows[1]!.metadata = { currencies: ["eur"] };
+
     return report;
   }
 
   it("adds nothing across currencies in the plain-text summary: the notice, no added figure, no average, no top fund or share", async () => {
     const { buildGivingSummaryText } =
       await import("../../../../../apps/admin/app/(app)/reports/report-model");
+
     const text = buildGivingSummaryText(twoCurrencyReport());
 
     expect(text?.split("\n")).toEqual([

@@ -14,6 +14,7 @@ const LOCATION_ID = "66666666-6666-4666-8666-666666666666";
 const PROFILE_ID = "77777777-7777-4777-8777-777777777777";
 
 const AUTH_HEADERS = { authorization: "Bearer test-token" };
+
 const JSON_AUTH_HEADERS = {
   authorization: "Bearer test-token",
   "content-type": "application/json",
@@ -60,6 +61,7 @@ type Role = "admin" | "staff" | "donor";
 
 function makeAuth(role: Role) {
   const memberships = membershipsForRole(role, TENANT_ID);
+
   return {
     isAuthenticated: true,
     userId: USER_ID,
@@ -84,6 +86,7 @@ function makeChain(result: { data: unknown; error: unknown; count?: number }) {
   const singleData = Array.isArray(result.data)
     ? (result.data[0] ?? null)
     : result.data;
+
   const chain: Record<string, unknown> = {
     select: () => chain,
     eq: () => chain,
@@ -98,6 +101,7 @@ function makeChain(result: { data: unknown; error: unknown; count?: number }) {
     then: (resolve: (v: unknown) => unknown) =>
       Promise.resolve(result).then(resolve),
   };
+
   return chain;
 }
 
@@ -197,14 +201,18 @@ function expectNoAdminClient() {
 describe("AL-2677 WP4b Wave 3 staff settings and ops handlers run on the session client", () => {
   it("reads and moderates comments through the session client and the author reader", async () => {
     mocks.getAuthContext.mockResolvedValue(makeAuth("staff"));
+
     const index =
       await import("../../../../packages/api/src/admin/comments/index");
+
     const list = await index.GET(request("/api/admin/comments"));
     expect(list.status).toBe(200);
+
     const listed = (await list.json()) as {
       comments: { author: { id: string; full_name: string } | null }[];
       total: number;
     };
+
     expect(listed.total).toBe(1);
     expect(listed.comments[0]?.author).toMatchObject({
       id: PROFILE_ID,
@@ -216,7 +224,9 @@ describe("AL-2677 WP4b Wave 3 staff settings and ops handlers run on the session
 
     const comment =
       await import("../../../../packages/api/src/admin/comments/comment");
+
     const params = { params: Promise.resolve({ commentId: COMMENT_ID }) };
+
     const patched = await comment.PATCH(
       request(`/api/admin/comments/${COMMENT_ID}`, {
         method: "PATCH",
@@ -224,6 +234,7 @@ describe("AL-2677 WP4b Wave 3 staff settings and ops handlers run on the session
       }),
       params,
     );
+
     expect(patched.status).toBe(200);
     expect(rpcCalls("update_admin_post_comment")[0]?.[1]).toEqual({
       p_tenant_id: TENANT_ID,
@@ -235,6 +246,7 @@ describe("AL-2677 WP4b Wave 3 staff settings and ops handlers run on the session
       request(`/api/admin/comments/${COMMENT_ID}`, { method: "DELETE" }),
       { params: Promise.resolve({ commentId: COMMENT_ID }) },
     );
+
     expect(removed.status).toBe(200);
     expect(rpcCalls("delete_admin_post_comment_thread")[0]?.[1]).toMatchObject({
       p_tenant_id: TENANT_ID,
@@ -256,8 +268,10 @@ describe("AL-2677 WP4b Wave 3 staff settings and ops handlers run on the session
           : rpcAnswer(fn),
       ),
     );
+
     const comment =
       await import("../../../../packages/api/src/admin/comments/comment");
+
     const patched = await comment.PATCH(
       request(`/api/admin/comments/${COMMENT_ID}`, {
         method: "PATCH",
@@ -265,19 +279,24 @@ describe("AL-2677 WP4b Wave 3 staff settings and ops handlers run on the session
       }),
       { params: Promise.resolve({ commentId: COMMENT_ID }) },
     );
+
     expect(patched.status).toBe(404);
+
     const removed = await comment.DELETE(
       request(`/api/admin/comments/${COMMENT_ID}`, { method: "DELETE" }),
       { params: Promise.resolve({ commentId: COMMENT_ID }) },
     );
+
     expect(removed.status).toBe(404);
     expectNoAdminClient();
   });
 
   it("refuses a donor before any comment data is read", async () => {
     mocks.getAuthContext.mockResolvedValue(makeAuth("donor"));
+
     const index =
       await import("../../../../packages/api/src/admin/comments/index");
+
     expect((await index.GET(request("/api/admin/comments"))).status).toBe(403);
     expect(mocks.sessionFrom).not.toHaveBeenCalled();
     expectNoAdminClient();
@@ -285,11 +304,14 @@ describe("AL-2677 WP4b Wave 3 staff settings and ops handlers run on the session
 
   it("reads and writes locations through tenant-bound commands", async () => {
     mocks.getAuthContext.mockResolvedValue(makeAuth("staff"));
+
     const locations =
       await import("../../../../packages/api/src/admin/locations/index");
+
     expect((await locations.GET(request("/api/admin/locations"))).status).toBe(
       200,
     );
+
     const saved = await locations.POST(
       request("/api/admin/locations", {
         method: "POST",
@@ -302,18 +324,21 @@ describe("AL-2677 WP4b Wave 3 staff settings and ops handlers run on the session
         },
       }),
     );
+
     expect(saved.status).toBe(200);
     expect(rpcCalls("upsert_admin_location")[0]?.[1]).toMatchObject({
       p_tenant_id: TENANT_ID,
       p_location_id: null,
       p_title: "Base",
     });
+
     const deleted = await locations.DELETE(
       request("/api/admin/locations", {
         method: "DELETE",
         body: { id: LOCATION_ID },
       }),
     );
+
     expect(deleted.status).toBe(200);
     expect(rpcCalls("delete_admin_location")[0]?.[1]).toEqual({
       p_tenant_id: TENANT_ID,
@@ -324,8 +349,10 @@ describe("AL-2677 WP4b Wave 3 staff settings and ops handlers run on the session
 
   it("serves workflow summaries to staff and the notification policy to the administrator", async () => {
     mocks.getAuthContext.mockResolvedValue(makeAuth("staff"));
+
     const summaries =
       await import("../../../../packages/api/src/admin/workflows/summaries");
+
     expect((await summaries.GET(request("/api/admin/workflows"))).status).toBe(
       200,
     );
@@ -333,6 +360,7 @@ describe("AL-2677 WP4b Wave 3 staff settings and ops handlers run on the session
 
     const policy =
       await import("../../../../packages/api/src/admin/workflows/notification-policy");
+
     expect(
       (await policy.GET(request("/api/admin/workflows/notification-policy")))
         .status,
@@ -343,12 +371,14 @@ describe("AL-2677 WP4b Wave 3 staff settings and ops handlers run on the session
       (await policy.GET(request("/api/admin/workflows/notification-policy")))
         .status,
     ).toBe(200);
+
     const put = await policy.PUT(
       request("/api/admin/workflows/notification-policy", {
         method: "PUT",
         body: { urgentOnRetry: ["giving"] },
       }),
     );
+
     expect(put.status).toBe(200);
     expect(rpcCalls("upsert_workflow_notification_policy")[0]?.[1]).toEqual({
       p_tenant_id: TENANT_ID,
@@ -360,13 +390,17 @@ describe("AL-2677 WP4b Wave 3 staff settings and ops handlers run on the session
   it("keeps automations, PDF templates, email templates and the Resend connection with the tenant administrator", async () => {
     const automations =
       await import("../../../../packages/api/src/admin/mission-control-automations/route");
+
     const pdf =
       await import("../../../../packages/api/src/pdf-templates/index");
+
     const templates =
       await import("../../../../packages/api/src/email/templates");
+
     const connect = await import("../../../../packages/api/src/email/connect");
 
     mocks.getAuthContext.mockResolvedValue(makeAuth("staff"));
+
     for (const handler of [
       () => automations.GET(request("/api/admin/automations")),
       () => pdf.GET(request("/api/pdf-templates")),
@@ -375,6 +409,7 @@ describe("AL-2677 WP4b Wave 3 staff settings and ops handlers run on the session
     ]) {
       expect((await handler()).status).toBe(403);
     }
+
     expect(mocks.sessionFrom).not.toHaveBeenCalled();
 
     mocks.getAuthContext.mockResolvedValue(makeAuth("admin"));
@@ -386,9 +421,11 @@ describe("AL-2677 WP4b Wave 3 staff settings and ops handlers run on the session
       200,
     );
     expect((await connect.GET(request("/api/email/connect"))).status).toBe(200);
+
     const disconnected = await connect.DELETE(
       request("/api/email/connect", { method: "DELETE" }),
     );
+
     expect(disconnected.status).toBe(200);
     expect(rpcCalls("disconnect_tenant_email_settings")[0]?.[1]).toEqual({
       p_tenant_id: TENANT_ID,
@@ -404,17 +441,21 @@ describe("AL-2677 WP4b Wave 3 staff settings and ops handlers run on the session
       const select = chain.select as () => unknown;
       chain.select = (columns: string) => {
         selects.push(columns);
+
         return select();
       };
+
       return chain;
     });
     const connect = await import("../../../../packages/api/src/email/connect");
     expect((await connect.GET(request("/api/email/connect"))).status).toBe(200);
     expect(selects.length).toBeGreaterThan(0);
+
     for (const columns of selects) {
       expect(columns).not.toContain("resend_api_key_encrypted");
       expect(columns).not.toBe("*");
     }
+
     expectNoAdminClient();
   });
 });

@@ -122,6 +122,7 @@ describe("parseE2EAuthCookieValue", () => {
       role: "staff",
       tenantId: null,
     });
+
     expect(await parseE2EAuthCookieValue(raw)).toEqual({
       userId: "u1",
       role: "staff",
@@ -136,6 +137,7 @@ describe("parseE2EAuthCookieValue", () => {
       tenantId: DEMO_TENANT_ID,
       profileId: DEMO_PROFILE_ID,
     });
+
     expect(await parseE2EAuthCookieValue(raw)).toEqual({
       userId: "u1",
       role: "donor",
@@ -154,10 +156,12 @@ describe("parseE2EAuthCookieValue", () => {
         }),
       ),
     ).toBe(null);
+
     const invalidRolePayload = Buffer.from(
       JSON.stringify({ userId: "x", role: "root", tenantId: null }),
       "utf8",
     ).toString("base64url");
+
     expect(await parseE2EAuthCookieValue(invalidRolePayload)).toBe(null);
   });
 
@@ -176,6 +180,7 @@ describe("parseE2EAuthCookieValue", () => {
       }),
       "utf8",
     ).toString("base64url");
+
     expect(await parseE2EAuthCookieValue(unsigned)).toBe(null);
   });
 
@@ -185,6 +190,7 @@ describe("parseE2EAuthCookieValue", () => {
       role: "super_admin",
       tenantId: null,
     });
+
     const [payload] = raw.split(".");
     const forged = `${payload}.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA`;
     expect(await parseE2EAuthCookieValue(forged)).toBe(null);
@@ -192,11 +198,13 @@ describe("parseE2EAuthCookieValue", () => {
 
   it("rejects a token signed with a different secret", async () => {
     process.env.E2E_AUTH_SECRET = "attacker-secret";
+
     const forged = await createE2EAuthCookieValue({
       userId: "u1",
       role: "super_admin",
       tenantId: null,
     });
+
     process.env.E2E_AUTH_SECRET = "edge-test-e2e-secret";
     expect(await parseE2EAuthCookieValue(forged)).toBe(null);
   });
@@ -204,24 +212,29 @@ describe("parseE2EAuthCookieValue", () => {
   it("rejects an expired token", async () => {
     const nowMs = Date.now();
     const nowSpy = vi.spyOn(Date, "now").mockReturnValue(nowMs - 7200 * 1000);
+
     const expired = await createE2EAuthCookieValue({
       userId: "u1",
       role: "donor",
       tenantId: null,
     });
+
     nowSpy.mockRestore();
     expect(await parseE2EAuthCookieValue(expired)).toBe(null);
   });
 
   it("fails closed for a real remote datasource when the secret is unset", async () => {
     const originalUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+
     const raw = await createE2EAuthCookieValue({
       userId: "u1",
       role: "donor",
       tenantId: null,
     });
+
     delete process.env.E2E_AUTH_SECRET;
     process.env.NEXT_PUBLIC_SUPABASE_URL = "https://realproj12345.supabase.co";
+
     try {
       expect(await parseE2EAuthCookieValue(raw)).toBe(null);
       await expect(
@@ -233,6 +246,7 @@ describe("parseE2EAuthCookieValue", () => {
       ).rejects.toThrow(/E2E_AUTH_SECRET/);
     } finally {
       process.env.E2E_AUTH_SECRET = "edge-test-e2e-secret";
+
       if (originalUrl === undefined) {
         delete process.env.NEXT_PUBLIC_SUPABASE_URL;
       } else {
@@ -256,6 +270,7 @@ describe("E2E_AUTH_SECRET zero-config dev fallback", () => {
     } else {
       process.env.E2E_AUTH_SECRET = originalSecret;
     }
+
     if (originalUrl === undefined) {
       delete process.env.NEXT_PUBLIC_SUPABASE_URL;
     } else {
@@ -266,11 +281,13 @@ describe("E2E_AUTH_SECRET zero-config dev fallback", () => {
   it("mints and verifies with no configured secret against loopback", async () => {
     process.env.NEXT_PUBLIC_SUPABASE_URL = "http://127.0.0.1:54321";
     expect(hasE2EAuthSecret()).toBe(true);
+
     const raw = await createE2EAuthCookieValue({
       userId: "u1",
       role: "donor",
       tenantId: null,
     });
+
     expect(await parseE2EAuthCookieValue(raw)).toMatchObject({
       userId: "u1",
       role: "donor",
@@ -280,11 +297,13 @@ describe("E2E_AUTH_SECRET zero-config dev fallback", () => {
   it("mints and verifies with no configured secret against the example placeholder", async () => {
     process.env.NEXT_PUBLIC_SUPABASE_URL = "https://example.supabase.co";
     expect(hasE2EAuthSecret()).toBe(true);
+
     const raw = await createE2EAuthCookieValue({
       userId: "u1",
       role: "admin",
       tenantId: null,
     });
+
     expect(await parseE2EAuthCookieValue(raw)).toMatchObject({
       userId: "u1",
       role: "admin",
@@ -390,11 +409,13 @@ describe("isE2EAuthBypassEnabled", () => {
   afterEach(() => {
     process.env.E2E_AUTH_BYPASS = originalBypass;
     process.env.NODE_ENV = originalNodeEnv;
+
     if (originalVercelEnv === undefined) {
       delete process.env.VERCEL_ENV;
     } else {
       process.env.VERCEL_ENV = originalVercelEnv;
     }
+
     if (originalVercelTargetEnv === undefined) {
       delete process.env.VERCEL_TARGET_ENV;
     } else {

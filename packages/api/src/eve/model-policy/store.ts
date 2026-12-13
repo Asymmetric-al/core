@@ -58,6 +58,7 @@ const budgetOverrideRowSchema = z.object({
 
 function toPolicyRecord(row: unknown): EveModelPolicyRecord {
   const parsed = policyRowSchema.parse(row);
+
   return {
     id: parsed.id,
     version: parsed.version,
@@ -77,6 +78,7 @@ function toPolicyRecord(row: unknown): EveModelPolicyRecord {
 
 function toBudgetOverride(row: unknown): EveModelBudgetOverride {
   const parsed = budgetOverrideRowSchema.parse(row);
+
   return {
     id: parsed.id,
     policyId: parsed.policy_id,
@@ -114,15 +116,18 @@ export async function loadEveModelPolicyCatalog(input: {
     "read_eve_model_policy_catalog",
     { p_tenant_id: input.tenantId, p_limit: input.limit ?? 30 },
   );
+
   if (error) throw new Error(error.message);
   const parsed = modelPolicyCatalogSchema.parse(data);
   const policies = parsed.policies.map(toPolicyRecord);
+
   const activePolicy =
     parsed.active_policy === undefined
       ? (policies.find((policy) => policy.status === "active") ?? null)
       : parsed.active_policy
         ? toPolicyRecord(parsed.active_policy)
         : null;
+
   return {
     activePolicy,
     policies,
@@ -140,16 +145,20 @@ export async function loadEveModelPolicies(input: {
     if (!input.tenantId) {
       throw new Error("Tenant scope is required to read Eve model policies.");
     }
+
     const catalog = await loadEveModelPolicyCatalog({
       sessionClient: input.sessionClient,
       tenantId: input.tenantId,
       limit: input.limit,
     });
+
     return catalog.policies;
   }
+
   if (!input.supabaseAdmin) {
     throw new Error("Eve model policy store client is unavailable.");
   }
+
   const { data, error } = await input.supabaseAdmin
     .from("eve_model_policies")
     .select(policySelect)
@@ -157,6 +166,7 @@ export async function loadEveModelPolicies(input: {
     .limit(input.limit ?? 30);
 
   if (error) throw new Error(error.message);
+
   return (data ?? []).map(toPolicyRecord);
 }
 
@@ -170,16 +180,21 @@ export async function loadEveModelPolicyById(input: {
     if (!input.tenantId) {
       throw new Error("Tenant scope is required to read Eve model policy.");
     }
+
     const { data, error } = await commandClient(input.sessionClient).rpc(
       "read_eve_model_policy_by_id",
       { p_tenant_id: input.tenantId, p_policy_id: input.policyId },
     );
+
     if (error) throw new Error(error.message);
+
     return data ? toPolicyRecord(data) : null;
   }
+
   if (!input.supabaseAdmin) {
     throw new Error("Eve model policy store client is unavailable.");
   }
+
   const { data, error } = await input.supabaseAdmin
     .from("eve_model_policies")
     .select(policySelect)
@@ -187,6 +202,7 @@ export async function loadEveModelPolicyById(input: {
     .maybeSingle();
 
   if (error) throw new Error(error.message);
+
   return data ? toPolicyRecord(data) : null;
 }
 
@@ -199,16 +215,20 @@ export async function loadActiveEveModelBudgetOverrides(input: {
     if (!input.tenantId) {
       throw new Error("Tenant scope is required to read budget overrides.");
     }
+
     const catalog = await loadEveModelPolicyCatalog({
       sessionClient: input.sessionClient,
       tenantId: input.tenantId,
       limit: 30,
     });
+
     return catalog.budgetOverrides;
   }
+
   if (!input.supabaseAdmin) {
     throw new Error("Eve model policy store client is unavailable.");
   }
+
   const { data, error } = await input.supabaseAdmin
     .from("eve_model_budget_overrides")
     .select(
@@ -218,6 +238,7 @@ export async function loadActiveEveModelBudgetOverrides(input: {
     .order("expires_at", { ascending: true });
 
   if (error) throw new Error(error.message);
+
   return (data ?? []).map(toBudgetOverride);
 }
 
@@ -228,7 +249,9 @@ export async function hasEveAiSettingsGrant(input: {
   tenantId: string;
 }): Promise<boolean> {
   const client = input.sessionClient ?? input.supabaseAdmin;
+
   if (!client) throw new Error("Eve model policy store client is unavailable.");
+
   const { data, error } = await client
     .from("eve_ai_settings_grants")
     .select("id")
@@ -239,5 +262,6 @@ export async function hasEveAiSettingsGrant(input: {
     .maybeSingle();
 
   if (error) throw new Error(error.message);
+
   return data !== null;
 }

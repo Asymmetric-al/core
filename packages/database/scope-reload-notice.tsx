@@ -113,6 +113,7 @@ export function ScopeReloadNotice({
   const stuck = useReloadStuck(requestReload, cause, STUCK_AFTER_MS);
 
   const renderView = useContext(ScopeReloadViewContext);
+
   const props = {
     stuck,
     reload: () => window.location.reload(),
@@ -132,6 +133,7 @@ function PlainScopeReloadView({
   useEffect(() => {
     if (stuck) reloadButton.current?.focus();
   }, [stuck]);
+
   return (
     <div data-scope-reload-notice="">
       <p role="status" aria-live="polite">

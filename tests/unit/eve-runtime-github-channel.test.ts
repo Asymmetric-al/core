@@ -39,10 +39,13 @@ describe("Eve GitHub channel boundary", () => {
     // against the event's own owner/repo, so each entry point must reject a
     // foreign repository before any session is created.
     expect(source).toContain('const CORE_REPOSITORY = "Asymmetric-al/core";');
+
     const guards = source.match(
       /ctx\.repository\.fullName !== CORE_REPOSITORY/gu,
     );
+
     expect(guards).toHaveLength(3);
+
     for (const handler of ["onComment", "onCheckSuite", "onPullRequest"]) {
       const start = source.indexOf("async " + handler + "(");
       expect(start).toBeGreaterThan(-1);

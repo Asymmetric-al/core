@@ -53,12 +53,14 @@ export type RecordDomainCheckAnswer = z.infer<typeof recordAnswerSchema>;
 function resolveAdmin(client?: DomainWorkerRpcClient): DomainWorkerRpcClient {
   if (client) return client;
   const admin = getAdminClient();
+
   if (!admin.client) {
     throw new DomainWorkerCommandError(
       null,
       admin.error ?? "Service client is unavailable.",
     );
   }
+
   return admin.client as unknown as DomainWorkerRpcClient;
 }
 
@@ -71,20 +73,24 @@ export async function claimVerifiedDomain(
   client?: DomainWorkerRpcClient,
 ): Promise<ClaimVerifiedDomainAnswer> {
   const admin = resolveAdmin(client);
+
   const { data, error } = await admin.rpc("claim_verified_domain", {
     p_attempt_id: input.attemptId,
     p_observed_at: input.observedAt,
     p_evidence: input.evidence,
   });
+
   if (error) {
     throw new DomainWorkerCommandError(
       typeof error.code === "string" ? error.code : null,
       error.message ?? "Domain claim failed.",
     );
   }
+
   if (!data || typeof data !== "object" || Array.isArray(data)) {
     throw new DomainWorkerCommandError(null, "Invalid claim answer.");
   }
+
   return data as ClaimVerifiedDomainAnswer;
 }
 
@@ -93,15 +99,18 @@ export async function issueDomainCheckStart(
 ): Promise<string> {
   const admin = resolveAdmin(client);
   const { data, error } = await admin.rpc("issue_domain_check_start");
+
   if (error) {
     throw new DomainWorkerCommandError(
       typeof error.code === "string" ? error.code : null,
       error.message ?? "The database did not issue a check start.",
     );
   }
+
   if (typeof data !== "string" || !isDatabaseTimestamp(data)) {
     throw new DomainWorkerCommandError(null, "Invalid check start answer.");
   }
+
   return data;
 }
 
@@ -112,7 +121,9 @@ const DATABASE_OFFSET_HOURS_MAX = 15;
 
 function isDatabaseTimestamp(text: string): boolean {
   const parts = DATABASE_TIMESTAMP.exec(text);
+
   if (!parts) return false;
+
   const [
     year = 0,
     month = 0,
@@ -123,8 +134,10 @@ function isDatabaseTimestamp(text: string): boolean {
     offsetHours = 0,
     offsetMinutes = 0,
   ] = parts.slice(1).map((part) => Number(part ?? 0));
+
   const date = new Date(0);
   date.setUTCFullYear(year, month - 1, day);
+
   return (
     year >= 1 &&
     date.getUTCFullYear() === year &&
@@ -150,6 +163,7 @@ export async function recordDomainCheck(
   client?: DomainWorkerRpcClient,
 ): Promise<RecordDomainCheckAnswer> {
   const admin = resolveAdmin(client);
+
   const { data, error } = await admin.rpc("record_domain_check", {
     p_generation: input.generation,
     p_observed_at: input.observedAt,
@@ -162,15 +176,19 @@ export async function recordDomainCheck(
       evidence: obs.evidence,
     })),
   });
+
   if (error) {
     throw new DomainWorkerCommandError(
       typeof error.code === "string" ? error.code : null,
       error.message ?? "Domain check write failed.",
     );
   }
+
   const answer = recordAnswerSchema.safeParse(data);
+
   if (!answer.success) {
     throw new DomainWorkerCommandError(null, "Invalid check answer.");
   }
+
   return answer.data;
 }

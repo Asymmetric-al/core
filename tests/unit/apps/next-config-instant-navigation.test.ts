@@ -50,6 +50,7 @@ describe("Instant Navigation config (Next.js 16.3)", () => {
         default: InstantNavigationConfig;
         nextConfig?: InstantNavigationConfig;
       };
+
       const config = mod.nextConfig ?? mod.default;
 
       expect(config.cacheComponents).toBe(true);

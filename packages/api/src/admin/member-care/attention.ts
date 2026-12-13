@@ -7,6 +7,7 @@ import { withOperation } from "../../shared/with-operation";
 export const PATCH = withOperation(
   async ({ auth, request, sessionClient }) => {
     const body = await readJsonBody(request, manualAttentionSchema);
+
     if (!body.ok) {
       return body.response;
     }
@@ -17,6 +18,7 @@ export const PATCH = withOperation(
         auth.tenantId,
         body.body,
       );
+
       return NextResponse.json(result);
     } catch (error) {
       return toMutationErrorResponse(

@@ -11,21 +11,26 @@ const git = (cmd: string) =>
   spawnSync("git", cmd.split(" "), { encoding: "utf8", maxBuffer: 1 << 28 })
     .stdout.split("\n")
     .filter(Boolean);
+
 const SPEC =
   /(?:\bfrom\s*|\bimport\s*\(\s*|\brequire\s*\(\s*|^\s*import\s+)["']([^"']+)["']/gm;
 
 const ORACLE =
   /^(?:packages|apps)\/[^/]+\/tests\/oracles\/(?:[^/]+\/)*[^/]+\.oracle\.ts$/;
+
 const ORACLE_SPECIFIER = /\.oracle(?:\.[cm]?[jt]sx?)?$/;
 
 describe("#492 criterion 13: wired only through the auth context (amended by AL-2675 and AL-2973)", () => {
   it("criterion 13: outside packages/auth/capabilities, shipped code imports it only from packages/auth/context.ts, its behavior oracle is the one test file that does, and nothing imports an oracle", () => {
     expect(existsSync(CAP_DIR), `${CAP_DIR} must exist`).toBe(true);
+
     const sources = git("ls-files -co --exclude-standard packages apps").filter(
       (f) => /\.(m|c)?[jt]sx?$/.test(f),
     );
+
     const files = sources.filter((f) => !f.startsWith(`${CAP_DIR}/`));
     expect(files.length).toBeGreaterThan(100);
+
     const wired = files.filter((f) =>
       [...read(f).matchAll(SPEC)].some(([, s]) =>
         s!.startsWith(".")
@@ -35,6 +40,7 @@ describe("#492 criterion 13: wired only through the auth context (amended by AL-
           : /^@asym\/auth\/capabilities(\/|$)/.test(s!),
       ),
     );
+
     // AL-2675 (WP2a) wires the registry behind getAuthContext:
     // contextCapabilities judges the request's one assignment.
     expect(
@@ -60,11 +66,13 @@ describe("#492 criterion 14: names never authorize", () => {
     /\.profileRole\b/,
     /\b(hasRole|hasAnyRole|canAccessDashboard)\s*\(/,
   ];
+
   it.each(MODULES)(
     "criterion 14: %s.ts has no name-based authorization",
     (m) => {
       const file = `${CAP_DIR}/${m}.ts`;
       expect(existsSync(file), file).toBe(true);
+
       for (const re of BANNED) expect(read(file), file).not.toMatch(re);
     },
   );

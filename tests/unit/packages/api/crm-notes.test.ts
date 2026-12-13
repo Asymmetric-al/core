@@ -52,23 +52,27 @@ class MemoryCrmNotesSupabase {
   ) {
     if (fn === "crm_notes_page") return this.page(args);
     this.commandCalls.push(args);
+
     if (this.refusal) {
       return {
         data: null,
         error: { code: this.refusal, message: this.refusalMessage },
       };
     }
+
     const existing = this.notes.find(
       (note) =>
         note.tenant_id === args.p_tenant_id &&
         note.idempotency_key === args.p_idempotency_key,
     );
+
     if (existing) {
       return {
         data: { note: existing, commandLogId: "log-1", duplicate: true },
         error: null,
       };
     }
+
     const note: NoteRow = {
       author_name: "Mission Control",
       author_profile_id: STAFF_ID,
@@ -83,12 +87,14 @@ class MemoryCrmNotesSupabase {
       updated_at: "2026-08-18T12:00:00.000Z",
       visibility: args.p_visibility as NoteRow["visibility"],
     };
+
     this.notes.push(note);
     this.commandLogs.push({
       action: "crm.note.create",
       status: "succeeded",
       tenant_id: note.tenant_id,
     });
+
     return {
       data: {
         note,
@@ -101,14 +107,18 @@ class MemoryCrmNotesSupabase {
 
   private page(args: Record<string, unknown>) {
     this.pageCalls.push(args);
+
     if (this.pageError) return { data: null, error: this.pageError };
+
     const rows = this.notes
       .filter((note) => note.tenant_id === args.p_tenant_id)
       .sort(
         (a, b) =>
           b.updated_at.localeCompare(a.updated_at) || a.id.localeCompare(b.id),
       );
+
     const offset = Number(args.p_offset);
+
     return {
       data: {
         totalCount: rows.length,
@@ -122,9 +132,11 @@ class MemoryCrmNotesSupabase {
     if (table === "crm_notes") {
       throw new Error("The list reads crm_notes only through crm_notes_page");
     }
+
     if (table === "crm_command_logs") {
       return this.commandLogsFrom();
     }
+
     throw new Error(`Unexpected table ${table}`);
   }
 
@@ -132,6 +144,7 @@ class MemoryCrmNotesSupabase {
     return {
       insert: (row: CommandLogRow) => {
         this.commandLogs.push(row);
+
         return {
           select: () => ({
             single: async () => ({
@@ -198,7 +211,9 @@ function seedNote(
     visibility: "standard",
     ...overrides,
   };
+
   store.notes.push(note);
+
   return note;
 }
 
@@ -228,6 +243,7 @@ describe("listMissionControlCrmNotes", () => {
 
   it("reads one page through crm_notes_page with the actor's tenant, the search, the sort and the page, and states the exact total (AL-2678 WP5 rest r6, plan line 999: Postgres filters, counts, sorts and pages under row security, which leaves restricted notes out for anyone but a tenant administrator, proved on the real stack by issue-2678/crm-pages)", async () => {
     const store = new MemoryCrmNotesSupabase();
+
     for (let i = 0; i < 3; i += 1)
       seedNote(store, {
         id: `7777777${i}-7777-4777-8777-777777777777`,
@@ -291,6 +307,7 @@ describe("listMissionControlCrmNotes", () => {
 
   it("refuses an actor of another tenant before any read, through requireCrmAccess", async () => {
     const store = new MemoryCrmNotesSupabase();
+
     const auth: AuthContext = {
       userId: STAFF_ID,
       email: null,
@@ -310,6 +327,7 @@ describe("listMissionControlCrmNotes", () => {
       profileId: STAFF_ID,
       isAuthenticated: true,
     };
+
     const actor = requireCrmAccess(auth, {
       action: "crm.note.read",
       resourceType: "note",
@@ -413,6 +431,7 @@ describe("createMissionControlCrmNote", () => {
 
   it("returns the existing note for a duplicate idempotent submission", async () => {
     const store = new MemoryCrmNotesSupabase();
+
     const first = await createMissionControlCrmNote({
       actor: staffActor({ action: "crm.note.create" }),
       idempotencyKey: SUBMISSION_KEY,
@@ -420,6 +439,7 @@ describe("createMissionControlCrmNote", () => {
       requestId: REQUEST_ID_1,
       supabase: store,
     });
+
     const second = await createMissionControlCrmNote({
       actor: staffActor({ action: "crm.note.create" }),
       idempotencyKey: SUBMISSION_KEY,

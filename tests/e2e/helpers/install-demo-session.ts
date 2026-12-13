@@ -17,6 +17,7 @@ export type DemoAccountRole =
 async function installHermeticDonorClientIdentity(page: Page, origin: string) {
   const userId = "e2e-donor-user";
   const user = { id: userId, email: "hermetic-donor@example.test" };
+
   const profile = {
     id: DEMO_PROFILE_ID,
     user_id: userId,
@@ -26,12 +27,15 @@ async function installHermeticDonorClientIdentity(page: Page, origin: string) {
     display_name: null,
     avatar_url: null,
   };
+
   await page.route(
     (url) => url.origin === origin && url.pathname === "/api/auth/session",
     async (route) => {
       if (route.request().method() !== "GET") return route.abort();
+
       const withProfile =
         new URL(route.request().url()).searchParams.get("profile") === "1";
+
       await route.fulfill({
         json: withProfile ? { user, profile } : { user },
         headers: { "cache-control": "private, no-store" },
@@ -56,13 +60,16 @@ export async function installDemoSessionInBrowser(
   const url = baseURL
     ? new URL("/api/auth/demo-account", baseURL).toString()
     : "/api/auth/demo-account";
+
   const source: Record<string, string> = baseURL
     ? { Origin: new URL(baseURL).origin }
     : { "Sec-Fetch-Site": "same-origin" };
+
   const res = await page.request.post(url, {
     data: JSON.stringify({ role }),
     headers: { ...source, "Content-Type": "application/json" },
   });
+
   const payload = res.ok()
     ? ((await res.json().catch(() => null)) as {
         ok?: boolean;
@@ -70,6 +77,7 @@ export async function installDemoSessionInBrowser(
         bypass?: boolean;
       } | null)
     : null;
+
   if (
     res.ok() &&
     role === "donor" &&
@@ -78,6 +86,7 @@ export async function installDemoSessionInBrowser(
     process.env.NEXT_PUBLIC_SUPABASE_URL === "https://example.supabase.co"
   ) {
     const appURL = new URL(res.url());
+
     if (
       ["http:", "https:"].includes(appURL.protocol) &&
       ["localhost", "127.0.0.1", "[::1]"].includes(appURL.hostname) &&
@@ -90,6 +99,7 @@ export async function installDemoSessionInBrowser(
       await installHermeticDonorClientIdentity(page, appURL.origin);
     }
   }
+
   return {
     ok: res.ok(),
     status: res.status(),

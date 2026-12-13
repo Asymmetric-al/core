@@ -15,6 +15,7 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: mocks.replace }),
   useSearchParams: () => new URLSearchParams(mocks.search),
 }));
+
 vi.mock("@asym/missionary/components/add-partner-dialog", () => ({
   AddPartnerDialog: (props: { open?: boolean; trigger?: React.ReactNode }) => (
     <div>
@@ -23,6 +24,7 @@ vi.mock("@asym/missionary/components/add-partner-dialog", () => ({
     </div>
   ),
 }));
+
 vi.mock("../../../../apps/missionary/app/donors/use-donors-page-view", () => ({
   useDonorsPageViewFields: () => ({
     profile: { id: "missionary-1" },
@@ -84,6 +86,7 @@ describe("WP7 1e fix round F6: a cold add link waits for the first read", () => 
   it("opens nothing while Partners is still loading, so a first read that meets the notice blocks it", async () => {
     mocks.search = "add=1";
     mocks.isLoading = true;
+
     try {
       render(<DonorsPageHeader />);
       await new Promise((resolve) => setTimeout(resolve, 10));

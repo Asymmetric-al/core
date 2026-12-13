@@ -50,6 +50,7 @@ describe.skipIf(!ADMIN_URL)(
     async function tx(fn: () => Promise<void>) {
       id = fixtureIds();
       await db.query("begin");
+
       try {
         await db.query(fixtureSql(id));
         await db.query(
@@ -68,6 +69,7 @@ describe.skipIf(!ADMIN_URL)(
       headers?: Record<string, string>,
     ): Promise<Outcome> {
       await db.query("savepoint call");
+
       try {
         const sessionId = await fixtureSessionId(
           db,
@@ -75,6 +77,7 @@ describe.skipIf(!ADMIN_URL)(
           id[who],
           headers?.["x-asym-tenant"],
         );
+
         await db.query("set local role authenticated");
         await db.query(
           `select set_config('request.jwt.claims', $1, true),
@@ -97,10 +100,12 @@ describe.skipIf(!ADMIN_URL)(
                   set_config('app.current_tenant_id', '', true)`,
         );
         await db.query("release savepoint call");
+
         return { rows: r.rows, code: null, message: "" };
       } catch (e) {
         await db.query("rollback to savepoint call");
         const err = e as { code?: string; message?: string };
+
         return { rows: [], code: err.code ?? "?", message: err.message ?? "" };
       }
     }
@@ -109,10 +114,12 @@ describe.skipIf(!ADMIN_URL)(
       createRpcAssignmentReader({
         rpc: async (fn: string) => {
           if (fn !== "current_user_assignments") throw new Error(fn);
+
           const out = await call(
             who,
             "select a.*, to_json(a.updated_at) #>> '{}' as updated_at from public.current_user_assignments() a",
           );
+
           return out.code
             ? { data: null, error: { code: out.code, message: out.message } }
             : { data: out.rows, error: null };
@@ -129,10 +136,12 @@ describe.skipIf(!ADMIN_URL)(
         },
         readerFor(who),
       );
+
       const unnamed = await resolveActiveAssignment(
         { userId: id[who]!, roleClass: "staff", expectedTenantId: id.TA! },
         readerFor(who),
       );
+
       return [
         named.ok ? "admitted" : named.reason,
         unnamed.ok ? "admitted" : unnamed.reason,
@@ -141,6 +150,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function notes(who: string, row: string) {
       const counts: number[] = [];
+
       for (const headers of [
         { "x-asym-tenant": id.TA!, "x-asym-assignment": id[row]! },
         { "x-asym-tenant": id.TA! },
@@ -151,9 +161,11 @@ describe.skipIf(!ADMIN_URL)(
           "select count(*)::int as n from public.crm_notes",
           headers,
         );
+
         expect(out.code, out.message).toBeNull();
         counts.push(out.rows[0]!.n as number);
       }
+
       return counts;
     }
 
@@ -167,6 +179,7 @@ describe.skipIf(!ADMIN_URL)(
           },
           rpc: async (fn: string) => {
             if (fn !== "current_user_assignments") throw new Error(fn);
+
             try {
               return {
                 data: await readerFor(who).listActiveAssignments(),
@@ -180,7 +193,9 @@ describe.skipIf(!ADMIN_URL)(
         readWebStudioCookie: (value: string | null) =>
           readWebStudioCookie(value, SECRET),
       });
+
       const store = new Map<string, Record<string, unknown>>();
+
       const payload = {
         find: async (options: {
           collection: string;
@@ -189,6 +204,7 @@ describe.skipIf(!ADMIN_URL)(
           const [[field, condition]] = Object.entries(options.where ?? {}) as [
             [string, { equals?: unknown }],
           ];
+
           return {
             docs: [...store.values()].filter(
               (doc) =>
@@ -203,7 +219,9 @@ describe.skipIf(!ADMIN_URL)(
             collection: options.collection,
             ...options.data,
           };
+
           store.set(`${options.collection}:${doc.id}`, doc);
+
           return doc;
         },
         update: async (options: {
@@ -214,18 +232,22 @@ describe.skipIf(!ADMIN_URL)(
           const key = `${options.collection}:${options.id}`;
           const doc = { ...store.get(key), ...options.data };
           store.set(key, doc);
+
           return doc;
         },
       };
+
       const cookie = await signWebStudioSelection(
         { tenantId: id.TA!, assignmentId: id[row]! },
         SECRET,
       );
+
       const req: {
         method: string;
         context: Record<string, unknown>;
         responseHeaders?: Headers;
       } = { method: "GET", context: {} };
+
       const { user } = await strategy.authenticate({
         headers: new Headers({
           cookie: `sb=1; ${WEB_STUDIO_TENANT_COOKIE}=${cookie}`,
@@ -233,15 +255,19 @@ describe.skipIf(!ADMIN_URL)(
         payload,
         req,
       } as never);
+
       if (user) return { admitted: true };
+
       const forbidden = Object.assign(new Error("Forbidden"), {
         name: "Forbidden",
       });
+
       const answer = webStudioRefusalAfterError({
         error: forbidden,
         req,
         context: req.context,
       } as never) as { status?: number; response?: unknown } | undefined;
+
       return {
         admitted: false,
         refusal: readWebStudioRefusal(req),
@@ -266,6 +292,7 @@ describe.skipIf(!ADMIN_URL)(
           `select public.revoke_membership('${id.TA}', '${id.mDev}', 'Left the organization') as r`,
           { "x-asym-tenant": id.TA!, "x-asym-assignment": id.mAdm! },
         );
+
         expect([revoked.code, revoked.message]).toEqual([null, ""]);
         expect(revoked.rows[0]!.r).toMatchObject({
           changed: true,

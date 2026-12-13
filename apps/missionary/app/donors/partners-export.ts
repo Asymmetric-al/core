@@ -27,6 +27,7 @@ export function partnersToCsv(donors: Donor[]): string {
       ).join(","),
     ),
   ];
+
   return `${lines.join(CSV_RECORD_SEPARATOR)}${CSV_RECORD_SEPARATOR}`;
 }
 
@@ -36,6 +37,7 @@ export function partnersCsvFilename(now: Date = new Date()): string {
     String(now.getMonth() + 1).padStart(2, "0"),
     String(now.getDate()).padStart(2, "0"),
   ].join("-");
+
   return `partners-${day}.csv`;
 }
 
@@ -43,6 +45,7 @@ export function downloadPartnersCsv(donors: Donor[]): void {
   const blob = new Blob([CSV_UTF8_BOM, partnersToCsv(donors)], {
     type: "text/csv;charset=utf-8",
   });
+
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;

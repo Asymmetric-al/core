@@ -34,6 +34,7 @@ export function AttachmentChips({
 
   const handleFiles = (files: FileList | null) => {
     if (!files) return;
+
     for (const file of Array.from(files)) {
       onAdd({
         filename: file.name,
@@ -52,10 +53,13 @@ export function AttachmentChips({
     if (disabled) return;
     const hadFocus = document.activeElement === button;
     flushSync(() => onRemove(index));
+
     if (!hadFocus) return;
+
     const remaining = chipsRef.current?.querySelectorAll<HTMLButtonElement>(
       "[data-attachment-remove]",
     );
+
     const next = remaining?.item(Math.min(index, remaining.length - 1));
     (next ?? attachRef.current)?.focus();
   };
@@ -81,6 +85,7 @@ export function AttachmentChips({
         className="hidden"
         onChange={(event) => {
           handleFiles(event.target.files);
+
           if (inputRef.current) inputRef.current.value = "";
         }}
       />
@@ -126,6 +131,8 @@ export function AttachmentChips({
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
+
   if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+
   return `${Math.round(bytes / (1024 * 1024))} MB`;
 }

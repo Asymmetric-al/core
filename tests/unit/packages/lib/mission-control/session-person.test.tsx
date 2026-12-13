@@ -23,16 +23,19 @@ const h = vi.hoisted(() => ({
 vi.mock("@asym/auth/client-session", () => ({
   subscribeToClientAuthState: (onState: typeof h.onState) => {
     h.onState = onState;
+
     return () => undefined;
   },
   signOutClientSession: vi.fn(),
 }));
+
 vi.mock("@asym/database/document-scope", () => ({
   retireDocumentScope: h.retireDocumentScope,
 }));
 
 const { createMCBootstrapState } =
   await import("../../../../../packages/lib/mission-control/bootstrap");
+
 const { MCProvider, useMC } =
   await import("../../../../../packages/lib/mission-control/context");
 
@@ -52,9 +55,11 @@ function renderMissionControl() {
     currentMembershipId: "00000000-0000-4000-9000-0000000000m1",
     tenant: null,
   } as Parameters<typeof createMCBootstrapState>[0]);
+
   const wrapper = ({ children }: PropsWithChildren) => (
     <MCProvider initialState={initialState}>{children}</MCProvider>
   );
+
   return renderHook(() => useMC(), { wrapper });
 }
 

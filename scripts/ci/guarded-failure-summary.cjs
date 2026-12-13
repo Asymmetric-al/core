@@ -12,6 +12,7 @@ module.exports = class OptionalFailureSummary {
       // oxlint-disable-next-line node/global-require -- each runner loads only its own reporter when its first hook fires, inside bestEffort, so a load failure never breaks the run (AL-2728)
       const Reporter = require("./vitest-failure-summary.mjs").default;
       this.reporter = new Reporter();
+
       return this.reporter.onInit(...args);
     });
   }
@@ -25,6 +26,7 @@ module.exports = class OptionalFailureSummary {
       // oxlint-disable-next-line node/global-require -- each runner loads only its own reporter when its first hook fires, inside bestEffort, so a load failure never breaks the run (AL-2728)
       const Reporter = require("./playwright-failure-summary.mjs").default;
       this.reporter = new Reporter();
+
       return this.reporter.onBegin(...args);
     });
   }

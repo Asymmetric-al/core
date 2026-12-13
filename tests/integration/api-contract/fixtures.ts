@@ -73,11 +73,14 @@ export async function createTenantFixture(
     legalEntityId: randomUUID(),
     partyId: randomUUID(),
   };
+
   try {
     await writeTenantFixture(db, fixture, label);
+
     return fixture;
   } catch (error) {
     const problems = await removeTenantFixture(db, fixture);
+
     if (problems.length === 0) throw error;
     throw new Error(
       `creating tenant fixture ${label} failed (${error instanceof Error ? error.message : String(error)}), and removing what it wrote left: ${problems.join("; ")}`,
@@ -136,6 +139,7 @@ async function writeTenantFixture(
     role: "admin",
     tenant_id: fixture.tenantId,
   });
+
   for (const [role, staffRole] of [
     ["staff", "development"],
     ["donor", null],
@@ -154,6 +158,7 @@ async function writeTenantFixture(
       ["user_id", "tenant_id", "role", "staff_role"],
     );
   }
+
   await upsertFixture(db, "public.parties", {
     id: fixture.partyId,
     tenant_id: fixture.tenantId,
@@ -179,12 +184,14 @@ async function writeTenantFixture(
     mission_field: "API contract field",
     tagline: `Tenant ${label} missionary`,
   });
+
   const donorParty = (
     await db.query(
       "select coalesce((select party_id from public.donors where id = $1), public.donor_party_for_insert($2, null, $3, null)) as id",
       [fixture.donorId, fixture.tenantId, `Tenant ${label} donor`],
     )
   ).rows[0].id as string;
+
   await upsertFixture(db, "public.donors", {
     id: fixture.donorId,
     tenant_id: fixture.tenantId,
@@ -254,6 +261,7 @@ export async function removeTenantFixture(
   fixture: TenantFixture,
 ): Promise<string[]> {
   const problems: string[] = [];
+
   const steps: [string, string, unknown][] = [
     ["public.donations", "tenant_id", fixture.tenantId],
     ["public.donor_pledges", "tenant_id", fixture.tenantId],
@@ -272,6 +280,7 @@ export async function removeTenantFixture(
     ["public.legal_entities", "tenant_id", fixture.tenantId],
     ["public.tenants", "id", fixture.tenantId],
   ];
+
   for (const [table, column, value] of steps) {
     try {
       await db.query(`delete from ${table} where ${column} = $1`, [value]);
@@ -281,6 +290,7 @@ export async function removeTenantFixture(
       );
     }
   }
+
   return problems;
 }
 
@@ -298,11 +308,13 @@ export async function membershipIdForRole(
       order by id limit 1`,
     [userId, tenantId, role],
   );
+
   if (!rows[0]) {
     throw new Error(
       `no active ${role} membership for user ${userId} in tenant ${tenantId}`,
     );
   }
+
   return rows[0].id;
 }
 
@@ -313,5 +325,6 @@ export function collectStrings(value: unknown, into = new Set<string>()) {
     for (const item of value) collectStrings(item, into);
   else if (value && typeof value === "object")
     for (const item of Object.values(value)) collectStrings(item, into);
+
   return into;
 }

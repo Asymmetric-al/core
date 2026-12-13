@@ -7,9 +7,12 @@ import { read } from "./harness";
 
 const ADR = "docs/adr/0001-asym-postgres-owns-crm-truth-twenty-retired.md";
 const PRD = "docs/prds/sitestacker-parity/phase-0";
+
 const HEAD =
   "### 2026-10-24: Phase 9 re-confirm of the CRM identity-link enum extension (#569 → #2257)";
+
 const sha = (s: string) => createHash("sha256").update(s).digest("hex");
+
 const amendment = () => {
   const text = read(ADR);
   const at = text.indexOf("\n## Amendments\n");
@@ -17,16 +20,20 @@ const amendment = () => {
     text.indexOf("\n## Alternatives rejected\n"),
   );
   expect(text.slice(at)).toContain(`\n${HEAD}\n`);
+
   return text.slice(text.indexOf(HEAD));
 };
+
 /** The bullet starting with `anchor`, plus its continuation and indented sub-lines. */
 const bullet = (text: string, anchor: string) => {
   const lines = text.split("\n");
   const i = lines.findIndex((l) => l.startsWith(anchor));
   expect(i, `bullet starting ${anchor}`).toBeGreaterThan(-1);
+
   const end = lines.findIndex(
     (l, j) => j > i && (/^(- |#)/.test(l) || l === ""),
   );
+
   return lines.slice(i, end < 0 ? undefined : end).join("\n");
 };
 
@@ -47,6 +54,7 @@ describe("#2257 criterion 10: ADR-0001 Phase 9 re-confirm", () => {
     const prd = read(`${PRD}9-full-crm-depth-relationship-graph.md`)
       .replace(/<!--[\s\S]*?-->/g, " ")
       .replace(/\s+/g, " ");
+
     for (const correction of [
       "re-groom #603 completed 2026-07-07",
       "the store is `donor_merge_candidates`, and the Twenty-era `crm_merge_candidates` is not extended",
@@ -58,6 +66,7 @@ describe("#2257 criterion 10: ADR-0001 Phase 9 re-confirm", () => {
   });
   it("records the ruling, kept values + consumer, lockstep rule and parity test", () => {
     const a = amendment();
+
     const needles = [
       "Samson",
       "Blake",
@@ -66,6 +75,7 @@ describe("#2257 criterion 10: ADR-0001 Phase 9 re-confirm", () => {
       "Re-confirm at the Phase 9 grill",
       "`household`",
     ];
+
     needles.push(
       "`organization`",
       "#570",
@@ -87,6 +97,7 @@ describe("#2257 criterion 10: ADR-0001 Phase 9 re-confirm", () => {
       amendment()
         .split("\n")
         .find((l) => l.includes(value)) ?? "";
+
     expect(line).toMatch(/drop/i);
     expect(line).toMatch(reason);
   });
@@ -103,6 +114,7 @@ describe("#2257 criterion 11: Phase 7 PRD C4 (:278) and contract line (:330)", (
         read(`${PRD}7-receipt-statement-compliance-and-donor-credit.md`),
         anchor,
       );
+
       for (const s of [
         "#2257",
         "0001-asym-postgres-owns-crm-truth-twenty-retired.md",

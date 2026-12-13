@@ -32,18 +32,22 @@ const h = vi.hoisted(() => ({
     throw new Error(`redirect:${path}`);
   }),
 }));
+
 vi.mock("@asym/api/auth/donor-portal-admission", () => ({
   donorPortalLinkRedirect: h.linkRedirect,
   unassignedDonorRedirect: h.unassignedRedirect,
 }));
+
 vi.mock("@asym/auth/context", async (importOriginal) => ({
   ...(await importOriginal<typeof AuthContextModule>()),
   getAuthContext: h.auth,
 }));
+
 vi.mock("next/navigation", async (importOriginal) => ({
   ...(await importOriginal<typeof import("next/navigation")>()),
   redirect: h.redirect,
 }));
+
 // The header's own behaviour has its own suites; here it is a marker.
 vi.mock(
   "../../../../apps/donor/features/donor/components/donor-portal-header",
@@ -94,8 +98,10 @@ function donorAuth(overrides: Partial<AuthContext> = {}): AuthContext {
 /** Every element in `node`'s subtree, through `children` only. */
 function elementsIn(node: ReactNode): ReactElement[] {
   if (Array.isArray(node)) return node.flatMap(elementsIn);
+
   if (!isValidElement(node)) return [];
   const children = (node.props as { children?: ReactNode }).children;
+
   return [node, ...elementsIn(children)];
 }
 
@@ -107,6 +113,7 @@ function layoutTree() {
   expect(boundary, "the layout's Suspense boundary").toBeDefined();
   const props = boundary!.props as { fallback: ReactNode; children: ReactNode };
   const gate = props.children as ReactElement<{ children: ReactNode }>;
+
   return { tree, boundary: boundary!, fallback: props.fallback, gate };
 }
 
@@ -114,6 +121,7 @@ async function openGate(gate: ReactElement<{ children: ReactNode }>) {
   const render = gate.type as (props: {
     children: ReactNode;
   }) => Promise<ReactElement>;
+
   return render(gate.props);
 }
 
@@ -123,6 +131,7 @@ beforeEach(() => {
   h.unassignedRedirect.mockReset().mockResolvedValue("/auth/claim");
   h.redirect.mockClear();
 });
+
 afterEach(() => cleanup());
 
 describe("the donor portal layout", () => {
@@ -135,10 +144,12 @@ describe("the donor portal layout", () => {
     const insideGate = elementsIn(gate.props.children);
     expect(insideGate.some((el) => el.type === DonorPortalHeader)).toBe(true);
     expect(insideGate).toContain(page);
+
     // Nothing that reads portal data, and no page, renders outside it.
     const outside = elementsIn(tree).filter(
       (el) => !elementsIn(boundary).includes(el),
     );
+
     expect(outside.some((el) => el.type === DonorPortalHeader)).toBe(false);
     expect(outside).not.toContain(page);
   });
@@ -151,10 +162,12 @@ describe("the donor portal layout", () => {
 
     expect(h.auth).toHaveBeenCalledWith(undefined, { roleClass: "donor" });
     expect(document.type).toBe(PortalDocument);
+
     const { scope, children } = document.props as {
       scope: unknown;
       children: ReactNode;
     };
+
     expect(scope).toEqual({
       userId: USER,
       tenantId: TENANT,

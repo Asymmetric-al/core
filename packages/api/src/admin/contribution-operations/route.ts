@@ -76,6 +76,7 @@ function assertContributionRouteActionSupported(actionType: string): void {
   if (actionType === "retry_staged_gift" || actionType === "crm_repost") {
     throw new ApiHttpError(501, RETIRED_CRM_POSTING_REASON);
   }
+
   if (actionType === "metadata_update") {
     throw new ApiHttpError(
       501,
@@ -98,6 +99,7 @@ const receiptEvidenceSchema = z
       ),
   })
   .strict();
+
 function isValidCurrentReceiptEmailSelection(value: unknown): boolean {
   return (
     isRecord(value) &&
@@ -158,6 +160,7 @@ async function getRouteParam(
   const params = await routeContext?.params;
   const value = params?.[paramName];
   const resolved = Array.isArray(value) ? value[0] : value;
+
   if (!resolved) {
     throw new ApiHttpError(400, missingMessage);
   }
@@ -181,7 +184,9 @@ export const GET = withPlatformOperation(
         "contributionId",
         "Missing contribution id.",
       );
+
       const scope = requestScopeOf(auth);
+
       const postedClient =
         scope && requestCarriesSupabaseSession(request)
           ? await createRequestSessionClient(request, scope)
@@ -199,7 +204,9 @@ export const GET = withPlatformOperation(
         }),
         loadCorrectionApprovalPolicy(supabaseAdmin, auth.tenantId),
       ]);
+
       const viewerCapabilities = resolveContributionCapabilities(auth);
+
       const projected = projectContributionDetailForViewer(
         detail,
         viewerCapabilities,
@@ -232,6 +239,7 @@ export const GET = withPlatformOperation(
               detail.stagedGift.id,
             )
           : null;
+
       const refusal =
         attempt?.status === "not_sent" &&
         attempt.recipient_id === detail.donor?.id &&
@@ -239,25 +247,32 @@ export const GET = withPlatformOperation(
           attempt.error_code === "receipt_delivery_requires_review")
           ? attempt.error_code
           : undefined;
+
       const pdfVisible = holdsReceiptSnapshotPdfCapability({
         policy: receiptContext.policy,
         viewerCapabilities,
       });
+
       const manages = viewerCapabilities.includes(
         "contributions.manage_receipts",
       );
+
       const eligible = currentLegacyReceiptEligible(detail);
+
       const mayReview =
         attempt?.status === "unknown" &&
         !!detail.donor &&
         attempt.recipient_id === detail.donor.id &&
         manages &&
         eligible;
+
       const needsCorrectedFile = needsCorrectedReceiptFile(detail.adjustments);
+
       const postedFileUnlinked =
         mayReview &&
         detail.isLineBasedGift &&
         (attempt.purpose === "updated_receipt" || needsCorrectedFile);
+
       const reconciliation =
         !mayReview || postedFileUnlinked
           ? undefined
@@ -271,6 +286,7 @@ export const GET = withPlatformOperation(
               }) === null
             ? { kind: "ordinary" as const }
             : undefined;
+
       const contribution = {
         ...projected,
         canReviewPostedChanges:
@@ -329,7 +345,9 @@ async function resolveCallerSessionForAction(input: {
   if (!input.reconcile && !actionRequiresCallerSession(input.actionType)) {
     return { ok: true, sessionClient: undefined };
   }
+
   const scope = requestScopeOf(input.auth);
+
   if (!scope) {
     return {
       ok: false,
@@ -339,6 +357,7 @@ async function resolveCallerSessionForAction(input: {
       ),
     };
   }
+
   if (!requestCarriesSupabaseSession(input.request)) {
     return {
       ok: false,
@@ -348,7 +367,9 @@ async function resolveCallerSessionForAction(input: {
       ),
     };
   }
+
   const sessionClient = await createRequestSessionClient(input.request, scope);
+
   return { ok: true, sessionClient };
 }
 
@@ -357,7 +378,9 @@ function receiptAuthorizationError(code: string, hint?: unknown) {
     code,
     hint: typeof hint === "string" ? hint : undefined,
   });
+
   if (refusal) return refusal;
+
   switch (code) {
     case "40001":
       return new ApiHttpError(
@@ -390,38 +413,51 @@ function receiptAuthorizationError(code: string, hint?: unknown) {
 export const POST = withPlatformOperation(
   async ({ request, supabaseAdmin, auth, requestId }) => {
     let evidenceCommand = false;
+
     try {
       const body = actionRequestSchema.parse(await ensureJsonBody(request));
+
       const retiredCurrentReceipt =
         body.actionType === "resend_receipt" &&
         body.payload.currentReceipt !== undefined;
+
       const linkedEvidenceResend =
         Boolean(body.receiptEvidence) && !retiredCurrentReceipt;
+
       evidenceCommand = linkedEvidenceResend;
       const refusal = await requireRefundProof(body.actionType, request, auth);
+
       if (refusal) return refusal;
+
       const callerSession = await resolveCallerSessionForAction({
         actionType: body.actionType,
         reconcile: linkedEvidenceResend,
         request,
         auth,
       });
+
       if (!callerSession.ok) {
         return callerSession.response;
       }
+
       const viewerCapabilities = resolveContributionCapabilities(auth);
+
       const approvalPolicy = await loadCorrectionApprovalPolicy(
         supabaseAdmin,
         auth.tenantId,
       );
+
       const dependencies = createContributionActionDependencies(supabaseAdmin, {
         sessionClient: callerSession.sessionClient,
       });
+
       let replayed = false;
       let expectedRevision = body.expectedRevision ?? null;
+
       if (linkedEvidenceResend) {
         const evidence = body.receiptEvidence!;
         const session = callerSession.sessionClient;
+
         if (
           !session ||
           !viewerCapabilities.includes("contributions.manage_receipts")
@@ -432,6 +468,7 @@ export const POST = withPlatformOperation(
           );
         const requestKey = body.idempotencyKey!;
         const parentId = String(body.payload.resendOf).trim().toLowerCase();
+
         if (
           expectedRevision &&
           isLinkedReceiptReplay(
@@ -460,13 +497,16 @@ export const POST = withPlatformOperation(
               .order("created_at", { ascending: true })
               .limit(1)
               .maybeSingle();
+
             if (previous.error)
               throw new ApiHttpError(
                 503,
                 "Could not read the recorded resend. Retry the same request.",
               );
+
             if (previous.data?.id) return previous.data.id;
           }
+
           return appendAudit({
             ...event,
             downstreamEffects: {
@@ -476,6 +516,7 @@ export const POST = withPlatformOperation(
             },
           });
         };
+
         const authorization: LinkedReceiptAuthorization = {
           requestKey,
           onReplay: () => {
@@ -492,7 +533,9 @@ export const POST = withPlatformOperation(
                 p_reference: evidence.reference,
               },
             );
+
             if (error) throw receiptAuthorizationError(error.code, error.hint);
+
             if (data !== true)
               throw new ApiHttpError(
                 409,
@@ -500,9 +543,11 @@ export const POST = withPlatformOperation(
               );
           },
         };
+
         dependencies.sendReceipt = (args) =>
           sendStagedGiftReceipt({ ...args, supabaseAdmin, authorization });
       }
+
       const result = await executeContributionAction({
         tenantId: auth.tenantId,
         actorProfileId: auth.profileId,
@@ -522,6 +567,7 @@ export const POST = withPlatformOperation(
       });
 
       if (replayed) result.idempotentReplay = true;
+
       if (result.approvalStatus === "applied" && !result.idempotentReplay) {
         revalidateAdminContributionsCache(auth.tenantId);
       }
@@ -549,6 +595,7 @@ export const POST = withPlatformOperation(
           "Receipt resend refused.",
           requestId,
         );
+
       return toErrorResponse(
         error,
         "Failed to execute contribution action.",
@@ -577,33 +624,40 @@ export const POST_CORRECTION_REQUEST_DECISION = withPlatformOperation(
 
       const body = decisionRequestSchema.parse(await ensureJsonBody(request));
       let sessionClient: RequestSessionClient | undefined;
+
       if (body.decision === "approve") {
         const correctionRequest = await loadContributionCorrectionRequest({
           supabaseAdmin,
           tenantId: auth.tenantId,
           requestId: correctionRequestId,
         });
+
         const refusal = await requireRefundProof(
           correctionRequest.actionType,
           request,
           auth,
         );
+
         if (refusal) return refusal;
         assertContributionRouteActionSupported(correctionRequest.actionType);
+
         if (correctionRequest.actionType === "donor_relink") {
           throw new ApiOperatorRefusal(
             501,
             DONOR_RELINK_DECISION_UNSUPPORTED_MESSAGE,
           );
         }
+
         const callerSession = await resolveCallerSessionForAction({
           actionType: correctionRequest.actionType,
           request,
           auth,
         });
+
         if (!callerSession.ok) {
           return callerSession.response;
         }
+
         sessionClient = callerSession.sessionClient;
       }
 

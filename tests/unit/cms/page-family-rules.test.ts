@@ -37,6 +37,7 @@ const missionaries = [
     do_not_publish: false,
   },
 ];
+
 const funds = [
   {
     id: FUND,
@@ -90,6 +91,7 @@ vi.mock("@supabase/ssr", () => ({
       options: { global?: { headers?: Record<string, string> } },
     ) => {
       state.headers = options.global?.headers ?? {};
+
       return {
         auth: {
           getSession: async () => ({
@@ -122,6 +124,7 @@ vi.mock("@supabase/ssr", () => ({
               error: null,
             };
           }
+
           if (fn === "web_studio_fund_subject") {
             return {
               data: funds
@@ -144,6 +147,7 @@ vi.mock("@supabase/ssr", () => ({
               error: null,
             };
           }
+
           throw new Error(fn);
         },
       };
@@ -154,6 +158,7 @@ vi.mock("@supabase/ssr", () => ({
 type Rule = (
   args: Record<string, unknown>,
 ) => Promise<Array<{ path: string; message: string }>>;
+
 let pageFamilyRule: Rule;
 
 beforeAll(async () => {
@@ -279,11 +284,13 @@ describe("test 6: each page family's rule, checked on the caller's own session",
       "missionaryId",
     ]);
     state.session = false;
+
     try {
       expect(await paths(judge(missionary))).toEqual(["missionaryId"]);
     } finally {
       state.session = true;
     }
+
     expect(
       await paths(judge({ family: "project", fundId: FUND }, { user: null })),
     ).toEqual(["fundId"]);

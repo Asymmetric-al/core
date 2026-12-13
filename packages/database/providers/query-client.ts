@@ -6,11 +6,13 @@ import { isWorkerRecordNotSetUpError } from "../worker-record-state";
 import type { QueryKey } from "@tanstack/react-query";
 
 const NON_RETRIABLE_STATUS_CODES = new Set([401, 403]);
+
 // `throwOnError()` from postgrest-js throws PostgrestError with `code` but no `status`.
 // Keep explicit code mapping for auth/perms classification in retry logic.
 const STATUS_BY_ERROR_CODE: Record<string, number> = {
   "42501": 403, // Postgres insufficient_privilege
 };
+
 const POSTGREST_AUTH_ERROR_CODES = new Set([
   "PGRST301",
   "PGRST302",
@@ -25,6 +27,7 @@ function getStatusForErrorCode(code: string): number | undefined {
   if (POSTGREST_AUTH_ERROR_CODES.has(code)) {
     return 401;
   }
+
   return STATUS_BY_ERROR_CODE[code];
 }
 
@@ -63,6 +66,7 @@ function getErrorStatus(error: unknown): number | undefined {
     error.error !== error
   ) {
     const nestedErrorStatus = getErrorStatus(error.error);
+
     if (nestedErrorStatus !== undefined) {
       return nestedErrorStatus;
     }
@@ -78,9 +82,11 @@ function getErrorStatus(error: unknown): number | undefined {
 function shouldRetryQuery(failureCount: number, error: unknown): boolean {
   if (isWorkerRecordNotSetUpError(error)) return false;
   const status = getErrorStatus(error);
+
   if (status !== undefined && NON_RETRIABLE_STATUS_CODES.has(status)) {
     return false;
   }
+
   return failureCount < 3;
 }
 
@@ -94,6 +100,7 @@ function shouldRetryQuery(failureCount: number, error: unknown): boolean {
  */
 export function documentScopedQueryKeyHash(queryKey: QueryKey): string {
   const scope = getDocumentScope();
+
   return hashKey([
     scope
       ? {
@@ -129,8 +136,10 @@ export function getQueryClient() {
   if (isServer) {
     return makeQueryClient();
   }
+
   if (!browserQueryClient) {
     browserQueryClient = makeQueryClient();
   }
+
   return browserQueryClient;
 }

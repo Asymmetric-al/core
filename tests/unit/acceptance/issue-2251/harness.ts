@@ -10,12 +10,15 @@ import { existsSync, readFileSync } from "node:fs";
  */
 export const MIGRATION =
   "supabase/migrations/20261025070000_force_rls_tenant_tables.sql";
+
 /** #2250's migration; this slice must sort after it (§5 In 1, §12). */
 export const TENANT_GUARD_MIGRATION =
   "supabase/migrations/20261024150000_tenant_guard.sql";
+
 export const EXCEPTIONS = "docs/security/rls-deny-by-default-exceptions.json";
 export const DOC = "docs/security/tenant-guard.md";
 export const RULING = "Samson Q5 + clash 2, Oct 24, 2026";
+
 /**
  * reviewed_by format (Samson, repin): a non-empty reviewer name, then ", " and
  * a real ISO date YYYY-MM-DD, e.g. "Samson (factory lead), 2026-10-24". Not
@@ -24,24 +27,30 @@ export const RULING = "Samson Q5 + clash 2, Oct 24, 2026";
 export function reviewedByProblem(value: unknown): string | null {
   if (typeof value !== "string") return "not a string";
   const m = /^(\S(?:.*\S)?), (\d{4})-(\d{2})-(\d{2})$/.exec(value);
+
   if (!m) return `"${value}" is not "<reviewer>, YYYY-MM-DD"`;
+
   if (!/\p{L}/u.test(m[1]!)) return `"${value}" has no reviewer name`;
   const [y, mo, d] = [Number(m[2]), Number(m[3]), Number(m[4])];
   const t = new Date(Date.UTC(y, mo - 1, d));
+
   if (
     t.getUTCFullYear() !== y ||
     t.getUTCMonth() !== mo - 1 ||
     t.getUTCDate() !== d
   )
     return `"${value}" has no real date`;
+
   return null;
 }
+
 /** §3: tables with RLS off before this slice (Down DISABLEs exactly these). */
 export const RLS_OFF = [
   "donation_saga_outbox",
   "email_template_versions",
   "email_templates",
 ];
+
 /** App DEFINER schemas checked by the precondition and criterion 4 (§2). */
 export const DEFINER_SCHEMAS = [
   "public",
@@ -72,14 +81,17 @@ export type Entry = {
   code_paths: string[];
   reviewed_by: string;
 };
+
 export function exceptions(): Entry[] {
   const raw = read(EXCEPTIONS);
+
   return raw ? (JSON.parse(raw) as { entries: Entry[] }).entries : [];
 }
 
 /** A code_paths item to a repo file: strips ":line" and " (+...)" notes, maps `api/`. */
 export function codePathFile(p: string) {
   const f = p.split(/[\s:(]/)[0]!;
+
   return f.startsWith("api/") ? `packages/api/src/${f.slice(4)}` : f;
 }
 
@@ -115,9 +127,11 @@ const S_PATHS: Record<string, string> = {
   mission_control_queues: "admin/mission-control-tasks/store.ts",
   mission_control_task_events: "admin/mission-control-tasks/store.ts",
 };
+
 export const S = Object.fromEntries(
   Object.entries(S_PATHS).map(([t, f]) => [t, words(f)]),
 );
+
 // AL-2674 (D09) drops backup_notification_queue_orphans_20260214 with its exception entry.
 export const D = words(`
   contribution_operation_prompt_settings
@@ -129,6 +143,7 @@ export const D = words(`
   mission_control_automation_test_runs mission_control_task_comments
   mission_control_task_reminders pledge_charge_attempts
 `);
+
 export const F = words(`
   contribution_adjustments contribution_approval_policies contribution_correction_requests contribution_corrections contribution_receipt_snapshots contribution_refund_attempts
   crm_table_named_views crm_table_tenant_defaults crm_table_user_preferences donor_merge_candidates

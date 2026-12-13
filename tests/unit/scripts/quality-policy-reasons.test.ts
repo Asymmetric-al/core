@@ -202,6 +202,7 @@ test("records a distinct decision for every optional Landmines rule outside the 
     "landmines-testing/strict-msw",
     "landmines-types/no-explicit-return-types",
   ];
+
   expect(Object.keys(reasons.landmines)).toEqual(omitted);
   const explanations = Object.values(reasons.landmines);
   expect(new Set(explanations).size).toBe(omitted.length);

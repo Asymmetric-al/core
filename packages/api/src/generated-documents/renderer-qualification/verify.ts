@@ -82,6 +82,7 @@ export function verifyRendererQualificationCharter(
     "approvals",
     "requalification_triggers",
   ] as const;
+
   const requiredObjects = [
     "roles",
     "synthetic_corpus_proof",
@@ -92,12 +93,14 @@ export function verifyRendererQualificationCharter(
     "remediation_policy",
     "evidence_rules",
   ] as const;
+
   const malformed = [
     ...requiredArrays.filter((field) => !Array.isArray(record[field])),
     ...requiredObjects.filter(
       (field) => typeof record[field] !== "object" || record[field] === null,
     ),
   ];
+
   if (malformed.length > 0) {
     return {
       valid: false,
@@ -112,19 +115,23 @@ export function verifyRendererQualificationCharter(
 
   try {
     const frozenCharter = charter as FrozenRendererQualificationCharter;
+
     const {
       schema_version,
       serializer_version,
       manifest_digest,
       ...frozenFields
     } = frozenCharter;
+
     const normalizedFrozenFields =
       normalizeRendererQualificationCharterInput(frozenFields);
+
     const expectedDigest = digestQualificationValue({
       schema_version,
       serializer_version,
       charter: normalizedFrozenFields,
     });
+
     if (expectedDigest !== manifest_digest) {
       failures.push({
         code: "digest_mismatch",
@@ -134,6 +141,7 @@ export function verifyRendererQualificationCharter(
     }
 
     const structural = validateRendererQualificationCharterInput(frozenFields);
+
     for (const item of structural) {
       failures.push({
         code: "structure_invalid",
@@ -155,6 +163,7 @@ export function buildRendererQualificationManifest(
   charter: FrozenRendererQualificationCharter,
 ): RendererQualificationManifest {
   const verification = verifyRendererQualificationCharter(charter);
+
   if (!verification.valid) {
     throw new Error(
       "Renderer qualification manifest cannot be built from an invalid charter.",

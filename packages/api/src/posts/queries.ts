@@ -34,11 +34,13 @@ export async function getPostReactionStatus(
   const likedSet = new Set(
     (likesResult.data || []).map((like: { post_id: string }) => like.post_id),
   );
+
   const prayedSet = new Set(
     (prayersResult.data || []).map(
       (prayer: { post_id: string }) => prayer.post_id,
     ),
   );
+
   const firedSet = new Set(
     (firesResult.data || []).map((fire: { post_id: string }) => fire.post_id),
   );

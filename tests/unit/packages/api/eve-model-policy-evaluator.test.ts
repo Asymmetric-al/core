@@ -68,6 +68,7 @@ describe("Eve model-policy evaluator", () => {
 
   it("hashes equivalent policies identically regardless of object key order", async () => {
     const policy = createDefaultEveModelPolicy();
+
     const reversed = Object.fromEntries(
       Object.entries(policy).reverse(),
     ) as unknown as EveModelPolicyDocument;

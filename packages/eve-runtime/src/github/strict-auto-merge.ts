@@ -53,8 +53,10 @@ function root(input: EveStrictAutoMergeInput): string {
 
 function parseIssueNumber(headRef: string): number | undefined {
   const match = /^eve\/issue-(\d+)-[A-Za-z0-9._/-]+$/u.exec(headRef);
+
   if (!match) return undefined;
   const issueNumber = Number(match[1]);
+
   return Number.isSafeInteger(issueNumber) && issueNumber > 0
     ? issueNumber
     : undefined;
@@ -65,6 +67,7 @@ function bodyClosesIssue(
   issueNumber: number | undefined,
 ): boolean {
   if (!issueNumber) return false;
+
   return new RegExp(`Closes #${issueNumber}(?!\\d)`, "u").test(body);
 }
 
@@ -73,6 +76,7 @@ async function issueExists(
   issueNumber: number | undefined,
 ): Promise<boolean> {
   if (!issueNumber) return false;
+
   const issue = await eveGithubRequest<{ pull_request?: unknown }>({
     installationId: input.installationId,
     method: "GET",
@@ -81,8 +85,10 @@ async function issueExists(
     if (error instanceof EveGithubRequestError && error.status === 404) {
       return null;
     }
+
     throw error;
   });
+
   return issue !== null && issue.body.pull_request === undefined;
 }
 
@@ -91,19 +97,23 @@ async function changedPaths(input: EveStrictAutoMergeInput): Promise<{
   paths: string[];
 }> {
   const paths: string[] = [];
+
   for (let page = 1; page <= 30; page += 1) {
     const response = await eveGithubRequest<Array<{ filename?: string }>>({
       installationId: input.installationId,
       method: "GET",
       path: `${root(input)}/pulls/${input.pullRequestNumber}/files?per_page=100&page=${page}`,
     });
+
     for (const file of response.body) {
       if (typeof file.filename === "string") paths.push(file.filename);
     }
+
     if (response.body.length < 100) {
       return { complete: true, paths: [...new Set(paths)] };
     }
   }
+
   return { complete: false, paths: [...new Set(paths)] };
 }
 
@@ -113,15 +123,18 @@ function protectionEvidence(
   const review = protection.required_pull_request_reviews;
   const bypass = review?.bypass_pull_request_allowances;
   const checkSettings = protection.required_status_checks;
+
   const checks = checkSettings?.checks?.flatMap((check) =>
     typeof check.context === "string"
       ? [{ appId: check.app_id, context: check.context }]
       : [],
   );
+
   const requiredChecks =
     checks && checks.length > 0
       ? checks
       : (checkSettings?.contexts ?? []).map((context) => ({ context }));
+
   return {
     bypassAllowanceCount:
       (bypass?.apps?.length ?? 0) +
@@ -151,8 +164,10 @@ async function loadProtection(
     if (error instanceof EveGithubRequestError && error.status === 404) {
       return null;
     }
+
     throw error;
   });
+
   return response ? protectionEvidence(response.body) : null;
 }
 
@@ -168,8 +183,10 @@ async function activeRulesetCount(
     if (error instanceof EveGithubRequestError && error.status === 404) {
       return null;
     }
+
     throw error;
   });
+
   return response ? response.body.length : 1;
 }
 
@@ -178,6 +195,7 @@ async function observedChecks(
   headSha: string,
 ): Promise<EveGithubObservedCheck[]> {
   const checks: EveGithubObservedCheck[] = [];
+
   for (let page = 1; page <= 30; page += 1) {
     const response = await eveGithubRequest<{
       check_runs?: Array<{
@@ -191,7 +209,9 @@ async function observedChecks(
       method: "GET",
       path: `${root(input)}/commits/${headSha}/check-runs?per_page=100&page=${page}`,
     });
+
     const runs = response.body.check_runs ?? [];
+
     for (const run of runs) {
       if (typeof run.name !== "string") continue;
       checks.push({
@@ -201,8 +221,10 @@ async function observedChecks(
         status: run.status,
       });
     }
+
     if (runs.length < 100) break;
   }
+
   const statuses = await eveGithubRequest<{
     statuses?: Array<{ context?: string; state?: string }>;
   }>({
@@ -210,10 +232,12 @@ async function observedChecks(
     method: "GET",
     path: `${root(input)}/commits/${headSha}/status?per_page=100`,
   });
+
   for (const status of statuses.body.statuses ?? []) {
     if (typeof status.context !== "string") continue;
     checks.push({ context: status.context, state: status.state });
   }
+
   return checks;
 }
 
@@ -221,6 +245,7 @@ async function observedReviews(
   input: EveStrictAutoMergeInput,
 ): Promise<EveGithubObservedReview[]> {
   const reviews: EveGithubObservedReview[] = [];
+
   for (let page = 1; page <= 30; page += 1) {
     const response = await eveGithubRequest<
       Array<{
@@ -234,6 +259,7 @@ async function observedReviews(
       method: "GET",
       path: `${root(input)}/pulls/${input.pullRequestNumber}/reviews?per_page=100&page=${page}`,
     });
+
     for (const review of response.body) {
       if (
         typeof review.user?.login !== "string" ||
@@ -241,6 +267,7 @@ async function observedReviews(
       ) {
         continue;
       }
+
       reviews.push({
         commitId: review.commit_id,
         login: review.user.login,
@@ -249,8 +276,10 @@ async function observedReviews(
         userType: review.user.type,
       });
     }
+
     if (response.body.length < 100) break;
   }
+
   return reviews;
 }
 
@@ -262,11 +291,13 @@ export async function inspectEveStrictAutoMerge(
     method: "GET",
     path: `${root(input)}/pulls/${input.pullRequestNumber}`,
   });
+
   const baseBranch = pull.body.base?.ref ?? "";
   const headRef = pull.body.head?.ref ?? "";
   const headSha = pull.body.head?.sha ?? "";
   const issueNumber = parseIssueNumber(headRef);
   const paths = await changedPaths(input);
+
   const [issueVerified, protection, rulesetCount, checks, reviews] =
     await Promise.all([
       issueExists(input, issueNumber),
@@ -275,6 +306,7 @@ export async function inspectEveStrictAutoMerge(
       observedChecks(input, headSha),
       observedReviews(input),
     ]);
+
   return {
     activeRulesetCount: rulesetCount,
     baseBranch,
@@ -315,21 +347,26 @@ export async function escalateEveStrictAutoMerge(input: {
 }): Promise<void> {
   const marker = `<!-- eve:strict-auto-merge:${input.evidence.pullRequestNumber}:${input.evidence.headSha} -->`;
   const repositoryRoot = `/repos/${githubPathPart(input.owner)}/${githubPathPart(input.repo)}`;
+
   for (let page = 1; page <= 30; page += 1) {
     const comments = await eveGithubRequest<Array<{ body?: string }>>({
       installationId: input.installationId,
       method: "GET",
       path: `${repositoryRoot}/issues/${input.evidence.pullRequestNumber}/comments?per_page=100&page=${page}`,
     });
+
     if (comments.body.some((comment) => comment.body?.includes(marker))) return;
+
     if (comments.body.length < 100) break;
   }
+
   const protectedPaths = input.evidence.protectedAreas
     .slice(0, 25)
     .map(
       (area) =>
         `- \`${escapeInlineCode(area.path)}\` — ${area.rules.join(", ")}`,
     );
+
   const body = [
     "## Eve auto-merge escalation",
     "",
@@ -347,6 +384,7 @@ export async function escalateEveStrictAutoMerge(input: {
     "",
     marker,
   ].join("\n");
+
   await eveGithubRequest({
     body: { body },
     installationId: input.installationId,
@@ -360,6 +398,7 @@ export async function mergeEveStrictAutoMerge(input: {
   request: EveStrictAutoMergeInput;
 }) {
   const path = `${root(input.request)}/pulls/${input.request.pullRequestNumber}/merge`;
+
   const response = await eveGithubRequest<{
     merged?: boolean;
     message?: string;
@@ -376,8 +415,10 @@ export async function mergeEveStrictAutoMerge(input: {
     ) {
       return null;
     }
+
     throw error;
   });
+
   return response
     ? {
         merged: response.body.merged === true,

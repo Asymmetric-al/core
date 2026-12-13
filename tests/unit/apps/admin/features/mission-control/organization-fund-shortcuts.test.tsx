@@ -55,6 +55,7 @@ describe("AL-2681 WP8d PR 2: organization fund shortcuts", () => {
         periodLabel="All time"
       />,
     );
+
     expect(view.container.innerHTML).toBe("");
   });
 
@@ -66,6 +67,7 @@ describe("AL-2681 WP8d PR 2: organization fund shortcuts", () => {
       fund("d", { shortcutRank: 1, name: "General Fund" }),
       fund("e"),
     ];
+
     expect(pinnedOrganizationFunds(funds).map((entry) => entry.id)).toEqual([
       "d",
       "b",
@@ -74,6 +76,7 @@ describe("AL-2681 WP8d PR 2: organization fund shortcuts", () => {
     const view = render(
       <OrganizationFundShortcutsView funds={funds} periodLabel="All time" />,
     );
+
     const strip = view.getByRole("region", { name: "Organization funds" });
     const cards = strip.querySelectorAll('[data-slot="metric-card"]');
     expect(cards).toHaveLength(2);
@@ -86,12 +89,15 @@ describe("AL-2681 WP8d PR 2: organization fund shortcuts", () => {
       fund("a", { shortcutRank: 1, name: "General Fund" }),
       fund("c", { shortcutRank: 3, name: "Mercy Fund" }),
     ];
+
     const view = render(
       <OrganizationFundShortcutsView funds={funds} periodLabel="All time" />,
     );
+
     const names = Array.from(
       view.container.querySelectorAll('[data-slot="metric-card"]'),
     ).map((card) => card.textContent ?? "");
+
     expect(names).toHaveLength(2);
     expect(names[0]).toContain("General Fund");
     expect(names[1]).toContain("Mercy Fund");
@@ -116,9 +122,11 @@ describe("AL-2681 WP8d PR 2: organization fund shortcuts", () => {
         periodLabel="Last 30 days"
       />,
     );
+
     const card = within(
       view.container.querySelector('[data-slot="metric-card"]') as HTMLElement,
     );
+
     expect(card.getByText("$8,500.00")).toBeTruthy();
     expect(card.getByText(/Purpose-restricted/)).toBeTruthy();
     expect(card.getByText(/Awaiting review: \$7\.00 in 1 gift/)).toBeTruthy();
@@ -142,9 +150,11 @@ describe("AL-2681 WP8d PR 2: organization fund shortcuts", () => {
         periodLabel="All time"
       />,
     );
+
     const card = view.container.querySelector(
       '[data-slot="metric-card"]',
     ) as HTMLElement;
+
     expect(card.getAttribute("data-state")).toBe("unavailable");
     expect(card.textContent).toContain(
       "Gifts in this period are in more than one currency (EUR and USD), so net giving can't be added together.",

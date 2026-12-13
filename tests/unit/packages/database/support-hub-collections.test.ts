@@ -42,18 +42,21 @@ const collectionsPath = fileURLToPath(
     import.meta.url,
   ),
 );
+
 const schemaPath = fileURLToPath(
   new URL(
     "../../../../packages/database/collections/support-hub.schema.ts",
     import.meta.url,
   ),
 );
+
 const apiSchemasPath = fileURLToPath(
   new URL(
     "../../../../packages/api/src/admin/support-hub/schemas.ts",
     import.meta.url,
   ),
 );
+
 const automationFormPath = fileURLToPath(
   new URL(
     "../../../../apps/admin/features/support-hub/components/settings/automations/AutomationRuleForm.tsx",
@@ -131,6 +134,7 @@ describe("Support Hub route-backed collections", () => {
 
   it("isolates collection query keys from live Support Hub hook keys", () => {
     const collectionsSource = readFileSync(collectionsPath, "utf8");
+
     const collectionKey = supportHubCollectionQueryKey(
       supportHubQueryKeys.conversations,
     );
@@ -175,6 +179,7 @@ describe("Support Hub route-backed collections", () => {
     const fetchMock = vi
       .fn()
       .mockResolvedValue(jsonResponse({ conversations: [] }));
+
     vi.stubGlobal("fetch", fetchMock);
 
     await expect(fetchSupportConversations()).resolves.toEqual([]);
@@ -200,7 +205,9 @@ describe("Support Hub route-backed collections", () => {
         avatarUrl: null,
         title: null,
       };
+
       const conversation = conversationRow({ assignee: agent });
+
       const inbox = {
         id: "inbox_1",
         tenantId: "tenant_1",
@@ -215,6 +222,7 @@ describe("Support Hub route-backed collections", () => {
         createdAt: ISO,
         updatedAt: ISO,
       };
+
       vi.stubGlobal(
         "fetch",
         vi.fn(async (input: RequestInfo | URL) => {
@@ -267,44 +275,58 @@ describe("Support Hub route-backed collections", () => {
   it("unwraps named keys for the remaining Support Hub lists", async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
+
       if (url.endsWith("/labels")) {
         return jsonResponse({ labels: [] });
       }
+
       if (url.endsWith("/macros")) {
         return jsonResponse({ macros: [] });
       }
+
       if (url.endsWith("/canned-responses")) {
         return jsonResponse({ cannedResponses: [] });
       }
+
       if (url.endsWith("/saved-views")) {
         return jsonResponse({ savedViews: [] });
       }
+
       if (url.endsWith("/inboxes")) {
         return jsonResponse({ inboxes: [] });
       }
+
       if (url.endsWith("/teams")) {
         return jsonResponse({ teams: [] });
       }
+
       if (url.endsWith("/agents")) {
         return jsonResponse({ agents: [] });
       }
+
       if (url.endsWith("/business-hours")) {
         return jsonResponse({ businessHours: [] });
       }
+
       if (url.endsWith("/sla-policies")) {
         return jsonResponse({ slaPolicies: [] });
       }
+
       if (url.endsWith("/signatures")) {
         return jsonResponse({ signatures: [] });
       }
+
       if (url.endsWith("/automation-rules")) {
         return jsonResponse({ automationRules: [] });
       }
+
       if (url.endsWith("/notification-preferences")) {
         return jsonResponse({ preferences: [] });
       }
+
       return jsonResponse({ error: `unexpected ${url}` }, 500);
     });
+
     vi.stubGlobal("fetch", fetchMock);
 
     await expect(fetchSupportLabels()).resolves.toEqual([]);

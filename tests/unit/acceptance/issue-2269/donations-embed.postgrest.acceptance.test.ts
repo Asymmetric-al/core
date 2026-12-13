@@ -59,11 +59,14 @@ const URL_ = process.env.DONATIONS_EMBED_IT_POSTGREST_URL ?? "";
 const JWT = process.env.DONATIONS_EMBED_IT_SERVICE_JWT ?? "";
 const DB_URL = process.env.DONATIONS_EMBED_IT_ADMIN_DATABASE_URL ?? "";
 const SECRET = process.env.DONATIONS_EMBED_IT_JWT_SECRET ?? "";
+
 const ANON =
   process.env.DONATIONS_EMBED_IT_ANON_KEY || "bare-postgrest-reads-no-apikey";
+
 const LIVE = Boolean(URL_ && JWT && DB_URL && SECRET);
 const BASE = "http://postgrest.invalid";
 const u = (): string => randomUUID();
+
 const [TA, PD, PM, PM2, MI, MI2, DN1, DN2, G1, G2, MD] = [
   u(),
   u(),
@@ -86,12 +89,14 @@ const PGRST200 = {
   message:
     "Could not find a relationship between 'donations' and 'profiles' in the schema cache",
 };
+
 const FORBIDDEN_42501 = {
   code: "42501",
   details: null,
   hint: null,
   message: "active donor assignment required",
 };
+
 const s = vi.hoisted(() => ({
   auth: null as unknown,
   db: null as unknown as pg.Client,
@@ -99,28 +104,37 @@ const s = vi.hoisted(() => ({
   fail: null as { url: RegExp; status: number; body: object } | null,
   asked: [] as string[],
 }));
+
 const realFetch = globalThis.fetch;
+
 vi.mock("@asym/auth/context", async (orig) => ({
   ...(await orig<typeof AuthModule>()),
   getAuthContext: async () => s.auth,
 }));
+
 vi.mock("@asym/database/supabase/admin", () => {
   let client: ReturnType<typeof createClient> | undefined;
+
   const getAdminClient = () => {
     client ??= createClient("http://postgrest.invalid", JWT || "no-db", {
       auth: { persistSession: false, autoRefreshToken: false },
       global: { fetch: (...args) => globalThis.fetch(...args) },
     });
+
     return { client, error: null };
   };
+
   return { getAdminClient };
 });
+
 vi.mock("next/cache", () => ({ revalidateTag: vi.fn() }));
 
 const sessionToken = (sub: string) => {
   const part = (value: object) =>
     Buffer.from(JSON.stringify(value)).toString("base64url");
+
   const now = Math.floor(Date.now() / 1000);
+
   const unsigned = `${part({ alg: "HS256", typ: "JWT" })}.${part({
     sub,
     role: "authenticated",
@@ -128,8 +142,10 @@ const sessionToken = (sub: string) => {
     iat: now,
     exp: now + 600,
   })}`;
+
   return `${unsigned}.${createHmac("sha256", SECRET).update(unsigned).digest("base64url")}`;
 };
+
 const as = (profileId: string, role: string): AuthContext =>
   ({
     userId: profileId,
@@ -150,6 +166,7 @@ const as = (profileId: string, role: string): AuthContext =>
       isTenantAdmin: false,
     },
   }) as AuthContext;
+
 const rest = (method: "GET", body?: object) =>
   new NextRequest("http://localhost/api/donations", {
     method,
@@ -160,6 +177,7 @@ const rest = (method: "GET", body?: object) =>
     },
     body: body && JSON.stringify(body),
   });
+
 // oxlint-disable-next-line typescript/no-explicit-any -- REST returns raw PostgREST rows with no declared contract (AL-2269)
 type Row = Record<string, any>;
 
@@ -207,6 +225,7 @@ describe.skipIf(!LIVE)("#2269 live PostgREST (P)", () => {
     vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       s.asked.push(url);
+
       return s.fail?.url.test(url)
         ? Promise.resolve(
             new Response(JSON.stringify(s.fail.body), {

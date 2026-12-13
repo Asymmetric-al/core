@@ -29,12 +29,15 @@ vi.mock("next/link", () => ({
     </a>
   ),
 }));
+
 vi.mock("@asym/database/hooks", () => ({
   useDonorHistoryTransactions: () => ({ data: [], isLoading: false }),
 }));
+
 const { ownApiDownloadMock } = vi.hoisted(() => ({
   ownApiDownloadMock: vi.fn(async () => undefined),
 }));
+
 vi.mock("@asym/database/own-api", () => ({
   ownApiDownload: ownApiDownloadMock,
   ownApiFetch: vi.fn(),
@@ -106,9 +109,11 @@ it("shows the actual transaction identity, formatted amount/date and status in n
 it("keeps the receipt link bound to its paid gift and offers none for a processing gift", async () => {
   installMobileMedia();
   render(<HistoryTransactionsCard filteredTransactions={transactions} />);
+
   const receipt = await screen.findByRole("button", {
     name: /^Download receipt for Field Team 1, /,
   });
+
   receipt.focus();
   expect(document.activeElement).toBe(receipt);
   const activate = vi.fn((event: Event) => event.preventDefault());
@@ -131,6 +136,7 @@ it("keeps the receipt link bound to its paid gift and offers none for a processi
 
 it("says a year has no gifts yet instead of blaming filters that aren't set", () => {
   installMobileMedia();
+
   const view = render(
     <HistoryTransactionsCard
       filteredTransactions={[]}
@@ -138,6 +144,7 @@ it("says a year has no gifts yet instead of blaming filters that aren't set", ()
       year="2027"
     />,
   );
+
   expect(screen.getByRole("status").textContent).toContain(
     "No gifts in 2027 yet",
   );

@@ -109,12 +109,16 @@ export async function acceptMembershipInvitation(
     p_selector: selector,
     p_verifier: verifier,
   });
+
   const { data, error } = await (nameTenantId
     ? call.setHeader(TENANT_HEADER, nameTenantId)
     : call);
+
   if (!error && data) return { ok: true, data };
   const pgCode = error?.code;
+
   if (pgCode === "42501") return INVITATION_INVALID;
+
   if (pgCode === "55000")
     return {
       ok: false,
@@ -124,6 +128,7 @@ export async function acceptMembershipInvitation(
         error?.message ||
         "This organization is not currently active and cannot accept invitations",
     };
+
   if (pgCode === "23505")
     return {
       ok: false,
@@ -134,7 +139,9 @@ export async function acceptMembershipInvitation(
         "You already hold this active membership in this organization",
     };
   const worker = pgCode ? KNOWN_REFUSALS[pgCode] : undefined;
+
   if (worker) return { ok: false, ...worker };
+
   return {
     ok: false,
     status: 500,
@@ -162,11 +169,13 @@ function redirectPathFor(
   off: boolean,
 ): string {
   if (off) return `/${tenantId}`;
+
   return tenantId === nameTenantId ? "/" : "/no-access";
 }
 
 export async function POST(request: NextRequest) {
   let rawBody: unknown;
+
   try {
     rawBody = await ensureJsonBody(request);
   } catch (error) {
@@ -176,6 +185,7 @@ export async function POST(request: NextRequest) {
         { status: error.status, headers: NO_STORE_HEADERS },
       );
     }
+
     return NextResponse.json(
       { error: "Invalid JSON body", code: "INVALID_REQUEST" },
       { status: 400, headers: NO_STORE_HEADERS },
@@ -183,6 +193,7 @@ export async function POST(request: NextRequest) {
   }
 
   const parsed = acceptInvitationBodySchema.safeParse(rawBody);
+
   if (!parsed.success) {
     return NextResponse.json(
       {
@@ -224,6 +235,7 @@ export async function POST(request: NextRequest) {
   }
 
   const name = readNameTenantState(request.headers);
+
   if (isNameTenantRefused(name)) return invitationInvalid();
   const nameTenantId = nameTenantIdOf(name);
 
@@ -233,6 +245,7 @@ export async function POST(request: NextRequest) {
     parsed.data.verifier,
     nameTenantId,
   );
+
   if (!outcome.ok)
     return NextResponse.json(
       { error: outcome.error, code: outcome.code },

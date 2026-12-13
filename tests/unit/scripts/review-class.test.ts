@@ -16,6 +16,7 @@ import { loadWorkflowDocument } from "../helpers/workflow-yaml";
 const roots: string[] = [];
 const policy = "docs/ai/rules/review-risk.json";
 const classifier = "scripts/ci/review-class.mjs";
+
 type Files = Record<string, string | Buffer | null>;
 
 afterEach(() => {
@@ -26,6 +27,7 @@ afterEach(() => {
 function fixture(before: Files, after: Files) {
   const cwd = mkdtempSync(path.join(tmpdir(), "classify-diff-"));
   roots.push(cwd);
+
   const git = (...args: string[]) =>
     execFileSync(
       "git",
@@ -40,14 +42,17 @@ function fixture(before: Files, after: Files) {
       ],
       { cwd, encoding: "utf8" },
     ).trim();
+
   function write(files: Files) {
     for (const [name, content] of Object.entries(files)) {
       const file = path.join(cwd, name);
       mkdirSync(path.dirname(file), { recursive: true });
+
       if (content === null) rmSync(file, { force: true });
       else writeFileSync(file, content);
     }
   }
+
   git("init", "-q");
   write({
     ...(existsSync(policy) ? { [policy]: readFileSync(policy) } : {}),
@@ -59,6 +64,7 @@ function fixture(before: Files, after: Files) {
   write(after);
   git("add", ".");
   git("commit", "--allow-empty", "-qm", "head");
+
   return { cwd, git, write, base, head: git("rev-parse", "HEAD") };
 }
 
@@ -71,7 +77,9 @@ function classify(repo: ReturnType<typeof fixture>, base = repo.base) {
       encoding: "utf8",
     },
   );
+
   expect(result.status).toBe(0);
+
   return result.stdout.trim().split("\n");
 }
 
@@ -94,6 +102,7 @@ it.each([
   const result = classify(
     fixture({ [file]: "Old text." }, { [file]: "New text." }),
   );
+
   expect(result[0]).toBe(expected);
   expect(result.slice(1).join()).toContain(file);
 });
@@ -122,6 +131,7 @@ it("reads workflow dependencies through nested workspace scripts at the base eve
   const manifest = "packages/proof/package.json";
   const direct = "tools/fresh-proof.sh";
   const nested = "packages/proof/bin/deeper.mjs";
+
   const repo = fixture(
     {
       [wf]: "jobs:\n  first:\n    steps:\n      - run: bash tools/fresh-proof.sh && bun run outer\n",
@@ -137,8 +147,10 @@ it("reads workflow dependencies through nested workspace scripts at the base eve
     },
     { [wf]: "jobs: {}", [manifest]: "{}", [direct]: "new", [nested]: "new" },
   );
+
   const result = classify(repo);
   expect(result[0]).toBe("HIGH");
+
   for (const file of [direct, nested]) {
     expect(result.find((line) => line.includes(file))).toMatch(
       /workflow dependency/,
@@ -149,10 +161,12 @@ it("reads workflow dependencies through nested workspace scripts at the base eve
 it("includes the removed side of renames and treats mode changes as high", () => {
   const from = "docs/guides/pledges.md";
   const to = "docs/guides/guide.md";
+
   const repo = fixture(
     { [from]: "Old text." },
     { [to]: "Old text.", [from]: null },
   );
+
   expect(classify(repo)[0]).toBe("HIGH");
   const mode = fixture({ [to]: "Plain text." }, {});
   chmodSync(path.join(mode.cwd, to), 0o755);
@@ -163,10 +177,12 @@ it("includes the removed side of renames and treats mode changes as high", () =>
 
 it("uses STANDARD only for a recognized product asset and HIGH for disguised code", () => {
   const file = "apps/missionary/public/illustrations/tree.png";
+
   const png = Buffer.from(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jh1sAAAAASUVORK5CYII=",
     "base64",
   );
+
   expect(classify(fixture({}, { [file]: png }))[0]).toBe("STANDARD");
   expect(classify(fixture({}, { [file]: "some text" }))[0]).toBe("HIGH");
 });
@@ -215,6 +231,7 @@ function checkoutForEvent(
   expect(spawnSync("git", ["cat-file", "-e", merge], { cwd }).status).not.toBe(
     0,
   );
+
   return { cwd, develop, head, merge };
 }
 
@@ -231,6 +248,7 @@ function runReportStep(
   const step = loadWorkflowDocument(
     ".github/workflows/shadscan.yml",
   ).jobs!.report!.steps!.find((item) => item.id === "review-class")!;
+
   const result = spawnSync(
     "bash",
     ["-e", "-o", "pipefail", "-c", String(step.run)],
@@ -249,7 +267,9 @@ function runReportStep(
       },
     },
   );
+
   expect(result.status, result.stderr).toBe(0);
+
   return result.stdout.trim();
 }
 
@@ -263,6 +283,7 @@ function expectReport(
   const summary = readFileSync(path.join(event.cwd, "summary"), "utf8");
   const [level, reason] = message.split(" — ");
   expect(summary).toContain("### Review class: " + level);
+
   if (reason) expect(summary).toContain(reason);
 }
 
@@ -276,8 +297,10 @@ it.each(["stack", "production", ""])(
       },
       { "docs/guide.md": "Plain prose." },
     );
+
     const event = checkoutForEvent(remote);
     expectReport(event, "HIGH — the base is not develop", { baseRef });
+
     for (const name of ["git-trace", "base-review-class.mjs", "loaded"]) {
       expect(existsSync(path.join(event.cwd, name))).toBe(false);
     }
@@ -285,24 +308,29 @@ it.each(["stack", "production", ""])(
 );
 
 const workflow = ".github/workflows/ci.yml";
+
 function revertedWorkflow() {
   const remote = fixture(
     { [classifier]: readFileSync(classifier), [workflow]: "name: Original\n" },
     { [workflow]: "name: Revised\n" },
   );
+
   remote.write({
     [workflow]: "name: Original\n",
     "docs/guide.md": "Plain guide.",
   });
   remote.git("add", ".");
   remote.git("commit", "-qm", "Restore the original workflow and add a guide");
+
   return remote;
 }
 
 function expectWorkflowRevert(event: MergeEvent, eventBase: string) {
   expectReport(event, "HIGH", { eventBase });
+
   const git = (...args: string[]) =>
     execFileSync("git", args, { cwd: event.cwd, encoding: "utf8" }).trim();
+
   expect(git("rev-parse", "--is-shallow-repository")).toBe("true");
   expect(git("rev-parse", "FETCH_HEAD")).toBe(event.merge);
   expect(git("rev-parse", event.merge + "^1")).toBe(event.develop);
@@ -329,6 +357,7 @@ it("finds a workflow revert after develop merges the intervening change", () => 
 
 it("finds a workflow revert across a 35-commit side and a short path back to the older develop tree", () => {
   const remote = revertedWorkflow();
+
   for (let i = 1; i < 35; i++)
     remote.git("commit", "--allow-empty", "-qm", "Continue the long side");
   const side = remote.git("rev-parse", "HEAD");
@@ -359,6 +388,7 @@ it("fetches the test merge by hash and classifies a simple guide LIGHT", () => {
       { "docs/guide.md": "Plain guide." },
     ),
   );
+
   expectReport(event, "LIGHT");
   expect(
     execFileSync("git", ["rev-parse", "FETCH_HEAD"], {
@@ -375,10 +405,15 @@ it.each(["absent", "one parent", "wrong second parent", "three parents"])(
       { [classifier]: "console.log('LIGHT')" },
       { "docs/guide.md": "A guide." },
     );
+
     const event = checkoutForEvent(remote);
+
     if (kind === "absent") event.merge = "f".repeat(40);
+
     if (kind === "one parent") event.merge = event.head;
+
     if (kind === "wrong second parent") event.head = event.develop;
+
     if (kind === "three parents") {
       const extra = remote.git(
         "commit-tree",
@@ -386,6 +421,7 @@ it.each(["absent", "one parent", "wrong second parent", "three parents"])(
         "-m",
         "Extra parent",
       );
+
       event.merge = remote.git(
         "commit-tree",
         event.merge + "^{tree}",
@@ -400,6 +436,7 @@ it.each(["absent", "one parent", "wrong second parent", "three parents"])(
       );
       remote.git("update-ref", "refs/pull/1/merge", event.merge);
     }
+
     expectReport(
       event,
       "HIGH — " +
@@ -423,16 +460,20 @@ it.each([
   (source, expected) => {
     const step = loadWorkflowDocument(".github/workflows/shadscan.yml").jobs!
       .report!;
+
     expect(step.permissions).toEqual({ contents: "read" });
     const ci = loadWorkflowDocument(".github/workflows/ci.yml").jobs!;
     expect(ci["ci-gate"]!.needs).not.toContain("shadscan-report");
+
     const event = checkoutForEvent(
       fixture(
         { [classifier]: source },
         { [classifier]: "console.log('STANDARD')" },
       ),
     );
+
     expectReport(event, String(expected));
+
     for (const destination of ["", event.cwd])
       expect(runReportStep(event, { destination })).toContain(
         "::notice title=PR review class::" + expected,

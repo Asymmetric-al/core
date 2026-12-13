@@ -15,6 +15,7 @@ const X = "eeeeeeee-0000-4000-8000-00000000000e";
 const DEMO = "00000000-0000-0000-0000-000000000001";
 const F = "0b0e6c3e-7d1a-4b55-9b52-6a3f1d2c4e5f.webp";
 const own = { purpose: "avatars", tenantId: T, userId: U } as const;
+
 const valid = (url: string, expected: Partial<typeof own> = {}) =>
   isOwnProfileImageUrl(url, { ...own, origin: ORIGIN, ...expected });
 
@@ -153,12 +154,14 @@ describe("getProfileImageOrigin", () => {
 
 describe("checkProfileImageUrl", () => {
   const input = { ...own, stored: [] as (string | null)[] };
+
   const status = (fn: () => unknown) => {
     try {
       fn();
     } catch (error) {
       return (error as { status?: number }).status;
     }
+
     return "no error";
   };
 

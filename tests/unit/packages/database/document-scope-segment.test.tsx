@@ -12,10 +12,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  */
 
 const reloadDocument = vi.hoisted(() => vi.fn());
+
 vi.mock(
   "../../../../packages/database/document-reload",
   async (importOriginal) => {
     const actual = await importOriginal<Record<string, unknown>>();
+
     return {
       ...actual,
       reloadDocument,
@@ -30,10 +32,12 @@ const PORTAL = {
   assignmentId: "00000000-0000-4000-8000-0000000000d1",
   addressPrefix: "",
 };
+
 const SEGMENT = "/donor-dashboard";
 
 async function load() {
   vi.resetModules();
+
   return import("../../../../packages/database/document-scope");
 }
 
@@ -126,6 +130,7 @@ describe("DocumentScopeProvider's segment", () => {
     const { DocumentScopeProvider } = await load();
     documentLoadedAt(`${SEGMENT}/history`);
     at(`${SEGMENT}/history`);
+
     const view = render(
       <DocumentScopeProvider scope={PORTAL} segment={SEGMENT}>
         <p>portal page</p>
@@ -142,6 +147,7 @@ describe("DocumentScopeProvider's segment", () => {
   it("renders nothing and loads a new document in a document loaded outside its segment", async () => {
     const { DocumentScopeProvider, getDocumentScope, isDocumentScopeFixed } =
       await load();
+
     // Loaded at the sign-in screen, then entered the segment softly.
     documentLoadedAt("/login");
     at(SEGMENT);
@@ -161,11 +167,13 @@ describe("DocumentScopeProvider's segment", () => {
     const { DocumentScopeProvider } = await load();
     documentLoadedAt(SEGMENT);
     at(SEGMENT);
+
     const view = render(
       <DocumentScopeProvider scope={PORTAL} segment={SEGMENT}>
         <p>portal page</p>
       </DocumentScopeProvider>,
     );
+
     expect(screen.getByText("portal page")).toBeTruthy();
 
     window.history.pushState(null, "", `${SEGMENT}/history`);
@@ -193,6 +201,7 @@ describe("DocumentScopeProvider's segment", () => {
         pathname !== "/web-studio/organization" &&
         !pathname.startsWith("/web-studio/organization/"),
     };
+
     const studioScope = {
       ...PORTAL,
       tenantId: "00000000-0000-0000-0000-000000000002",
@@ -217,6 +226,7 @@ describe("DocumentScopeProvider's segment", () => {
       const { DocumentScopeProvider } = await load();
       documentLoadedAt("/web-studio/collections/pages");
       at("/web-studio/collections/pages");
+
       const view = render(
         <DocumentScopeProvider scope={studioScope} segment={STUDIO}>
           <p>studio page</p>
@@ -314,11 +324,13 @@ describe("DocumentScopeProvider's segment", () => {
     // TenantDocument guards the tenant's segment in the address itself.
     documentLoadedAt("/login");
     at(`${tenant.addressPrefix}/care`);
+
     const view = render(
       <DocumentScopeProvider scope={tenant}>
         <p>care page</p>
       </DocumentScopeProvider>,
     );
+
     expect(screen.getByText("care page")).toBeTruthy();
     expect(getDocumentScope()).toEqual(tenant);
 

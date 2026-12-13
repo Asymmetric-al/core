@@ -143,6 +143,7 @@ describe("serializePublishedPageLike (D-18: WP6 part 2b gives pages a family ins
     };
 
     const shipped = JSON.parse(JSON.stringify(serializePublishedPageLike(doc)));
+
     const packaged = JSON.parse(
       JSON.stringify(serializePublicPage(context, doc)),
     );
@@ -157,6 +158,7 @@ describe("serializePublishedPageLike (D-18: WP6 part 2b gives pages a family ins
       "url",
       "width",
     ]);
+
     const unaddressed = {
       ...shipped.layout[0],
       media: {
@@ -166,6 +168,7 @@ describe("serializePublishedPageLike (D-18: WP6 part 2b gives pages a family ins
         cardURL: null,
       },
     };
+
     expect([unaddressed]).toEqual(packaged.layout);
     expect(packaged.layout[0].media.url).toBeNull();
     expect(shipped.layout[0].media.url).toBe(`/api/media/${MEDIA_ID}`);
@@ -188,6 +191,7 @@ describe("preview media addresses (WP6 rest, pull request 2, invariant 5): a dra
         url: "https://project.supabase.co/storage/v1/object/cms-media/x.jpg",
       }),
     ).layout as Array<{ media: Record<string, unknown> }>;
+
     expect(block!.media).toEqual({
       id: MEDIA_ID.toUpperCase(),
       alt: "Jane in field",
@@ -204,6 +208,7 @@ describe("preview media addresses (WP6 rest, pull request 2, invariant 5): a dra
     const [block] = serializePublishedPageLike(
       page({ id: "../../etc/passwd", alt: "x" }),
     ).layout as Array<{ media: Record<string, unknown> }>;
+
     expect(block!.media).toMatchObject({
       url: null,
       thumbnailURL: null,
@@ -214,10 +219,12 @@ describe("preview media addresses (WP6 rest, pull request 2, invariant 5): a dra
   it("carries the admin app's base path when the apps are served under paths, since the unoptimized image adds none (fix round F3)", () => {
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
     vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
+
     try {
       const [block] = serializePublishedPageLike(
         page({ id: MEDIA_ID, alt: "Jane in field" }),
       ).layout as Array<{ media: Record<string, unknown> }>;
+
       expect(block!.media).toMatchObject({
         url: `/admin/api/media/${MEDIA_ID}`,
         thumbnailURL: `/admin/api/media/${MEDIA_ID}?variant=w320`,

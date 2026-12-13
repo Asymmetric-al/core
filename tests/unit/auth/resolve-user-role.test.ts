@@ -11,6 +11,7 @@ const USER = "00000000-0000-4000-8000-0000000000a1";
 const TA = "00000000-0000-4000-8000-00000000000a";
 const TB = "00000000-0000-4000-8000-00000000000b";
 let next = 0x100;
+
 function row(
   tenant: string,
   role: "donor" | "missionary" | "staff",
@@ -18,6 +19,7 @@ function row(
   isTenantAdmin = false,
 ) {
   next += 1;
+
   return {
     id: `00000000-0000-4000-8000-${next.toString(16).padStart(12, "0")}`,
     user_id: USER,
@@ -58,7 +60,9 @@ function fakeSupabase({
     },
     async rpc(fn: string, ...args: unknown[]) {
       rpcCalls?.push({ fn, args });
+
       if (throwError !== undefined) throw throwError;
+
       return returnError !== undefined
         ? { data: null, error: returnError }
         : { data: rows, error: null };
@@ -98,6 +102,7 @@ describe("resolveUserRoleFromDatabase", () => {
     const supabase = fakeSupabase({
       rows: [row(TA, "staff", "finance"), row(TA, "donor")],
     });
+
     expect(await resolve(supabase, "donor")).toEqual({
       memberships: [
         {
@@ -290,12 +295,15 @@ describe("preview role-resolution diagnostics", () => {
 
   it("excludes raw and encoded identities, error fields and unknown codes", async () => {
     const secret = "dummy+password@example.test";
+
     const variants = [
       secret,
       encodeURIComponent(secret),
       Buffer.from(secret).toString("base64"),
     ];
+
     const serialize = vi.fn(() => secret);
+
     for (const variant of variants) {
       expect(
         await resolve(
@@ -321,7 +329,9 @@ describe("preview role-resolution diagnostics", () => {
         code: "other",
       });
     }
+
     const output = JSON.stringify(vi.mocked(console.warn).mock.calls);
+
     for (const variant of variants) expect(output).not.toContain(variant);
     expect(serialize).not.toHaveBeenCalled();
   });
@@ -334,6 +344,7 @@ describe("preview role-resolution diagnostics", () => {
           throw new Error("private sink detail");
         });
       }
+
       const queryError = kind.startsWith("getter")
         ? Object.defineProperty({}, "code", {
             get() {
@@ -343,8 +354,10 @@ describe("preview role-resolution diagnostics", () => {
         : (() => {
             const value = Proxy.revocable({}, {});
             value.revoke();
+
             return value.proxy;
           })();
+
       expect(
         await resolve(fakeSupabase({ returnError: queryError })),
       ).toBeNull();
@@ -363,12 +376,14 @@ describe("preview role-resolution diagnostics", () => {
       vi.mocked(console.warn).mockImplementation(() => {
         throw new Error("private sink detail");
       });
+
       const supabase =
         kind === "no assignment"
           ? fakeSupabase({ rows: [] })
           : kind === "membership"
             ? fakeSupabase({ returnError: new Error("rpc down") })
             : fakeSupabase({ throwError: new Error("rpc threw") });
+
       await expect(resolve(supabase)).resolves.toBeNull();
       expect(console.warn).toHaveBeenCalledTimes(1);
     },
@@ -495,6 +510,7 @@ describe("the membership read failure log", () => {
   it("writes no personal data, and does not serialize the error", async () => {
     const secret = "dummy+password@example.test";
     const serialize = vi.fn(() => secret);
+
     for (const variant of [
       secret,
       USER,
@@ -519,7 +535,9 @@ describe("the membership read failure log", () => {
       ).toBeNull();
       expect(console.error).toHaveBeenLastCalledWith(line("other", "other"));
     }
+
     const output = JSON.stringify(vi.mocked(console.error).mock.calls);
+
     for (const value of [secret, USER, TA]) expect(output).not.toContain(value);
     expect(serialize).not.toHaveBeenCalled();
   });
@@ -530,6 +548,7 @@ describe("the membership read failure log", () => {
         throw new Error("private getter detail");
       },
     });
+
     expect(await resolve(fakeSupabase({ returnError: unreadable }))).toBeNull();
     expect(console.error).toHaveBeenCalledExactlyOnceWith(
       line("other", "other"),

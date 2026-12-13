@@ -44,23 +44,27 @@ export interface DataTableUrlState {
 
 function sortingToString(sorting: SortingState): string {
   if (sorting.length === 0) return "";
+
   return sorting.map((sort) => `${sort.desc ? "-" : ""}${sort.id}`).join(",");
 }
 
 function stringToSorting(str: string | null): SortingState {
   if (!str) return [];
+
   return str
     .split(",")
     .filter(Boolean)
     .map((item) => {
       const desc = item.startsWith("-");
       const id = desc ? item.slice(1) : item;
+
       return { id, desc };
     });
 }
 
 function filtersToString(filters: ColumnFiltersState): string {
   if (filters.length === 0) return "";
+
   return JSON.stringify(filters);
 }
 
@@ -68,14 +72,17 @@ function visibilityToString(visibility: VisibilityState): string {
   const hidden = Object.entries(visibility).flatMap(([key, visible]) =>
     visible ? [] : [key],
   );
+
   return hidden.length > 0 ? hidden.join(",") : "";
 }
 
 function stringToVisibility(str: string | null): VisibilityState {
   if (!str) return {};
   const hidden = str.split(",").filter(Boolean);
+
   return hidden.reduce((acc, key) => {
     acc[key] = false;
+
     return acc;
   }, {} as VisibilityState);
 }
@@ -140,10 +147,12 @@ export function useDataTableUrlState(
   );
 
   const rawFilterParam = searchParams[filterKey] as string | null | undefined;
+
   const filterParse = useMemo(
     () => parseColumnFiltersFromUrlString(rawFilterParam),
     [rawFilterParam],
   );
+
   const columnFilters = filterParse.filters;
 
   const shouldClearFilterParam =

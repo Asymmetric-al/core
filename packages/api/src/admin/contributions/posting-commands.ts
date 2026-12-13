@@ -250,10 +250,13 @@ async function commandErrorResponse(
   requestId: string,
 ): Promise<NextResponse> {
   const staffRefusal = databaseStaffRefusal(error);
+
   if (staffRefusal) return staffRefusal;
   const refusal = refusalOf(error);
+
   if (refusal)
     return refusalResponse(refusal.status, refusal.message, requestId);
+
   return reportedFailureResponse(operation, error, fallback, requestId);
 }
 
@@ -264,6 +267,7 @@ async function reportedFailureResponse(
   requestId: string,
 ): Promise<NextResponse> {
   await reportOperationFailure(operation, error, requestId, 500);
+
   return refusalResponse(500, fallback, requestId);
 }
 
@@ -276,6 +280,7 @@ async function unexpectedFailureResponse(
   requestId: string,
 ): Promise<NextResponse> {
   const normalized = toApiHttpError(error, fallback);
+
   if (normalized.status >= 500) {
     await reportOperationFailure(
       operation,
@@ -284,12 +289,15 @@ async function unexpectedFailureResponse(
       normalized.status,
     );
   }
+
   return toErrorResponse(error, fallback, requestId);
 }
 
 function mapStatus(code: string | undefined): number {
   if (code === "42501") return 403;
+
   if (code === "P0002") return 404;
+
   if (
     code === "22023" ||
     code === "22P02" ||
@@ -297,6 +305,7 @@ function mapStatus(code: string | undefined): number {
     code === "22008"
   )
     return 400;
+
   if (
     code === "40001" ||
     code === "23505" ||
@@ -304,6 +313,7 @@ function mapStatus(code: string | undefined): number {
     code === "55000"
   )
     return 409;
+
   return 500;
 }
 
@@ -313,6 +323,7 @@ function errorResponse(
   requestId: string,
 ) {
   const status = mapStatus(error.code);
+
   return NextResponse.json(
     { error: status >= 500 ? fallback : error.message, requestId },
     { status },
@@ -324,6 +335,7 @@ export const reviewPOST = withOperation(
     try {
       const rawBody = await ensureJsonBody(request);
       const parsed = reviewBodySchema.safeParse(rawBody);
+
       if (!parsed.success) {
         return NextResponse.json(
           {
@@ -337,6 +349,7 @@ export const reviewPOST = withOperation(
       }
 
       const session = sessionClient as unknown as PostingCommandsSessionClient;
+
       const { data, error } = await session.rpc(
         "review_staged_gift_allocations",
         {
@@ -347,6 +360,7 @@ export const reviewPOST = withOperation(
           p_reason: parsed.data.reason,
         },
       );
+
       if (error) {
         return errorResponse(
           error,
@@ -354,6 +368,7 @@ export const reviewPOST = withOperation(
           requestId,
         );
       }
+
       return NextResponse.json({ result: data, requestId });
     } catch (error) {
       return toErrorResponse(
@@ -371,6 +386,7 @@ export const relinkPOST = withOperation(
     try {
       const rawBody = await ensureJsonBody(request);
       const parsed = relinkBodySchema.safeParse(rawBody);
+
       if (!parsed.success) {
         return NextResponse.json(
           {
@@ -384,6 +400,7 @@ export const relinkPOST = withOperation(
       }
 
       const session = sessionClient as unknown as PostingCommandsSessionClient;
+
       const { data, error } = await session.rpc("relink_staged_gift_donor", {
         p_tenant_id: auth.tenantId,
         p_staged_gift_id: parsed.data.stagedGiftId,
@@ -391,6 +408,7 @@ export const relinkPOST = withOperation(
         p_expected_updated_at: parsed.data.expectedUpdatedAt,
         p_reason: parsed.data.reason,
       });
+
       if (error) {
         return errorResponse(
           error,
@@ -398,6 +416,7 @@ export const relinkPOST = withOperation(
           requestId,
         );
       }
+
       return NextResponse.json({ result: data, requestId });
     } catch (error) {
       return toErrorResponse(
@@ -415,6 +434,7 @@ export const approvePOST = withOperation(
     try {
       const rawBody = await ensureJsonBody(request);
       const parsed = approveBodySchema.safeParse(rawBody);
+
       if (!parsed.success) {
         return NextResponse.json(
           {
@@ -427,6 +447,7 @@ export const approvePOST = withOperation(
       }
 
       const session = sessionClient as unknown as PostingCommandsSessionClient;
+
       const { data, error } = await session.rpc(
         "approve_and_post_staged_gift",
         {
@@ -437,6 +458,7 @@ export const approvePOST = withOperation(
           p_reason: parsed.data.reason,
         },
       );
+
       if (error) {
         return errorResponse(
           error,
@@ -444,6 +466,7 @@ export const approvePOST = withOperation(
           requestId,
         );
       }
+
       return NextResponse.json({ result: data, requestId });
     } catch (error) {
       return toErrorResponse(
@@ -461,6 +484,7 @@ export const autoPostingPATCH = withOperation(
     try {
       const rawBody = await ensureJsonBody(request);
       const parsed = autoPostingBodySchema.safeParse(rawBody);
+
       if (!parsed.success) {
         return NextResponse.json(
           {
@@ -474,11 +498,13 @@ export const autoPostingPATCH = withOperation(
       }
 
       const session = sessionClient as unknown as PostingCommandsSessionClient;
+
       const { data, error } = await session.rpc("set_auto_posting_enabled", {
         p_tenant_id: auth.tenantId,
         p_enabled: parsed.data.enabled,
         p_reason: parsed.data.reason,
       });
+
       if (error) {
         return errorResponse(
           error,
@@ -486,6 +512,7 @@ export const autoPostingPATCH = withOperation(
           requestId,
         );
       }
+
       return NextResponse.json({ result: data, requestId });
     } catch (error) {
       return toErrorResponse(
@@ -503,6 +530,7 @@ export const resolveHoldPOST = withOperation(
     try {
       const rawBody = await ensureJsonBody(request);
       const parsed = resolveHoldBodySchema.safeParse(rawBody);
+
       if (!parsed.success) {
         return refusalResponse(
           400,
@@ -512,11 +540,13 @@ export const resolveHoldPOST = withOperation(
       }
 
       const session = sessionClient as unknown as PostingCommandsSessionClient;
+
       const { data, error } = await session.rpc("resolve_gift_hold", {
         p_tenant_id: auth.tenantId,
         p_hold_id: parsed.data.holdId,
         p_reason: parsed.data.reason,
       });
+
       if (error) {
         return commandErrorResponse(
           "resolveGiftHold",
@@ -526,7 +556,9 @@ export const resolveHoldPOST = withOperation(
           requestId,
         );
       }
+
       const resolved = resolvedHoldSchema.safeParse(data);
+
       if (!resolved.success) {
         return reportedFailureResponse(
           "resolveGiftHold",
@@ -535,6 +567,7 @@ export const resolveHoldPOST = withOperation(
           requestId,
         );
       }
+
       return NextResponse.json({
         result: {
           holdId: resolved.data.hold_id,
@@ -561,6 +594,7 @@ export const largeGiftThresholdPATCH = withOperation(
     try {
       const rawBody = await ensureJsonBody(request);
       const parsed = largeGiftThresholdBodySchema.safeParse(rawBody);
+
       if (!parsed.success) {
         return refusalResponse(
           400,
@@ -571,11 +605,13 @@ export const largeGiftThresholdPATCH = withOperation(
       }
 
       const session = sessionClient as unknown as PostingCommandsSessionClient;
+
       const { data, error } = await session.rpc("set_large_gift_threshold", {
         p_tenant_id: auth.tenantId,
         p_threshold_cents: parsed.data.thresholdCents,
         p_reason: parsed.data.reason,
       });
+
       if (error) {
         return commandErrorResponse(
           "setLargeGiftThreshold",
@@ -585,7 +621,9 @@ export const largeGiftThresholdPATCH = withOperation(
           requestId,
         );
       }
+
       const set = thresholdSetSchema.safeParse(data);
+
       if (!set.success) {
         return reportedFailureResponse(
           "setLargeGiftThreshold",
@@ -594,6 +632,7 @@ export const largeGiftThresholdPATCH = withOperation(
           requestId,
         );
       }
+
       return NextResponse.json({
         result: {
           largeGiftThresholdCents: set.data.large_gift_threshold_cents,

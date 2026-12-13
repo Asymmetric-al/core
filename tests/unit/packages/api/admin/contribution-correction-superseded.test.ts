@@ -5,6 +5,7 @@ const { sendEmailMock } = vi.hoisted(() => ({
 }));
 
 vi.mock("@asym/email", () => ({ sendEmail: sendEmailMock }));
+
 vi.mock("@asym/lib/audit/logger", () => ({
   logSystemAuditEvent: vi.fn().mockResolvedValue(undefined),
 }));
@@ -59,6 +60,7 @@ describe("AL-2681 WP8b-3 P8a: sequential corrections never claim snapshots or ma
       tenantId: TENANT_ID,
       contributionId: DONATION_ID,
     });
+
     expect(rev1).not.toBe(rev0);
 
     const second = await applyContributionCorrection({
@@ -83,6 +85,7 @@ describe("AL-2681 WP8b-3 P8a: sequential corrections never claim snapshots or ma
       tenantId: TENANT_ID,
       contributionId: DONATION_ID,
     });
+
     expect(afterSecond.effective.amountCents).toBe(18_000);
 
     const replayFirst = await applyContributionCorrection({
@@ -115,11 +118,13 @@ describe("AL-2681 WP8b-3 P8a: sequential corrections never claim snapshots or ma
         confirmed: null,
       });
     }
+
     const afterReplay = await loadContributionDetailFromSupabase({
       supabaseAdmin: trackedClient,
       tenantId: TENANT_ID,
       contributionId: DONATION_ID,
     });
+
     expect(afterReplay.effective.amountCents).toBe(18_000);
     expect(replayFirst.idempotentReplay).toBe(true);
     expect(replayFirst.adjustmentId).toBe(first.adjustmentId);

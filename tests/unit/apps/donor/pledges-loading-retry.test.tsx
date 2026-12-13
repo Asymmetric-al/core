@@ -31,6 +31,7 @@ vi.mock("next/link", () => ({
     </a>
   ),
 }));
+
 vi.mock("../../../../packages/database/hooks/index", () => ({
   // Like TanStack Query: pending while nothing has loaded or failed.
   useDonorPortalSnapshot: () => ({
@@ -50,17 +51,21 @@ vi.mock("../../../../packages/database/hooks/index", () => ({
 }));
 
 let RecurringGiftsPage: ComponentType;
+
 beforeAll(async () => {
   const module =
     await import("../../../../apps/donor/app/(dashboard)/donor-dashboard/pledges/page-client");
+
   RecurringGiftsPage = module.default;
 }, 20000);
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
+
   const promise = new Promise<T>((settle) => {
     resolve = settle;
   });
+
   return { promise, resolve };
 }
 
@@ -79,6 +84,7 @@ function failToLoad({ cached = false } = {}) {
   const view = render(<RecurringGiftsPage />);
   const retry = screen.getByRole("button", { name: "Try again" });
   act(() => retry.focus());
+
   return { view, retry };
 }
 

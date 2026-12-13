@@ -40,6 +40,7 @@ const REQUIRED = process.env.OPERATOR_MFA_REQUIRED === "1";
 
 const NO_SECOND_FACTOR =
   "platform: a platform command needs a session verified with a second factor";
+
 const NOT_OPERATOR = "platform: the caller is not a platform operator";
 
 it.runIf(REQUIRED && !READY)(
@@ -61,7 +62,9 @@ async function call(url: string, init: RequestInit): Promise<Reply> {
     ...init,
     signal: AbortSignal.timeout(15_000),
   });
+
   const text = await response.text();
+
   return {
     status: response.status,
     json: text ? (JSON.parse(text) as Record<string, unknown>) : null,
@@ -72,13 +75,17 @@ it("aborts stalled stack HTTP calls", async () => {
   const expired = AbortSignal.abort(
     new DOMException("deadline", "TimeoutError"),
   );
+
   const deadline = vi.spyOn(AbortSignal, "timeout").mockReturnValue(expired);
+
   const request = vi
     .spyOn(globalThis, "fetch")
     .mockImplementation(async (_url, init) => {
       init?.signal?.throwIfAborted();
+
       return new Response("{}");
     });
+
   try {
     await expect(call("http://localhost", {})).rejects.toMatchObject({
       name: "TimeoutError",
@@ -90,6 +97,7 @@ it("aborts stalled stack HTTP calls", async () => {
     deadline.mockRestore();
   }
 });
+
 /** The Auth API, as the person (their token) or as the service key. */
 function auth(path: string, body: unknown, token?: string, service = false) {
   return call(`${API}/auth/v1${path}`, {
@@ -128,6 +136,7 @@ async function cleanupProofUsers(
 ) {
   const ids = new Set(users.map((user) => user.id).filter(Boolean));
   const errors: unknown[] = [];
+
   async function attempt(step: () => Promise<void>) {
     try {
       await step();
@@ -135,26 +144,32 @@ async function cleanupProofUsers(
       errors.push(error);
     }
   }
+
   const missing = users.filter((user) => !user.id).map((user) => user.email);
+
   if (missing.length)
     await attempt(async () => {
       for (const id of await steps.findIds(missing)) ids.add(id);
     });
   await attempt(() => steps.removeOperators([...ids]));
   await attempt(() => steps.removeAudit([...ids]));
+
   for (const id of ids) await attempt(() => steps.removeLogin(id));
   await attempt(steps.close);
+
   if (errors.length)
     throw new AggregateError(errors, "the stack proof's cleanup failed");
 }
 
 it("recovers an unrecorded login and attempts every cleanup after a failed operator deletion", async () => {
   const removed: string[] = [];
+
   const cleanup = cleanupProofUsers(
     [{ id: "", email: "run@example.invalid" }],
     {
       findIds: async (emails) => {
         expect(emails).toEqual(["run@example.invalid"]);
+
         return ["recovered"];
       },
       removeOperators: async () => {
@@ -171,6 +186,7 @@ it("recovers an unrecorded login and attempts every cleanup after a failed opera
       },
     },
   );
+
   await expect(cleanup).rejects.toMatchObject({
     errors: [new Error("operator cleanup failed")],
   });
@@ -186,11 +202,14 @@ describe.skipIf(!READY)(
       query_timeout: 15_000,
       statement_timeout: 15_000,
     });
+
     const password = `wp2c-${randomUUID()}`;
+
     const operator = {
       email: `wp2c-operator-${randomUUID()}@example.invalid`,
       id: "",
     };
+
     const person = {
       email: `wp2c-person-${randomUUID()}@example.invalid`,
       id: "",
@@ -203,6 +222,7 @@ describe.skipIf(!READY)(
         undefined,
         true,
       );
+
       expect(created.status, JSON.stringify(created.json)).toBe(200);
       login.id = String(created.json!.id);
     }
@@ -212,7 +232,9 @@ describe.skipIf(!READY)(
         email,
         password,
       });
+
       expect(session.status, JSON.stringify(session.json)).toBe(200);
+
       return String(session.json!.access_token);
     }
 
@@ -223,17 +245,21 @@ describe.skipIf(!READY)(
         { factor_type: "totp", friendly_name: `wp2c-${randomUUID()}` },
         token,
       );
+
       expect(enrolled.status, JSON.stringify(enrolled.json)).toBe(200);
       const factorId = String(enrolled.json!.id);
       const secret = String((enrolled.json!.totp as { secret: string }).secret);
       const challenge = await auth(`/factors/${factorId}/challenge`, {}, token);
       expect(challenge.status, JSON.stringify(challenge.json)).toBe(200);
+
       const verified = await auth(
         `/factors/${factorId}/verify`,
         { challenge_id: String(challenge.json!.id), code: totp(secret) },
         token,
       );
+
       expect(verified.status, JSON.stringify(verified.json)).toBe(200);
+
       return String(verified.json!.access_token);
     }
 
@@ -244,6 +270,7 @@ describe.skipIf(!READY)(
       await db.connect();
       await createLogin(operator);
       await createLogin(person);
+
       // The list's one writer, against the stack's own database.
       const added = spawnSync(
         process.execPath,
@@ -263,6 +290,7 @@ describe.skipIf(!READY)(
           env: { ...process.env, OPERATORS_DATABASE_URL: DB_URL },
         },
       );
+
       expect(added.status, added.stderr).toBe(0);
       expect(JSON.parse(added.stdout.trim())).toMatchObject({
         action: "add",
@@ -301,6 +329,7 @@ describe.skipIf(!READY)(
             method: "DELETE",
             headers: { apikey: SERVICE, authorization: `Bearer ${SERVICE}` },
           });
+
           if (removed.status !== 200)
             throw new Error(
               `deleting proof login ${id} answered ${removed.status}`,
@@ -346,6 +375,7 @@ describe.skipIf(!READY)(
       const aal1 = await signIn(person.email);
       const read = await rpc("caller_is_platform_operator", aal1);
       expect([read.status, read.json]).toEqual([200, false]);
+
       for (const token of [aal1, await secondFactor(aal1)]) {
         const refused = await rpc("platform_operator_session", token);
         expect(refused.status).toBe(403);
@@ -383,15 +413,19 @@ describe.skipIf(!READY)(
       query_timeout: 15_000,
       statement_timeout: 15_000,
     });
+
     const password = `wp2c2a-${randomUUID()}`;
+
     const operator = {
       email: `wp2c2a-operator-${randomUUID()}@example.invalid`,
       id: "",
     };
+
     const keeper = {
       email: `wp2c2a-keeper-${randomUUID()}@example.invalid`,
       id: "",
     };
+
     const person = {
       email: `wp2c2a-person-${randomUUID()}@example.invalid`,
       id: "",
@@ -406,6 +440,7 @@ describe.skipIf(!READY)(
         undefined,
         true,
       );
+
       expect(created.status, JSON.stringify(created.json)).toBe(200);
       login.id = String(created.json!.id);
     }
@@ -429,6 +464,7 @@ describe.skipIf(!READY)(
           env: { ...process.env, OPERATORS_DATABASE_URL: DB_URL },
         },
       );
+
       expect(added.status, added.stderr).toBe(0);
     }
 
@@ -437,7 +473,9 @@ describe.skipIf(!READY)(
         email,
         password,
       });
+
       expect(session.status, JSON.stringify(session.json?.code)).toBe(200);
+
       return {
         access: String(session.json!.access_token),
         refresh: String(session.json!.refresh_token),
@@ -448,7 +486,9 @@ describe.skipIf(!READY)(
       const renewed = await auth("/token?grant_type=refresh_token", {
         refresh_token: session.refresh,
       });
+
       expect(renewed.status, JSON.stringify(renewed.json?.code)).toBe(200);
+
       return {
         access: String(renewed.json!.access_token),
         refresh: String(renewed.json!.refresh_token),
@@ -461,7 +501,9 @@ describe.skipIf(!READY)(
         { factor_type: "totp", friendly_name: `wp2c2a-${randomUUID()}` },
         token,
       );
+
       expect(enrolled.status, JSON.stringify(enrolled.json?.code)).toBe(200);
+
       return {
         id: String(enrolled.json!.id),
         secret: String((enrolled.json!.totp as { secret: string }).secret),
@@ -477,7 +519,9 @@ describe.skipIf(!READY)(
         {},
         token,
       );
+
       expect(challenge.status, JSON.stringify(challenge.json?.code)).toBe(200);
+
       const verified = await auth(
         `/factors/${factor.id}/verify`,
         {
@@ -486,7 +530,9 @@ describe.skipIf(!READY)(
         },
         token,
       );
+
       expect(verified.status, JSON.stringify(verified.json?.code)).toBe(200);
+
       return {
         access: String(verified.json!.access_token),
         refresh: String(verified.json!.refresh_token),
@@ -540,6 +586,7 @@ describe.skipIf(!READY)(
             method: "DELETE",
             headers: { apikey: SERVICE, authorization: `Bearer ${SERVICE}` },
           });
+
           if (removed.status !== 200)
             throw new Error(
               `deleting proof login ${id} answered ${removed.status}`,
@@ -620,25 +667,32 @@ describe.skipIf(!READY)(
   () => {
     const DEMO = "00000000-0000-0000-0000-000000000001";
     const SECOND = "00000000-0000-0000-0000-000000000002";
+
     const NOT_REQUEST_TENANT =
       "platform: the organization asked for must be the request's own organization";
+
     const NO_STAFF_ROW =
       "platform: the request has no live staff assignment of the caller in this organization";
+
     const db = new pg.Client({
       connectionString: DB_URL,
       connectionTimeoutMillis: 10_000,
       query_timeout: 15_000,
       statement_timeout: 15_000,
     });
+
     const password = `wp2crest-${randomUUID()}`;
+
     const operator = {
       email: `wp2crest-operator-${randomUUID()}@example.invalid`,
       id: "",
     };
+
     const keeper = {
       email: `wp2crest-keeper-${randomUUID()}@example.invalid`,
       id: "",
     };
+
     const person = {
       email: `wp2crest-person-${randomUUID()}@example.invalid`,
       id: "",
@@ -663,6 +717,7 @@ describe.skipIf(!READY)(
           env: { ...process.env, OPERATORS_DATABASE_URL: DB_URL },
         },
       );
+
       expect(run.status, run.stderr).toBe(0);
       expect(JSON.parse(run.stdout.trim())).toMatchObject({
         action,
@@ -677,6 +732,7 @@ describe.skipIf(!READY)(
         undefined,
         true,
       );
+
       expect(created.status, JSON.stringify(created.json)).toBe(200);
       login.id = String(created.json!.id);
     }
@@ -686,7 +742,9 @@ describe.skipIf(!READY)(
         email,
         password,
       });
+
       expect(session.status, JSON.stringify(session.json)).toBe(200);
+
       return String(session.json!.access_token);
     }
 
@@ -696,17 +754,21 @@ describe.skipIf(!READY)(
         { factor_type: "totp", friendly_name: `wp2crest-${randomUUID()}` },
         token,
       );
+
       expect(enrolled.status, JSON.stringify(enrolled.json)).toBe(200);
       const factorId = String(enrolled.json!.id);
       const secret = String((enrolled.json!.totp as { secret: string }).secret);
       const challenge = await auth(`/factors/${factorId}/challenge`, {}, token);
       expect(challenge.status, JSON.stringify(challenge.json)).toBe(200);
+
       const verified = await auth(
         `/factors/${factorId}/verify`,
         { challenge_id: String(challenge.json!.id), code: totp(secret) },
         token,
       );
+
       expect(verified.status, JSON.stringify(verified.json)).toBe(200);
+
       return String(verified.json!.access_token);
     }
 
@@ -727,7 +789,9 @@ describe.skipIf(!READY)(
         body: JSON.stringify(args),
         signal: AbortSignal.timeout(15_000),
       });
+
       const text = await response.text();
+
       return {
         status: response.status,
         json: text ? (JSON.parse(text) as unknown) : null,
@@ -739,8 +803,10 @@ describe.skipIf(!READY)(
       tenant: string,
       headers?: Record<string, string>,
     ) => read("tenant_operators", token, { p_tenant_id: tenant }, headers);
+
     const history = (token: string, limit = 50) =>
       read("platform_eve_history", token, { p_limit: limit });
+
     const scoped = (tenant: string) => ({ "x-asym-tenant": tenant });
 
     let operatorAal1 = "";
@@ -794,6 +860,7 @@ describe.skipIf(!READY)(
             method: "DELETE",
             headers: { apikey: SERVICE, authorization: `Bearer ${SERVICE}` },
           });
+
           if (removed.status !== 200)
             throw new Error(
               `deleting proof login ${id} answered ${removed.status}`,
@@ -812,6 +879,7 @@ describe.skipIf(!READY)(
         expect.objectContaining({ id: operator.id, email: operator.email }),
       );
       expect(people.map((p) => p.id)).not.toContain(person.id);
+
       for (const p of people)
         expect(Object.keys(p).sort()).toEqual(["display_name", "email", "id"]);
     });
@@ -820,6 +888,7 @@ describe.skipIf(!READY)(
       const rows = await history(operatorAal2, 200);
       expect(rows.status, JSON.stringify(rows.json)).toBe(200);
       expect(Array.isArray(rows.json)).toBe(true);
+
       for (const row of rows.json as Array<Record<string, unknown>>)
         expect(row.tenant_id).toBeNull();
     });
@@ -827,6 +896,7 @@ describe.skipIf(!READY)(
     it("refuses both reads at aal1, to a person who is not an operator at aal2, and the picker for another organization or without the request's own", async () => {
       expect(claims(operatorAal1).aal).toBe("aal1");
       expect(claims(personAal2).aal).toBe("aal2");
+
       const refusals: Array<[string, () => ReturnType<typeof read>, string]> = [
         [
           "picker at aal1",
@@ -856,6 +926,7 @@ describe.skipIf(!READY)(
           NOT_REQUEST_TENANT,
         ],
       ];
+
       for (const [what, run, message] of refusals) {
         const refused = await run();
         expect([what, refused.status, refused.json]).toEqual([
@@ -873,25 +944,31 @@ describe.skipIf(!READY)(
          returning id, tenant_id`,
         [operator.id, DEMO, SECOND],
       );
+
       const donorRow = rows.find((row) => row.tenant_id === DEMO)!.id;
+
       const staffRow = (
         await db.query<{ id: string }>(
           "select id from authz.memberships where user_id = $1 and tenant_id = $2 and role = 'staff'",
           [operator.id, DEMO],
         )
       ).rows[0]!.id;
+
       const { rows: statuses } = await db.query<{ status: string }>(
         "select status from public.tenants where id = $1",
         [SECOND],
       );
+
       try {
         const named = (row: string) => ({
           ...scoped(DEMO),
           "x-asym-assignment": row,
         });
+
         expect((await picker(operatorAal2, DEMO, named(staffRow))).status).toBe(
           200,
         );
+
         for (const row of [donorRow, "not-a-uuid"]) {
           const refused = await picker(operatorAal2, DEMO, named(row));
           expect([row, refused.status, refused.json]).toEqual([
@@ -904,6 +981,7 @@ describe.skipIf(!READY)(
         expect(
           (await picker(operatorAal2, SECOND, scoped(SECOND))).status,
         ).toBe(200);
+
         for (const status of ["suspended", "closed"]) {
           await db.query(
             "update public.tenants set status = $1 where id = $2",
@@ -930,6 +1008,7 @@ describe.skipIf(!READY)(
 
     it("refuses both reads at the next call once the operator is taken off the list by the operator script, with the same aal2 token", async () => {
       operatorScript("remove", operator.email);
+
       for (const refused of [
         await picker(operatorAal2, DEMO, scoped(DEMO)),
         await history(operatorAal2),

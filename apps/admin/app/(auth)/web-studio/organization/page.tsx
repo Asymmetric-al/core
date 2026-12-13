@@ -63,12 +63,14 @@ async function Choices({ searchParams }: WebStudioOrganizationPageProps) {
   const params = await searchParams;
   const next = safeWebStudioNext(first(params.next));
   const choices = await loadWebStudioOrganizationChoices();
+
   if (choices.kind === "signed_out") {
     // Back to this choice, and then to the page, once signed in.
     return redirectInTenant(
       `/login?next=${encodeURIComponent(webStudioChooserAddress(next))}`,
     );
   }
+
   if (choices.kind === "unavailable") {
     return bindSignedInDocument(
       <main className="flex min-h-dvh items-center justify-center bg-muted px-4 py-8">
@@ -84,7 +86,9 @@ async function Choices({ searchParams }: WebStudioOrganizationPageProps) {
       </main>,
     );
   }
+
   if (choices.organizations.length === 0) return redirectInTenant("/no-access");
+
   // A link from Mission Control named this organization, and Web Studio
   // works in another or in none yet (JC3): offered first, and said why. Only
   // one the person holds a staff row in; the link chose nothing.
@@ -94,9 +98,11 @@ async function Choices({ searchParams }: WebStudioOrganizationPageProps) {
         (organization) =>
           organization.tenantId === first(params[WEB_STUDIO_FROM_PARAM]),
       );
+
   const organizations = cameFrom
     ? [cameFrom, ...choices.organizations.filter((o) => o !== cameFrom)]
     : choices.organizations;
+
   // Shown even with one option: a person whose earlier choice no longer
   // holds confirms the one that is left, so nothing is ever picked for them.
   return bindSignedInDocument(

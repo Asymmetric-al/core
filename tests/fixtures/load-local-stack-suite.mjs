@@ -10,9 +10,12 @@ const status = spawnSync(
   ["scripts/supabase-cli.mjs", ...statusArguments()],
   { encoding: "utf8" },
 );
+
 if (status.status !== 0)
   throw new Error("Could not read the local Supabase stack status");
+
 const profile = process.env.ASYM_LOCAL_STACK_SUITE_PROFILE;
+
 Object.assign(
   process.env,
   suiteEnvironment(

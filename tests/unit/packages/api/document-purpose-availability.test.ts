@@ -87,6 +87,7 @@ describe("resolvePurposeAvailability", () => {
         { purpose_id: purposeId, context: domainReadyContext() },
         port,
       );
+
       expect(result.state, purposeId).toBe("dark");
       expect(result.causes.length).toBeGreaterThan(0);
       expect(result.qualification_outcome).toBe("not_ready");
@@ -105,6 +106,7 @@ describe("resolvePurposeAvailability", () => {
       },
       qualifiedPort,
     );
+
     expect(supported.state).toBe("supported");
     expect(supported.causes).toEqual([]);
 
@@ -113,6 +115,7 @@ describe("resolvePurposeAvailability", () => {
       { purpose_id: "us.qcd.acknowledgment@1", context: domainReadyContext() },
       qualifiedPort,
     );
+
     expect(sibling.state).toBe("dark");
   });
 
@@ -127,6 +130,7 @@ describe("resolvePurposeAvailability", () => {
       const port = createStaticQualificationPort({
         "us.contribution_acknowledgment.single@1": outcome,
       });
+
       const result = await resolvePurposeAvailability(
         {
           purpose_id: "us.contribution_acknowledgment.single@1",
@@ -134,6 +138,7 @@ describe("resolvePurposeAvailability", () => {
         },
         port,
       );
+
       expect(result.state).toBe("dark");
       expect(result.causes.map((item) => item.code)).toContain(code);
     }
@@ -183,6 +188,7 @@ describe("resolvePurposeAvailability", () => {
       },
       confusedPort,
     );
+
     expect(result.state).toBe("dark");
   });
 
@@ -190,7 +196,9 @@ describe("resolvePurposeAvailability", () => {
     const port = createStaticQualificationPort({
       "ca.official_receipt.individual_cash@1": "qualified",
     });
+
     const inactive = domainReadyContext();
+
     const result = await resolvePurposeAvailability(
       {
         purpose_id: "ca.official_receipt.individual_cash@1",
@@ -212,6 +220,7 @@ describe("resolvePurposeAvailability", () => {
       ...inactive,
       gate_status: { ...inactive.gate_status, ca_pack_active: false },
     });
+
     expect(
       listed.some(
         (contract) =>
@@ -229,6 +238,7 @@ describe("resolvePurposeAvailability", () => {
 
     const noUsProof = domainReadyContext();
     noUsProof.issuer_proof.verified_us_issuer = false;
+
     const us = await resolvePurposeAvailability(
       {
         purpose_id: "us.contribution_acknowledgment.single@1",
@@ -236,6 +246,7 @@ describe("resolvePurposeAvailability", () => {
       },
       port,
     );
+
     expect(us.state).toBe("dark");
     expect(us.causes.map((item) => item.code)).toContain(
       "issuer_proof_missing",
@@ -243,6 +254,7 @@ describe("resolvePurposeAvailability", () => {
 
     const noCaProof = domainReadyContext();
     noCaProof.issuer_proof.active_ca_registered_charity_issuer = false;
+
     const ca = await resolvePurposeAvailability(
       {
         purpose_id: "ca.official_receipt.individual_cash@1",
@@ -250,6 +262,7 @@ describe("resolvePurposeAvailability", () => {
       },
       port,
     );
+
     expect(ca.state).toBe("dark");
     expect(ca.causes.map((item) => item.code)).toContain(
       "issuer_proof_missing",
@@ -270,6 +283,7 @@ describe("resolvePurposeAvailability", () => {
         if (gate === "ca_pack_active") continue;
 
         const ready = domainReadyContext();
+
         const result = await resolvePurposeAvailability(
           {
             purpose_id: purposeId,
@@ -296,6 +310,7 @@ describe("resolvePurposeAvailability", () => {
       { purpose_id: "tribute.notification@1", context: context() },
       port,
     );
+
     expect(gatesUnmet.state).toBe("dark");
     expect(gatesUnmet.causes.map((item) => item.code)).toContain(
       "launch_gate_unmet",
@@ -309,6 +324,7 @@ describe("resolvePurposeAvailability", () => {
       },
       port,
     );
+
     expect(gatesMet.state).toBe("supported");
   });
 
@@ -325,6 +341,7 @@ describe("resolvePurposeAvailability", () => {
       },
       port,
     );
+
     expect(unregistered.state).toBe("dark");
     expect(unregistered.causes.map((item) => item.code)).toContain(
       "data_view_not_registered",
@@ -340,11 +357,13 @@ describe("resolvePurposeAvailability", () => {
       },
       port,
     );
+
     expect(registered.state).toBe("supported");
   });
 
   it("returns absent with a safe cause for unknown purposes", async () => {
     const port = createFailClosedQualificationPort();
+
     const result = await resolvePurposeAvailability(
       { purpose_id: "us.invented.purpose@1", context: domainReadyContext() },
       port,
@@ -359,6 +378,7 @@ describe("resolvePurposeAvailability", () => {
     "treats inherited property %s as an unknown purpose",
     async (purposeId) => {
       const qualificationSpy = vi.fn();
+
       const result = await resolvePurposeAvailability(
         { purpose_id: purposeId, context: domainReadyContext() },
         { checkPurposeQualification: qualificationSpy },
@@ -426,6 +446,7 @@ describe("the public admission adapter", () => {
     );
 
     expect(result.admitted).toBe(true);
+
     if (result.admitted) {
       expect(result.purpose_id).toBe("tribute.notification@1");
       expect(result.lane).toBe("governed_business");
@@ -446,6 +467,7 @@ describe("the public admission adapter", () => {
     );
 
     expect(result.admitted).toBe(false);
+
     if (!result.admitted) {
       expect(result.state).toBe("dark");
       expect(result.causes.length).toBeGreaterThan(0);
@@ -458,6 +480,7 @@ describe("the public admission adapter", () => {
       purpose_id: input.purpose_id,
       checked_at: new Date().toISOString(),
     }));
+
     const port: DocumentQualificationAvailabilityPort = {
       checkPurposeQualification: qualificationSpy,
     };
@@ -466,13 +489,16 @@ describe("the public admission adapter", () => {
       { purpose_id: "nope@1", context: domainReadyContext() },
       { qualificationPort: port },
     );
+
     expect(unknown.admitted).toBe(false);
+
     if (!unknown.admitted) expect(unknown.state).toBe("absent");
     // Unknown purposes never even reach the qualification port.
     expect(qualificationSpy).not.toHaveBeenCalled();
 
     const missingProof = domainReadyContext();
     missingProof.issuer_proof.verified_us_issuer = false;
+
     const proofMissing = await admitDocumentPurpose(
       {
         purpose_id: "us.contribution_acknowledgment.single@1",
@@ -480,12 +506,15 @@ describe("the public admission adapter", () => {
       },
       { qualificationPort: port },
     );
+
     expect(proofMissing.admitted).toBe(false);
+
     if (!proofMissing.admitted) {
       expect(proofMissing.causes.map((item) => item.code)).toContain(
         "issuer_proof_missing",
       );
     }
+
     // Structural context failures short-circuit before qualification.
     expect(qualificationSpy).not.toHaveBeenCalled();
   });
@@ -503,6 +532,7 @@ describe("official launch gates bind even when qualification passes", () => {
       ...missingLegalReview.gate_status,
       us_legal_finance_review: false,
     };
+
     const single = await resolvePurposeAvailability(
       {
         purpose_id: "us.contribution_acknowledgment.single@1",
@@ -510,6 +540,7 @@ describe("official launch gates bind even when qualification passes", () => {
       },
       port,
     );
+
     expect(single.state).toBe("dark");
     expect(single.causes.map((item) => item.code)).toContain(
       "launch_gate_unmet",
@@ -521,6 +552,7 @@ describe("official launch gates bind even when qualification passes", () => {
       ...missingSeam.gate_status,
       phase19_statement_seam: false,
     };
+
     const annual = await resolvePurposeAvailability(
       {
         purpose_id: "us.contribution_acknowledgment.annual@1",
@@ -528,6 +560,7 @@ describe("official launch gates bind even when qualification passes", () => {
       },
       port,
     );
+
     expect(annual.state).toBe("dark");
     expect(annual.causes.map((item) => item.code)).toContain(
       "launch_gate_unmet",
@@ -538,6 +571,7 @@ describe("official launch gates bind even when qualification passes", () => {
     const port = createStaticQualificationPort({
       "ca.official_receipt.individual_cash@1": "qualified",
     });
+
     const context = domainReadyContext();
     context.gate_status = {
       ...context.gate_status,
@@ -551,6 +585,7 @@ describe("official launch gates bind even when qualification passes", () => {
       },
       port,
     );
+
     expect(result.state).toBe("dark");
     expect(result.causes.map((item) => item.code)).toContain(
       "launch_gate_unmet",
@@ -572,6 +607,7 @@ describe("qualification evidence freshness and unknown outcomes", () => {
         };
       },
     };
+
     return port;
   }
 
@@ -585,6 +621,7 @@ describe("qualification evidence freshness and unknown outcomes", () => {
         },
         portWithExpiry(expiresAt),
       );
+
       expect(result.state, expiresAt).toBe("dark");
       expect(result.causes.map((item) => item.code)).toContain(
         "qualification_expired",
@@ -601,6 +638,7 @@ describe("qualification evidence freshness and unknown outcomes", () => {
       },
       portWithExpiry("2026-07-23T00:00:00.000Z"),
     );
+
     expect(result.state).toBe("supported");
   });
 
@@ -678,6 +716,7 @@ describe("qualification evidence freshness and unknown outcomes", () => {
       },
       confusedPort,
     );
+
     expect(result.state).toBe("dark");
     expect(result.causes.map((item) => item.code)).toContain(
       "qualification_not_ready",
@@ -699,6 +738,7 @@ describe("inherited object keys fail closed", () => {
         { purpose_id: hostile, context: domainReadyContext() },
         port,
       );
+
       expect(result.state, hostile).toBe("absent");
       expect(result.causes.map((item) => item.code)).toEqual([
         "purpose_unknown",

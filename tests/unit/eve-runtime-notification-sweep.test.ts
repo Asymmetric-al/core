@@ -154,6 +154,7 @@ describe("Eve notification runtime sweep", () => {
       notificationRecord("22222222-2222-4222-8222-222222222222"),
       notificationRecord("33333333-3333-4333-8333-333333333333"),
     ];
+
     const pausedConfig = notificationConfig({ paused: true });
     const emergencyGovernance = { ...governance, emergencyOff: true };
     mocks.claimDueRecords.mockResolvedValue({
@@ -188,9 +189,11 @@ describe("Eve notification runtime sweep", () => {
 
   it("serves each claimed record under the record's own organization, never the one EVE_GITHUB_TENANT_ID names", async () => {
     const other = "66666666-6666-4666-8666-666666666666";
+
     const record = notificationRecord("22222222-2222-4222-8222-222222222222", {
       tenantId: other,
     });
+
     const otherConfig = notificationConfig({ tenantId: other, maxAttempts: 5 });
     mocks.claimDueRecords.mockResolvedValue({
       records: [record],
@@ -227,6 +230,7 @@ describe("Eve notification runtime sweep", () => {
       notificationRecord("22222222-2222-4222-8222-222222222222"),
       notificationRecord("33333333-3333-4333-8333-333333333333"),
     ];
+
     mocks.claimDueRecords.mockResolvedValue({
       records,
       failed: [
@@ -249,6 +253,7 @@ describe("Eve notification runtime sweep", () => {
 
   it("late item 3: a sweep with failed claims leaves one warning an operator can find, with the count and the record ids and no reason; a sweep without failures stays quiet", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
     try {
       mocks.claimDueRecords.mockResolvedValueOnce({
         records: [],
@@ -370,6 +375,7 @@ describe("Eve notification runtime sweep", () => {
         "22222222-2222-4222-8222-222222222222",
         { attemptCount },
       );
+
       mocks.claimDueRecords.mockResolvedValue({
         records: [record],
         failed: [],

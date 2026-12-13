@@ -28,11 +28,13 @@ afterEach(() => {
 describe("history and decisions", () => {
   it("merges selections, assignments, rounds, directions, proposals, dispositions and recommendations, newest first", async () => {
     const { factory } = harness({ base: BASE });
+
     const page = await factory.ledger({
       view: "history",
       offset: 0,
       limit: 100,
     });
+
     if (page.view !== "history") throw new Error("expected history");
     expect(new Set(page.events.map((event) => event.kind))).toEqual(
       new Set([
@@ -55,6 +57,7 @@ describe("history and decisions", () => {
     const selection = page.events.find(
       (event) => event.kind === "selection" && event.issue === 102,
     );
+
     expect(selection).toMatchObject({
       title: "Samson selected #102",
       actor: "Samson (selector)",
@@ -114,29 +117,34 @@ describe("history and decisions", () => {
 
   it("searches, filters by kind and pages on the server", async () => {
     const { factory } = harness({ base: BASE });
+
     const search = await factory.ledger({
       view: "history",
       offset: 0,
       limit: 100,
       q: "ROADMAP",
     });
+
     if (search.view !== "history") throw new Error("expected history");
     expect(search.events.map((event) => event.kind)).toEqual([
       "selection",
       "selection",
     ]);
+
     const deliveries = await factory.ledger({
       view: "history",
       offset: 0,
       limit: 100,
       kind: "delivery",
     });
+
     if (deliveries.view !== "history") throw new Error("expected history");
     expect(deliveries.events.map((event) => event.issue).sort()).toEqual([
       103, 105,
     ]);
     const all = await factory.ledger({ view: "history", offset: 0, limit: 3 });
     const next = await factory.ledger({ view: "history", offset: 3, limit: 3 });
+
     if (all.view !== "history" || next.view !== "history")
       throw new Error("expected history");
     expect(all.events).toHaveLength(3);
@@ -169,6 +177,7 @@ describe("checks and reviews", () => {
         },
       },
     }));
+
     const page = await factory.ledger({
       view: "evidence",
       offset: 0,
@@ -176,9 +185,12 @@ describe("checks and reviews", () => {
       q: "#103",
       currency: "all",
     });
+
     if (page.view !== "evidence") throw new Error("expected evidence");
+
     const row = (source: string) =>
       page.rows.find((entry) => entry.source === source);
+
     expect(row("Micaiah")).toMatchObject({
       category: "internal-review",
       result: "CLEAR",
@@ -229,6 +241,7 @@ describe("checks and reviews", () => {
   it("marks reviews and final acceptance of an earlier candidate as superseded", async () => {
     const { factory, state } = harness({ base: BASE });
     edit(state, "core/issues/103", (value) => ({ ...value, head: SHA("9") }));
+
     const page = await factory.ledger({
       view: "evidence",
       offset: 0,
@@ -236,6 +249,7 @@ describe("checks and reviews", () => {
       q: "#103",
       currency: "superseded",
     });
+
     if (page.view !== "evidence") throw new Error("expected evidence");
     expect(page.rows.map((entry) => entry.source).sort()).toEqual(
       [
@@ -250,6 +264,7 @@ describe("checks and reviews", () => {
 
   it("explains repairs and failures with the role they return to", async () => {
     const { factory } = harness({ base: BASE });
+
     const repairs = await factory.ledger({
       view: "evidence",
       offset: 0,
@@ -257,6 +272,7 @@ describe("checks and reviews", () => {
       category: "repair",
       currency: "all",
     });
+
     if (repairs.view !== "evidence") throw new Error("expected evidence");
     expect(
       repairs.rows.find(
@@ -278,6 +294,7 @@ describe("checks and reviews", () => {
       source: "Round 1 returned to Bezalel (repair)",
       detail: "after-assess: 1 repair item(s) for Bezalel",
     });
+
     const failures = await factory.ledger({
       view: "evidence",
       offset: 0,
@@ -285,6 +302,7 @@ describe("checks and reviews", () => {
       category: "failure",
       currency: "current",
     });
+
     if (failures.view !== "evidence") throw new Error("expected evidence");
     expect(failures.rows).toEqual([
       expect.objectContaining({
@@ -349,11 +367,13 @@ describe("checks and reviews", () => {
         },
       },
     }));
+
     const page = await factory.ledger({
       view: "history",
       offset: 0,
       limit: 100,
     });
+
     if (page.view !== "history") throw new Error("expected history");
     expect(
       page.events.find(
@@ -378,6 +398,7 @@ describe("checks and reviews", () => {
           event.kind === "disposition" && event.title.includes("thread-1"),
       ),
     ).toMatchObject({ outcome: "fix-implementation (fixed)" });
+
     const evidence = await factory.ledger({
       view: "evidence",
       offset: 0,
@@ -385,6 +406,7 @@ describe("checks and reviews", () => {
       q: "#103",
       currency: "all",
     });
+
     if (evidence.view !== "evidence") throw new Error("expected evidence");
     expect(
       evidence.rows.find((row) => row.source === "Review thread thread-1"),
@@ -517,21 +539,27 @@ describe("performance", () => {
 describe("ledger routes", () => {
   it("serves paged history, evidence and performance and rejects bad parameters", async () => {
     const { factory } = harness({ base: BASE });
+
     const request = (path: string) =>
       new Request(`${ENVIRONMENT.CONSOLE_ORIGIN}/api/console/${path}`);
+
     const history = await dispatch(
       request("ledger?view=history&offset=0&limit=5&q=roadmap"),
       factory,
     );
+
     expect(history.status).toBe(200);
     expect(await history.json()).toMatchObject({ view: "history", total: 2 });
+
     const evidence = await dispatch(
       request("ledger?view=evidence&category=internal-review&currency=current"),
       factory,
     );
+
     expect(await evidence.json()).toMatchObject({ view: "evidence" });
     const performance = await dispatch(request("performance"), factory);
     expect(await performance.json()).toMatchObject({ minSample: 5 });
+
     for (const bad of [
       "ledger?view=secrets",
       "ledger?view=history&limit=500",

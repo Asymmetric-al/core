@@ -7,9 +7,11 @@ const state = vi.hoisted(() => ({
   client: vi.fn(),
   operator: vi.fn(),
 }));
+
 vi.mock("@asym/database/supabase/server", () => ({
   createClient: state.client,
 }));
+
 vi.mock("../../../packages/api/src/shared/queries", () => ({
   findOwnDonor: state.lookup,
 }));
@@ -20,11 +22,13 @@ const scope = {
   assignmentId: "assignment",
   addressPrefix: "",
 };
+
 beforeEach(() => {
   vi.resetAllMocks();
   state.client.mockResolvedValue({ rpc: state.operator });
   state.operator.mockResolvedValue({ data: false, error: null });
 });
+
 it.each([
   ["found", null],
   ["none", "/auth/claim"],
@@ -41,6 +45,7 @@ it.each([
     tenantId: scope.tenantId,
   });
 });
+
 it("refuses an unreadable donor record or an unlinked operator", async () => {
   state.lookup
     .mockRejectedValueOnce(new Error("unavailable"))

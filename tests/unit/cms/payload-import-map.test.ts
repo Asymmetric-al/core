@@ -13,6 +13,7 @@ describe("Payload Web Studio import map", () => {
     const importMapSource = readFileSync(WEB_STUDIO_IMPORT_MAP_PATH, "utf8");
 
     expect(importMapSource).not.toContain("@payloadcms/storage-vercel-blob");
+
     for (const retired of [
       "MinistryUpdateCreateView",
       "MissionaryGivingCreateView",
@@ -23,6 +24,7 @@ describe("Payload Web Studio import map", () => {
     ]) {
       expect(importMapSource, retired).not.toContain(retired);
     }
+
     expect(importMapSource).toContain(
       "/src/cms-ui/web-studio/flows/StandardPageFromTemplateView.tsx#StandardPageFromTemplateView",
     );

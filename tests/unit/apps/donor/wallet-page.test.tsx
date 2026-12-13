@@ -59,11 +59,13 @@ vi.mock("@asym/database/hooks", () => ({
           },
         },
 }));
+
 vi.mock("@asym/lib/view-transitions", () => ({
   useWithinViewTransitionRouteLayer: () => false,
 }));
 
 const assign = vi.fn();
+
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date(2026, 10, 10));
@@ -113,6 +115,7 @@ beforeEach(() => {
     ],
   };
 });
+
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
@@ -129,9 +132,11 @@ describe("WalletPage", () => {
     (amountCents, currency, expected) => {
       state.gift = { amountCents, currency };
       render(<WalletPage />);
+
       const visa = screen.getByRole("listitem", {
         name: "Visa ending in 4242",
       });
+
       expect(within(visa).getByText(expected)).toBeTruthy();
     },
   );
@@ -147,9 +152,11 @@ describe("WalletPage", () => {
     (amountCents, currency) => {
       state.gift = { amountCents, currency };
       render(<WalletPage />);
+
       const visa = screen.getByRole("listitem", {
         name: "Visa ending in 4242",
       });
+
       expect(within(visa).getByText("Amount unavailable")).toBeTruthy();
     },
   );
@@ -170,6 +177,7 @@ describe("WalletPage", () => {
     const mastercard = screen.getByRole("listitem", {
       name: "Mastercard ending in 5454",
     });
+
     expect(within(mastercard).getByText("Expires soon")).toBeTruthy();
     expect(
       within(mastercard).getByText("Recurring use not confirmed"),
@@ -192,9 +200,11 @@ describe("WalletPage", () => {
     expect(
       within(visa).queryByText("Not used for a recurring gift"),
     ).toBeNull();
+
     const mastercard = screen.getByRole("listitem", {
       name: "Mastercard ending in 5454",
     });
+
     expect(
       within(mastercard).getByText("Recurring use not confirmed"),
     ).toBeTruthy();
@@ -272,9 +282,11 @@ describe("WalletPage", () => {
     const regionsBefore = screen.getAllByRole("status");
     state.wallet.data = { status: "unavailable", methods: [] };
     view.rerender(<WalletPage />);
+
     const sentence = screen.getAllByText(
       "Saved payment methods and billing settings aren't available here yet.",
     );
+
     expect(sentence).toHaveLength(1);
     const region = sentence[0]!.closest('[role="status"]');
     expect(region).not.toBeNull();
@@ -307,9 +319,11 @@ describe("WalletPage", () => {
     state.wallet.data = { status: "linked", methods: [] };
     state.portal.mutateAsync.mockReturnValueOnce(new Promise(() => {}));
     const view = render(<WalletPage />);
+
     const open = screen.getByRole("button", {
       name: "View payment methods in Stripe",
     });
+
     act(() => open.focus());
     fireEvent.click(open);
     expect(state.portal.mutateAsync).toHaveBeenCalledTimes(1);
@@ -346,9 +360,11 @@ describe("WalletPage", () => {
 
   function deferred<T>() {
     let resolve!: (value: T) => void;
+
     const promise = new Promise<T>((settle) => {
       resolve = settle;
     });
+
     return { promise, resolve };
   }
 
@@ -357,11 +373,13 @@ describe("WalletPage", () => {
 
   function failToLoad({ cached = false } = {}) {
     const loaded = state.wallet.data;
+
     if (!cached) state.wallet.data = undefined;
     state.wallet.error = new Error("stripe down");
     const view = render(<WalletPage />);
     const retry = screen.getByRole("button", { name: "Try again" });
     act(() => retry.focus());
+
     return { view, retry, loaded };
   }
 

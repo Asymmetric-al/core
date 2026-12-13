@@ -39,8 +39,10 @@ vi.mock("sonner", () => ({
 }));
 
 const REQUEST_ID = "req-1";
+
 const UNKNOWN =
   "The change may have been made, but its answer couldn’t be read. What is stored is being read again: check it before you try again.";
+
 const DONOR_RELINK_REFUSAL =
   "Approving a donor relink request through the correction decision endpoint is not supported until database-enforced relink approvals ship.";
 
@@ -60,12 +62,14 @@ const request: ContributionCorrectionRequestView = {
 
 function reads() {
   const answers: Array<(isSuccess: boolean) => void> = [];
+
   const refetch = vi.fn(
     () =>
       new Promise<{ isSuccess: boolean }>((resolve) => {
         answers.push((isSuccess) => resolve({ isSuccess }));
       }),
   );
+
   return {
     refetch,
     async answerLatest(isSuccess: boolean) {
@@ -85,6 +89,7 @@ function GiftPanel({
     ["admin", "contribution-detail", "gift-1"],
     { refetch },
   );
+
   return (
     <CorrectionApprovalPanel
       correctionRequests={requests}
@@ -113,6 +118,7 @@ function answerDecision(answer: () => Promise<Response>) {
 
 function buttons(view: ReturnType<typeof render>) {
   const card = view.getByTestId(`correction-request-${REQUEST_ID}`);
+
   return {
     approve: within(card).getByRole("button", { name: "Approve" }),
     reject: within(card).getByRole("button", { name: "Reject" }),
@@ -235,12 +241,14 @@ describe("A correction decision reads its route's answer (rule A)", () => {
     answerDecision(async () => {
       throw new TypeError("Failed to fetch");
     });
+
     const other: ContributionCorrectionRequestView = {
       ...request,
       id: "req-2",
       actionType: "fund_correction",
       proposedChange: [{ label: "Fund", from: "General", to: "Missions" }],
     };
+
     const view = render(panel(reads().refetch, [request, other]));
 
     fireEvent.click(buttons(view).approve);

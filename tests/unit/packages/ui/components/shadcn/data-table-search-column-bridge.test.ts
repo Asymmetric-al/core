@@ -10,11 +10,13 @@ describe("data-table search column bridge", () => {
     const urlColumnFilters = [{ id: "status", value: "open" }];
     const globalFilter = "needle";
     const searchColumnKey = "title";
+
     const merged = mergeSearchColumnFilter(
       urlColumnFilters,
       globalFilter,
       searchColumnKey,
     );
+
     expect(merged).toEqual([
       { id: "title", value: "needle" },
       { id: "status", value: "open" },
@@ -31,6 +33,7 @@ describe("data-table search column bridge", () => {
       globalFilter,
       searchColumnKey,
     );
+
     const { searchValue, remainingFilters } = splitSearchColumnFilter(
       merged,
       searchColumnKey,
@@ -44,6 +47,7 @@ describe("data-table search column bridge", () => {
       searchValue,
       searchColumnKey,
     );
+
     expect(roundTrip).toEqual(merged);
   });
 

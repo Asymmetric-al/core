@@ -36,13 +36,18 @@ export const ledgerOf = (oracleFile) =>
 export function ledgerProblems(ledger) {
   if (ledger === null || typeof ledger !== "object" || Array.isArray(ledger))
     return ["the ledger must be an object"];
+
   if (ledger.version !== 1) return ["the ledger version must be 1"];
+
   if (!Array.isArray(ledger.gaps)) return ["the ledger needs a gaps list"];
   const seen = new Set();
+
   return ledger.gaps.flatMap((entry, index) => {
     const where = `gap ${index + 1}`;
+
     if (entry === null || typeof entry !== "object")
       return [`${where}: must be an object`];
+
     const problems = TEXT_FIELDS.filter(
       (field) =>
         typeof entry[field] !== "string" ||
@@ -52,21 +57,25 @@ export function ledgerProblems(ledger) {
         ? `${where}: replacement must be a string`
         : `${where}: ${field} must be a non-empty string`,
     );
+
     if (!LEDGER_CLASSES.includes(entry.class))
       problems.push(
         `${where}: class must be one of ${LEDGER_CLASSES.join(", ")}`,
       );
     const purpose = ISSUE_PURPOSE[entry.class];
+
     if (
       purpose !== undefined &&
       typeof entry.reference === "string" &&
       !ISSUE_REFERENCE.test(entry.reference)
     )
       problems.push(`${where}: ${purpose}`);
+
     if (typeof entry.key === "string") {
       if (seen.has(entry.key)) problems.push(`${where}: duplicate key`);
       seen.add(entry.key);
     }
+
     return problems;
   });
 }
@@ -81,14 +90,18 @@ export function readWorkspaceLedgers(root, workspace) {
         readFileSync(path.join(root, workspace.dir, file), "utf8"),
       ),
     }));
+
   const problems = ledgers.flatMap(({ file, ledger }) =>
     ledgerProblems(ledger).map((problem) => `${file}: ${problem}`),
   );
+
   const owners = new Map();
   const gaps = [];
+
   for (const { file, ledger } of ledgers)
     for (const entry of Array.isArray(ledger?.gaps) ? ledger.gaps : []) {
       if (typeof entry?.key !== "string") continue;
+
       if (owners.has(entry.key) && owners.get(entry.key) !== file)
         problems.push(
           `${file}: ${entry.key} is already listed in ${owners.get(entry.key)}`,
@@ -98,5 +111,6 @@ export function readWorkspaceLedgers(root, workspace) {
         gaps.push(entry);
       }
     }
+
   return { ledgers, gaps, problems };
 }

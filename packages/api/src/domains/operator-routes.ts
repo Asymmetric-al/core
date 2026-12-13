@@ -85,11 +85,13 @@ function mapOperatorCommandError(
         { status: 403 },
       );
     }
+
     return NextResponse.json(
       { error: "Operator permission denied.", code: "FORBIDDEN", requestId },
       { status: 403 },
     );
   }
+
   if (error.code === "P0002") {
     return NextResponse.json(
       {
@@ -100,12 +102,14 @@ function mapOperatorCommandError(
       { status: 404 },
     );
   }
+
   if (error.code === "22023" || error.code === "22004") {
     return NextResponse.json(
       { error: "Invalid domain request.", code: "INVALID_INPUT", requestId },
       { status: 400 },
     );
   }
+
   if (
     error.code === "23505" ||
     error.code === "23514" ||
@@ -121,6 +125,7 @@ function mapOperatorCommandError(
       { status: 409 },
     );
   }
+
   return NextResponse.json(
     {
       error: "Operator domain request failed.",
@@ -139,13 +144,16 @@ async function readOperatorOnboarding(
   const { data, error } = await client.rpc("read_operator_domain_onboarding", {
     p_tenant_id: tenantId,
   });
+
   if (error) {
     return {
       ok: false as const,
       response: mapOperatorCommandError(error, requestId),
     };
   }
+
   const parsed = parseOperatorOnboardingPayload(data);
+
   if (!parsed.ok) {
     return {
       ok: false as const,
@@ -159,6 +167,7 @@ async function readOperatorOnboarding(
       ),
     };
   }
+
   return { ok: true as const, data: parsed.data };
 }
 
@@ -173,6 +182,7 @@ export function createOperatorDomainRouteHandlers(options?: {
     async ({ request, sessionClient, requestId }) => {
       const tenantId = request.nextUrl.searchParams.get("tenantId") ?? "";
       const parsedId = uuidSchema.safeParse(tenantId);
+
       if (!parsedId.success) {
         return NextResponse.json(
           {
@@ -183,13 +193,17 @@ export function createOperatorDomainRouteHandlers(options?: {
           { status: 400 },
         );
       }
+
       const client = sessionClient as unknown as DomainRpcClient;
+
       const read = await readOperatorOnboarding(
         client,
         parsedId.data,
         requestId,
       );
+
       if (!read.ok) return read.response;
+
       return NextResponse.json(
         {
           onboarding_enabled: read.data.onboarding_enabled,
@@ -213,7 +227,9 @@ export function createOperatorDomainRouteHandlers(options?: {
         operatorStartFirstBodySchema,
         requestId,
       );
+
       if (!body.ok) return body.response;
+
       if (isBlankDomainReason(body.data.reason)) {
         return NextResponse.json(
           {
@@ -224,17 +240,21 @@ export function createOperatorDomainRouteHandlers(options?: {
           { status: 400 },
         );
       }
+
       const hostCheck = validateDomainHostForOnboarding(
         body.data.host,
         getEnv(),
       );
+
       if (!hostCheck.ok) {
         return NextResponse.json(
           { error: hostCheck.message, code: hostCheck.code, requestId },
           { status: 400 },
         );
       }
+
       const client = sessionClient as unknown as OperatorDomainCommandClient;
+
       const { data, error } = await client.rpc(
         "start_first_domain_verification",
         {
@@ -246,7 +266,9 @@ export function createOperatorDomainRouteHandlers(options?: {
           p_reason: body.data.reason,
         },
       );
+
       if (error) return mapOperatorCommandError(error, requestId);
+
       return NextResponse.json(data satisfies OperatorFirstChallengeAnswer, {
         status: 201,
       });
@@ -261,7 +283,9 @@ export function createOperatorDomainRouteHandlers(options?: {
         operatorAttachBodySchema,
         requestId,
       );
+
       if (!body.ok) return body.response;
+
       if (isBlankDomainReason(body.data.reason)) {
         return NextResponse.json(
           {
@@ -272,23 +296,29 @@ export function createOperatorDomainRouteHandlers(options?: {
           { status: 400 },
         );
       }
+
       const hostCheck = validateDomainHostForOnboarding(
         body.data.host,
         getEnv(),
       );
+
       if (!hostCheck.ok) {
         return NextResponse.json(
           { error: hostCheck.message, code: hostCheck.code, requestId },
           { status: 400 },
         );
       }
+
       const client = sessionClient as unknown as OperatorDomainCommandClient;
+
       const { data, error } = await client.rpc("record_domain_attachment", {
         p_tenant_id: body.data.tenantId,
         p_host: hostCheck.host,
         p_reason: body.data.reason,
       });
+
       if (error) return mapOperatorCommandError(error, requestId);
+
       return NextResponse.json(
         { domain: data } satisfies OperatorAttachmentAnswer,
         { status: 200 },
@@ -304,7 +334,9 @@ export function createOperatorDomainRouteHandlers(options?: {
         operatorCheckBodySchema,
         requestId,
       );
+
       if (!body.ok) return body.response;
+
       if (!body.data.attemptId && !body.data.host && !body.data.generation) {
         return NextResponse.json(
           {
@@ -317,12 +349,15 @@ export function createOperatorDomainRouteHandlers(options?: {
       }
 
       const client = sessionClient as unknown as DomainRpcClient;
+
       const read = await readOperatorOnboarding(
         client,
         body.data.tenantId,
         requestId,
       );
+
       if (!read.ok) return read.response;
+
       if (!read.data.onboarding_enabled) {
         return NextResponse.json(
           {
@@ -338,6 +373,7 @@ export function createOperatorDomainRouteHandlers(options?: {
       const normalizedHost = body.data.host
         ? normalizeDomainHost(body.data.host)
         : null;
+
       if (normalizedHost && !normalizedHost.ok) {
         return NextResponse.json(
           {
@@ -348,6 +384,7 @@ export function createOperatorDomainRouteHandlers(options?: {
           { status: 400 },
         );
       }
+
       const host = normalizedHost?.ok ? normalizedHost.host : null;
 
       const attempt = body.data.attemptId
@@ -369,9 +406,11 @@ export function createOperatorDomainRouteHandlers(options?: {
         ) {
           return false;
         }
+
         if (host !== null && item.host !== host) {
           return false;
         }
+
         return host !== null || body.data.generation !== undefined;
       });
 
@@ -391,6 +430,7 @@ export function createOperatorDomainRouteHandlers(options?: {
           attempt.host,
           getEnv(),
         );
+
         if (!attemptHostCheck.ok) {
           return NextResponse.json(
             {
@@ -401,6 +441,7 @@ export function createOperatorDomainRouteHandlers(options?: {
             { status: 400 },
           );
         }
+
         const outcome = await verifyAndClaimAttempt({
           attempt,
           ports,
@@ -412,7 +453,9 @@ export function createOperatorDomainRouteHandlers(options?: {
                 p_attempt_id: attempt.id,
               },
             );
+
             if (!error) return { ok: true };
+
             return {
               ok: false,
               status: error.code === "42501" ? 403 : 409,
@@ -421,6 +464,7 @@ export function createOperatorDomainRouteHandlers(options?: {
             };
           },
         });
+
         return NextResponse.json(outcome satisfies DomainCheckAnswer, {
           status: outcome.ok ? 200 : outcome.status,
         });
@@ -436,6 +480,7 @@ export function createOperatorDomainRouteHandlers(options?: {
         ports,
         env: getEnv(),
       });
+
       return NextResponse.json(outcome satisfies DomainCheckAnswer, {
         status: outcome.ok ? 200 : outcome.status,
       });

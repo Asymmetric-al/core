@@ -16,11 +16,14 @@ import {
 
 const network = vi.hoisted(() => {
   const reached: string[] = [];
+
   const fetchSpy = vi.fn(async (input: unknown) => {
     reached.push(String(input));
     throw new Error("a test reached the network");
   });
+
   vi.stubGlobal("fetch", fetchSpy);
+
   return { reached, fetchSpy };
 });
 
@@ -48,18 +51,23 @@ import { securityHeaderRules } from "../../../scripts/security/headers.mjs";
 const ON = { [CORE_SERVE_UNDER_PATHS_ENV]: "1" };
 const ADMIN_UPSTREAM = "https://a.example.test";
 const MISSIONARY_UPSTREAM = "https://m.example.test";
+
 const ORIGIN_VARIABLES = [
   "FRONT_ADMIN_ORIGIN",
   "FRONT_MISSIONARY_ORIGIN",
 ] as const;
+
 const BOTH_UPSTREAMS = {
   FRONT_ADMIN_ORIGIN: ADMIN_UPSTREAM,
   FRONT_MISSIONARY_ORIGIN: MISSIONARY_UPSTREAM,
 };
+
 const BUILD_NEEDS =
   "CORE_SERVE_UNDER_PATHS=1 needs it when the donor app is built";
+
 const ASSET_SEGMENT =
   "(?:\\.?(?:[^/.%\\\\]|%(?:20|28|29|2[BbCc]|3[Aa]|40|5[BbDd]))|\\.\\.(?:[^/%\\\\]|%(?:20|28|29|2[BbCc]|3[Aa]|40|5[BbDd])))(?:[^/%\\\\]|%(?:20|28|29|2[BbCc]|3[Aa]|40|5[BbDd]))*";
+
 const EXPECTED_DONOR_REWRITES = {
   beforeFiles: [
     {
@@ -74,6 +82,7 @@ const EXPECTED_DONOR_REWRITES = {
   afterFiles: [],
   fallback: [],
 };
+
 const INVALID_UPSTREAMS = [
   " https://a.example.test",
   "https://a.example.test/",
@@ -83,6 +92,7 @@ const INVALID_UPSTREAMS = [
   "https://user@a.example.test",
   "javascript:alert(1)",
 ];
+
 const UPSTREAM_PARITY_VALUES = [
   undefined,
   null,
@@ -120,16 +130,19 @@ const UPSTREAM_PARITY_VALUES = [
 
 function donorRewrites(env: Record<string, string | undefined>) {
   expect(serveUnderPathsDonorRewrites).toBeTypeOf("function");
+
   return serveUnderPathsDonorRewrites(env);
 }
 
 function donorRefusal(env: Record<string, string | undefined>) {
   expect(serveUnderPathsDonorRewrites).toBeTypeOf("function");
+
   try {
     serveUnderPathsDonorRewrites(env);
   } catch (error) {
     return error instanceof Error ? error.message : String(error);
   }
+
   return null;
 }
 
@@ -142,6 +155,7 @@ function envThatRefusesOrigins(values: Record<string, string | undefined>) {
       ) {
         throw new Error(`read ${property}`);
       }
+
       return Reflect.get(target, property);
     },
   });
@@ -152,8 +166,10 @@ function upstreamsWith(
   value: string | undefined,
 ) {
   const env: Record<string, string | undefined> = { ...ON, ...BOTH_UPSTREAMS };
+
   if (value === undefined) delete env[variable];
   else env[variable] = value;
+
   return env;
 }
 
@@ -276,6 +292,7 @@ describe("CORE_SERVE_UNDER_PATHS build switch", () => {
     const turbo = JSON.parse(
       readFileSync(path.join(process.cwd(), "turbo.json"), "utf8"),
     ) as { tasks: { build: { env: string[]; inputs: string[] } } };
+
     expect(turbo.tasks.build.env).toContain(CORE_SERVE_UNDER_PATHS_ENV);
     expect(turbo.tasks.build.inputs).toContain(
       "$TURBO_ROOT$/scripts/release/serve-under-paths.mjs",
@@ -326,9 +343,11 @@ describe("donor header rules for serving under paths", () => {
 
   it("skips /admin and /missionary on both security and immutable rules when on", async () => {
     const { pathToRegexp } = await import("next/dist/compiled/path-to-regexp");
+
     const rules = serveUnderPathsDonorHeaders(sampleRules, {
       [CORE_SERVE_UNDER_PATHS_ENV]: "1",
     });
+
     const securityRe = pathToRegexp(rules[0]!.source);
     const cssRe = pathToRegexp(rules[2]!.source);
     const imgRe = pathToRegexp(rules[1]!.source);
@@ -344,6 +363,7 @@ describe("donor header rules for serving under paths", () => {
     ]) {
       expect(securityRe.test(kept), `security should match ${kept}`).toBe(true);
     }
+
     for (const skipped of [
       "/admin",
       "/admin/",
@@ -392,6 +412,7 @@ describe("the donor's rewrites of the dashboards' static files", () => {
   it("sends each dashboard's /_next/ to its own origin when on", () => {
     const rewrites = donorRewrites({ ...ON, ...BOTH_UPSTREAMS });
     expect(rewrites).toStrictEqual(EXPECTED_DONOR_REWRITES);
+
     for (const entry of rewrites?.beforeFiles ?? []) {
       expect(Object.keys(entry)).toEqual(["source", "destination"]);
     }
@@ -459,19 +480,23 @@ describe("the donor's rewrites of the dashboards' static files", () => {
         VERCEL_ENV: "production",
       }),
     ).toEqual(EXPECTED_DONOR_REWRITES);
+
     const badSwitch = donorRefusal(
       envThatRefusesOrigins({ [CORE_SERVE_UNDER_PATHS_ENV]: "2" }),
     );
+
     expect(badSwitch).toMatch(/^Invalid CORE_SERVE_UNDER_PATHS value/);
   });
 
   it("copies the shared upstream-origin rule exactly", () => {
     expect(frontUpstreamOrigin).toBeTypeOf("function");
+
     for (const value of UPSTREAM_PARITY_VALUES) {
       expect(frontUpstreamOrigin(value), String(value)).toBe(
         canonicalUpstreamOrigin(value),
       );
     }
+
     expect(frontUpstreamOrigin("https://admin.example.test")).toBe(
       "https://admin.example.test",
     );
@@ -541,6 +566,7 @@ const NOT_REWRITTEN = [
 function enabledRewrites() {
   const rewrites = serveUnderPathsDonorRewrites({ ...ON, ...BOTH_UPSTREAMS });
   expect(rewrites).toBeDefined();
+
   return rewrites!.beforeFiles;
 }
 
@@ -551,8 +577,10 @@ function serverRewrite(pathname: string) {
       removeUnnamedParams: true,
       sensitive: false,
     })(pathname);
+
     if (params) return { rule, params };
   }
+
   return null;
 }
 
@@ -579,15 +607,18 @@ describe("the enabled rewrites of the dashboards' static files, on raw paths", (
       const matched = serverRewrite(pathname);
       expect(matched).not.toBeNull();
       expect(manifestRewrite(pathname)?.source).toBe(matched!.rule.source);
+
       const { parsedDestination } = prepareDestination({
         appendParamsToQuery: false,
         destination: matched!.rule.destination,
         params: matched!.params,
         query: {},
       });
+
       const origin = pathname.startsWith("/admin/")
         ? ADMIN_UPSTREAM
         : MISSIONARY_UPSTREAM;
+
       expect(
         `${parsedDestination.protocol}//${parsedDestination.hostname}${parsedDestination.pathname}`,
       ).toBe(`${origin}${pathname}`);
@@ -790,6 +821,7 @@ describe("the three next.config.ts files in off and on modes", () => {
     const donorTurbo = JSON.parse(
       readFileSync(path.join(process.cwd(), "apps/donor/turbo.json"), "utf8"),
     ) as { tasks: { build: { env?: string[]; inputs: string[] } } };
+
     expect(donorTurbo.tasks.build.env).toEqual([
       "$TURBO_EXTENDS$",
       "FRONT_ADMIN_ORIGIN",
@@ -805,6 +837,7 @@ describe("the three next.config.ts files in off and on modes", () => {
     const rootTurbo = JSON.parse(
       readFileSync(path.join(process.cwd(), "turbo.json"), "utf8"),
     ) as { tasks: { build: { env: string[] } } };
+
     expect(rootTurbo.tasks.build.env).toContain(CORE_SERVE_UNDER_PATHS_ENV);
     expect(rootTurbo.tasks.build.env).not.toContain("FRONT_ADMIN_ORIGIN");
     expect(rootTurbo.tasks.build.env).not.toContain("FRONT_MISSIONARY_ORIGIN");

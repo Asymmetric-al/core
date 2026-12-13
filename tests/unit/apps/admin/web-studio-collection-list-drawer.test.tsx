@@ -40,11 +40,13 @@ vi.mock(
     useListQuery: () => ({ data: { docs: [], totalDocs: 0 } }),
   }),
 );
+
 vi.mock(
   "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/list-workspace/NativeCollectionGrid",
   () => ({
     NativeCollectionGrid: (gridProps: Record<string, unknown>) => {
       fixture.gridProps = gridProps;
+
       return (
         <div data-testid="studio-grid">
           {fixture.hasRecord ? (
@@ -57,6 +59,7 @@ vi.mock(
     },
   }),
 );
+
 vi.mock(
   "../../../../apps/admin/src/cms-ui/web-studio/shell/studio-layout",
   async (importOriginal) => {
@@ -64,6 +67,7 @@ vi.mock(
       await importOriginal<
         typeof import("../../../../apps/admin/src/cms-ui/web-studio/shell/studio-layout")
       >();
+
     return {
       StudioLayout: (props: React.ComponentProps<typeof StudioLayout>) => (
         <div data-testid="studio-shell">
@@ -73,14 +77,17 @@ vi.mock(
     };
   },
 );
+
 vi.mock(
   "../../../../apps/admin/src/cms-ui/web-studio/shell/studio-top-bar",
   () => ({ StudioTopBar: () => <a href="/">Shell action</a> }),
 );
+
 vi.mock(
   "../../../../apps/admin/src/cms-ui/web-studio/shell/studio-nav-rail",
   () => ({ StudioNavRail: () => <nav /> }),
 );
+
 vi.mock("../../../../apps/admin/src/cms-ui/web-studio/routing", () => ({
   Link: ({ href, ...props }: React.ComponentProps<"a">) => (
     <a href={href} {...props} />

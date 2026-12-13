@@ -47,15 +47,20 @@ const FAMILY_ICONS: Record<StudioPageFamily, typeof FileText> = {
 
 function createHref(templateId: string, missionaryId: string | null) {
   const params = new URLSearchParams({ template: templateId });
+
   if (missionaryId) params.set("missionaryId", missionaryId);
+
   return `/web-studio/pages/new-from-template?${params.toString()}`;
 }
 
 function galleryHref(family: string | null, missionaryId: string | null) {
   const params = new URLSearchParams();
+
   if (family) params.set("family", family);
+
   if (missionaryId) params.set("missionaryId", missionaryId);
   const query = params.toString();
+
   return query ? `/web-studio/templates?${query}` : "/web-studio/templates";
 }
 
@@ -83,11 +88,13 @@ function FamilyFilter({
       }),
     ),
   ];
+
   return (
     <nav aria-label="Page type" className="min-w-0">
       <ul className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-lg bg-muted p-1">
         {options.map((option) => {
           const active = option.value === current;
+
           return (
             <li key={option.value || "all"}>
               <Link
@@ -118,6 +125,7 @@ function TemplateCard({
   missionaryId: string | null;
 }) {
   const Icon = FAMILY_ICONS[template.family] ?? LayoutTemplate;
+
   return (
     <li className="flex">
       <article className="flex w-full">
@@ -167,9 +175,11 @@ function TemplateGalleryViewContent() {
   const get = readSearchParam.bind(searchParams);
   const familyFilter = String(get("family") ?? "");
   const missionaryContext = get("missionaryId");
+
   const filtered = STUDIO_TEMPLATES.filter(
     (template) => !familyFilter || template.family === familyFilter,
   );
+
   const filterLabel = pageFamilyLabel(familyFilter)?.toLowerCase();
 
   return (

@@ -40,6 +40,7 @@ describe("taskMatchesClientSearch", () => {
         avatar_url: null,
       },
     };
+
     expect(taskMatchesClientSearch(task, "jordan")).toBe(true);
   });
 
@@ -57,6 +58,7 @@ describe("taskMatchesClientSearch", () => {
       ...baseTask,
       description: "Follow up about quarterly report",
     };
+
     expect(taskMatchesClientSearch(task, "quarterly")).toBe(true);
   });
 
@@ -66,6 +68,7 @@ describe("taskMatchesClientSearch", () => {
       title: "Task only",
       donor: { id: "d1", name: "" },
     };
+
     expect(() => taskMatchesClientSearch(task, "findme")).not.toThrow();
     expect(taskMatchesClientSearch(task, "task")).toBe(true);
   });

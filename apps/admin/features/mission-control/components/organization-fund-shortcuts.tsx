@@ -73,7 +73,9 @@ function currencyNotice(currencies: readonly string[]) {
 
 function awaitingReviewText(fund: OrganizationFundSummary) {
   const { giftCount, amountCents, currencies } = fund.awaitingReview;
+
   if (giftCount === 0) return null;
+
   return amountCents === null
     ? `Awaiting review: ${giftWord(giftCount)} in more than one currency`
     : `Awaiting review: ${money(amountCents, currencies)} in ${giftWord(giftCount)}`;
@@ -82,7 +84,9 @@ function awaitingReviewText(fund: OrganizationFundSummary) {
 function FundShortcutCard({ fund }: { fund: OrganizationFundSummary }) {
   const notice =
     fund.netGivingCents === null ? currencyNotice(fund.currencies) : null;
+
   const awaiting = awaitingReviewText(fund);
+
   const details = (
     <span className="flex flex-col gap-1">
       {notice ? <span>{notice}</span> : null}
@@ -103,6 +107,7 @@ function FundShortcutCard({ fund }: { fund: OrganizationFundSummary }) {
       </ButtonLink>
     </span>
   );
+
   return (
     <MetricCard
       label={fund.name}
@@ -127,7 +132,9 @@ export function OrganizationFundShortcutsView({
 }) {
   const headingId = useId();
   const pinned = pinnedOrganizationFunds(funds);
+
   if (pinned.length === 0) return null;
+
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-3">
       <div className="flex flex-col gap-1">
@@ -160,7 +167,9 @@ export function OrganizationFundShortcuts({
   const { summary, isError } = useOrganizationFundsSummary(period, {
     enabled,
   });
+
   if (!enabled) return null;
+
   if (isError) {
     return (
       <p role="status" className="text-sm text-muted-foreground">
@@ -168,6 +177,7 @@ export function OrganizationFundShortcuts({
       </p>
     );
   }
+
   return summary ? (
     <OrganizationFundShortcutsView
       funds={summary.funds}

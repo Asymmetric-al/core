@@ -44,6 +44,7 @@ vi.mock("sonner", () => ({
 }));
 
 const DONATION_ID = "00000000-0000-4000-8000-0000000000e1";
+
 const UNKNOWN =
   "The change may have been made, but its answer couldn’t be read. What is stored is being read again: check it before you try again.";
 
@@ -51,6 +52,7 @@ const OTHER_DONATION_ID = "00000000-0000-4000-8000-0000000000e2";
 
 function detailAnswer(donationId = DONATION_ID) {
   const base = fullContributionDetail(donationId);
+
   return {
     requestId: "req-overlay",
     contribution: {
@@ -86,22 +88,29 @@ function detailAnswer(donationId = DONATION_ID) {
 
 function gate() {
   let open: () => void = () => {};
+
   const opened = new Promise<void>((resolve) => {
     open = resolve;
   });
+
   return { open, opened };
 }
 
 function stubRoutes(answerAction: () => Promise<Response>) {
   const reread = gate();
   let detailReads = 0;
+
   const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
     if (String(input).includes("/actions")) return answerAction();
     detailReads += 1;
+
     if (detailReads > 1) await reread.opened;
+
     return Response.json(detailAnswer());
   });
+
   vi.stubGlobal("fetch", fetchMock);
+
   return { reread, detailReads: () => detailReads };
 }
 
@@ -195,6 +204,7 @@ describe("The contribution overlay's writes read their route's answer (rule A)",
         { status: 500 },
       ),
     );
+
     const view = render(overlayOf(DONATION_ID.toUpperCase()));
 
     fireEvent.click(await view.findByRole("button", { name: /send receipt/i }));
@@ -230,7 +240,9 @@ describe("The contribution overlay's writes read their route's answer (rule A)",
             { status: 500 },
           );
         }
+
         detailReads += 1;
+
         return detailReads > 1 && readsFail
           ? Response.json({ error: "Unavailable" }, { status: 503 })
           : Response.json(detailAnswer());
@@ -294,18 +306,24 @@ describe("The contribution overlay's writes read their route's answer (rule A)",
       "fetch",
       vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
+
         if (url.includes("/actions")) {
           await approval.opened;
+
           return Response.json(
             { error: "Internal error", requestId: "req-5xx" },
             { status: 500 },
           );
         }
+
         if (url.includes(OTHER_DONATION_ID)) {
           return Response.json(detailAnswer(OTHER_DONATION_ID));
         }
+
         readsOfSent += 1;
+
         if (readsOfSent > 1) await rereadOfSent.opened;
+
         return Response.json(detailAnswer());
       }),
     );
@@ -364,11 +382,13 @@ describe("The contribution overlay's writes read their route's answer (rule A)",
         Response.json({ ...answer, contribution: patch(answer.contribution) }),
       ),
     );
+
     function HeldElsewhere() {
       const reread = useRereadAfterUnknown(
         contributionDetailQueryKey(DONATION_ID),
         { refetch: () => new Promise<never>(() => {}) },
       );
+
       return (
         <button
           type="button"
@@ -380,6 +400,7 @@ describe("The contribution overlay's writes read their route's answer (rule A)",
         </button>
       );
     }
+
     return render(
       <QueryProvider>
         <ContributionDetailOverlay
@@ -397,6 +418,7 @@ describe("The contribution overlay's writes read their route's answer (rule A)",
       ...contribution,
       shared: { ...contribution.shared, refundedAmountCents: 5_000 },
     }));
+
     expect(await view.findByText("Refunded $50.00")).toBeTruthy();
 
     fireEvent.click(view.getByText("Hold the write"));
@@ -428,8 +450,10 @@ describe("The contribution overlay's writes read their route's answer (rule A)",
         ],
       }),
     );
+
     const amountBlock = () =>
       within(view.getByText("Amount").parentElement!.parentElement!);
+
     await view.findByText("Amount");
     expect(amountBlock().getByText("$250.00")).toBeTruthy();
 
@@ -468,6 +492,7 @@ describe("The contribution overlay's writes read their route's answer (rule A)",
   it("an unconfirmed approval of one correction request holds that request only, and masks the amount only when that request is the amount correction (note 4)", async () => {
     const reread = gate();
     let detailReads = 0;
+
     const pending = (id: string, actionType: string, label: string) => ({
       id,
       actionType,
@@ -479,15 +504,19 @@ describe("The contribution overlay's writes read their route's answer (rule A)",
       proposedChange: [{ label, from: "Before", to: "After" }],
       viewerCanDecide: true,
     });
+
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: RequestInfo | URL) => {
         if (String(input).includes("/decision")) {
           throw new TypeError("Failed to fetch");
         }
+
         detailReads += 1;
+
         if (detailReads > 1) await reread.opened;
         const answer = detailAnswer();
+
         return Response.json({
           ...answer,
           contribution: {
@@ -501,10 +530,13 @@ describe("The contribution overlay's writes read their route's answer (rule A)",
       }),
     );
     const view = renderOverlay();
+
     const amountBlock = () =>
       within(view.getByText("Amount").parentElement!.parentElement!);
+
     const card = (id: string) =>
       within(view.getByTestId(`correction-request-${id}`));
+
     await view.findByTestId("correction-request-request-fund");
 
     fireEvent.click(
@@ -550,6 +582,7 @@ describe("The contribution overlay's writes read their route's answer (rule A)",
         { status: 422 },
       ),
     );
+
     const view = renderOverlay();
 
     fireEvent.click(await view.findByRole("button", { name: /send receipt/i }));
@@ -586,6 +619,7 @@ describe("Posted changes in the contribution detail", () => {
     "honors the route's review permission %s",
     async (allowed) => {
       const detail = detailAnswer();
+
       const readPosted = vi.fn(() =>
         Response.json({
           giftId: DONATION_ID,
@@ -597,6 +631,7 @@ describe("Posted changes in the contribution detail", () => {
           canRefund: false,
         }),
       );
+
       vi.stubGlobal(
         "fetch",
         vi.fn(async (input: RequestInfo | URL) =>
@@ -614,6 +649,7 @@ describe("Posted changes in the contribution detail", () => {
       );
       const view = renderOverlay();
       await view.findByRole("button", { name: /send receipt/i });
+
       if (allowed) {
         expect(await view.findByText("No change requests.")).toBeTruthy();
       } else {

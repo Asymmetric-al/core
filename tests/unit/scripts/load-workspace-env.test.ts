@@ -27,6 +27,7 @@ function loadAfterAppDirectory(override?: string) {
     path.join(root, ".env.development"),
     "CORE_ENV_DEV_FIXTURE=development-value\n",
   );
+
   const source = `
     import { pathToFileURL } from 'node:url';
     const [app,root,nextEnvPath,loaderPath]=process.argv.slice(1);
@@ -36,6 +37,7 @@ function loadAfterAppDirectory(override?: string) {
     loadWorkspaceEnvironment(root);
     console.log(JSON.stringify({value:process.env.CORE_ENV_LOADER_FIXTURE,development:process.env.CORE_ENV_DEV_FIXTURE,ambient:process.env.CORE_ENV_AMBIENT_FIXTURE}));
   `;
+
   const result = spawnSync(
     process.execPath,
     [
@@ -57,7 +59,9 @@ function loadAfterAppDirectory(override?: string) {
       },
     },
   );
+
   expect(result.status, result.stderr).toBe(0);
+
   return JSON.parse(result.stdout);
 }
 

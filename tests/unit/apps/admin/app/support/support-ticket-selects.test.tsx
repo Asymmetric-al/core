@@ -17,12 +17,15 @@ import { READ_FAILED_TOO } from "../../../../../../apps/admin/features/mission-c
 import { forgetUnconfirmedWrites } from "../../../../../../apps/admin/features/mission-control/use-reread-after-unknown";
 
 const { loadTicketList } = vi.hoisted(() => ({ loadTicketList: vi.fn() }));
+
 vi.mock("@asym/api/admin/support/loaders", () => ({
   loadSupportTicketList: loadTicketList,
 }));
+
 const contacts = [
   { id: "contact-1", name: "Ada Lovelace", email: "ada@example.test" },
 ];
+
 const queues = [
   {
     id: "donor_care" as const,
@@ -30,6 +33,7 @@ const queues = [
     description: "Giving support",
   },
 ];
+
 const defaults = {
   contact: "",
   queueId: "",
@@ -37,6 +41,7 @@ const defaults = {
   subject: "",
   summary: "",
 };
+
 function ticketBody(id: string, fields: Record<string, unknown> = {}) {
   return {
     id,
@@ -56,9 +61,11 @@ function ticketBody(id: string, fields: Record<string, unknown> = {}) {
     ...fields,
   };
 }
+
 function created(id: string, fields: Record<string, unknown> = {}) {
   return Response.json(ticketBody(id, fields), { status: 201 });
 }
+
 beforeEach(() => {
   vi.stubGlobal("matchMedia", () => ({
     matches: false,
@@ -80,25 +87,32 @@ beforeEach(() => {
   );
   Element.prototype.scrollIntoView ??= () => {};
 });
+
 afterEach(() => {
   cleanup();
   forgetUnconfirmedWrites();
   vi.unstubAllGlobals();
   vi.clearAllMocks();
 });
+
 function getForm(container: HTMLElement) {
   const form = container.querySelector("form");
+
   if (!form) throw new Error("Form was not rendered");
+
   return form;
 }
+
 function intake() {
   return getForm(
     render(<NewTicketForm contacts={contacts} queues={queues} />).container,
   );
 }
+
 it("links each missing intake field to its own error", () => {
   const form = intake();
   fireEvent.submit(form);
+
   for (const [name, message] of [
     ["Contact", "Choose a contact."],
     ["Subject", "Enter a subject."],
@@ -109,6 +123,7 @@ it("links each missing intake field to its own error", () => {
       name === "Contact" || name === "Support track"
         ? screen.getByRole("combobox", { name, exact: true })
         : screen.getByLabelText(name);
+
     expect(control.getAttribute("aria-invalid")).toBe("true");
     expect(
       document.getElementById(control.getAttribute("aria-describedby")!)
@@ -116,22 +131,29 @@ it("links each missing intake field to its own error", () => {
     ).toBe(message);
   }
 });
+
 async function choose(name: string, value: string, label: string) {
   const control = screen.getByRole("combobox", { name, exact: true });
+
   // Native <select> fallback from before these controls moved to Base UI
   // Select; the intake form and ticket filters now take the path below.
   if (control instanceof HTMLSelectElement) {
     fireEvent.change(control, { target: { value } });
+
     return;
   }
+
   fireEvent.mouseDown(control);
+
   const option = await screen.findByRole("option", {
     name: label,
     exact: true,
   });
+
   fireEvent.pointerDown(option, { pointerType: "mouse", buttons: 1 });
   fireEvent.click(option);
 }
+
 async function fillIntake() {
   await choose("Contact", "contact-1", "Ada Lovelace");
   await choose("Support track", "donor_care", "Donor Care");
@@ -143,6 +165,7 @@ async function fillIntake() {
     target: { value: "  Please resend the receipt.  " },
   });
 }
+
 describe("support ticket intake", () => {
   it("offers Someone new alongside saved contacts and never posts its sentinel as a contact id", async () => {
     const fetchMock = vi.fn().mockResolvedValue(created("ticket-new"));
@@ -180,9 +203,11 @@ describe("support ticket intake", () => {
   it("asks for name and email when there are no saved contacts and creates a snapshot-only ticket", async () => {
     const fetchMock = vi.fn().mockResolvedValue(created("ticket-new"));
     vi.stubGlobal("fetch", fetchMock);
+
     const form = getForm(
       render(<NewTicketForm contacts={[]} queues={queues} />).container,
     );
+
     expect(
       screen.queryByRole("combobox", { name: "Contact", exact: true }),
     ).toBeNull();
@@ -215,6 +240,7 @@ describe("support ticket intake", () => {
 
   it("names shared selectors and serializes required placeholders/default priority", () => {
     const form = intake();
+
     for (const name of ["Contact", "Support track", "Priority"])
       expect(screen.getByRole("combobox", { name, exact: true }).tagName).toBe(
         "BUTTON",
@@ -224,9 +250,11 @@ describe("support ticket intake", () => {
   });
   it("submits once while pending and resets all controls after success", async () => {
     let finish!: (response: Response) => void;
+
     const pending = new Promise<Response>((resolve) => {
       finish = resolve;
     });
+
     const fetchMock = vi.fn((_url: string, _init?: RequestInit) => pending);
     vi.stubGlobal("fetch", fetchMock);
     const form = intake();
@@ -270,6 +298,7 @@ describe("support ticket intake", () => {
         Response.json({ error: "Try again" }, { status: 400 }),
       )
       .mockResolvedValueOnce(created("ticket-2"));
+
     vi.stubGlobal("fetch", fetchMock);
     const form = intake();
     await fillIntake();
@@ -282,6 +311,7 @@ describe("support ticket intake", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });
+
 describe("The new ticket form reads the create's answer through its route's schema, and an unknown outcome holds Create (rule A)", () => {
   const UNKNOWN_CREATE =
     "The ticket may have been created, but its answer couldn’t be read. Check the support tickets before you create it again.";
@@ -292,6 +322,7 @@ describe("The new ticket form reads the create's answer through its route's sche
     const form = intake();
     await fillIntake();
     fireEvent.submit(form);
+
     return { fetchMock, form };
   }
 
@@ -324,6 +355,7 @@ describe("The new ticket form reads the create's answer through its route's sche
     const { fetchMock, form } = await submitAnswered(async () =>
       Response.json({ id: 7 }, { status: 201 }),
     );
+
     await expectCreateHeld(fetchMock, form);
   });
 
@@ -331,6 +363,7 @@ describe("The new ticket form reads the create's answer through its route's sche
     const { fetchMock, form } = await submitAnswered(async () =>
       created("ticket-9", { status: "archived" }),
     );
+
     await expectCreateHeld(fetchMock, form);
   });
 
@@ -341,6 +374,7 @@ describe("The new ticket form reads the create's answer through its route's sche
         { status: 500 },
       ),
     );
+
     await expectCreateHeld(fetchMock, form);
   });
 
@@ -348,6 +382,7 @@ describe("The new ticket form reads the create's answer through its route's sche
     const { fetchMock, form } = await submitAnswered(async () => {
       throw new TypeError("Failed to fetch");
     });
+
     await expectCreateHeld(fetchMock, form);
   });
 
@@ -355,6 +390,7 @@ describe("The new ticket form reads the create's answer through its route's sche
     const { fetchMock, form } = await submitAnswered(async () =>
       Response.json({ error: { code: "invalid" } }, { status: 422 }),
     );
+
     expect(
       await screen.findByText("Unable to create support ticket."),
     ).toBeTruthy();
@@ -368,14 +404,18 @@ describe("The new ticket form reads the create's answer through its route's sche
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });
+
 describe("an unconfirmed ticket create stays held until a read of the support tickets says what is stored, and never quietly becomes two (note 6)", () => {
   function serve(reads: Array<() => Promise<Response>>) {
     const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
       if (init?.method === "POST") throw new TypeError("Failed to fetch");
       const next = reads.length > 1 ? reads.shift()! : reads[0]!;
+
       return next();
     });
+
     vi.stubGlobal("fetch", fetchMock);
+
     return {
       posts: () =>
         fetchMock.mock.calls.filter(([, init]) => init?.method === "POST")
@@ -385,9 +425,11 @@ describe("an unconfirmed ticket create stays held until a read of the support ti
 
   function heldRead() {
     let answer: (response: Response) => void = () => {};
+
     const promise = new Promise<Response>((resolve) => {
       answer = resolve;
     });
+
     return { read: () => promise, answer: (r: Response) => answer(r) };
   }
 
@@ -462,6 +504,7 @@ describe("an unconfirmed ticket create stays held until a read of the support ti
     ).toBe(false);
   });
 });
+
 describe("support ticket server GET filters", () => {
   it("preserves names and URL defaults, then serializes explicit All choices", async () => {
     const form = getForm(
@@ -475,6 +518,7 @@ describe("support ticket server GET filters", () => {
         }),
       ).container,
     );
+
     expect(form.method).toBe("get");
     expect(Object.fromEntries(new FormData(form))).toEqual({
       queueId: "donor_care",
@@ -503,6 +547,7 @@ describe("support ticket server GET filters", () => {
         }),
       ).container,
     );
+
     expect(new FormData(form).get("queueId")).toBe("");
     expect(new FormData(form).get("status")).toBe("");
   });

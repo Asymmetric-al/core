@@ -22,6 +22,7 @@ vi.mock("next/link", () => ({
     </a>
   ),
 }));
+
 vi.mock("@asym/database/hooks", () => ({
   useDonorHistoryTransactions: () => ({ data: [], isLoading: false }),
 }));

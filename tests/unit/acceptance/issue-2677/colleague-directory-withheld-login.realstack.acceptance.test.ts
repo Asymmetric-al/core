@@ -16,10 +16,12 @@ const missionarySession = vi.hoisted(() => ({
   auth: vi.fn(),
   client: vi.fn(),
 }));
+
 vi.mock("@asym/auth/context", async (load) => ({
   ...(await load<typeof AuthModule>()),
   getAuthContext: missionarySession.auth,
 }));
+
 vi.mock(
   "../../../../packages/api/src/shared/request-session-client",
   async (load) => ({
@@ -36,9 +38,11 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 );
 
 type Ctx = { userId: string; tenantId: string; assignmentId: string };
+
 type Outcome<T> =
   | { ok: true; rows: T[] }
   | { ok: false; code?: string; message: string };
+
 type DirectoryRow = {
   id: string;
   linked_user_id: string | null;
@@ -90,7 +94,9 @@ const WORKERS = {
     publishable: true,
   },
 } as const satisfies Record<string, WorkerSpec>;
+
 type WorkerKey = keyof typeof WORKERS;
+
 const WORKER_KEYS = Object.keys(WORKERS) as WorkerKey[];
 const IN_A = WORKER_KEYS.filter((key) => WORKERS[key].tenant === "A");
 const WITHHELD = WORKER_KEYS.filter((key) => !WORKERS[key].publishable);
@@ -139,6 +145,7 @@ describe.skipIf(!ADMIN_URL)(
     function serial<T>(work: () => Promise<T>): Promise<T> {
       const next = queue.then(work, work);
       queue = next.catch(() => undefined);
+
       return next;
     }
 
@@ -150,12 +157,14 @@ describe.skipIf(!ADMIN_URL)(
       return serial(async () => {
         const sp = `sp_directory_withheld_${++savepoint}`;
         await db.query(`SAVEPOINT ${sp}`);
+
         try {
           const sessionId = await fixtureSessionId(
             db,
             "authenticated",
             ctx.userId,
           );
+
           await db.query("SET LOCAL ROLE authenticated");
           await db.query(
             "SELECT set_config('request.jwt.claim.sub', $1, true), set_config('request.jwt.claims', $2, true), set_config('request.headers', $3, true)",
@@ -175,11 +184,13 @@ describe.skipIf(!ADMIN_URL)(
           const res = await db.query<T>(sql, params);
           await db.query("RESET ROLE");
           await db.query(`RELEASE SAVEPOINT ${sp}`);
+
           return { ok: true as const, rows: res.rows };
         } catch (err) {
           await db.query(`ROLLBACK TO SAVEPOINT ${sp}`);
           await db.query(`RELEASE SAVEPOINT ${sp}`);
           const e = err as { code?: string; message?: string };
+
           return {
             ok: false as const,
             code: e.code,
@@ -196,6 +207,7 @@ describe.skipIf(!ADMIN_URL)(
             name,
             "the missionaries route reads missionary_tenant_directory",
           ).toBe("missionary_tenant_directory");
+
           return asCaller<DirectoryRow>(
             ctx,
             "SELECT id::text AS id, linked_user_id::text AS linked_user_id, display_name FROM public.missionary_tenant_directory($1::integer, $2::integer)",
@@ -215,6 +227,7 @@ describe.skipIf(!ADMIN_URL)(
     const rowFor = <T extends { id: string }>(rows: T[], key: WorkerKey) => {
       const found = rows.find((row) => row.id === worker[key].id);
       expect(found, `${key} is in the directory`).toBeDefined();
+
       return found!;
     };
 
@@ -255,6 +268,7 @@ describe.skipIf(!ADMIN_URL)(
           "INSERT INTO public.missionaries (id, tenant_id, party_id, legal_entity_id) VALUES ($1, $2, $3, $4)",
           [w.id, t, w.party, entity[spec.tenant]],
         );
+
         if (spec.level !== "standard" || spec.doNotPublish) {
           await db.query(
             "UPDATE public.parties SET security_level = $2, do_not_publish = $3 WHERE id = $1",
@@ -276,6 +290,7 @@ describe.skipIf(!ADMIN_URL)(
         "SELECT m.id::text AS id, public.worker_is_publishable(m) AS publishable FROM public.missionaries AS m WHERE m.id = ANY($1::uuid[])",
         [WORKER_KEYS.map((key) => worker[key].id)],
       );
+
       expect(
         Object.fromEntries(
           publishability.rows.map((row) => [row.id, row.publishable]),
@@ -303,12 +318,14 @@ describe.skipIf(!ADMIN_URL)(
           caller,
           "SELECT id::text AS id, linked_user_id::text AS linked_user_id, display_name FROM public.missionary_tenant_directory(200, 0)",
         );
+
         expect(outcome.ok, outcome.ok ? "" : outcome.message).toBe(true);
         const rows = outcome.ok ? outcome.rows : [];
 
         expect(rows.map((row) => row.id).sort()).toEqual(
           IN_A.map((key) => worker[key].id).sort(),
         );
+
         for (const key of WITHHELD) {
           expect(rowFor(rows, key), `${key}: id and public alias only`).toEqual(
             {
@@ -318,13 +335,16 @@ describe.skipIf(!ADMIN_URL)(
             },
           );
         }
+
         for (const key of PUBLISHABLE_A) {
           expect(
             rowFor(rows, key).linked_user_id,
             `${key}: the colleague's login`,
           ).toBe(worker[key].login);
         }
+
         const text = JSON.stringify(rows);
+
         for (const key of WITHHELD) {
           expect(text).not.toContain(worker[key].login);
           expect(text).not.toContain(worker[key].partyName);
@@ -364,8 +384,10 @@ describe.skipIf(!ADMIN_URL)(
             },
           }),
         );
+
         const text = await response.text();
         expect(response.status, text).toBe(200);
+
         const { missionaries } = JSON.parse(text) as {
           missionaries: Array<{ id: string; profile: { id: string } | null }>;
         };
@@ -373,6 +395,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(missionaries.map((row) => row.id).sort()).toEqual(
           IN_A.map((key) => worker[key].id).sort(),
         );
+
         for (const key of WITHHELD) {
           expect(rowFor(missionaries, key), `${key}: no login`).toEqual({
             id: worker[key].id,
@@ -380,6 +403,7 @@ describe.skipIf(!ADMIN_URL)(
           });
           expect(text).not.toContain(worker[key].login);
         }
+
         for (const key of PUBLISHABLE_A) {
           expect(rowFor(missionaries, key).profile).toEqual({
             id: worker[key].login,

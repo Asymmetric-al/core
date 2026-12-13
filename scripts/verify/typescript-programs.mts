@@ -13,12 +13,15 @@ import { fileURLToPath } from "node:url";
 import ts from "typescript";
 
 export const root = fileURLToPath(new URL("../../", import.meta.url));
+
 export const inventoryFile =
   "openspec/changes/adopt-ultracite-quality-toolchain/program-inventory.json";
+
 const nativeCompiler = path.join(
   root,
   "node_modules/@typescript/native/lib/tsc.js",
 );
+
 const followUp = "#2732 (Central test compiler coverage)";
 
 export type Role =
@@ -215,6 +218,7 @@ function scriptsOf(manifest: unknown): Record<string, string> {
     manifest.scripts === null
   )
     return {};
+
   return Object.fromEntries(
     Object.entries(manifest.scripts).filter(
       (entry): entry is [string, string] => typeof entry[1] === "string",
@@ -227,14 +231,17 @@ export function programsScriptConfigs(script: string) {
   const configs = [...script.matchAll(/(?:^|&&\s*)tsc -p (\S+)/g)].map(
     (match) => match[1] ?? "",
   );
+
   if (!configs.length || script.split("&&").length !== configs.length)
     throw new Error(`Unexpected typecheck:programs script: ${script}`);
+
   return configs;
 }
 
 /** Every program: workspace typechecks, the root programs, then the listed ones. */
 export function discoverPrograms(): Program[] {
   const scripts = scriptsOf(readJson("package.json"));
+
   const workspaces = git([
     "ls-files",
     "--cached",
@@ -248,10 +255,13 @@ export function discoverPrograms(): Program[] {
     )
     .flatMap((file): Program[] => {
       const typecheck = scriptsOf(readJson(file)).typecheck;
+
       if (typecheck === undefined) return [];
+
       if (!/(?:^|&& )tsc --noEmit$/.test(typecheck))
         throw new Error(`${file}: unexpected typecheck script ${typecheck}`);
       const directory = path.posix.dirname(file);
+
       return [
         {
           config: `${directory}/tsconfig.json`,
@@ -261,6 +271,7 @@ export function discoverPrograms(): Program[] {
         },
       ];
     });
+
   const rootPrograms = programsScriptConfigs(
     scripts["typecheck:programs"] ?? "",
   ).map((config): Program => ({
@@ -269,6 +280,7 @@ export function discoverPrograms(): Program[] {
     gate: "bun run typecheck (typecheck:programs)",
     reason: "Root configuration, scripts or tooling program (L9).",
   }));
+
   return [...workspaces, ...rootPrograms, ...listedPrograms];
 }
 
@@ -278,32 +290,39 @@ export function checkProgramCoverage(
   trackedConfigs: readonly string[],
 ) {
   const configs = programs.map((program) => program.config);
+
   const duplicates = configs.filter(
     (config, index) => configs.indexOf(config) !== index,
   );
+
   if (duplicates.length)
     throw new Error(`Programs listed twice: ${duplicates.join(", ")}`);
   const known = new Set(configs);
+
   const unclassified = trackedConfigs.filter(
     (config) =>
       !known.has(config) &&
       !nonPrograms.some(({ pattern }) => pattern.test(config)),
   );
+
   if (unclassified.length)
     throw new Error(
       `Unclassified tsconfig files (add them to listedPrograms or nonPrograms): ${unclassified.join(", ")}`,
     );
   const tracked = new Set(trackedConfigs);
   const missing = configs.filter((config) => !tracked.has(config));
+
   if (missing.length)
     throw new Error(`Programs without a tracked config: ${missing.join(", ")}`);
 }
 
 function toRepoPath(file: string) {
   const relative = path.relative(root, path.resolve(root, file.trim()));
+
   if (!relative || relative.startsWith("..") || path.isAbsolute(relative))
     return null;
   const posix = relative.split(path.sep).join("/");
+
   return posix.split("/").includes("node_modules") ? null : posix;
 }
 
@@ -315,6 +334,7 @@ export function listMembers(config: string): Promise<string[]> {
       [nativeCompiler, "-p", config, "--listFilesOnly"],
       { cwd: root, shell: false },
     );
+
     let stdout = "";
     let stderr = "";
     child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
@@ -331,8 +351,10 @@ export function listMembers(config: string): Promise<string[]> {
             `tsc --listFilesOnly -p ${config} exited ${code}: ${stdout}${stderr}`,
           ),
         );
+
         return;
       }
+
       resolve(
         stdout
           .split(/\r?\n/)
@@ -358,7 +380,9 @@ export function listRoots(config: string): string[] {
       },
     },
   );
+
   if (!parsed) throw new Error(`${config}: unreadable config`);
+
   return parsed.fileNames
     .map(toRepoPath)
     .filter((file): file is string => file !== null);
@@ -371,17 +395,21 @@ async function mapLimit<T, R>(
 ) {
   const results: R[] = [];
   let next = 0;
+
   async function worker() {
     while (next < items.length) {
       const index = next;
       next += 1;
       const item = items[index];
+
       if (item !== undefined) results[index] = await work(item);
     }
   }
+
   await Promise.all(
     Array.from({ length: Math.min(limit, items.length) }, worker),
   );
+
   return results;
 }
 
@@ -392,6 +420,7 @@ const classOrder: readonly Class[] = [
   "evidence",
   "lint-context",
 ];
+
 const classOfRole: Record<Role, Class> = {
   typecheck: "compiled",
   "other-gate": "compiled-elsewhere",
@@ -403,6 +432,7 @@ const classOfRole: Record<Role, Class> = {
 /** The strongest class among the programs a file is actually in. */
 export function classify(roles: readonly Role[]): Class {
   const classes = new Set(roles.map((role) => classOfRole[role]));
+
   return classOrder.find((value) => classes.has(value)) ?? "none";
 }
 
@@ -423,6 +453,7 @@ export type Scope = {
 
 function append<T>(map: Map<string, T[]>, key: string, value: T) {
   const list = map.get(key);
+
   if (list) list.push(value);
   else map.set(key, [value]);
 }
@@ -440,19 +471,24 @@ const isWithin = (directory: string, home: string) =>
  */
 function directoryDefault(directory: string, members: readonly FileEntry[]) {
   const counts = new Map<string, { entry: FileEntry; count: number }>();
+
   for (const entry of members) {
     const key = signature(entry);
     const known = counts.get(key);
+
     if (known) known.count += 1;
     else counts.set(key, { entry, count: 1 });
   }
+
   const best = (candidates: { entry: FileEntry; count: number }[]) =>
     candidates.sort(
       (left, right) =>
         right.count - left.count ||
         signature(left.entry).localeCompare(signature(right.entry)),
     )[0]?.entry;
+
   const values = [...counts.values()];
+
   return (
     best(
       values.filter(
@@ -481,6 +517,7 @@ function directoryDefault(directory: string, members: readonly FileEntry[]) {
  */
 export function rollUp(entries: readonly FileEntry[]): Scope[] {
   const scopes: Scope[] = [];
+
   const visit = (
     directory: string,
     members: readonly FileEntry[],
@@ -488,6 +525,7 @@ export function rollUp(entries: readonly FileEntry[]): Scope[] {
   ) => {
     let current = inherited;
     const head = directoryDefault(directory, members);
+
     if (head && (!current || signature(current) !== signature(head))) {
       current = {
         path: directory ? `${directory}/**` : "**",
@@ -498,11 +536,14 @@ export function rollUp(entries: readonly FileEntry[]): Scope[] {
       };
       scopes.push(current);
     }
+
     const prefix = directory ? `${directory}/` : "";
     const children = new Map<string, FileEntry[]>();
+
     for (const entry of members) {
       const rest = entry.file.slice(prefix.length);
       const slash = rest.indexOf("/");
+
       if (slash >= 0) append(children, prefix + rest.slice(0, slash), entry);
       else if (current && signature(entry) === signature(current))
         current.files += 1;
@@ -515,16 +556,19 @@ export function rollUp(entries: readonly FileEntry[]): Scope[] {
           kind: entry.kind,
         });
     }
+
     for (const [child, childMembers] of [...children].sort(([a], [b]) =>
       a.localeCompare(b),
     ))
       visit(child, childMembers, current);
   };
+
   visit(
     "",
     [...entries].sort((a, b) => a.file.localeCompare(b.file)),
     undefined,
   );
+
   // A default that every file below overrides describes nothing.
   return scopes.filter((scope) => scope.files > 0);
 }
@@ -543,28 +587,37 @@ export async function buildInventory() {
       "*tsconfig*.json",
     ]).filter((file) => /(?:^|\/)tsconfig[^/]*\.json$/.test(file)),
   );
+
   const tracked = git([
     "ls-files",
     "--cached",
     "--others",
     "--exclude-standard",
   ]).filter((file) => typeScriptFile.test(file));
+
   const trackedSet = new Set(tracked);
+
   const members = await mapLimit(programs, 4, (program) =>
     listMembers(program.config),
   );
+
   const programsOf = new Map<string, Program[]>();
   const rootsOf = new Map<string, string[]>();
+
   const programSummaries = programs.map((program, index) => {
     const authored = (members[index] ?? []).filter((file) =>
       trackedSet.has(file),
     );
+
     for (const file of authored) append(programsOf, file, program);
+
     const roots = listRoots(program.config).filter((file) =>
       trackedSet.has(file),
     );
+
     for (const file of roots) append(rootsOf, file, program.config);
     const rootSet = new Set(roots);
+
     return {
       config: program.config,
       role: program.role,
@@ -574,16 +627,21 @@ export async function buildInventory() {
       reason: program.reason,
     };
   });
+
   const unclassified: string[] = [];
+
   const entries = tracked.map((file): FileEntry => {
     const inPrograms = programsOf.get(file) ?? [];
     const fileClass = classify(inPrograms.map((program) => program.role));
     let kind = "";
+
     if (fileClass === "none") {
       const rule = noProgramRules.find(({ prefix }) => file.startsWith(prefix));
+
       if (rule) kind = rule.kind;
       else unclassified.push(file);
     }
+
     return {
       file,
       class: fileClass,
@@ -591,20 +649,25 @@ export async function buildInventory() {
       kind,
     };
   });
+
   if (unclassified.length)
     throw new Error(
       `Tracked TypeScript in no program and no named reason: ${unclassified.join(", ")}`,
     );
+
   const counts = Object.fromEntries(
     [...classOrder, "none"].map((value) => [
       value,
       entries.filter((entry) => entry.class === value).length,
     ]),
   );
+
   const generated = tracked.flatMap((file) => {
     const source = generatedSources.find(({ pattern }) => pattern.test(file));
+
     if (!source) return [];
     const entry = entries.find((candidate) => candidate.file === file);
+
     return [
       {
         file,
@@ -613,6 +676,7 @@ export async function buildInventory() {
       },
     ];
   });
+
   return {
     description:
       "Tracked TypeScript by actual program membership (TS-3, design L9). A file is described by the most specific scope matching it: its own path, else the nearest dir/**. Regenerate with `node scripts/verify/typescript-programs.mts --write`; check with `--check`.",
@@ -641,24 +705,31 @@ export function serialize(inventory: unknown) {
 
 async function main(argv: readonly string[]) {
   const mode = argv[0];
+
   if (argv.length !== 1 || (mode !== "--write" && mode !== "--check"))
     throw new Error(
       "Run: node scripts/verify/typescript-programs.mts --write | --check",
     );
   const text = serialize(await buildInventory());
   const target = path.join(root, inventoryFile);
+
   if (mode === "--write") {
     writeFileSync(target, text);
     console.log(`Wrote ${inventoryFile}`);
+
     return 0;
   }
+
   if (readFileSync(target, "utf8").replaceAll("\r\n", "\n") === text) {
     console.log(`${inventoryFile} matches the tree`);
+
     return 0;
   }
+
   console.error(
     `${inventoryFile} is stale: run node scripts/verify/typescript-programs.mts --write`,
   );
+
   return 1;
 }
 

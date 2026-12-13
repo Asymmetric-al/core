@@ -58,11 +58,13 @@ describe.skipIf(!ADMIN_URL)(
       );
       const adminA = await staff(db, fx.A, "admin");
       const financeA = await staff(db, fx.A, "finance");
+
       return { fx, adminA, financeA };
     }
 
     async function workerFund(side: Side, missionaryId: string) {
       await role(db, null);
+
       return (
         await db.query(
           `INSERT INTO public.funds (tenant_id, legal_entity_id, name, missionary_id, public_visibility)
@@ -85,12 +87,14 @@ describe.skipIf(!ADMIN_URL)(
 
     async function restrict(admin: Staff, missionaryId: string) {
       await role(db, null);
+
       const party = (
         await db.query(
           "SELECT party_id FROM public.missionaries WHERE id = $1",
           [missionaryId],
         )
       ).rows[0].party_id as string;
+
       outcomeOf(
         await asCaller(
           db,
@@ -103,6 +107,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function stateOf(giftId: string) {
       await role(db, null);
+
       return (
         await db.query(
           "SELECT status, review_reason, updated_at::text AS updated_at FROM public.staged_gifts WHERE id = $1",
@@ -113,6 +118,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function postedOf(giftId: string) {
       await role(db, null);
+
       return (
         await db.query(
           "SELECT posted_by_mode FROM public.posted_gifts WHERE staged_gift_id = $1",
@@ -123,6 +129,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function approve(finance: Staff, giftId: string) {
       const rev = (await stateOf(giftId)).updated_at as string;
+
       return asCaller(
         db,
         finance,
@@ -134,6 +141,7 @@ describe.skipIf(!ADMIN_URL)(
     async function staged(intake: Awaited<ReturnType<typeof giftIntake>>) {
       const paid = await pay(db, intake);
       const gift = (await giftOf(db, intake.donationId))!;
+
       return { paid, id: gift.id as string };
     }
 
@@ -142,9 +150,11 @@ describe.skipIf(!ADMIN_URL)(
         const { fx, adminA, financeA } = await world();
         const w = await worker(db, fx.A, "standard");
         const fund = await workerFund(fx.A, w);
+
         const intake = await giftIntake(db, fx.A, {
           lines: [{ amount: 1000 }, { fund, amount: 2600 }],
         });
+
         await restrict(adminA, w);
 
         const { paid, id } = await staged(intake);
@@ -178,6 +188,7 @@ describe.skipIf(!ADMIN_URL)(
         const { fx } = await world();
         const w = await worker(db, fx.A, "restricted");
         const fund = await workerFund(fx.A, w);
+
         const { paid, id } = await staged(
           await giftIntake(db, fx.A, {
             lines: [
@@ -201,9 +212,11 @@ describe.skipIf(!ADMIN_URL)(
         const { fx, adminA, financeA } = await world();
         const w = await worker(db, fx.A, "standard");
         const fund = await workerFund(fx.A, w);
+
         const { id } = await staged(
           await giftIntake(db, fx.A, { lines: [{ fund, amount: 2700 }] }),
         );
+
         expect(reasons(await holdsOf(db, id))).toEqual([]);
         await restrict(adminA, w);
         expect(reasons(await holdsOf(db, id))).toEqual(["restricted_worker"]);
@@ -224,6 +237,7 @@ describe.skipIf(!ADMIN_URL)(
           const { paid, id } = await staged(
             await giftIntake(db, fx.A, { lines: [{ fund, amount: 2700 }] }),
           );
+
           expect(paid.outcome).toMatchObject({ holds: [] });
           expect(reasons(await holdsOf(db, id))).toEqual([]);
           expect(await stateOf(id)).toMatchObject({
@@ -239,6 +253,7 @@ describe.skipIf(!ADMIN_URL)(
     it("one resolution: intake and the worker both find a line's worker through private.line_worker_id, which only tenant_guard may execute and which refuses another organization", () =>
       inTx(db, async () => {
         await role(db, null);
+
         const defs = (
           await db.query(
             `SELECT p.oid::regprocedure::text AS fn, pg_get_functiondef(p.oid) AS def
@@ -248,10 +263,12 @@ describe.skipIf(!ADMIN_URL)(
               ORDER BY 1`,
           )
         ).rows as Array<{ fn: string; def: string }>;
+
         expect(defs.map((d) => d.fn)).toEqual([
           "tenant_guard.auto_post_staged_gift(uuid,uuid)",
           "tenant_guard.money_apply_payment_event(uuid)",
         ]);
+
         for (const { fn, def } of defs) {
           expect({
             fn,

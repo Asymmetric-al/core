@@ -54,10 +54,12 @@ import type { StaffSubrole } from "@asym/database/types";
 import type { AuthStrategy, BasePayload } from "payload";
 
 const STRATEGY_NAME = "supabase-session";
+
 type PayloadAuthStore = Pick<
   BasePayload,
   "create" | "delete" | "find" | "findByID" | "update"
 >;
+
 type CmsAuthUser = PrincipalLinkRow & {
   _strategy: string;
   collection: typeof PRINCIPAL_LINKS_SLUG;
@@ -84,6 +86,7 @@ function parseCookieHeader(cookieHeader: string | null) {
     .filter(Boolean)
     .map((cookie) => {
       const [name, ...valueParts] = cookie.split("=");
+
       return {
         name,
         value: valueParts.join("="),
@@ -125,6 +128,7 @@ async function signInPrincipal({
 }): Promise<AuthenticationOutcome> {
   if (!CANONICAL_UUID.test(userId)) return refused(null);
   const row = await ensurePrincipalLink(payload, { userId, email });
+
   return {
     user: {
       ...row,
@@ -177,6 +181,7 @@ function isFromCurrentDocument(
   if (!request) return true;
   const tenantId = headers.get(TENANT_HEADER)?.trim() || null;
   const assignmentId = headers.get(ASSIGNMENT_HEADER)?.trim() || null;
+
   if (generation.kind === "valid") {
     return (
       headers.get(SCOPE_GENERATION_HEADER) === String(generation.generation) &&
@@ -184,11 +189,13 @@ function isFromCurrentDocument(
       assignmentId === assignment.assignmentId
     );
   }
+
   if (tenantId === null && assignmentId === null) {
     return (
       !isGraphQL && !WRITE_METHODS.has((request.method ?? "GET").toUpperCase())
     );
   }
+
   return (
     tenantId === assignment.tenantId && assignmentId === assignment.assignmentId
   );
@@ -260,6 +267,7 @@ async function decideE2EBypass({
 
   const host = headers.get("host");
   const surfaceCookieName = getE2EAuthCookieNameForProxyHost(host);
+
   const e2eSession =
     (await parseE2EAuthCookieValue(
       readCookieValue(requestCookies, surfaceCookieName),
@@ -267,6 +275,7 @@ async function decideE2EBypass({
     (await parseE2EAuthCookieValue(
       readCookieValue(requestCookies, E2E_AUTH_COOKIE_NAME),
     ));
+
   if (!e2eSession) {
     return null;
   }
@@ -277,18 +286,23 @@ async function decideE2EBypass({
 
   const name = readNameTenantState(headers);
   const generation = readNameGeneration(headers);
+
   if (isNameTenantRefused(name) || isNameGenerationRefused(name, generation)) {
     return refuse("no_selection");
   }
+
   const decision = decideWebStudioAccess({
     assignments: listE2EAuthAssignments(e2eSession),
     cookie,
     nameTenantId: nameTenantIdOf(name),
   });
+
   if (decision.kind !== "allow") {
     return refuse("no_selection");
   }
+
   const { assignment } = decision;
+
   if (
     !isFromCurrentDocument(
       { headers, request, isGraphQL },
@@ -322,6 +336,7 @@ export function createWebStudioCallerResolver(
 ): (input: WebStudioCallerInput) => Promise<WebStudioCaller> {
   const createSupabaseClient =
     dependencies.createSupabaseClient ?? createServerClient;
+
   const readCookie =
     dependencies.readWebStudioCookie ?? readWebStudioTenantCookie;
 
@@ -331,11 +346,13 @@ export function createWebStudioCallerResolver(
     isGraphQL,
   }: WebStudioCallerInput): Promise<WebStudioCaller> {
     const requestCookies = parseCookieHeader(headers.get("cookie"));
+
     // The organization Web Studio works in: the signed cookie scoped to
     // `/web-studio` (plan 5.2), a proposal the resolver checks below.
     const cookie = await readCookie(
       readCookieValue(requestCookies, WEB_STUDIO_TENANT_COOKIE),
     );
+
     const e2e = () =>
       decideE2EBypass({
         headers,
@@ -357,9 +374,11 @@ export function createWebStudioCallerResolver(
       requestAddress(request),
       { url: supabaseURL },
     );
+
     if (!policy) {
       return (await e2e()) ?? refuse("no_session");
     }
+
     const supabase = createSupabaseClient(
       supabaseURL,
       supabaseAnonKey,
@@ -384,21 +403,27 @@ export function createWebStudioCallerResolver(
     // a profile. Its flag makes the CMS user an admin.
     const name = readNameTenantState(headers);
     const generation = readNameGeneration(headers);
+
     if (
       isNameTenantRefused(name) ||
       isNameGenerationRefused(name, generation)
     ) {
       return refuse("no_selection");
     }
+
     const resolveInput = webStudioResolveInput(cookie, nameTenantIdOf(name));
+
     if (!resolveInput.ok) {
       return refuse("no_selection");
     }
+
     const { ok: _ok, ...narrowing } = resolveInput;
+
     const resolution = await resolveActiveAssignment(
       { ...narrowing, userId: supabaseUser.id },
       createRpcAssignmentReader(supabase as unknown as AssignmentRpcClient),
     );
+
     if (!resolution.ok) {
       // Rows that could not be read are an ordinary failure, unmarked, which
       // the person can retry; only the resolver's own refusal of the row is
@@ -408,7 +433,9 @@ export function createWebStudioCallerResolver(
         ? { kind: "unavailable" }
         : refuse("no_selection");
     }
+
     const { assignment } = resolution;
+
     if (
       !isFromCurrentDocument(
         { headers, request, isGraphQL },
@@ -443,6 +470,7 @@ export function createSupabaseAuthStrategy(
         request: req ? { method: req.method, url: req.url } : null,
         isGraphQL,
       });
+
       const outcome =
         caller.kind === "allow"
           ? await signInPrincipal({
@@ -453,11 +481,13 @@ export function createSupabaseAuthStrategy(
               strategy: caller.strategy,
             })
           : refused(caller.kind === "refuse" ? caller.refusal : null);
+
       if (outcome.user === null && outcome.refusal) {
         // Payload then refuses the anonymous operation; the afterError hook
         // turns that into the refusal's JSON answer (web-studio-refusal.ts).
         markWebStudioRefusal(req, outcome.refusal);
       }
+
       return { user: outcome.user };
     },
   };

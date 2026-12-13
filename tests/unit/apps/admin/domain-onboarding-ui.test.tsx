@@ -142,6 +142,7 @@ describe("N5 PR 1 Sites domain onboarding UI", () => {
           ],
         });
       }
+
       if (init?.method === "POST" && url === "/api/admin/domains/check") {
         return jsonResponse({
           ok: false,
@@ -154,6 +155,7 @@ describe("N5 PR 1 Sites domain onboarding UI", () => {
           },
         });
       }
+
       return jsonResponse({ ok: true });
     });
 
@@ -188,6 +190,7 @@ describe("N5 PR 1 Sites domain onboarding UI", () => {
           domains: [],
         });
       }
+
       return jsonResponse({ ok: true });
     });
 
@@ -222,12 +225,14 @@ describe("N5 PR 1 Sites domain onboarding UI", () => {
           domains: [],
         });
       }
+
       if (init?.method === "POST" && url === "/api/admin/domains") {
         return jsonResponse(
           { resumed: false, attempt: { id: ATTEMPT_ID } },
           201,
         );
       }
+
       return jsonResponse({ ok: true });
     });
 
@@ -267,6 +272,7 @@ describe("N5 PR 1 Sites domain onboarding UI", () => {
           omitted_rows: { domains: 0, attempts: 1 },
         });
       }
+
       return jsonResponse({ ok: true });
     });
 
@@ -303,6 +309,7 @@ describe("N5 PR 1 Sites domain onboarding UI", () => {
           ],
         });
       }
+
       return jsonResponse({ ok: true });
     });
 
@@ -364,6 +371,7 @@ describe("N5 PR 1 Sites domain onboarding UI", () => {
           omitted_rows: { domains: 0, attempts: 0 },
         });
       }
+
       return jsonResponse({ ok: true });
     });
 

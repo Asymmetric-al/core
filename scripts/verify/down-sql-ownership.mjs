@@ -12,6 +12,7 @@ import {
 } from "../lib/sql-signature.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
 const defaultMigrationsDir = path.resolve(
   __dirname,
   "..",
@@ -25,12 +26,15 @@ const ROLLBACK_FILE_RE = /^rollback_.+\.sql$/;
 const DOWN_BEGIN_RE = /^--\s*(?:--\s*)?Down\s+begins\b/i;
 const DOWN_END_RE = /^--\s*(?:--\s*)?Down\s+ends\b/i;
 const DOWN_HEADER_RE = /^--\s*(?:--\s*)?(?:Down|Rollback)\b/i;
+
 const SECTION_BREAK_RE =
   /^--\s*(?:Read-only\s+check|Recovery\b|Post-release\b|Verify\b|Verification\b)/i;
 
 const TENANT_GUARD_FUNCTION_NAME_SOURCE =
   '(?:"tenant_guard"|tenant_guard)\\s*\\.\\s*(?:"(?:[^"]|"")+"|[A-Za-z_][A-Za-z0-9_$]*)';
+
 const ROLE_NAME_SOURCE = IDENTIFIER_SOURCE;
+
 const SAVEPOINT_OPERATION = new RegExp(
   `^(SAVEPOINT|RELEASE(?:\\s+SAVEPOINT)?|ROLLBACK(?:\\s+(?:WORK|TRANSACTION))?\\s+TO(?:\\s+SAVEPOINT)?)\\s+(${IDENTIFIER_SOURCE})$`,
   "i",
@@ -56,12 +60,14 @@ function stripNonCodeFromSql(
       while (i < n && sql[i] !== "\n") {
         i += 1;
       }
+
       continue;
     }
 
     if (ch === "/" && next === "*") {
       let depth = 1;
       i += 2;
+
       while (i < n && depth > 0) {
         if (sql[i] === "/" && sql[i + 1] === "*") {
           depth += 1;
@@ -74,14 +80,17 @@ function stripNonCodeFromSql(
           i += 1;
         }
       }
+
       out += " ";
       continue;
     }
 
     if (ch === "'") {
       const prev = i > 0 ? sql[i - 1] : "";
+
       const escapes =
         /[eE]/.test(prev) && !/[A-Za-z0-9_$]/.test(sql[i - 2] ?? "");
+
       if (
         !allowMultilineQuotes &&
         !escapes &&
@@ -92,8 +101,10 @@ function stripNonCodeFromSql(
         i += 1;
         continue;
       }
+
       let j = i + 1;
       let closed = false;
+
       while (j < n) {
         if (escapes && sql[j] === "\\") {
           j += 2;
@@ -109,14 +120,17 @@ function stripNonCodeFromSql(
           j += 1;
         }
       }
+
       if (closed) {
         for (let k = i; k < j; k += 1) {
           if (sql[k] === "\n") out += "\n";
         }
+
         out += "''";
         i = j;
         continue;
       }
+
       out += ch;
       i += 1;
       continue;
@@ -125,14 +139,18 @@ function stripNonCodeFromSql(
     if (ch === "$") {
       const rest = sql.slice(i);
       const tagMatch = /^\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$/.exec(rest);
+
       if (tagMatch) {
         const tag = tagMatch[0];
         const end = sql.indexOf(tag, i + tag.length);
+
         if (end !== -1) {
           const body = sql.slice(i, end + tag.length);
+
           for (const char of body) {
             if (char === "\n") out += "\n";
           }
+
           out += " ";
           i = end + tag.length;
           continue;
@@ -155,15 +173,19 @@ function splitStatementsWithLines(text, baseLine = 1) {
 
   for (let i = 0; i < text.length; i += 1) {
     const ch = text[i];
+
     if (ch === ";") {
       const raw = text.slice(start, i);
+
       if (raw.trim() !== "") {
         statements.push({ text: raw, line: stmtLine });
       }
+
       start = i + 1;
       stmtLine = line;
     } else if (ch === "\n") {
       line += 1;
+
       if (text.slice(start, i + 1).trim() === "") {
         stmtLine = line;
       }
@@ -171,23 +193,29 @@ function splitStatementsWithLines(text, baseLine = 1) {
   }
 
   const tail = text.slice(start);
+
   if (tail.trim() !== "") {
     statements.push({ text: tail, line: stmtLine });
   }
+
   return statements;
 }
 
 function unwrapCommentLine(line) {
   let text = line.replace(/^\s*--\s?/, "");
+
   if (/^\s*--\s*(?:Note\b|Restore\b)/i.test(text)) {
     return "";
   }
+
   if (/^\s*--\s+/.test(text)) {
     text = text.replace(/^\s*--\s?/, "");
   }
+
   if (/^\s*\\lines\b/.test(text)) {
     return ";";
   }
+
   return text;
 }
 
@@ -203,10 +231,12 @@ function extractInlineDownSegments(sql) {
       const startLine = i + 2;
       const body = [];
       i += 1;
+
       while (i < lines.length && !DOWN_END_RE.test(lines[i].trimStart())) {
         body.push(unwrapCommentLine(lines[i]));
         i += 1;
       }
+
       segments.push({ text: body.join("\n"), startLine });
       i += 1;
       continue;
@@ -216,20 +246,25 @@ function extractInlineDownSegments(sql) {
       const startLine = i + 1;
       const body = [];
       let sawBlankAfterCommit = false;
+
       while (i < lines.length) {
         const line = lines[i];
         const t = line.trimStart();
+
         if (t === "") {
           body.push("");
           i += 1;
           continue;
         }
+
         if (!t.startsWith("--")) {
           break;
         }
+
         if (i > startLine - 1 && SECTION_BREAK_RE.test(t)) {
           break;
         }
+
         if (
           sawBlankAfterCommit &&
           !/^--\s*$/.test(t) &&
@@ -239,13 +274,17 @@ function extractInlineDownSegments(sql) {
         ) {
           break;
         }
+
         const unwrapped = unwrapCommentLine(line);
         body.push(unwrapped);
+
         if (/^\s*COMMIT\s*;\s*$/i.test(unwrapped)) {
           sawBlankAfterCommit = true;
         }
+
         i += 1;
       }
+
       segments.push({ text: body.join("\n"), startLine });
       continue;
     }
@@ -259,23 +298,31 @@ function extractInlineDownSegments(sql) {
 function extractTenantGuardFunctionsFromList(listText) {
   const results = [];
   const fnRe = new RegExp(`^(${QUALIFIED_NAME_SOURCE})\\s*(\\()?`, "i");
+
   for (const rawPart of splitTopLevelCommas(listText)) {
     const part = rawPart.trim();
+
     if (!part) continue;
     const match = fnRe.exec(part);
+
     if (!match) continue;
     const name = normalizeQualifiedName(match[1]);
+
     if (!isTenantGuardName(name)) continue;
+
     if (match[2] === "(") {
       const openParenIndex = match.index + match[0].length - 1;
       const parens = extractBalancedParens(part, openParenIndex);
+
       if (parens) {
         results.push(`${name}(${normalizeArgList(parens.inner)})`);
         continue;
       }
     }
+
     results.push(name);
   }
+
   return results;
 }
 
@@ -283,15 +330,19 @@ const CREATE_TENANT_GUARD_FUNCTION_RE = new RegExp(
   `\\bCREATE\\s+(?:(OR\\s+REPLACE)\\s+)?FUNCTION\\s+(${TENANT_GUARD_FUNCTION_NAME_SOURCE})\\s*\\(`,
   "i",
 );
+
 const ALTER_TENANT_GUARD_FUNCTION_RE = new RegExp(
   `\\bALTER\\s+FUNCTION\\s+(${TENANT_GUARD_FUNCTION_NAME_SOURCE})\\s*(\\()?`,
   "i",
 );
+
 const ALTER_TENANT_GUARD_FUNCTION_GLOBAL_RE = new RegExp(
   ALTER_TENANT_GUARD_FUNCTION_RE.source,
   "gi",
 );
+
 const OWNER_TO_RE = new RegExp(`\\bOWNER\\s+TO\\s+(${ROLE_NAME_SOURCE})`, "i");
+
 const FORWARD_DROP_FUNCTION_RE =
   /^DROP\s+FUNCTION\s+(?:IF\s+EXISTS\s+)?([\s\S]*?)(?:\s+(?:CASCADE|RESTRICT))?$/i;
 
@@ -303,24 +354,30 @@ function signaturesNamed(ownerByFn, name) {
 
 function applyForwardStatement(ownerByFn, trimmed, inTenantGuardRole) {
   const dropMatch = FORWARD_DROP_FUNCTION_RE.exec(trimmed);
+
   if (dropMatch) {
     for (const fn of extractTenantGuardFunctionsFromList(dropMatch[1])) {
       const dropped = fn.includes("(") ? [fn] : signaturesNamed(ownerByFn, fn);
+
       for (const key of dropped) {
         ownerByFn.delete(key);
       }
     }
+
     return;
   }
 
   const createMatch = CREATE_TENANT_GUARD_FUNCTION_RE.exec(trimmed);
+
   if (createMatch) {
     const isReplace = Boolean(createMatch[1]);
     const name = normalizeQualifiedName(createMatch[2]);
     const openParenIndex = createMatch.index + createMatch[0].length - 1;
     const parens = extractBalancedParens(trimmed, openParenIndex);
+
     if (parens && isTenantGuardName(name)) {
       const signature = `${name}(${normalizeArgList(parens.inner)})`;
+
       if (!isReplace || !ownerByFn.has(signature)) {
         ownerByFn.set(
           signature,
@@ -331,30 +388,39 @@ function applyForwardStatement(ownerByFn, trimmed, inTenantGuardRole) {
   }
 
   const alterOwnerMatch = ALTER_TENANT_GUARD_FUNCTION_RE.exec(trimmed);
+
   if (alterOwnerMatch) {
     const name = normalizeQualifiedName(alterOwnerMatch[1]);
+
     if (!isTenantGuardName(name)) return;
     let restStart = alterOwnerMatch.index + alterOwnerMatch[0].length;
     let signature = name;
     let hasArgs = false;
+
     if (alterOwnerMatch[2] === "(") {
       const parens = extractBalancedParens(trimmed, restStart - 1);
+
       if (parens) {
         signature = `${name}(${normalizeArgList(parens.inner)})`;
         restStart = parens.endIndex;
         hasArgs = true;
       }
     }
+
     const ownerMatch = OWNER_TO_RE.exec(trimmed.slice(restStart));
+
     if (ownerMatch) {
       const owner = normalizeQualifiedName(ownerMatch[1]);
+
       if (hasArgs) {
         ownerByFn.set(signature, owner);
       } else {
         const named = signaturesNamed(ownerByFn, name);
+
         for (const key of named) {
           ownerByFn.set(key, owner);
         }
+
         if (named.length === 0) {
           ownerByFn.set(name, owner);
         }
@@ -365,11 +431,13 @@ function applyForwardStatement(ownerByFn, trimmed, inTenantGuardRole) {
 
 function postgresOwnedSet(ownerByFn) {
   const postgresOwned = new Set();
+
   for (const [fn, owner] of ownerByFn.entries()) {
     if (owner === "postgres") {
       postgresOwned.add(fn);
     }
   }
+
   return postgresOwned;
 }
 
@@ -388,34 +456,42 @@ export function collectTenantGuardOwnershipTimeline(
     const stripped = stripNonCodeFromSql(raw, { stripLineComments: true });
     let inTenantGuardRole = false;
     let sessionGuardRole = false;
+
     const snapshot = () => ({
       owners: new Map(ownerByFn),
       inTenantGuardRole,
       sessionGuardRole,
     });
+
     const restore = (state) => {
       ownerByFn = new Map(state.owners);
       inTenantGuardRole = state.inTenantGuardRole;
       sessionGuardRole = state.sessionGuardRole;
     };
+
     let transactionStart = null;
     const savepoints = [];
 
     for (const { text } of splitStatementsWithLines(stripped, 1)) {
       const trimmed = text.trim();
+
       if (/^(?:BEGIN|START\s+TRANSACTION)\b/i.test(trimmed)) {
         transactionStart ??= snapshot();
         continue;
       }
+
       const savepoint = SAVEPOINT_OPERATION.exec(trimmed);
+
       if (savepoint) {
         const name = normalizeQualifiedName(savepoint[2]);
+
         if (/^SAVEPOINT$/i.test(savepoint[1])) {
           savepoints.push({ name, state: snapshot() });
         } else {
           const index = savepoints.findLastIndex(
             (entry) => entry.name === name,
           );
+
           if (index >= 0 && /^ROLLBACK/i.test(savepoint[1])) {
             restore(savepoints[index].state);
             savepoints.length = index + 1;
@@ -423,8 +499,10 @@ export function collectTenantGuardOwnershipTimeline(
             savepoints.length = index;
           }
         }
+
         continue;
       }
+
       if (
         /^(?:COMMIT|END|ROLLBACK|ABORT)(?:\s+(?:WORK|TRANSACTION))?(?:\s+AND\s+(?:NO\s+)?CHAIN)?$/i.test(
           trimmed,
@@ -437,16 +515,20 @@ export function collectTenantGuardOwnershipTimeline(
         savepoints.length = 0;
         continue;
       }
+
       const setRole = /^SET\s+(?:(LOCAL|SESSION)\s+)?ROLE\s+(.+)$/i.exec(
         trimmed,
       );
+
       if (setRole || /^RESET\s+ROLE$/i.test(trimmed)) {
         inTenantGuardRole =
           !!setRole && normalizeQualifiedName(setRole[2]) === "tenant_guard";
+
         if (setRole?.[1]?.toUpperCase() !== "LOCAL")
           sessionGuardRole = inTenantGuardRole;
         continue;
       }
+
       applyForwardStatement(ownerByFn, trimmed, inTenantGuardRole);
     }
 
@@ -481,6 +563,7 @@ export function findDownOwnershipViolations(
       stripLineComments: isRollbackFile,
       allowMultilineQuotes: isRollbackFile,
     });
+
     const statements = splitStatementsWithLines(cleaned, segment.startLine);
 
     let inTenantGuardRole = false;
@@ -488,6 +571,7 @@ export function findDownOwnershipViolations(
 
     for (const stmt of statements) {
       const trimmed = stmt.text.trim();
+
       const withoutProsePrefix = trimmed
         .replace(/^(?:Down|Rollback)\b[^:]*:\s*/i, "")
         .replace(/^(?:then|and)\s+/i, "")
@@ -523,6 +607,7 @@ export function findDownOwnershipViolations(
           });
           inTenantGuardRole = false;
         }
+
         continue;
       }
 
@@ -532,8 +617,10 @@ export function findDownOwnershipViolations(
 
       const dropRe =
         /\bDROP\s+FUNCTION\s+(?:IF\s+EXISTS\s+)?([\s\S]*?)(?=\b(?:CASCADE|RESTRICT)\b|$)/gi;
+
       for (const match of trimmed.matchAll(dropRe)) {
         const listPart = match[1];
+
         for (const fn of extractTenantGuardFunctionsFromList(listPart)) {
           if (postgresOwnedFunctions.has(fn)) continue;
           violations.push({
@@ -548,6 +635,7 @@ export function findDownOwnershipViolations(
 
       const revokeRe =
         /\bREVOKE\b[\s\S]*?\bON\s+FUNCTION\s+([\s\S]*?)\bFROM\b/gi;
+
       for (const match of trimmed.matchAll(revokeRe)) {
         for (const fn of extractTenantGuardFunctionsFromList(match[1])) {
           if (postgresOwnedFunctions.has(fn)) continue;
@@ -562,6 +650,7 @@ export function findDownOwnershipViolations(
       }
 
       const grantRe = /\bGRANT\b[\s\S]*?\bON\s+FUNCTION\s+([\s\S]*?)\bTO\b/gi;
+
       for (const match of trimmed.matchAll(grantRe)) {
         for (const fn of extractTenantGuardFunctionsFromList(match[1])) {
           if (postgresOwnedFunctions.has(fn)) continue;
@@ -579,15 +668,19 @@ export function findDownOwnershipViolations(
         ALTER_TENANT_GUARD_FUNCTION_GLOBAL_RE,
       )) {
         const name = normalizeQualifiedName(match[1]);
+
         if (!isTenantGuardName(name)) continue;
         let fn = name;
+
         if (match[2] === "(") {
           const openParenIndex = (match.index ?? 0) + match[0].length - 1;
           const parens = extractBalancedParens(trimmed, openParenIndex);
+
           if (parens) {
             fn = `${name}(${normalizeArgList(parens.inner)})`;
           }
         }
+
         if (postgresOwnedFunctions.has(fn)) continue;
         violations.push({
           file,
@@ -621,6 +714,7 @@ export function verifyDownSqlOwnership({
 } = {}) {
   const { afterFile, final: postgresOwnedFunctions } =
     collectTenantGuardOwnershipTimeline(migrationsDir);
+
   const files = readdirSync(migrationsDir)
     .filter(
       (file) => FORWARD_MIGRATION_RE.test(file) || ROLLBACK_FILE_RE.test(file),
@@ -628,6 +722,7 @@ export function verifyDownSqlOwnership({
     .sort();
 
   const violations = [];
+
   for (const file of files) {
     const sql = readFileSync(path.join(migrationsDir, file), "utf8");
     const isRollbackFile = ROLLBACK_FILE_RE.test(file);
@@ -646,15 +741,18 @@ export function verifyDownSqlOwnership({
     error(
       `down-sql-ownership: found ${violations.length} unbracketed tenant_guard ownership violation(s):`,
     );
+
     for (const v of violations) {
       error(`  ${v.file}:${v.line} [${v.kind}] ${v.fn}: ${v.detail}`);
     }
+
     return { ok: false, checkedFiles: files.length, violations };
   }
 
   log(
     `down-sql-ownership: verified ${files.length} migration/rollback files (${postgresOwnedFunctions.size} postgres-owned tenant_guard helper(s) excluded); 0 violations.`,
   );
+
   return { ok: true, checkedFiles: files.length, violations: [] };
 }
 
@@ -663,6 +761,7 @@ if (
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
   const result = verifyDownSqlOwnership();
+
   if (!result.ok) {
     process.exitCode = 1;
   }

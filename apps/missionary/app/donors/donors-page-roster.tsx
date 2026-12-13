@@ -58,6 +58,7 @@ import type { RowSelectionState } from "@asym/ui/components/shadcn/data-table/ta
 export function DonorsPageRoster() {
   const view = useDonorsPageViewFields();
   const { isLoading, error } = view.status;
+
   const {
     all: allDonors,
     filtered: filteredDonors,
@@ -67,6 +68,7 @@ export function DonorsPageRoster() {
     isLoadingMore: isLoadingMoreDonors,
     loadMore: loadMoreDonors,
   } = view.donors;
+
   const {
     searchTerm,
     statusFilter,
@@ -80,6 +82,7 @@ export function DonorsPageRoster() {
     removeTag: removeFilterTag,
     clearAll: clearAllFilters,
   } = view.filters;
+
   const { sortBy, sortAsc, setSortBy, toggleSortAsc } = view.sorting;
   const { refreshDonors } = view.actions;
   // Below lg the list is hidden (not unmounted) while a partner is open. On
@@ -93,10 +96,13 @@ export function DonorsPageRoster() {
   React.useEffect(() => {
     const previous = previousSelectedIdRef.current;
     previousSelectedIdRef.current = selectedId;
+
     if (!isStacked || selectedId || !previous) return;
     const origin = openedFromRef.current;
+
     if (origin?.isConnected) origin.focus();
   }, [isStacked, selectedId]);
+
   const selectFromRow = React.useCallback(
     (id: string) => {
       openedFromRef.current =
@@ -107,21 +113,25 @@ export function DonorsPageRoster() {
     },
     [selectById],
   );
+
   const rosterOpenPartner = React.useMemo(
     () => ({ openId: selectedId, open: selectFromRow }),
     [selectedId, selectFromRow],
   );
+
   const tableState = React.useMemo(
     (): { rowSelection: RowSelectionState } => ({
       rowSelection: selectedId ? { [selectedId]: true } : {},
     }),
     [selectedId],
   );
+
   const rosterRef = React.useRef<HTMLDivElement>(null);
   const loadMoreRef = React.useRef<HTMLButtonElement>(null);
   // The error view's Try again: its own retry and a failed Load more both
   // hand focus to it.
   const loadRetryRef = React.useRef<HTMLButtonElement>(null);
+
   const loadMore = useLoadMoreFocus({
     allDonors,
     filteredDonors,
@@ -132,6 +142,7 @@ export function DonorsPageRoster() {
     loadMoreRef,
     loadRetryRef,
   });
+
   return (
     <motion.div
       ref={rosterRef}
@@ -473,26 +484,32 @@ function DonorRosterActiveFilters({
     ],
     [statusFilter, pledgeFilter, tagFilter],
   );
+
   const removeButtonRefs = React.useRef(new Map<string, HTMLElement>());
+
   const registerRemoveButton = (key: string, element: HTMLElement | null) => {
     if (element) removeButtonRefs.current.set(key, element);
     else removeButtonRefs.current.delete(key);
   };
+
   // Removing a chip (or Clear all) unmounts the focused button. As in the
   // shared FilterBar, focus the chip now in its place, else the search box.
   const pendingFocusIndex = React.useRef<number | null>(null);
   React.useEffect(() => {
     const index = pendingFocusIndex.current;
+
     if (index === null) return;
     pendingFocusIndex.current = null;
     const key = chipKeys[Math.min(index, chipKeys.length - 1)];
     const next = key ? removeButtonRefs.current.get(key) : undefined;
     (next ?? searchInputRef.current)?.focus();
   }, [chipKeys, hasActiveFilters, searchInputRef]);
+
   const removeChip = (key: string, remove: () => void) => {
     pendingFocusIndex.current = chipKeys.indexOf(key);
     remove();
   };
+
   return (
     <AnimatePresence mode="popLayout">
       {hasActiveFilters && (
@@ -646,6 +663,7 @@ function DonorRosterResults({
         ?.closest('[data-slot="card"]')
         ?.querySelector<HTMLElement>('[role="heading"]'),
   });
+
   return (
     <div className="flex-1 min-h-0">
       {loadRetry.error ? (
@@ -773,6 +791,7 @@ function useLoadMoreFocus({
     loaded: ReadonlySet<string>;
     started: boolean;
   } | null>(null);
+
   const loadMore = React.useCallback(() => {
     pending.current = {
       loaded: new Set(allDonors.map((donor) => donor.id)),
@@ -780,22 +799,31 @@ function useLoadMoreFocus({
     };
     void loadMoreDonors();
   }, [allDonors, loadMoreDonors]);
+
   React.useEffect(() => {
     const load = pending.current;
+
     if (!load) return;
+
     if (isLoadingMoreDonors) {
       load.started = true;
+
       return;
     }
+
     if (!load.started) return;
     pending.current = null;
     const lost = focusIsLost();
+
     if (!lost && document.activeElement !== loadMoreRef.current) return;
     const retry = error ? loadRetryRef.current : null;
+
     if (retry?.isConnected) {
       retry.focus();
+
       return;
     }
+
     // The virtualized table renders only rows near the scroll position, so
     // take the first new partner that is in the DOM.
     const rendered = new Map<string, HTMLElement>();
@@ -803,20 +831,28 @@ function useLoadMoreFocus({
       ?.querySelectorAll<HTMLElement>("[data-partner-id]")
       .forEach((element) => {
         const id = element.dataset.partnerId;
+
         if (id && !rendered.has(id)) rendered.set(id, element);
       });
+
     for (const donor of filteredDonors) {
       if (load.loaded.has(donor.id)) continue;
       const target = rendered.get(donor.id);
+
       if (target) {
         target.focus();
+
         return;
       }
     }
+
     if (!lost) return;
+
     const heading =
       rosterRef.current?.querySelector<HTMLElement>('[role="heading"]');
+
     if (!heading) return;
+
     if (!heading.hasAttribute("tabindex")) heading.tabIndex = -1;
     heading.focus();
   }, [
@@ -827,6 +863,7 @@ function useLoadMoreFocus({
     loadRetryRef,
     rosterRef,
   ]);
+
   return loadMore;
 }
 

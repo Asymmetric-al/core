@@ -64,14 +64,17 @@ vi.mock(
 vi.mock("../../../../apps/admin/src/cms-ui/web-studio/routing", () => ({
   Link: (props: ComponentProps<"a">) => <a {...props} />,
 }));
+
 vi.mock(
   "../../../../apps/admin/src/cms-ui/web-studio/shell/studio-layout",
   () => ({ StudioLayout: ({ children }: { children: ReactNode }) => children }),
 );
+
 vi.mock(
   "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/NativeDocumentWorkspaceSettingsDialog",
   () => ({ NativeDocumentWorkspaceSettingsDialog: () => null }),
 );
+
 vi.mock(
   "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/document-pin-toggle",
   () => ({ DocumentPinToggle: () => null }),

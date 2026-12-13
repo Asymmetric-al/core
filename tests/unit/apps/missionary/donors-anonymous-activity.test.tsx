@@ -41,16 +41,20 @@ vi.mock("@asym/database/hooks", () => ({
     loadMore: async () => {},
   }),
 }));
+
 vi.mock("@asym/lib/hooks", () => ({
   useAuth: () => ({ profile: { id: "missionary-1" }, loading: false }),
   useMediaQuery: () => false,
 }));
+
 vi.mock("@asym/database/query-keys", () => ({
   invalidateSupabaseTableQuery: async () => {},
 }));
+
 vi.mock("../../../../apps/missionary/app/donors/donor-mutation-client", () => ({
   insertDonorActivity: mocks.insertActivity,
 }));
+
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 const REASON = /^Activity can’t be logged for anonymous partners$/;
@@ -85,6 +89,7 @@ function donor(id: string, anonymous: boolean): Donor {
 
 function Probe() {
   const view = useDonorsPageViewFields();
+
   return (
     <>
       <button type="button" onClick={() => view.donors.selectById("named")}>
@@ -125,6 +130,7 @@ function Probe() {
 
 function renderPage(children: React.ReactNode, select: "named" | "anon") {
   const client = new QueryClient();
+
   const tree = () => (
     <QueryClientProvider client={client}>
       <DonorsPageViewProvider>
@@ -133,6 +139,7 @@ function renderPage(children: React.ReactNode, select: "named" | "anon") {
       </DonorsPageViewProvider>
     </QueryClientProvider>
   );
+
   const { rerender } = render(tree());
   fireEvent.click(
     screen.getByRole("button", {
@@ -140,6 +147,7 @@ function renderPage(children: React.ReactNode, select: "named" | "anon") {
         select === "anon" ? "Select anonymous partner" : "Select named partner",
     }),
   );
+
   return (rows: Donor[]) => {
     mocks.rows = rows;
     rerender(tree());
@@ -174,7 +182,9 @@ function topBarNoteButton() {
   const buttons = screen
     .getAllByRole("button", { name: "Note" })
     .filter((button) => !button.hasAttribute("aria-pressed"));
+
   expect(buttons).toHaveLength(1);
+
   return buttons[0]!;
 }
 
@@ -213,6 +223,7 @@ beforeEach(() => {
     })),
   );
 });
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -235,11 +246,13 @@ describe("AL-2678 WP5 part 2-r2s, ruling Q2: no control logs activity on an anon
     );
     openPartnerActions();
     await screen.findByRole("menuitem", { name: "Log a call" });
+
     for (const item of logItems()) {
       expect(item.getAttribute("aria-disabled")).toBe("true");
       expect(descriptionOf(item)).toMatch(REASON);
       fireEvent.click(item);
     }
+
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(mocks.insertActivity).not.toHaveBeenCalled();
   });
@@ -256,6 +269,7 @@ describe("AL-2678 WP5 part 2-r2s, ruling Q2: no control logs activity on an anon
       "Meeting",
       "Note",
     ]);
+
     for (const kind of kinds)
       expect(
         kind.hasAttribute("disabled") ||
@@ -328,10 +342,12 @@ describe("AL-2678 WP5 part 2-r2s, ruling Q2: no control logs activity on an anon
     expect(note.getAttribute("aria-describedby")).toBeNull();
     openPartnerActions();
     await screen.findByRole("menuitem", { name: "Log a call" });
+
     for (const item of logItems()) {
       expect(item.getAttribute("aria-disabled")).not.toBe("true");
       expect(item.getAttribute("aria-describedby")).toBeNull();
     }
+
     fireEvent.click(screen.getByRole("menuitem", { name: "Log a meeting" }));
     const dialog = await screen.findByRole("dialog", { name: "Log Meeting" });
     fireEvent.change(within(dialog).getByLabelText("Activity note"), {
@@ -383,6 +399,7 @@ describe("AL-2678 WP5 part 2-r2s: a note, the tag dialog and the edit dialog bel
       target: { value: "Spoke with the first partner" },
     });
     expect(state("Composer draft")).toBe("Spoke with the first partner");
+
     return refresh;
   }
 

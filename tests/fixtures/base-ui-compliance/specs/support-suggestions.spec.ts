@@ -85,6 +85,7 @@ test("Support eight-item keyboard navigation keeps the active option within the 
   const editor = page
     .locator("#support-suggestion-contracts")
     .getByRole("textbox", { name: "Internal note" });
+
   await editor.click();
   await editor.pressSequentially("@");
   const popup = page.getByRole("listbox", { name: "Mention agent" });
@@ -97,6 +98,7 @@ test("Support eight-item keyboard navigation keeps the active option within the 
   );
   const viewport = await popup.locator("ul").boundingBox();
   const active = await last.boundingBox();
+
   if (!viewport || !active)
     throw new Error("Actual suggestion viewport did not render");
   expect(active.y).toBeGreaterThanOrEqual(viewport.y);
@@ -104,6 +106,7 @@ test("Support eight-item keyboard navigation keeps the active option within the 
     viewport.y + viewport.height + 1,
   );
   await expect(editor).toBeFocused();
+
   // Current axe recognizes the textbox-owned popup focus model. Keep the
   // complete report and require zero violations; the old scroll-region
   // exception is no longer needed. DOM focus remains in the editor.
@@ -111,6 +114,7 @@ test("Support eight-item keyboard navigation keeps the active option within the 
     .include('#support-suggestion-contracts [contenteditable="true"]')
     .include('[role="listbox"]')
     .analyze();
+
   await testInfo.attach("support-eight-item-axe-report", {
     body: JSON.stringify(report, null, 2),
     contentType: "application/json",

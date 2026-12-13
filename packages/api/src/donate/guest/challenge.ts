@@ -16,10 +16,13 @@ export function normalizeRequestHost(
 ): string | null {
   if (typeof raw !== "string") return null;
   const trimmed = raw.replace(ASCII_EDGES, "");
+
   if (!trimmed || /\s/.test(trimmed)) return null;
   const match = HOST_AND_PORT.exec(trimmed);
+
   if (!match) return null;
   const name = match[1]!.endsWith(".") ? match[1]!.slice(0, -1) : match[1]!;
+
   return name ? name.toLowerCase() : null;
 }
 
@@ -61,10 +64,12 @@ function hostAccepted(
     verdict.metadata.result_with_testing_key === true
   )
     return true;
+
   const named =
     typeof verdict.hostname === "string"
       ? normalizeRequestHost(verdict.hostname)
       : null;
+
   return named !== null && named === expectedHost;
 }
 
@@ -72,18 +77,24 @@ export async function verifyGuestChallenge(
   input: VerifyChallengeInput,
 ): Promise<ChallengeVerdict> {
   const secret = input.secret?.trim();
+
   if (!secret) return UNAVAILABLE;
   const token = typeof input.token === "string" ? input.token.trim() : "";
+
   if (!token) return { ok: false, reason: "missing" };
+
   if (token.length > MAX_TOKEN_LENGTH) return { ok: false, reason: "invalid" };
   const expectedHost = normalizeRequestHost(input.expectedHost);
+
   if (expectedHost === null) return { ok: false, reason: "invalid" };
 
   const controller = new AbortController();
+
   const timer = setTimeout(
     () => controller.abort(),
     input.timeoutMs ?? CHALLENGE_TIMEOUT_MS,
   );
+
   try {
     const response = await (input.fetchImpl ?? fetch)(CHALLENGE_VERIFY_URL, {
       method: "POST",
@@ -94,13 +105,16 @@ export async function verifyGuestChallenge(
       }),
       signal: controller.signal,
     });
+
     if (response.status !== 200) return UNAVAILABLE;
     let verdict: unknown;
+
     try {
       verdict = await response.json();
     } catch {
       return UNAVAILABLE;
     }
+
     if (isRecord(verdict) && verdict.success === true)
       return hostAccepted(
         verdict,
@@ -110,10 +124,12 @@ export async function verifyGuestChallenge(
       )
         ? { ok: true }
         : { ok: false, reason: "invalid" };
+
     const codes =
       isRecord(verdict) && Array.isArray(verdict["error-codes"])
         ? verdict["error-codes"]
         : [];
+
     return codes.some((code) => SERVER_SIDE_CODES.has(code))
       ? UNAVAILABLE
       : { ok: false, reason: "invalid" };

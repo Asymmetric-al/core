@@ -14,31 +14,41 @@ const lines = () => H.text(H.DOC).split("\n");
 /** Body of the first heading matching `re`, up to the next heading of level <= `level`. */
 function section(re: RegExp, level: number, within = lines()): string[] {
   const start = within.findIndex((l) => re.test(l));
+
   if (start < 0) return [];
   const stop = new RegExp(`^#{1,${level}} `);
   const end = within.findIndex((l, i) => i > start && stop.test(l));
+
   return within.slice(start, end < 0 ? within.length : end);
 }
+
 const HEADING = /^### `?ci-gate-comment`?\s*$/;
 const fastChecks = () => section(/^## Fast-checks workflow/, 2);
+
 const jobSection = () => {
   const body = section(HEADING, 3, fastChecks());
+
   if (body.length === 0) {
     throw new Error(
       `${H.DOC} has no "### ci-gate-comment" subsection under "## Fast-checks workflow" (spec I6)`,
     );
   }
+
   return body.join("\n");
 };
+
 const liveRequired = () => section(/^### Live required checks\s*$/, 3);
+
 /** Markdown list items (with wrapped continuation lines) of a section. */
 const bullets = (body: string[]) => {
   const out: string[] = [];
+
   for (const l of body) {
     if (/^- /.test(l)) out.push(l);
     else if (/^\s+\S/.test(l) && out.length)
       out[out.length - 1] += ` ${l.trim()}`;
   }
+
   return out;
 };
 
@@ -73,6 +83,7 @@ describe("#2221 criterion 12: `### ci-gate-comment` subsection under Fast-checks
     ["failure tolerance", [/::warning::|warning/i, /continue-on-error/]],
   ] as const)("covers %s", (_label, patterns) => {
     const body = jobSection();
+
     for (const re of patterns) expect(body).toMatch(re);
   });
 
@@ -89,6 +100,7 @@ describe("#2221 criterion 12: one Live required checks bullet saying it is not r
     const items = bullets(liveRequired()).filter((b) =>
       b.includes("`ci-gate-comment`"),
     );
+
     expect(
       items,
       `${H.DOC} "### Live required checks" needs one ci-gate-comment bullet`,
@@ -115,13 +127,16 @@ describe("#2221 criterion 12 negatives: overview table and ci-gate bullet unchan
     expect(all[start + 1] ?? "", "overview table delimiter row").toMatch(
       /^\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?\s*$/,
     );
+
     // A GFM table ends at the first blank line or non-table line (e.g., heading).
     const end = all.findIndex(
       (l, i) =>
         i > start + 1 &&
         (l.trim() === "" || !l.includes("|") || /^\s*#{1,6}\s/.test(l)),
     );
+
     const table = all.slice(start, end < 0 ? undefined : end);
+
     for (const row of [
       /^\|?\s*Fast checks\s*\|/,
       /^\|?\s*Integration \+ E2E\s*\|/,

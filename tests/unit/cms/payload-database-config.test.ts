@@ -227,6 +227,7 @@ describe("resolvePayloadDatabaseConfig", () => {
           PAYLOAD_DATABASE_URI: uri,
           ...targetEnv,
         });
+
         expect(config.issue?.code, uri).toBe("supavisor-ssl-mode");
         expect(config.issue?.message, uri).not.toContain("no-verify");
         expect(config.issue?.message, uri).not.toContain(
@@ -239,6 +240,7 @@ describe("resolvePayloadDatabaseConfig", () => {
         PAYLOAD_DATABASE_SSL_CA: "",
         ...targetEnv,
       });
+
       expect(emptyCa.issue?.code).toBe("supavisor-ssl-mode");
     },
   );
@@ -249,6 +251,7 @@ describe("resolvePayloadDatabaseConfig", () => {
       VERCEL_ENV: "development",
       VERCEL_TARGET_ENV: "development",
     };
+
     const config = resolvePayloadDatabaseConfig(env);
 
     expect(isProtectedDeployment(env)).toBe(false);
@@ -262,6 +265,7 @@ describe("resolvePayloadDatabaseConfig", () => {
       VERCEL_ENV: "preview",
       VERCEL_TARGET_ENV: "staging",
     };
+
     const config = resolvePayloadDatabaseConfig(env);
 
     expect(config.isProtectedDeployment).toBe(isProtectedDeployment(env));
@@ -275,6 +279,7 @@ describe("resolvePayloadDatabaseConfig", () => {
       VERCEL_ENV: "preview",
       VERCEL_TARGET_ENV: "core-development",
     };
+
     const config = resolvePayloadDatabaseConfig(env);
 
     expect(config.isProtectedDeployment).toBe(isProtectedDeployment(env));
@@ -293,6 +298,7 @@ describe("resolvePayloadDatabaseConfig", () => {
     (_target, targetEnv) => {
       const otherHostBase =
         "postgresql://cms_runtime:super-secret@db.internal.example:5432/postgres";
+
       for (const uri of [
         `${otherHostBase}?sslmode=no-verify`,
         `${otherHostBase}?sslmode=require`,
@@ -302,6 +308,7 @@ describe("resolvePayloadDatabaseConfig", () => {
           PAYLOAD_DATABASE_URI: uri,
           ...targetEnv,
         });
+
         expect(config.isSupavisorPoolerHost, uri).toBe(false);
         expect(config.isDirectSupabaseHost, uri).toBe(false);
         expect(config.issue?.code, uri).toBe("supavisor-ssl-mode");
@@ -314,6 +321,7 @@ describe("resolvePayloadDatabaseConfig", () => {
         PAYLOAD_DATABASE_URI: `${otherHostBase}?sslmode=verify-full`,
         ...targetEnv,
       });
+
       expect(missingCa.issue?.code).toBe("supavisor-ssl-mode");
       expect(missingCa.issue?.message).toContain("non-loopback");
       expect(missingCa.issue?.message).toContain("a protected deployment");
@@ -323,6 +331,7 @@ describe("resolvePayloadDatabaseConfig", () => {
         PAYLOAD_DATABASE_SSL_CA: FIXTURE_SSL_CA,
         ...targetEnv,
       });
+
       expect(valid.issue).toBeNull();
       expect(assertPayloadDatabaseConfiguration(valid)).toBe(valid);
     },
@@ -342,6 +351,7 @@ describe("resolvePayloadDatabaseConfig", () => {
           PAYLOAD_DATABASE_URI: `postgresql://cms_runtime:super-secret@${host}:5432/postgres`,
           ...targetEnv,
         });
+
         expect(loopbackRuntime.issue, host).toBeNull();
         expect(assertPayloadDatabaseConfiguration(loopbackRuntime)).toBe(
           loopbackRuntime,
@@ -351,6 +361,7 @@ describe("resolvePayloadDatabaseConfig", () => {
           PAYLOAD_DATABASE_URI: `postgresql://postgres:super-secret@${host}:5432/postgres`,
           ...targetEnv,
         });
+
         expect(loopbackNonRuntime.issue?.code, host).toBe(
           "non-runtime-database-role",
         );
@@ -359,6 +370,7 @@ describe("resolvePayloadDatabaseConfig", () => {
           PAYLOAD_DATABASE_URI: `postgresql://cms_runtime:super-secret@${host}:5432/postgres?host=evil.example`,
           ...targetEnv,
         });
+
         expect(loopbackOverride.issue?.code, host).toBe(
           "database-url-routing-override",
         );
@@ -380,6 +392,7 @@ describe("resolvePayloadDatabaseConfig", () => {
 
 describe("verified Payload database CA configuration", () => {
   const certificate = "fixture-public-ca";
+
   const verifiedUrl = SUPAVISOR_POOLER_URL.replace(
     "sslmode=no-verify",
     "sslmode=verify-full",
@@ -391,6 +404,7 @@ describe("verified Payload database CA configuration", () => {
       PAYLOAD_DATABASE_SSL_CA: certificate,
       VERCEL_ENV: "production",
     });
+
     expect(config.issue).toBeNull();
     expect(config.sslMode).toBe("verify-full");
     expect(config.pool).toEqual({
@@ -456,6 +470,7 @@ describe("verified Payload database CA configuration", () => {
         PAYLOAD_DATABASE_SSL_CA: certificate,
       }),
     ).toThrow("valid Postgres URL");
+
     try {
       resolvePayloadDatabaseConfig({
         PAYLOAD_DATABASE_URI: "postgresql://postgres:super-secret@",
@@ -506,6 +521,7 @@ describe("Payload runtime confinement to cms_runtime (plan 7.2)", () => {
       VERCEL_TARGET_ENV: "core-development",
       VERCEL_ENV: "preview",
     });
+
     expect(pooled.loginRole).toBe("cms_runtime");
     expect(pooled.issue).toBeNull();
 
@@ -515,6 +531,7 @@ describe("Payload runtime confinement to cms_runtime (plan 7.2)", () => {
       PAYLOAD_DATABASE_SSL_CA: FIXTURE_SSL_CA,
       VERCEL_ENV: "production",
     });
+
     expect(direct.loginRole).toBe("cms_runtime");
     expect(direct.issue).toBeNull();
   });
@@ -591,6 +608,7 @@ describe("Payload never creates a database (disableCreateDatabase)", () => {
 
 describe("admin build step for protected Payload database TLS (WP6 part 2a, Q4)", () => {
   const adminDir = path.resolve("apps/admin");
+
   const checkScript = path.resolve(
     "scripts/cms/check-payload-database-config.mjs",
   );
@@ -599,10 +617,13 @@ describe("admin build step for protected Payload database TLS (WP6 part 2a, Q4)"
     const manifest = JSON.parse(
       readFileSync(path.join(adminDir, "package.json"), "utf8"),
     ) as { scripts: { build: string } };
+
     const buildScript = manifest.scripts.build;
+
     const checkIndex = buildScript.indexOf(
       "scripts/cms/check-payload-database-config.mjs",
     );
+
     const nextBuildIndex = buildScript.indexOf("next build");
 
     expect(checkIndex).toBeGreaterThan(-1);
@@ -627,6 +648,7 @@ describe("admin build step for protected Payload database TLS (WP6 part 2a, Q4)"
           ...targetEnv,
         },
       });
+
       const output = `${result.stdout}${result.stderr}`;
 
       expect(result.status).not.toBe(0);
@@ -648,6 +670,7 @@ describe("admin build step for protected Payload database TLS (WP6 part 2a, Q4)"
         VERCEL_ENV: "production",
       },
     });
+
     const output = `${result.stdout}${result.stderr}`;
 
     expect(result.status).not.toBe(0);
@@ -667,6 +690,7 @@ describe("admin build step for protected Payload database TLS (WP6 part 2a, Q4)"
         VERCEL_ENV: "production",
       },
     });
+
     expect(protectedPass.status).toBe(0);
     expect(`${protectedPass.stdout}${protectedPass.stderr}`).not.toContain(
       FIXTURE_SSL_CA,
@@ -681,6 +705,7 @@ describe("admin build step for protected Payload database TLS (WP6 part 2a, Q4)"
         VERCEL_ENV: "preview",
       },
     });
+
     expect(unprotectedPass.status).toBe(0);
     expect(unprotectedPass.stdout).toBe("");
     expect(unprotectedPass.stderr).toBe("");
@@ -695,6 +720,7 @@ describe("admin build step for protected Payload database TLS (WP6 part 2a, Q4)"
         VERCEL_ENV: "production",
       },
     });
+
     expect(otherHostNoVerify.status).not.toBe(0);
     expect(otherHostNoVerify.stderr).toContain("supavisor-ssl-mode");
     expect(
@@ -712,6 +738,7 @@ describe("admin build step for protected Payload database TLS (WP6 part 2a, Q4)"
         VERCEL_ENV: "production",
       },
     });
+
     expect(otherHostVerified.status).toBe(0);
 
     const loopbackRuntimeBuild = spawnSync(process.execPath, [checkScript], {
@@ -724,6 +751,7 @@ describe("admin build step for protected Payload database TLS (WP6 part 2a, Q4)"
         VERCEL_ENV: "production",
       },
     });
+
     expect(loopbackRuntimeBuild.status).toBe(0);
   });
 
@@ -733,6 +761,7 @@ describe("admin build step for protected Payload database TLS (WP6 part 2a, Q4)"
     ) as {
       tasks: { build: { env: string[] } };
     };
+
     expect(rootTurbo.tasks.build.env).toContain("PAYLOAD_DATABASE_URI");
     expect(rootTurbo.tasks.build.env).toContain("PAYLOAD_DATABASE_SSL_CA");
     expect(rootTurbo.tasks.build.env).toContain(
@@ -744,6 +773,7 @@ describe("admin build step for protected Payload database TLS (WP6 part 2a, Q4)"
     ) as {
       tasks: { build: { inputs: string[] } };
     };
+
     expect(adminTurbo.tasks.build.inputs).toContain(
       "$TURBO_ROOT$/scripts/cms/check-payload-database-config.mjs",
     );
@@ -756,6 +786,7 @@ describe("the role a protected deployment's Payload session runs as (832, T-B6)"
 
   function sessionAnswering(row: Record<string, unknown> | undefined) {
     const query = vi.fn(async (_text: string) => ({ rows: row ? [row] : [] }));
+
     return { query };
   }
 
@@ -765,11 +796,14 @@ describe("the role a protected deployment's Payload session runs as (832, T-B6)"
       PAYLOAD_DATABASE_SSL_CA: FIXTURE_SSL_CA,
       VERCEL_ENV: "production",
     });
+
     expect(typeof hosted.pool.onConnect).toBe("function");
     expect(hosted.pool.onConnect).toBe(requirePayloadRuntimeSession);
+
     const local = resolvePayloadDatabaseConfig({
       PAYLOAD_DATABASE_URI: LOOPBACK_RUNTIME_URL,
     });
+
     expect(local.pool.onConnect).toBeUndefined();
   });
 
@@ -778,6 +812,7 @@ describe("the role a protected deployment's Payload session runs as (832, T-B6)"
       current_user: "cms_runtime",
       session_user: "cms_runtime",
     });
+
     await expect(requirePayloadRuntimeSession(client)).resolves.toBeUndefined();
     expect(client.query).toHaveBeenCalledWith(
       "select current_user, session_user",
@@ -809,12 +844,14 @@ describe("the role a protected deployment's Payload session runs as (832, T-B6)"
       () => null,
       (error: unknown) => error,
     );
+
     expect(refused).toBeInstanceOf(PayloadDatabaseConfigurationError);
     expect((refused as PayloadDatabaseConfigurationError).code).toBe(
       "non-runtime-session-role",
     );
     const message = (refused as Error).message;
     expect(message).toContain("cms_runtime");
+
     for (const secret of [
       "super-secret",
       "127.0.0.1",
@@ -835,7 +872,9 @@ describe("the role a protected deployment's Payload session runs as (832, T-B6)"
     const error = new Error(
       "read ECONNRESET postgresql://cms_runtime:hunter2@synthetic-db.internal.example:6543/postgres",
     );
+
     error.stack = `${error.message}\n    at synthetic-db.internal.example`;
+
     return error;
   }
 
@@ -852,6 +891,7 @@ describe("the role a protected deployment's Payload session runs as (832, T-B6)"
       () => null,
       (error: unknown) => error,
     );
+
     expect(refused).toBeInstanceOf(PayloadDatabaseConfigurationError);
     const error = refused as PayloadDatabaseConfigurationError;
     expect(error.code).toBe("session-role-query-failed");
@@ -864,6 +904,7 @@ describe("the role a protected deployment's Payload session runs as (832, T-B6)"
 
   it(`refuses with fixed words and its own code when the role query has not answered after ${PAYLOAD_SESSION_ROLE_CHECK_TIMEOUT_MS} ms`, async () => {
     vi.useFakeTimers();
+
     try {
       let settled: unknown = "pending";
       void requirePayloadRuntimeSession({
@@ -892,6 +933,7 @@ describe("the role a protected deployment's Payload session runs as (832, T-B6)"
 
   it("clears its timer when the role query answers in time", async () => {
     vi.useFakeTimers();
+
     try {
       await requirePayloadRuntimeSession(
         sessionAnswering({
@@ -934,6 +976,7 @@ describe("the role a protected deployment's Payload session runs as (832, T-B6)"
         () => null,
         (error: unknown) => error as Error,
       );
+
       expect(refused?.message.startsWith(opening)).toBe(true);
       expectNoDriverText(String(refused?.message));
     },
@@ -942,9 +985,11 @@ describe("the role a protected deployment's Payload session runs as (832, T-B6)"
 
 describe("what the installed Postgres adapter's logger receives when the role check refuses (832, T-B6)", () => {
   const adminRequire = createRequire(path.resolve("apps/admin/package.json"));
+
   const dbPostgresUrl = pathToFileURL(
     adminRequire.resolve("@payloadcms/db-postgres"),
   ).href;
+
   const LEAKS = [
     "synthetic-db.internal.example",
     "hunter2",
@@ -980,11 +1025,13 @@ describe("what the installed Postgres adapter's logger receives when the role ch
 
   async function connectThroughAdapter(query: () => Promise<unknown>) {
     const logger = { error: vi.fn(), info: vi.fn(), warn: vi.fn() };
+
     const { pool } = resolvePayloadDatabaseConfig({
       PAYLOAD_DATABASE_URI: SUPAVISOR_VERIFY_FULL_URL,
       PAYLOAD_DATABASE_SSL_CA: FIXTURE_SSL_CA,
       VERCEL_ENV: "production",
     });
+
     const adapter = postgresAdapter({
       migrationDir: path.resolve("apps/admin/src/migrations"),
       pool: { ...pool, Client: fakeClient(query) },
@@ -992,11 +1039,14 @@ describe("what the installed Postgres adapter's logger receives when the role ch
       connect: () => Promise<void>;
       initializing: Promise<void>;
     };
+
     adapter.initializing.catch(() => {});
+
     const thrown = await adapter.connect().then(
       () => null,
       (error: unknown) => error as Error,
     );
+
     return { logger, thrown };
   }
 
@@ -1033,9 +1083,11 @@ describe("what the installed Postgres adapter's logger receives when the role ch
     async (_case, query, code) => {
       const { logger, thrown } = await connectThroughAdapter(query);
       expect(logger.error).toHaveBeenCalledTimes(1);
+
       const [{ err, msg }] = logger.error.mock.calls[0] as [
         { err: Error & { code?: string }; msg: string },
       ];
+
       expect(err.code).toBe(code);
       expect(err.cause).toBeUndefined();
       expectNothingLeaked(msg);
@@ -1048,14 +1100,17 @@ describe("what the installed Postgres adapter's logger receives when the role ch
 
   it("an unanswered role query ends start-up with the fixed diagnostic instead of holding it", async () => {
     vi.useFakeTimers();
+
     try {
       const pending = connectThroughAdapter(() => new Promise<never>(() => {}));
       await vi.advanceTimersByTimeAsync(PAYLOAD_SESSION_ROLE_CHECK_TIMEOUT_MS);
       const { logger, thrown } = await pending;
       expect(thrown).toBeInstanceOf(Error);
+
       const [{ err, msg }] = logger.error.mock.calls[0] as [
         { err: Error & { code?: string }; msg: string },
       ];
+
       expect(err.code).toBe("session-role-query-timeout");
       expectNothingLeaked(msg);
     } finally {

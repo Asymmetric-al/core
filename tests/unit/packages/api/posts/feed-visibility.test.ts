@@ -18,26 +18,34 @@ function recorder(
   error: () => { message: string } | null = () => null,
 ) {
   const query: Record<string, unknown> = {};
+
   for (const name of ["select", "eq", "or", "in", "order", "range"])
     query[name] = (...args: unknown[]) => {
       calls.push([name, ...args]);
+
       return query;
     };
+
   query.single = async () => ({ data: rows()[0] ?? null, error: error() });
   query.then = (resolve: (value: unknown) => unknown) =>
     resolve(
       error() ? { data: null, error: error() } : { data: rows(), error: null },
     );
+
   return {
     rpc: (fn: string, args: unknown) => {
       calls.push(["rpc", fn, args]);
+
       if (fn === "feed_post_authors") {
         const result = s.authorError
           ? { data: null, error: s.authorError }
           : { data: s.authorRows, error: null };
+
         return Promise.resolve(result);
       }
+
       const answer = { data: "post-new", error: null };
+
       return {
         select: () => ({
           maybeSingle: async () => ({ data: { id: "worker-1" }, error: null }),
@@ -47,12 +55,14 @@ function recorder(
     },
     from: (table: string) => {
       calls.push(["from", table]);
+
       return query;
     },
   };
 }
 
 const sessionClient = recorder(s.sessionCalls, () => s.sessionRows);
+
 const adminClient = recorder(
   s.adminCalls,
   () => s.authorRows,
@@ -60,14 +70,17 @@ const adminClient = recorder(
 );
 
 vi.mock("next/cache", () => ({ cacheLife: vi.fn(), cacheTag: vi.fn() }));
+
 vi.mock("@asym/auth/context", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@asym/auth/context")>()),
   getAuthContext: s.getAuthContext,
   requireAuth: vi.fn(),
 }));
+
 vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: () => ({ client: adminClient, error: null }),
 }));
+
 vi.mock(
   "../../../../../packages/api/src/shared/request-session-client",
   () => ({
@@ -75,9 +88,11 @@ vi.mock(
     requestCarriesSupabaseSession: () => true,
   }),
 );
+
 vi.mock("@asym/database/supabase/post-interactions", () => ({
   fetchUserPostInteractions: vi.fn(async (client: unknown) => {
     s.interactionClients.push(client);
+
     return [];
   }),
   toUserPostInteractionSets: () => ({
@@ -153,6 +168,7 @@ describe("GET /api/posts reads on the caller's own token (AL-2680, WP7 pull requ
       },
     ];
     const response = await GET(request("?status=published"));
+
     const { posts } = (await response.json()) as {
       posts: Record<string, unknown>[];
     };
@@ -212,8 +228,10 @@ describe("AL-2680 fix round S5: the feed names its columns, and a reviewer's rea
   it("selects named columns only, none of them the reviewer's identity", () => {
     const columns = FEED_POST_SELECT.split(",").map((c) => c.trim());
     expect(columns).not.toContain("*");
+
     for (const hidden of ["reviewed_by", "reviewed_by_assignment_id"])
       expect(columns).not.toContain(hidden);
+
     for (const shown of ["id", "content", "review_state", "worker_withheld"])
       expect(columns).toContain(shown);
   });
@@ -236,9 +254,11 @@ describe("AL-2680 fix round S5: the feed names its columns, and a reviewer's rea
       },
     ];
     s.getAuthContext.mockResolvedValue(signedIn("missionary"));
+
     const own = (await (await GET(request("?status=published"))).json()) as {
       posts: Record<string, unknown>[];
     };
+
     expect(own.posts[0]).toMatchObject({
       author_user_id: "user-1",
       review_reason: "Names a village",
@@ -247,9 +267,11 @@ describe("AL-2680 fix round S5: the feed names its columns, and a reviewer's rea
     expect(own.posts[1]?.review_reason).toBeNull();
 
     s.getAuthContext.mockResolvedValue(signedIn("staff"));
+
     const staff = (await (await GET(request("?status=published"))).json()) as {
       posts: Record<string, unknown>[];
     };
+
     expect(staff.posts[1]).not.toHaveProperty("author_user_id");
     expect(staff.posts[1]?.review_reason).toBeNull();
   });
@@ -261,6 +283,7 @@ describe("AL-2680 fix round A1: a submitted update is created once the command r
     s.getAuthContext.mockResolvedValue(signedIn("missionary"));
     s.sessionRows = [{ id: "post-new", worker_withheld: false }];
     s.authorError = { message: "author lookup detail" };
+
     const response = await POST(
       new NextRequest("https://missionary.example.test/api/posts", {
         method: "POST",
@@ -275,6 +298,7 @@ describe("AL-2680 fix round A1: a submitted update is created once the command r
         }),
       }),
     );
+
     expect(response.status).toBe(201);
     expect(
       ((await response.json()) as { post: Record<string, unknown> }).post,
@@ -313,8 +337,10 @@ describe("AL-2678 r2a (F5): no proxy or browser keeps the feed, so a restriction
 it("stores only supported legacy formatting and applies the same policy to rows on read", async () => {
   const content =
     '<p title="a<b<c" style="color:red">News <strong>today</strong><video></video></p>';
+
   const expected = "<p>News <strong>today</strong></p>";
   s.getAuthContext.mockResolvedValue(signedIn("missionary"));
+
   const response = await POST(
     new NextRequest("https://missionary.example.test/api/posts", {
       method: "POST",
@@ -322,6 +348,7 @@ it("stores only supported legacy formatting and applies the same policy to rows 
       body: JSON.stringify({ content }),
     }),
   );
+
   expect(response.status).toBe(201);
   expect(s.sessionCalls).toContainEqual([
     "rpc",

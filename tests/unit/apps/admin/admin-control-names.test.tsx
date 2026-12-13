@@ -17,6 +17,7 @@ describe("Admin form relationships", () => {
       pinnedActionId: null,
       settings: null,
     };
+
     const view = render(
       <DeleteNamedViewDialog
         view={current}
@@ -27,6 +28,7 @@ describe("Admin form relationships", () => {
         onNextDefaultChoiceChange={vi.fn()}
       />,
     );
+
     expect(
       view.getByRole("radiogroup", { name: "Replacement default view" }),
     ).toBeTruthy();

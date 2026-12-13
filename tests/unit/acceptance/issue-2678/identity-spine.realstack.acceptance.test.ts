@@ -24,6 +24,7 @@ const PERSONS = migration("_drop_persons_scaffold");
 
 async function tx<T>(db: pg.Client, fn: () => Promise<T>) {
   await db.query("begin");
+
   try {
     return await fn();
   } finally {
@@ -33,8 +34,10 @@ async function tx<T>(db: pg.Client, fn: () => Promise<T>) {
 
 async function failure(db: pg.Client, sql: string) {
   await db.query("savepoint failure");
+
   try {
     await db.query(sql);
+
     return null;
   } catch (e) {
     return (e as { code?: string }).code ?? "?";
@@ -59,12 +62,14 @@ describe.skipIf(!ADMIN_URL)(
      where table_schema = 'public'
        and ((table_name = 'parties') or (table_name in ('donors', 'missionaries', 'funds') and column_name in ('party_id', 'import_batch_id')))
      order by table_name, column_name`);
+
       const shape = Object.fromEntries(
         columns.rows.map((r) => [
           `${r.table_name}.${r.column_name}`,
           [r.is_nullable, r.column_default],
         ]),
       );
+
       expect(shape["parties.security_level"]).toEqual([
         "NO",
         "'standard'::text",
@@ -76,12 +81,14 @@ describe.skipIf(!ADMIN_URL)(
       expect(shape["parties.do_not_publish"]).toEqual(["NO", "false"]);
       expect(shape["parties.public_alias"]?.[0]).toBe("YES");
       expect(shape["parties.display_name"]?.[0]).toBe("NO");
+
       for (const t of ["parties", "donors", "missionaries", "funds"])
         expect(shape[`${t}.import_batch_id`], t).toEqual(["YES", null]);
       expect(shape["donors.party_id"]?.[0]).toBe("NO");
       expect(shape["missionaries.party_id"]?.[0]).toBe("NO");
       await tx(db, async () => {
         await db.query(fixtureSql(id));
+
         for (const [set, code] of [
           ["security_level = 'secret'", "23514"],
           ["security_level_source = 'guess'", "23514"],
@@ -140,7 +147,9 @@ describe.skipIf(!ADMIN_URL)(
         c.relforcerowsecurity forced
       from pg_class c join pg_attribute a on a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped
      where c.oid in ('public.parties'::regclass, 'public.account_links'::regclass)`);
+
       expect(r.rows.length).toBeGreaterThan(10);
+
       for (const row of r.rows)
         expect(
           [row.ins, row.upd, row.anon_sel, row.sel, row.forced],
@@ -154,6 +163,7 @@ describe.skipIf(!ADMIN_URL)(
           await db.query(`select t.tgname, t.tgtype, p.prosecdef, pg_get_userbyid(p.proowner) owner, p.proconfig
         from pg_trigger t join pg_proc p on p.oid = t.tgfoid
        where t.tgrelid = 'public.donors'::regclass and not t.tgisinternal order by t.tgname`);
+
         expect(r.rows).toEqual([
           {
             tgname: "zy_donor_email_provenance",
@@ -194,6 +204,7 @@ describe.skipIf(!ADMIN_URL)(
             "update public.profiles set display_name = 'Gift Giver', full_name = 'Gift Full' where id = $1",
             [newUser],
           );
+
           const parties = async () =>
             Number(
               (
@@ -203,6 +214,7 @@ describe.skipIf(!ADMIN_URL)(
                 )
               ).rows[0].n,
             );
+
           const links = async () =>
             Number(
               (
@@ -212,6 +224,7 @@ describe.skipIf(!ADMIN_URL)(
                 )
               ).rows[0].n,
             );
+
           const startParties = await parties();
           const startLinks = await links();
           await db.query(
@@ -220,11 +233,13 @@ describe.skipIf(!ADMIN_URL)(
               where not exists (select 1 from public.donors where tenant_id = $1 and profile_id = $2)`,
             [id.TA, newUser],
           );
+
           const donor = await db.query(
             `select d.party_id, p.tenant_id, p.display_name from public.donors d join public.parties p on p.id = d.party_id
             where d.tenant_id = $1 and d.profile_id = $2`,
             [id.TA, newUser],
           );
+
           expect(donor.rows).toEqual([
             {
               party_id: expect.any(String),
@@ -262,10 +277,12 @@ describe.skipIf(!ADMIN_URL)(
               where not exists (select 1 from public.donors where tenant_id = $1 and profile_id = $2)`,
             [id.TA, atomicUser],
           );
+
           const inserted = await db.query(
             "insert into public.donors (tenant_id, party_id, profile_id, giving_preferences, total_given) values ($1, public.donor_party_for_insert($1, null, null, null), null, '{}'::jsonb, 0) returning id, stripe_customer_id, profile_id",
             [id.TA],
           );
+
           expect(Object.keys(inserted.rows[0]).sort()).toEqual([
             "id",
             "profile_id",
@@ -286,20 +303,24 @@ describe.skipIf(!ADMIN_URL)(
             "r5b refuses a donor insert with neither tenant nor Party",
           ).toBe("23502");
           expect(await parties()).toBe(startParties + 3);
+
           const filled = await db.query(
             `select d.id, d.party_id is not null filled, p.tenant_id = d.tenant_id same_tenant
              from public.donors d left join public.parties p on p.id = d.party_id
             where d.id = $1 or d.profile_id = $2`,
             [inserted.rows[0].id, atomicUser],
           );
+
           const byId = Object.fromEntries(
             filled.rows.map((r) => [r.id, [r.filled, r.same_tenant]]),
           );
+
           expect(byId[inserted.rows[0].id]).toEqual([true, true]);
           expect(filled.rows).toHaveLength(2);
           expect(await links(), "the trigger never links an account").toBe(
             startLinks,
           );
+
           const orphans = await db.query(
             `select count(*) n from public.parties p
             where p.tenant_id in ($1, $2)
@@ -307,6 +328,7 @@ describe.skipIf(!ADMIN_URL)(
               and not exists (select 1 from public.missionaries m where m.party_id = p.id)`,
             [id.TA, id.TB],
           );
+
           expect(orphans.rows).toEqual([{ n: "0" }]);
         }));
 
@@ -318,6 +340,7 @@ describe.skipIf(!ADMIN_URL)(
             "insert into authz.memberships (id, user_id, tenant_id, role, is_active) values ($1, $2, $3, 'donor', true)",
             [donorMembership, id.UM2, id.TA],
           );
+
           const count = async (table: string) =>
             Number(
               (
@@ -327,6 +350,7 @@ describe.skipIf(!ADMIN_URL)(
                 )
               ).rows[0].n,
             );
+
           const parties = await count("parties");
           const links = await count("account_links");
           await db.query(
@@ -335,15 +359,18 @@ describe.skipIf(!ADMIN_URL)(
               where not exists (select 1 from public.donors where tenant_id = $1 and profile_id = $2)`,
             [id.TA, id.UM2],
           );
+
           const linkedDonor = await db.query(
             "select id, party_id from public.donors where tenant_id = $1 and profile_id = $2",
             [id.TA, id.UM2],
           );
+
           expect(linkedDonor.rows).toEqual([
             { id: expect.any(String), party_id: id.pM2 },
           ]);
           expect(await count("parties")).toBe(parties);
           expect(await count("account_links")).toBe(links);
+
           const own = await queryAs(
             "authenticated",
             {
@@ -355,6 +382,7 @@ describe.skipIf(!ADMIN_URL)(
             },
             `select id from public.donors where id = '${linkedDonor.rows[0].id}'`,
           );
+
           expect(own.code, own.message).toBeNull();
           expect(own.rows).toEqual([{ id: linkedDonor.rows[0].id }]);
 
@@ -397,16 +425,20 @@ describe.skipIf(!ADMIN_URL)(
       it("leaves the Add Partner browser insert refused (42501): signed-in users still hold no insert on donors", () =>
         tx(db, async () => {
           await db.query(fixtureSql(id));
+
           const result = await queryAs(
             "authenticated",
             caller(id, "UM", "mM", "TA"),
             `insert into public.donors (tenant_id, party_id, missionary_id, ministry_assignment_id, name, email, phone, type, frequency, location, status, total_given, last_gift_amount, score)
            values ('${id.TA}', '${id.pDA}', '${id.UM}', '${id.mA}', 'Partner', 'partner-${id.UM}@example.test', null, 'individual', 'monthly', 'Here', 'Active', 0, 0, 70)`,
           );
+
           expect(result.code).toBe("42501");
+
           const grants = await db.query(
             "select has_table_privilege('authenticated', 'public.donors', 'INSERT') ins, has_table_privilege('authenticated', 'public.donors', 'UPDATE') upd",
           );
+
           expect(grants.rows).toEqual([{ ins: false, upd: false }]);
         }));
 
@@ -418,6 +450,7 @@ describe.skipIf(!ADMIN_URL)(
             "insert into auth.users (id, email) values ($1::uuid, 'acc2678-race-' || $1::text || '@example.test')",
             [person],
           );
+
           for (let i = 0; i < 2; i += 1)
             expect(
               await failure(
@@ -441,10 +474,13 @@ describe.skipIf(!ADMIN_URL)(
         const r = await db.query(
           "select count(*) filter (where user_id is distinct from id) n, count(*) total from public.profiles",
         );
+
         expect(r.rows[0].n).toBe("0");
+
         const column = await db.query(
           "select is_nullable from information_schema.columns where table_schema = 'public' and table_name = 'profiles' and column_name = 'user_id'",
         );
+
         expect(column.rows).toEqual([{ is_nullable: "NO" }]);
       });
 
@@ -465,21 +501,25 @@ describe.skipIf(!ADMIN_URL)(
           );
           await db.query("savepoint planted");
           let error: { code?: string; message?: string } = {};
+
           try {
             await db.query(preflight(SPINE, "identity-keys"));
           } catch (e) {
             error = e as typeof error;
           }
+
           await db.query("rollback to savepoint planted");
           expect(error.code).toBe("23514");
           expect(error.message).toMatch(
             /^preflight failed: 1 profiles name another login/,
           );
           expect(error.message).not.toContain(a);
+
           const row = await db.query(
             "select user_id from public.profiles where id = $1",
             [a],
           );
+
           expect(row.rows).toEqual([{ user_id: b }]);
         }));
 
@@ -491,10 +531,12 @@ describe.skipIf(!ADMIN_URL)(
             b,
           ]);
           await db.query("delete from public.profiles where id = $1", [a]);
+
           const inserted = await db.query(
             "insert into public.profiles (id, email, role, tenant_id) values ($1::uuid, 'acc2678-' || $1::text || '@example.test', 'donor', '00000000-0000-0000-0000-000000000001') returning user_id",
             [a],
           );
+
           expect(inserted.rows).toEqual([{ user_id: a }]);
           await db.query(
             "delete from public.profiles where id = $1 or id = $2",
@@ -521,36 +563,46 @@ describe.skipIf(!ADMIN_URL)(
       it("the own-profile policy admits its owner by user_id only, and authz.caller_profile_ids() stays as AL-2675 wrote it, its id branch naming the same row under the CHECK; another login reads nothing of it", () =>
         tx(db, async () => {
           await db.query(fixtureSql(id));
+
           const policy = await db.query(
             "select qual from pg_policies where schemaname = 'public' and tablename = 'profiles' and policyname = 'profiles select own authenticated'",
           );
+
           expect(policy.rows).toEqual([
             { qual: "(user_id = ( SELECT auth.uid() AS uid))" },
           ]);
+
           const helper = await db.query(
             "select prosrc from pg_proc where oid = 'authz.caller_profile_ids()'::regprocedure",
           );
+
           expect(helper.rows[0].prosrc).toMatch(
             /p\.user_id = auth\.uid\(\) OR p\.id = auth\.uid\(\)/,
           );
+
           const helperRows = await queryAs(
             "authenticated",
             { sub: "UDA" },
             "select x::text as id from authz.caller_profile_ids() as x",
           );
+
           expect(helperRows.rows).toEqual([{ id: id.UDA }]);
+
           for (const column of ["id", "user_id"]) {
             const own = await queryAs(
               "authenticated",
               { sub: "UDA" },
               `select id from public.profiles where ${column} = '${id.UDA}'`,
             );
+
             expect(own.rows, column).toEqual([{ id: id.UDA }]);
+
             const other = await queryAs(
               "authenticated",
               { sub: "UD2" },
               `select id from public.profiles where ${column} = '${id.UDA}'`,
             );
+
             expect(other.code, `${column}: ${other.message}`).toBeNull();
             expect(other.rows, column).toEqual([]);
           }
@@ -562,18 +614,23 @@ describe.skipIf(!ADMIN_URL)(
         const r = await db.query(`select to_regclass('public.persons') persons,
           (select count(*) from information_schema.columns where table_schema = 'public' and column_name = 'person_id') columns,
           (select count(*) from public.field_policies where field_key = 'person_id') policies`);
+
         expect(r.rows).toEqual([
           { persons: null, columns: "0", policies: "0" },
         ]);
+
         const manifest = readFileSync(
           "docs/security/field-policies/manifest.json",
           "utf8",
         );
+
         expect(manifest).not.toContain("person_id");
+
         const parsed = JSON.parse(manifest) as {
           record_types: Record<string, unknown>;
           pinned_sources: { path: string }[];
         };
+
         expect(parsed.record_types).not.toHaveProperty("persons");
         expect(parsed.pinned_sources.map((pin) => pin.path)).toContain(
           "supabase/migrations/20261025110000_person_anchor.sql",
@@ -586,17 +643,21 @@ describe.skipIf(!ADMIN_URL)(
           expect(
             (await db.query("select * from public.profiles limit 1")).rows,
           ).toHaveLength(1);
+
           const own = await queryAs(
             "authenticated",
             caller(id, "UM", "mM", "TA"),
             "select id, profile_id from public.missionaries",
           );
+
           expect(own.rows).toEqual([{ id: id.mA, profile_id: id.UM }]);
+
           const profile = await queryAs(
             "authenticated",
             { sub: "UM" },
             "select * from public.profiles",
           );
+
           expect(profile.rows.map((row) => row.id)).toEqual([id.UM]);
         }));
 
@@ -607,6 +668,7 @@ describe.skipIf(!ADMIN_URL)(
           alter table public.profiles add column person_id uuid;
           insert into public.persons values (null, gen_random_uuid());`);
           await db.query("savepoint persons_preflight");
+
           const refused = await db
             .query(preflight(PERSONS, "persons-empty"))
             .then(
@@ -614,6 +676,7 @@ describe.skipIf(!ADMIN_URL)(
               (e: { code?: string; message?: string }) =>
                 `${e.code} ${e.message}`,
             );
+
           await db.query("rollback to savepoint persons_preflight");
           expect(refused).toBe(
             "55000 preflight failed: 1 persons rows, 0 missionaries and 0 profiles name a person; nothing was dropped",

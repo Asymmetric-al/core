@@ -30,6 +30,7 @@ function mutated(
 ): RendererQualificationCharterInput {
   const input = structuredClone(buildFixtureContestInput());
   mutate(input);
+
   return input;
 }
 
@@ -161,6 +162,7 @@ describe("freezeRendererQualificationCharter", () => {
     ) => {
       const input = structuredClone(buildFixtureContestInput());
       input.held_back_seal = { ...input.held_back_seal, access_log: accessLog };
+
       return freezeRendererQualificationCharter(input).manifest_digest;
     };
 
@@ -172,6 +174,7 @@ describe("freezeRendererQualificationCharter", () => {
         reason: "re-verified the sealed digest",
       },
     ];
+
     const forward = digestWithAccessLog(twoEntries);
 
     // Appending changes the digest...
@@ -290,6 +293,7 @@ describe("freezeRendererQualificationCharter", () => {
         JSON.stringify(patch),
       ).toContain("candidate_lock_invalid");
     }
+
     expect(
       candidateIssueCodes("P18-R-C", {
         container_runtime: "containerd@2.0.0-beta.1",
@@ -346,6 +350,7 @@ describe("freezeRendererQualificationCharter", () => {
         JSON.stringify(patch),
       ).toContain("candidate_lock_invalid");
     }
+
     expect(
       candidateIssueCodes("P18-R-T", {
         container_runtime: "containerd@2.0.0-beta.1",
@@ -416,6 +421,7 @@ describe("freezeRendererQualificationCharter", () => {
           const openFixture = input.open_corpus.find(
             (item) => item.case_id === "O01",
           )?.fixture;
+
           if (!openFixture)
             throw new Error("O01 fixture missing from test data");
 
@@ -567,6 +573,7 @@ describe("freezeRendererQualificationCharter", () => {
         ],
       });
     });
+
     expect(() => freezeRendererQualificationCharter(variants)).not.toThrow();
   });
 
@@ -598,15 +605,18 @@ describe("freezeRendererQualificationCharter", () => {
     const charter = freezeRendererQualificationCharter(
       buildFixtureContestInput(),
     );
+
     const broken = structuredClone(charter) as unknown as Record<
       string,
       unknown
     >;
+
     delete broken.candidates;
 
     const result = verifyRendererQualificationCharter(
       broken as unknown as FrozenRendererQualificationCharter,
     );
+
     expect(result.valid).toBe(false);
     expect(result.failures.map((item) => item.code)).toContain(
       "structure_invalid",
@@ -622,6 +632,7 @@ describe("freezeRendererQualificationCharter", () => {
     const charter = freezeRendererQualificationCharter(
       buildFixtureContestInput(),
     );
+
     expect(charter.stop_conditions).toHaveLength(11);
     expect(charter.stop_conditions).toContain(
       "held-back expectations or fixture identities leak to candidate implementers before sealing",
@@ -652,6 +663,7 @@ describe("freezeRendererQualificationCharter", () => {
     const charter = freezeRendererQualificationCharter(
       buildFixtureContestInput(),
     );
+
     for (const dimension of charter.score_dimensions) {
       expect(dimension.evidence_basis.length).toBeGreaterThan(0);
     }
@@ -719,6 +731,7 @@ describe("freezeRendererQualificationCharter", () => {
     const managed = freezeRendererQualificationCharter(
       buildFixtureContestInput(),
     );
+
     const selfHosted = mutated((input) => {
       input.charter_id = "p18-renderer-contest-self-hosted-prince";
       input.charter_version = "1.0.0";
@@ -792,31 +805,37 @@ describe("freezeRendererQualificationCharter", () => {
     expect(issueCodes(malformedReset)).toContain("candidate_lock_invalid");
 
     const zoneLessReset = structuredClone(selfHosted);
+
     const zoneLessPrince = zoneLessReset.candidates.find(
       (candidate) => candidate.candidate_id === "P18-R-P",
     ) as CandidateLock & {
       substitution_reset: { superseded_frozen_at: string };
     };
+
     zoneLessPrince.substitution_reset.superseded_frozen_at =
       "2026-07-22T12:00:00";
     expect(issueCodes(zoneLessReset)).toContain("candidate_lock_invalid");
 
     const reusedIdentity = structuredClone(selfHosted);
+
     const reusedPrince = reusedIdentity.candidates.find(
       (candidate) => candidate.candidate_id === "P18-R-P",
     ) as CandidateLock & {
       substitution_reset: { superseded_charter_id: string };
     };
+
     reusedPrince.substitution_reset.superseded_charter_id =
       reusedIdentity.charter_id;
     expect(issueCodes(reusedIdentity)).toContain("candidate_lock_invalid");
 
     const paddedReusedIdentity = structuredClone(selfHosted);
+
     const paddedReusedPrince = paddedReusedIdentity.candidates.find(
       (candidate) => candidate.candidate_id === "P18-R-P",
     ) as CandidateLock & {
       substitution_reset: { superseded_charter_id: string };
     };
+
     paddedReusedPrince.substitution_reset.superseded_charter_id = `${paddedReusedIdentity.charter_id} `;
     expect(issueCodes(paddedReusedIdentity)).toContain(
       "candidate_lock_invalid",
@@ -871,6 +890,7 @@ describe("freezeRendererQualificationCharter", () => {
     const charter = freezeRendererQualificationCharter(
       buildFixtureContestInput(),
     );
+
     expect(
       charter.operational_suites.failure_matrix.durable_boundaries,
     ).toEqual(PHASE_18_OPERATIONAL_SUITES.failure_matrix.durable_boundaries);
@@ -1293,9 +1313,11 @@ describe("freezeRendererQualificationCharter", () => {
       expect.unreachable("invalid charter must not freeze");
     } catch (error) {
       expect(error).toBeInstanceOf(RendererCharterValidationError);
+
       const codes = (error as RendererCharterValidationError).issues.map(
         (item) => item.code,
       );
+
       expect(codes).toContain("gates_incomplete");
       expect(codes).toContain("budget_unbounded");
     }
@@ -1309,7 +1331,9 @@ describe("verifyRendererQualificationCharter", () => {
     const charter = structuredClone(
       freezeRendererQualificationCharter(buildFixtureContestInput()),
     );
+
     mutate(charter);
+
     return charter;
   }
 
@@ -1350,13 +1374,16 @@ describe("verifyRendererQualificationCharter", () => {
     const charter = structuredClone(
       freezeRendererQualificationCharter(buildFixtureContestInput()),
     );
+
     (charter as { gates: unknown }).gates = charter.gates.slice(0, 11);
+
     const {
       schema_version,
       serializer_version,
       manifest_digest: _old,
       ...frozenFields
     } = charter;
+
     (charter as { manifest_digest: string }).manifest_digest =
       digestQualificationValue({
         schema_version,
@@ -1375,15 +1402,18 @@ describe("verifyRendererQualificationCharter", () => {
     const charter = structuredClone(
       freezeRendererQualificationCharter(buildFixtureContestInput()),
     );
+
     (
       charter as { budgets: RendererQualificationCharterInput["budgets"] }
     ).budgets = [...charter.budgets].reverse();
+
     const {
       schema_version,
       serializer_version,
       manifest_digest: _old,
       ...frozenFields
     } = charter;
+
     (charter as { manifest_digest: string }).manifest_digest =
       digestQualificationValue({
         schema_version,
@@ -1402,6 +1432,7 @@ describe("verifyRendererQualificationCharter", () => {
     const charter = tamper((draft) => {
       (draft as { schema_version: string }).schema_version = "999";
     });
+
     const result = verifyRendererQualificationCharter(charter);
     expect(result.valid).toBe(false);
     expect(result.failures.map((item) => item.code)).toContain(
@@ -1414,6 +1445,7 @@ describe("the harness surface", () => {
   it("contains no winner-selection or production-renderer code path and never treats missing evidence as pass", async () => {
     const moduleExports =
       await import("../../../../packages/api/src/generated-documents/renderer-qualification");
+
     const exportNames = Object.keys(moduleExports).map((name) =>
       name.toLowerCase(),
     );
@@ -1429,6 +1461,7 @@ describe("the harness surface", () => {
     const charter = freezeRendererQualificationCharter(
       buildFixtureContestInput(),
     );
+
     expect(charter.unknown_evidence_rule).toBe("fails_affected_gate");
   });
 });
@@ -1557,6 +1590,7 @@ describe("protocol-fixed fields are pinned at freeze", () => {
       issueCodes(
         mutated((input) => {
           const duplicate = input.gates[0];
+
           if (duplicate) input.gates = [...input.gates, duplicate];
         }),
       ),
@@ -1566,6 +1600,7 @@ describe("protocol-fixed fields are pinned at freeze", () => {
       issueCodes(
         mutated((input) => {
           const duplicate = input.validators[0];
+
           if (duplicate) input.validators = [...input.validators, duplicate];
         }),
       ),
@@ -1679,6 +1714,7 @@ describe("protocol-fixed fields are pinned at freeze", () => {
         },
       ]),
     );
+
     delete fixtures.O01;
 
     const sealed_expectations = Object.fromEntries(
@@ -1722,6 +1758,7 @@ describe("protocol-fixed fields are pinned at freeze", () => {
     } as Phase18ContestFreezeInput;
 
     let thrown: unknown;
+
     try {
       freezeRendererQualificationCharter(
         buildPhase18RendererContestInput(incompleteInput),

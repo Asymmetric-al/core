@@ -62,6 +62,7 @@ export function ReportFilters({
   // The inputs are the viewer's calendar days; "To" includes its whole day.
   const handleDateChange = (field: "from" | "to", value: string) => {
     const iso = reportRangeBoundary(field, value);
+
     if (!iso) return;
     setState({ [field]: iso } as { from?: string; to?: string });
   };

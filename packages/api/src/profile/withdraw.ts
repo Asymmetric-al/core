@@ -19,11 +19,13 @@ const withdrawSchema = z
 export const POST = withOperation(
   async ({ auth, request, sessionClient }) => {
     const parsed = withdrawSchema.safeParse(await readJsonBodyOrNull(request));
+
     if (!parsed.success)
       return NextResponse.json(
         { error: "Invalid profile revision." },
         { status: 400 },
       );
+
     const { error } = await commandClient(sessionClient).rpc(
       "withdraw_own_profile_revision",
       {
@@ -31,6 +33,7 @@ export const POST = withOperation(
         p_revision_id: parsed.data.revisionId,
       },
     );
+
     if (error && isWorkerRecordNotSetUp(error))
       return NextResponse.json(
         {
@@ -39,11 +42,13 @@ export const POST = withOperation(
         },
         { status: 409 },
       );
+
     if (error?.code === "42501")
       return NextResponse.json(
         { error: "Profile revision not found." },
         { status: 404 },
       );
+
     if (error?.code === "22023")
       return NextResponse.json(
         {
@@ -52,6 +57,7 @@ export const POST = withOperation(
         },
         { status: 409 },
       );
+
     if (error && !provesRollback(error.code))
       return NextResponse.json(
         {
@@ -61,6 +67,7 @@ export const POST = withOperation(
         },
         { status: 503 },
       );
+
     if (error)
       return NextResponse.json(
         {
@@ -69,6 +76,7 @@ export const POST = withOperation(
         },
         { status: 500 },
       );
+
     return NextResponse.json(
       { success: true },
       { headers: { "Cache-Control": "private, no-store" } },

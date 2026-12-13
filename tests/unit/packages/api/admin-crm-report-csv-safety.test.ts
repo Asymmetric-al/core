@@ -53,6 +53,7 @@ const assignment = {
   staffRole: "development",
   isTenantAdmin: false,
 } as const;
+
 const keys = [
   "label",
   "net_amount_cents",
@@ -61,6 +62,7 @@ const keys = [
   "metadata",
   "id",
 ];
+
 function serializeAdminCrmReportCsv(
   report: ReturnType<typeof buildReportResponse>,
   tenantId = assignment.tenantId as string,
@@ -146,6 +148,7 @@ describe("serializeAdminCrmReportCsv — export hardening", () => {
 
 describe("serializeAdminCrmReportCsv — coverage", () => {
   const CRLF = String.fromCharCode(13, 10);
+
   const records = (csv: string) =>
     csv
       .slice(1)
@@ -162,6 +165,7 @@ describe("serializeAdminCrmReportCsv — coverage", () => {
       distinctDonorCount: 2,
       distinctGiftCount: 3,
     });
+
     const [header, ...data] = records(serializeAdminCrmReportCsv(capped));
 
     expect(header?.slice(-2)).toEqual([
@@ -169,6 +173,7 @@ describe("serializeAdminCrmReportCsv — coverage", () => {
       '"report_gift_limit"',
     ]);
     expect(data).toHaveLength(2);
+
     for (const row of data) {
       expect(row.slice(-2)).toEqual(['"false"', '"50000"']);
     }
@@ -178,7 +183,9 @@ describe("serializeAdminCrmReportCsv — coverage", () => {
     const [, ...data] = records(
       serializeAdminCrmReportCsv(buildReportResponse(params, rows)),
     );
+
     expect(data).toHaveLength(2);
+
     for (const row of data) {
       expect(row.at(-2)).toBe('"true"');
     }

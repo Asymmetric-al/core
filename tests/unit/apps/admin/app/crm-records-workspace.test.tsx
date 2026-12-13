@@ -36,6 +36,7 @@ const route = vi.hoisted(() => ({
   push: vi.fn(),
   replace: vi.fn(),
 }));
+
 const grid = vi.hoisted(() => ({ hook: vi.fn() }));
 const detail = vi.hoisted(() => ({ hook: vi.fn() }));
 
@@ -46,6 +47,7 @@ const detail = vi.hoisted(() => ({ hook: vi.fn() }));
 const download = vi.hoisted(() => ({
   ownApiDownload: vi.fn(async () => undefined),
 }));
+
 vi.mock("@asym/database/own-api", () => ({
   ownApiDownload: download.ownApiDownload,
   ownApiFetch: vi.fn(),
@@ -62,6 +64,7 @@ function expectDonorReportDownload(control: HTMLElement) {
 
 vi.mock("next/navigation", async () => {
   const { useSyncExternalStore } = await import("react");
+
   return {
     usePathname: () => "/crm",
     useRouter: () => ({ push: route.push, replace: route.replace }),
@@ -69,10 +72,12 @@ vi.mock("next/navigation", async () => {
       const search = useSyncExternalStore(
         (listener) => {
           route.listeners.add(listener);
+
           return () => route.listeners.delete(listener);
         },
         () => route.search,
       );
+
       return new URLSearchParams(search);
     },
   };
@@ -119,6 +124,7 @@ vi.mock("../../../../../apps/admin/app/(app)/crm/detail-drawer", () => ({
     </div>
   ),
 }));
+
 vi.mock(
   "../../../../../apps/admin/app/(app)/contributions/contribution-detail-overlay",
   () => ({ ContributionDetailOverlay: () => null }),
@@ -126,6 +132,7 @@ vi.mock(
 
 function makeRow(index: number, overrides: Partial<CrmGridRow> = {}) {
   const number = String(index + 1).padStart(2, "0");
+
   return {
     id: `record-${number}`,
     recordType: "individual",
@@ -189,6 +196,7 @@ function gridState(overrides: Record<string, unknown> = {}) {
 }
 
 let CrmWorkspace: ComponentType;
+
 const clientHeight = Object.getOwnPropertyDescriptor(
   HTMLElement.prototype,
   "clientHeight",
@@ -219,10 +227,12 @@ describe("CRM records workspace", () => {
     route.search = "";
     route.push.mockImplementation((url: string) => {
       route.search = url.split("?")[1] ?? "";
+
       for (const listener of route.listeners) listener();
     });
     route.replace.mockImplementation((url: string) => {
       route.search = url.split("?")[1] ?? "";
+
       for (const listener of route.listeners) listener();
     });
     grid.hook.mockReturnValue(gridState());
@@ -244,6 +254,7 @@ describe("CRM records workspace", () => {
       disconnect() {}
     };
     Element.prototype.scrollIntoView ??= () => {};
+
     // jsdom has no layout: give the virtualized grid body a tall viewport so
     // every loaded row is inside the rendered window.
     Object.defineProperty(HTMLElement.prototype, "clientHeight", {
@@ -277,9 +288,11 @@ describe("CRM records workspace", () => {
   it("says how many records are listed in the toolbar, not only at the end", async () => {
     renderWorkspace();
     const region = await screen.findByRole("region", { name: "CRM records" });
+
     const toolbar = region.querySelector(
       "[data-slot='data-grid-panel-toolbar']",
     )!;
+
     await waitFor(() => expect(toolbar.textContent).toContain("60 records"));
   });
 
@@ -287,9 +300,11 @@ describe("CRM records workspace", () => {
     grid.hook.mockReturnValue(gridState({ hasMore: true }));
     renderWorkspace();
     const region = await screen.findByRole("region", { name: "CRM records" });
+
     const toolbar = region.querySelector(
       "[data-slot='data-grid-panel-toolbar']",
     )!;
+
     await waitFor(() => expect(toolbar.textContent).toContain("60 loaded"));
   });
 
@@ -302,9 +317,11 @@ describe("CRM records workspace", () => {
     );
     renderWorkspace();
     const region = await screen.findByRole("region", { name: "CRM records" });
+
     const toolbar = region.querySelector(
       "[data-slot='data-grid-panel-toolbar']",
     )!;
+
     await waitFor(() => expect(toolbar.textContent).toContain("1 record"));
     // The toolbar holds the count; the list end does not repeat it.
     expect(region.textContent).not.toMatch(/records? loaded/);
@@ -314,6 +331,7 @@ describe("CRM records workspace", () => {
     const state = gridState({
       columnFilters: [{ id: "displayName", value: "Record" }],
     });
+
     grid.hook.mockReturnValue(state);
     renderWorkspace();
     const reset = await screen.findByRole("button", { name: "Reset" });
@@ -375,17 +393,21 @@ describe("CRM records workspace", () => {
     renderWorkspace();
     const table = await screen.findByRole("table");
     const header = within(table).getByText("Owner").closest("th")!;
+
     const cells = (await waitFor(() => recordButtons())).map(
       (button) => button.closest("tr")!.cells[header.cellIndex]!,
     );
+
     expect(cells).toHaveLength(4);
     expect(within(cells[0]!).getByText("Priya Nair")).toBeTruthy();
     expect(within(cells[2]!).getByText("Not set")).toBeTruthy();
+
     for (const cell of [cells[1]!, cells[3]!]) {
       expect(
         within(cell).getByText("Assigned (name unavailable)"),
       ).toBeTruthy();
     }
+
     expect(table.innerHTML).not.toContain("worker-");
   });
 
@@ -406,11 +428,13 @@ describe("CRM records workspace", () => {
     await waitFor(() => expect(recordButtons().length).toBeGreaterThan(0));
     expect(screen.queryByRole("button", { name: /new record/i })).toBeNull();
     expect(screen.queryByRole("button", { name: /archive/i })).toBeNull();
+
     // The report ignores the grid search and filters, so its label names the
     // report rather than reading as "export this view".
     const exportLink = screen.getByRole("button", {
       name: "Export donor report",
     });
+
     expect(exportLink.textContent).toBe("Export donor report");
     expectDonorReportDownload(exportLink);
   });
@@ -510,9 +534,11 @@ describe("CRM records workspace", () => {
       }),
     );
     renderWorkspace();
+
     const report = await screen.findByRole("button", {
       name: "Export donor report",
     });
+
     expectDonorReportDownload(report);
   });
 
@@ -529,6 +555,7 @@ describe("CRM records workspace", () => {
   it("keeps a row menu press from reaching the row's own click handler", async () => {
     const { CrmRecordActions } =
       await import("../../../../../apps/admin/app/(app)/crm/columns");
+
     const rowClick = vi.fn();
     const openRecord = vi.fn();
     render(
@@ -537,9 +564,11 @@ describe("CRM records workspace", () => {
         <CrmRecordActions record={makeRow(0)} onViewRecord={openRecord} />
       </div>,
     );
+
     const trigger = screen.getByRole("button", {
       name: "CRM actions for Record person 01",
     });
+
     fireEvent.pointerDown(trigger, { pointerType: "mouse", button: 0 });
     fireEvent.mouseDown(trigger, { button: 0 });
     fireEvent.mouseUp(trigger, { button: 0 });
@@ -553,9 +582,11 @@ describe("CRM records workspace", () => {
   it("opens the row menu without opening the record behind it", async () => {
     renderWorkspace();
     await waitFor(() => expect(recordButtons().length).toBeGreaterThan(0));
+
     const trigger = within(screen.getByRole("table")).getByRole("button", {
       name: "CRM actions for Record person 01",
     });
+
     // A mouse press as a browser dispatches it (the menu opens on mousedown,
     // then the click bubbles to the row), then a keyboard Enter's click.
     const mousePress = () => {
@@ -565,11 +596,13 @@ describe("CRM records workspace", () => {
       fireEvent.mouseUp(trigger, { button: 0 });
       fireEvent.click(trigger, { detail: 1, button: 0 });
     };
+
     const keyboardPress = () => {
       fireEvent.keyDown(trigger, { key: "Enter" });
       fireEvent.click(trigger, { detail: 0 });
       fireEvent.keyUp(trigger, { key: "Enter" });
     };
+
     for (const press of [mousePress, keyboardPress]) {
       press();
       const menu = await screen.findByRole("menu");
@@ -626,9 +659,11 @@ describe("CRM records workspace", () => {
       renderWorkspace();
       const list = await screen.findByRole("list", { name: "CRM records" });
       const [card] = within(list).getAllByRole("listitem");
+
       const primary = within(card!).getByRole("button", {
         name: "St. Andrew's Presbyterian Church of the Lakes",
       });
+
       // The name's line holds the name alone; the badge sits on the next line.
       expect(primary.parentElement!.textContent).toBe(
         "St. Andrew's Presbyterian Church of the Lakes",
@@ -653,9 +688,11 @@ describe("CRM records workspace", () => {
       renderWorkspace();
       const list = await screen.findByRole("list", { name: "CRM records" });
       const [card] = within(list).getAllByRole("listitem");
+
       const title = within(card!).getByTitle(
         "High school chemistry teacher and robotics club advisor",
       );
+
       const line = title.parentElement!;
       // The table's order, but on a phone the title takes its own line
       // (up to two) so neither it nor the owner is cut to a few letters.
@@ -678,9 +715,11 @@ describe("CRM records workspace", () => {
       const state = gridState();
       grid.hook.mockReturnValue(state);
       renderWorkspace();
+
       const sort = await screen.findByRole("combobox", {
         name: "Sort records",
       });
+
       expect(sort.textContent).toContain("Updated: newest");
       fireEvent.click(sort);
       fireEvent.pointerDown(screen.getByRole("option", { name: "Name: A–Z" }), {
@@ -697,9 +736,11 @@ describe("CRM records workspace", () => {
     it("keeps the phone sort and count together as tags and Reset become available", async () => {
       grid.hook.mockReturnValue(gridState({ rows: [], isLoading: true }));
       const view = renderWorkspace();
+
       const sort = await screen.findByRole("combobox", {
         name: "Sort records",
       });
+
       expect(screen.queryByRole("button", { name: "Tags" })).toBeNull();
       expect(screen.queryByRole("button", { name: "Reset" })).toBeNull();
 
@@ -730,11 +771,14 @@ describe("CRM records workspace", () => {
         lastGiftAt: "2026-10-25T12:00:00.000Z",
         lastTouchAt: "2026-10-31T12:00:00.000Z",
       });
+
       grid.hook.mockReturnValue(gridState({ rows: [row] }));
       const view = renderWorkspace();
+
       let card = within(
         await screen.findByRole("list", { name: "CRM records" }),
       ).getAllByRole("listitem")[0]!;
+
       // Default order is last updated, newest first: the card says when.
       expect(card.textContent).toContain("Updated Oct 31, 2026");
       expect(card.textContent).toContain("Owner: Priya Nair");
@@ -765,9 +809,11 @@ describe("CRM records workspace", () => {
         }),
       );
       renderWorkspace();
+
       const card = within(
         await screen.findByRole("list", { name: "CRM records" }),
       ).getAllByRole("listitem")[0]!;
+
       expect(card.textContent).toContain("No gift yet");
       expect(card.textContent).not.toContain("Owner:");
     });
@@ -779,20 +825,25 @@ describe("CRM records workspace", () => {
       const refresh = await screen.findByRole("button", { name: "Refresh" });
       fireEvent.click(refresh);
       expect(state.onRefresh).toHaveBeenCalledTimes(1);
+
       const report = screen.getByRole("button", {
         name: "Export donor report",
       });
+
       expectDonorReportDownload(report);
     });
 
     it("says how many records are listed on phones too", async () => {
       renderWorkspace();
+
       const region = await screen.findByRole("region", {
         name: "CRM records",
       });
+
       const toolbar = region.querySelector(
         "[data-slot='data-grid-panel-toolbar']",
       )!;
+
       await waitFor(() => expect(toolbar.textContent).toContain("60 records"));
     });
 
@@ -870,6 +921,7 @@ describe("CRM records workspace", () => {
       expect(primary!.textContent).toContain("Mission partner");
       expect(primary!.textContent).toContain("Church");
       expect(primary!.textContent).toContain("Owner: Priya Nair");
+
       // On a tight line the title yields first, so the owner keeps room. A
       // finite shrink weight is not enough: flex weights shrink by basis, so
       // the owner would still give up a sliver and show an ellipsis. The
@@ -880,6 +932,7 @@ describe("CRM records workspace", () => {
       const title = primary!.querySelector<HTMLElement>(
         '[title="Mission partner"]',
       )!;
+
       expect(title).toBeTruthy();
       expect(title.textContent).toContain("Mission partner");
       expect(title.parentElement!.lastElementChild).toBe(title);
@@ -891,9 +944,11 @@ describe("CRM records workspace", () => {
       expect(title.className).toMatch(/(^|\s)grow(\s|$)/);
       expect(title.className).toMatch(/(^|\s)max-w-fit(\s|$)/);
       expect(title.className).not.toMatch(/(^|\s)shrink-[1-9]\d*(\s|$)/);
+
       const owner = within(primary!).getByText("Priya Nair", {
         exact: false,
       }).parentElement!;
+
       expect(owner.className).not.toMatch(/(^|\s)shrink-[1-9]\d*(\s|$)/);
     });
 
@@ -985,15 +1040,19 @@ describe("CRM records workspace", () => {
     );
     renderWorkspace();
     const region = await screen.findByRole("region", { name: "CRM records" });
+
     const toolbar = region.querySelector<HTMLElement>(
       "[data-slot='data-grid-panel-toolbar']",
     )!;
+
     // The actions push right with ms-auto; an empty grow spacer between
     // them and the filters only costs a gap and wraps the row at 1440.
     expect(toolbar.querySelector(".grow[aria-hidden='true']")).toBeNull();
+
     const search = within(toolbar).getByRole("searchbox", {
       name: "Search CRM records",
     });
+
     // A slightly narrower box leaves room for the filters and actions.
     expect(search.closest('[class~="sm:w-60"]')).toBeTruthy();
   });
@@ -1001,14 +1060,18 @@ describe("CRM records workspace", () => {
   it("says what the donor report covers to keyboard and screen-reader users", async () => {
     renderWorkspace();
     await waitFor(() => expect(recordButtons().length).toBeGreaterThan(0));
+
     const exportLink = screen.getByRole("button", {
       name: "Export donor report",
     });
+
     const describedBy = exportLink.getAttribute("aria-describedby") ?? "";
+
     const description = describedBy
       .split(" ")
       .map((id) => document.getElementById(id)?.textContent ?? "")
       .join(" ");
+
     expect(description).toContain("Search and filters don't apply");
   });
 
@@ -1018,9 +1081,11 @@ describe("CRM records workspace", () => {
     grid.hook.mockReturnValue(state);
     renderWorkspace();
     await waitFor(() => expect(state.onFiltersChange).toHaveBeenCalled());
+
     const update = state.onFiltersChange.mock.calls[0]![0] as
       | unknown[]
       | ((current: unknown[]) => unknown[]);
+
     const next = typeof update === "function" ? update([]) : update;
     expect(next).toEqual([{ id: "displayName", value: "alice@example.org" }]);
   });
@@ -1031,6 +1096,7 @@ describe("CRM records workspace", () => {
         .spyOn(window.history, "replaceState")
         .mockImplementation((_data, _unused, url) => {
           route.search = String(url ?? "").split("?")[1] ?? "";
+
           for (const listener of route.listeners) listener();
         });
     }
@@ -1090,6 +1156,7 @@ describe("CRM records workspace", () => {
     it("writes list changes to the live address, keeping the tenant prefix", async () => {
       const tenantCrm = "/00000000-0000-0000-0000-000000000002/crm";
       window.history.pushState(null, "", tenantCrm);
+
       try {
         const replaceState = followReplaceState();
         grid.hook.mockReturnValue(
@@ -1118,6 +1185,7 @@ describe("CRM records workspace", () => {
 
       act(() => {
         route.search = "q=back&sort=lastGiftAt&dir=asc&view=board";
+
         for (const listener of route.listeners) listener();
       });
 
@@ -1220,6 +1288,7 @@ describe("CRM records workspace", () => {
 
     act(() => {
       route.search = "donor=record-02";
+
       for (const listener of route.listeners) listener();
     });
     const reopened = screen.getByRole("dialog", { name: "Donor details" });
@@ -1241,9 +1310,11 @@ describe("CRM records workspace", () => {
       }),
     );
     renderWorkspace();
+
     const search = (await screen.findByRole("searchbox", {
       name: "Search CRM records",
     })) as HTMLInputElement;
+
     expect(search.value).toBe("alice@example.org");
   });
 
@@ -1267,6 +1338,7 @@ describe("CRM records workspace", () => {
       rows: [],
       tableError: new Error("CRM records are unavailable."),
     });
+
     grid.hook.mockReturnValue(state);
     renderWorkspace();
     const alert = await screen.findByRole("alert");
@@ -1303,6 +1375,7 @@ describe("CRM records workspace", () => {
     const count = within(board).getByText("60 loaded");
     const actions = count.parentElement!;
     expect(actions.className.split(" ")).toContain("ms-auto");
+
     for (const control of [
       within(board).getByRole("button", { name: "Load more" }),
       within(board).getByRole("button", { name: "Refresh" }),
@@ -1402,9 +1475,11 @@ describe("CRM records workspace", () => {
     const atRisk = await screen.findByRole("region", { name: /^At risk/ });
     expect(within(atRisk).getAllByRole("listitem")).toHaveLength(3);
     const board = screen.getByRole("region", { name: "CRM board" });
+
     const laneNames = within(board)
       .getAllByRole("heading", { level: 3 })
       .map((heading) => heading.firstChild?.textContent);
+
     expect(laneNames).toEqual(["Active", "At risk"]);
   });
 
@@ -1423,9 +1498,11 @@ describe("CRM records workspace", () => {
       await screen.findByRole("button", { name: "Show CRM kanban view" }),
     );
     const board = await screen.findByRole("region", { name: "CRM board" });
+
     const cue = within(board).getByText(
       "Scroll sideways for Prospect and Inactive",
     );
+
     // Phones and small tablets only; wider boards show the lanes side by side.
     expect(cue.closest("p")!.className.split(" ")).toContain("md:hidden");
   });
@@ -1449,23 +1526,29 @@ describe("CRM records workspace", () => {
         { id: "displayName", value: "bank" },
       ],
     });
+
     grid.hook.mockReturnValue(state);
     renderWorkspace();
     fireEvent.click(
       await screen.findByRole("button", { name: "Show CRM kanban view" }),
     );
     const board = await screen.findByRole("region", { name: "CRM board" });
+
     // The same faceted filters as the table, so filters can be added here.
     for (const name of [/^Type/, /^Status/, /^Portal/]) {
       expect(within(board).getByRole("button", { name })).toBeTruthy();
     }
+
     fireEvent.click(within(board).getByRole("button", { name: /^Status/ }));
     fireEvent.click(await screen.findByRole("button", { name: /Inactive/ }));
+
     const update = state.onFiltersChange.mock.calls.at(-1)![0] as
       | unknown[]
       | ((current: unknown[]) => unknown[]);
+
     const next =
       typeof update === "function" ? update(state.columnFilters) : update;
+
     expect(next).toEqual(
       expect.arrayContaining([
         { id: "recordType", value: ["Organization", "Church"] },

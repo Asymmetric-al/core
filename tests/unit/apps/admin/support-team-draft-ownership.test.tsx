@@ -9,10 +9,12 @@ import {
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AgentsList } from "../../../../apps/admin/features/support-hub/components/settings/collaborators/AgentsList";
 import { TeamList } from "../../../../apps/admin/features/support-hub/components/settings/collaborators/TeamList";
+
 const { save, confirm } = vi.hoisted(() => ({
   save: vi.fn().mockResolvedValue("team-b"),
   confirm: vi.fn().mockResolvedValue(true),
 }));
+
 vi.mock(
   "../../../../apps/admin/features/support-hub/hooks/use-support-agents",
   () => ({
@@ -57,6 +59,7 @@ vi.mock(
     }),
   }),
 );
+
 vi.mock(
   "../../../../apps/admin/features/support-hub/hooks/use-support-mutations",
   () => ({
@@ -64,22 +67,27 @@ vi.mock(
     useDeleteSupportTeam: () => ({ mutateAsync: vi.fn(), isPending: false }),
   }),
 );
+
 vi.mock(
   "../../../../apps/admin/features/support-hub/components/workspace/confirm-provider",
   () => ({ useConfirm: () => confirm }),
 );
+
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
 });
+
 describe("support team draft ownership", () => {
   async function discardEdit(view: ReturnType<typeof render>) {
     fireEvent.click(
       within(view.getByRole("dialog")).getByRole("button", { name: "Cancel" }),
     );
+
     const prompt = await view.findByRole("alertdialog", {
       name: "Discard unsaved changes?",
     });
+
     fireEvent.click(
       within(prompt).getByRole("button", { name: "Discard changes" }),
     );

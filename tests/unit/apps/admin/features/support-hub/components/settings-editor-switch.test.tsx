@@ -32,6 +32,7 @@ vi.mock(
     }),
   }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-mutations",
   () => ({
@@ -45,10 +46,12 @@ vi.mock(
     }),
   }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/components/workspace/confirm-provider",
   () => ({ useConfirm: () => hooks.confirm }),
 );
+
 vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
 }));
@@ -92,9 +95,11 @@ function clickCancel() {
 /** Cancel an edited form and answer the discard question. */
 async function cancelAndDiscard() {
   clickCancel();
+
   const prompt = await screen.findByRole("alertdialog", {
     name: "Discard unsaved changes?",
   });
+
   fireEvent.click(
     within(prompt).getByRole("button", { name: "Discard changes" }),
   );
@@ -109,6 +114,7 @@ beforeEach(() => {
   hooks.save.mockReset().mockResolvedValue({});
   hooks.confirm.mockReset().mockResolvedValue(false);
 });
+
 afterEach(cleanup);
 
 describe("Settings record editor sheet", () => {
@@ -117,9 +123,11 @@ describe("Settings record editor sheet", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Edit Receipt resend" }),
     );
+
     const sheet = screen.getByRole("dialog", {
       name: "Edit “Receipt resend”",
     });
+
     expect(
       within(sheet).getAllByRole("button", { name: "Cancel" }),
     ).toHaveLength(1);
@@ -149,9 +157,11 @@ describe("Settings record editor sheet", () => {
     fireEvent.change(titleField(), { target: { value: "Receipt (edited)" } });
 
     clickCancel();
+
     const prompt = await screen.findByRole("alertdialog", {
       name: "Discard unsaved changes?",
     });
+
     fireEvent.click(
       within(prompt).getByRole("button", { name: "Keep editing" }),
     );

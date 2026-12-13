@@ -32,9 +32,12 @@ const DEFAULT_LOCAL_HOSTNAME = "localhost";
 const DEFAULT_SUPABASE_URL = "https://example.supabase.co";
 const DEFAULT_SUPABASE_ANON_KEY = "example-anon-key";
 const DEFAULT_E2E_AUTH_TENANT_ID = "00000000-0000-0000-0000-000000000001";
+
 const DEFAULT_PAYLOAD_DATABASE_URI =
   "postgresql://postgres:postgres@127.0.0.1:54322/postgres";
+
 const DEFAULT_PAYLOAD_SECRET = "playwright-secret";
+
 const DEFAULT_PROJECT_TEST_IGNORE = Object.freeze([
   "**/missionary-account-frame.spec.ts",
   "**/upload-crop.spec.ts",
@@ -44,6 +47,7 @@ const DEFAULT_PROJECT_TEST_IGNORE = Object.freeze([
   "**/public-release.spec.ts",
   "**/public-site-frames.spec.ts",
 ]);
+
 const DONOR_ONLY_ADDITIONAL_TEST_IGNORE = Object.freeze([
   "**/admin-*.spec.ts",
   "**/auth-demo-admin.spec.ts",
@@ -81,6 +85,7 @@ function withPlaywrightEnvDefaults(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
     // Must match @asym/env optionalBoolean ("true"|"false"), not "1".
     nextEnv.E2E_AUTH_BYPASS = "true";
   }
+
   if (nextEnv.ASYM_USE_CI_ENV_DEFAULTS === "1" && !nextEnv.E2E_AUTH_TENANT_ID) {
     nextEnv.E2E_AUTH_TENANT_ID = DEFAULT_E2E_AUTH_TENANT_ID;
   }
@@ -130,6 +135,7 @@ function getLocalBaseUrlAndPort(defaultPort: number): {
   try {
     const url = new URL(envBase);
     const isLocalHost = isLocalHostname(url.hostname);
+
     const portFromUrl = url.port
       ? Number(url.port)
       : url.protocol === "https:"
@@ -151,25 +157,34 @@ function getLocalBaseUrlAndPort(defaultPort: number): {
 }
 
 const { baseURL, port } = getLocalBaseUrlAndPort(DEFAULT_DONOR_PORT);
+
 const adminPort = Number(
   process.env.PLAYWRIGHT_ADMIN_PORT || DEFAULT_ADMIN_PORT,
 );
+
 const adminBaseURL = normalizeLocalBaseUrl(
   resolveAdminBaseUrlEnv() || `http://${DEFAULT_LOCAL_HOSTNAME}:${adminPort}`,
   adminPort,
 );
+
 const resolvedEnv = withPlaywrightEnvDefaults(process.env);
+
 const supabaseURL =
   resolvedEnv.NEXT_PUBLIC_SUPABASE_URL || DEFAULT_SUPABASE_URL;
+
 const supabaseAnonKey =
   resolvedEnv.NEXT_PUBLIC_SUPABASE_ANON_KEY || DEFAULT_SUPABASE_ANON_KEY;
+
 const reuseExistingServer = shouldReuseExistingServer(process.env);
 
 const isRemoteBaseUrl = (() => {
   const envBase = resolveDonorBaseUrlEnv();
+
   if (!envBase) return false;
+
   try {
     const url = new URL(envBase);
+
     return !isLocalHostname(url.hostname);
   } catch {
     return false;
@@ -226,6 +241,7 @@ const adminServer = {
 
 const includeAdminServer =
   !isRemoteBaseUrl && process.env.PLAYWRIGHT_INCLUDE_ADMIN !== "0";
+
 const defaultProjectTestIgnore =
   getDefaultProjectTestIgnore(includeAdminServer);
 
@@ -235,6 +251,7 @@ const defaultProjectTestIgnore =
  * whose bodyless-delete case writes there (AL-2677, fix check G6).
  */
 const missionaryBaseURL = process.env.PLAYWRIGHT_MISSIONARY_BASE_URL;
+
 const missionaryServer =
   !isRemoteBaseUrl &&
   process.env.CMS_LOCAL_STRICT === "1" &&
@@ -262,6 +279,7 @@ const missionaryServer =
     : null;
 
 const includeDonorServer = process.env.PLAYWRIGHT_INCLUDE_DONOR !== "0";
+
 const localServers = [
   ...(includeDonorServer ? [donorServer] : []),
   ...(includeAdminServer ? [adminServer] : []),
@@ -280,6 +298,7 @@ const adminAuthState = path.join(__dirname, ".auth", "admin.json");
 
 const reportDirectory =
   process.env.PLAYWRIGHT_REPORT_DIR || "playwright-report";
+
 const runStatusFile = path.join(
   path.dirname(reportDirectory),
   path.basename(reportDirectory) + "-run-status.json",

@@ -20,11 +20,13 @@ export const generateMetadata = async ({
   searchParams,
 }: Args): Promise<Metadata> => {
   await connection();
+
   return generatePageMetadata({ config, params, searchParams });
 };
 
 const NotFound = async () => {
   await connection();
+
   return <WebStudioNotFoundView />;
 };
 

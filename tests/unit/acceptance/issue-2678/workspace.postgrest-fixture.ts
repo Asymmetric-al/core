@@ -15,6 +15,7 @@ import {
 import type { AuthContext } from "../../../../packages/auth/context";
 
 export const PEOPLE = ["X", "Y", "U", "S"] as const;
+
 export type Person = (typeof PEOPLE)[number];
 
 const KEYS = [
@@ -29,6 +30,7 @@ const KEYS = [
   ...["aXA", "aY", "gXA", "gXB", "gY", "gYB", "plXA"],
   ...["postXA", "postXB", "postY", "postYB"],
 ] as const;
+
 export type Key = (typeof KEYS)[number];
 
 export function workspaceFixture() {
@@ -36,14 +38,17 @@ export function workspaceFixture() {
     Key,
     string
   >;
+
   const user = {} as Record<Person, string>;
   const token = {} as Record<Person, string>;
   const db = new pg.Client({ connectionString: database });
   let connected = false;
+
   const publicEnv = {
     url: process.env.NEXT_PUBLIC_SUPABASE_URL,
     key: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
   };
+
   const api = (path: string, init: RequestInit & { key: string }) =>
     fetch(`${url}/${path}`, {
       ...init,
@@ -54,7 +59,9 @@ export function workspaceFixture() {
         ...init.headers,
       },
     });
+
   const wY = () => user.X;
+
   const membership = (who: Person, tenant: "TA" | "TB") =>
     ({
       X: tenant === "TA" ? id.mXA : id.mXB,
@@ -65,6 +72,7 @@ export function workspaceFixture() {
 
   function auth(who: Person, tenant: "TA" | "TB" = "TA"): AuthContext {
     const role = who === "S" ? "staff" : "missionary";
+
     return {
       userId: user[who],
       email: null,
@@ -117,31 +125,38 @@ export function workspaceFixture() {
       throw Error("A disposable local Supabase stack is required");
     process.env.NEXT_PUBLIC_SUPABASE_URL = url;
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = anon;
+
     for (const who of PEOPLE) {
       const credentials = {
         email: `wp5c-${who.toLowerCase()}-${id.TA}@example.test`,
         password: randomUUID(),
       };
+
       const created = await api("auth/v1/admin/users", {
         key: service,
         method: "POST",
         body: JSON.stringify({ ...credentials, email_confirm: true }),
       });
+
       expect(created.ok, `Auth fixture ${who}: ${created.status}`).toBe(true);
       user[who] = (await created.json()).id;
+
       const login = await api("auth/v1/token?grant_type=password", {
         key: anon,
         method: "POST",
         body: JSON.stringify(credentials),
       });
+
       expect(login.ok, `Sign-in ${who}: ${login.status}`).toBe(true);
       token[who] = (await login.json()).access_token;
     }
+
     await db.connect();
     connected = true;
     const q = (k: Key) => `'${id[k]}'::uuid`;
     const u = (who: Person) => `'${user[who]}'::uuid`;
     await db.query("begin");
+
     try {
       await db.query(`
         insert into public.tenants (id, name, slug) values
@@ -227,9 +242,11 @@ export function workspaceFixture() {
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = publicEnv.key;
     const tenants = [id.TA, id.TB];
     const failures: string[] = [];
+
     try {
       if (connected) {
         await db.query("begin");
+
         for (const table of [
           "audit_logs",
           "posts",
@@ -266,15 +283,18 @@ export function workspaceFixture() {
       failures.push(`rows: ${String(error)}`);
     } finally {
       if (connected) await db.end().catch(() => undefined);
+
       for (const who of PEOPLE)
         if (user[who]) {
           const deleted = await api(`auth/v1/admin/users/${user[who]}`, {
             key: service!,
             method: "DELETE",
           });
+
           if (!deleted.ok) failures.push(`${who}: ${deleted.status}`);
         }
     }
+
     expect(failures, "what the fixture could not remove").toEqual([]);
   }
 

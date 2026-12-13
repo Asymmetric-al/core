@@ -11,6 +11,7 @@ export function nativeRenderFeedback(
   body: NativeRenderResponse | undefined,
 ) {
   const render = body?.render;
+
   if (
     ok &&
     body?.success === true &&
@@ -24,11 +25,13 @@ export function nativeRenderFeedback(
         "Rendered with sample data. No file was saved or downloaded.",
     };
   }
+
   const setup = render?.errors?.some(
     (error) =>
       error.code === "native_render_disabled" ||
       error.code === "docraptor_not_configured",
   );
+
   return {
     success: false,
     title: "Test render unavailable",

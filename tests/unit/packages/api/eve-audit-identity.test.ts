@@ -45,6 +45,7 @@ describe("createAdminEveAuditIdentity", () => {
     const identity = createAdminEveAuditIdentity(ADMIN_AUTH, {
       tenantId: DEMO_TENANT_ID,
     });
+
     expect(identity.tenantId).toBe(ACTION_TENANT_ID);
     expect(identity.actorRole).toBe("admin");
     expect(createAdminEveAuditIdentity(SUPER_ADMIN_AUTH).tenantId).toBe(

@@ -7,6 +7,7 @@ import {
 } from "../../../scripts/archon-factory/pack/.shared/github.mjs";
 
 type Call = { url: string; init: RequestInit };
+
 type Reply = Response | Error | (() => Response);
 
 const NOW = 1_700_000_000_000;
@@ -33,14 +34,19 @@ function status(code: number, body = "", headers: Record<string, string> = {}) {
 // request. Running past the script is itself a failure.
 function fakeFetch(...replies: Reply[]) {
   const calls: Call[] = [];
+
   const fetchImpl = vi.fn(async (url: string, init: RequestInit) => {
     calls.push({ url, init });
     const reply = replies[calls.length - 1];
+
     if (reply === undefined)
       throw new Error(`unexpected request ${calls.length}: ${url}`);
+
     if (reply instanceof Error) throw reply;
+
     return typeof reply === "function" ? reply() : reply;
   });
+
   return { calls, fetchImpl };
 }
 
@@ -50,9 +56,11 @@ function client(
 ) {
   const fetch = fakeFetch(...replies);
   const waits: number[] = [];
+
   const wait = vi.fn(async (ms: number) => {
     waits.push(ms);
   });
+
   const github = createGitHub({
     token: "tok-secret",
     repo: "acme/core",
@@ -61,6 +69,7 @@ function client(
     wait,
     ...options,
   });
+
   return {
     github,
     calls: fetch.calls,
@@ -76,6 +85,7 @@ async function rejection(promise: Promise<unknown>) {
   } catch (error) {
     return error as GitHubError & Record<string, unknown>;
   }
+
   throw new Error("expected the call to reject");
 }
 
@@ -160,6 +170,7 @@ describe("pagination", () => {
       json([{ id: 3 }], { headers: { link: `<${API}/page3>; rel="next"` } }),
       json([{ id: 4 }]),
     ]);
+
     await expect(github.issueComments(9)).resolves.toEqual([
       { id: 1 },
       { id: 2 },
@@ -175,6 +186,7 @@ describe("pagination", () => {
       }),
       json([{ id: 2 }], { headers: { link: `<${API}/page1>; rel="first"` } }),
     ]);
+
     await github.issueComments(9);
     expect(calls.map((call) => call.url)).toEqual([
       `${API}/repos/acme/core/issues/9/comments?per_page=100`,
@@ -191,6 +203,7 @@ describe("pagination", () => {
       }),
       json([]),
     ]);
+
     await github.issueComments(9);
     expect(calls[1].url).toBe(`${API}/p3`);
   });
@@ -215,6 +228,7 @@ describe("pagination", () => {
     const { github } = client([
       json({ total_count: 2, check_runs: [{ id: 1 }, { id: 2 }] }),
     ]);
+
     await expect(github.checkRuns("abc")).resolves.toEqual([
       { id: 1 },
       { id: 2 },
@@ -261,6 +275,7 @@ describe("transient retries", () => {
       [status(503), status(503), status(503), status(503)],
       { retries: 2 },
     );
+
     const error = await rejection(github.pull(1));
     expect([
       error instanceof GitHubError,
@@ -273,6 +288,7 @@ describe("transient retries", () => {
     const { github, fetchImpl } = client(
       Array.from({ length: 6 }, () => () => status(500)),
     );
+
     await rejection(github.pull(1));
     expect(fetchImpl).toHaveBeenCalledTimes(4);
   });
@@ -281,18 +297,21 @@ describe("transient retries", () => {
     const { github, fetchImpl } = client([status(502), json({})], {
       retries: 0,
     });
+
     await rejection(github.pull(1));
     expect(fetchImpl).toHaveBeenCalledTimes(1);
   });
 
   it("backs off exponentially with half-range jitter", async () => {
     vi.spyOn(Math, "random").mockReturnValue(0.5);
+
     const { github, waits } = client([
       status(502),
       status(502),
       status(502),
       json({}),
     ]);
+
     await github.pull(1);
     // 2000 * 2^attempt, half fixed plus half jitter: 1000+500, 2000+1000, 4000+2000.
     expect(waits).toEqual([1500, 3000, 6000]);
@@ -307,10 +326,12 @@ describe("transient retries", () => {
 
   it("caps the exponential step at capMs", async () => {
     vi.spyOn(Math, "random").mockReturnValue(0.5);
+
     const { github, waits } = client(
       [status(502), status(502), status(502), json({})],
       { capMs: 3000 },
     );
+
     await github.pull(1);
     // Steps 2000, min(3000, 4000), min(3000, 8000) with 0.75 of each.
     expect(waits).toEqual([1500, 2250, 2250]);
@@ -327,6 +348,7 @@ describe("transient retries", () => {
       status(422, "Validation Failed"),
       json({}),
     ]);
+
     const error = await rejection(github.pull(1));
     expect([
       error.status,
@@ -343,6 +365,7 @@ describe("transient retries", () => {
       }),
       json({}),
     ]);
+
     const error = await rejection(github.pull(1));
     expect([
       error.status,
@@ -356,15 +379,18 @@ describe("transient retries", () => {
       new TypeError("fetch failed"),
       json({ number: 2 }),
     ]);
+
     const result = await github.pull(2);
     expect([result, fetchImpl.mock.calls.length]).toEqual([{ number: 2 }, 2]);
   });
 
   it("reports a read as unavailable once every attempt's fetch rejects", async () => {
     const lost = new TypeError("fetch failed");
+
     const { github, fetchImpl } = client([lost, lost, lost, lost], {
       retries: 2,
     });
+
     const error = await rejection(github.pull(2));
     expect([
       error instanceof GitHubError,
@@ -382,6 +408,7 @@ describe("Retry-After and rate limits", () => {
       status(503, "", { "retry-after": "7" }),
       json({}),
     ]);
+
     await github.pull(1);
     expect(waits).toEqual([7000]);
   });
@@ -395,6 +422,7 @@ describe("Retry-After and rate limits", () => {
       }),
       json({}),
     ]);
+
     await github.pull(1);
     expect(waits).toEqual([3000]);
   });
@@ -407,6 +435,7 @@ describe("Retry-After and rate limits", () => {
       }),
       json({}),
     ]);
+
     await github.pull(1);
     expect(waits).toEqual([31_000]);
   });
@@ -419,6 +448,7 @@ describe("Retry-After and rate limits", () => {
       }),
       json({}),
     ]);
+
     await github.pull(1);
     expect(waits).toEqual([1000]);
   });
@@ -428,6 +458,7 @@ describe("Retry-After and rate limits", () => {
       status(403, "You have exceeded a secondary rate limit"),
       json({ number: 3 }),
     ]);
+
     await github.pull(3);
     expect(fetchImpl).toHaveBeenCalledTimes(2);
   });
@@ -440,6 +471,7 @@ describe("Retry-After and rate limits", () => {
       }),
       json({}),
     ]);
+
     await rejection(github.pull(1));
     expect(wait).not.toHaveBeenCalled();
   });
@@ -452,6 +484,7 @@ describe("Retry-After and rate limits", () => {
       }),
       json({}),
     ]);
+
     const error = await rejection(github.pull(1));
     expect([
       error instanceof GitHubError,
@@ -468,6 +501,7 @@ describe("Retry-After and rate limits", () => {
       status(503, "", { "retry-after": "120" }),
       json({}),
     ]);
+
     await github.pull(1);
     expect(waits).toEqual([120_000]);
   });
@@ -477,6 +511,7 @@ describe("Retry-After and rate limits", () => {
       status(503, "", { "retry-after": "121" }),
       json({}),
     ]);
+
     const error = await rejection(github.pull(1));
     expect([
       error.rateLimited,
@@ -496,6 +531,7 @@ describe("Retry-After and rate limits", () => {
       status(429, "", { "retry-after": "2" }),
       json({ id: 9 }, { status: 201 }),
     ]);
+
     const result = await github.comment(4, "hi");
     expect([result, fetchImpl.mock.calls.length]).toEqual([{ id: 9 }, 2]);
   });
@@ -504,6 +540,7 @@ describe("Retry-After and rate limits", () => {
     const { github, wait } = client([status(429, "", { "retry-after": "1" })], {
       retries: 0,
     });
+
     const error = await rejection(github.pull(1));
     expect([error.rateLimited, error.status, wait.mock.calls.length]).toEqual([
       true,
@@ -517,9 +554,11 @@ describe("writes with an uncertain effect", () => {
   it("reports outcome unknown when a write's response is lost", async () => {
     const lost = new TypeError("socket hang up");
     const { github } = client([lost, json({ number: 1 }, { status: 201 })]);
+
     const error = await rejection(
       github.createPull({ title: "t", head: "h", base: "b" }),
     );
+
     expect([error instanceof GitHubError, error.outcome, error.cause]).toEqual([
       true,
       "unknown",
@@ -532,6 +571,7 @@ describe("writes with an uncertain effect", () => {
       new TypeError("socket hang up"),
       json({ number: 1 }, { status: 201 }),
     ]);
+
     await rejection(github.updatePull(3, { body: "x" }));
     expect([fetchImpl.mock.calls.length, wait.mock.calls.length]).toEqual([
       1, 0,
@@ -543,9 +583,11 @@ describe("writes with an uncertain effect", () => {
       new TypeError("reset"),
       json({ merged: true }),
     ]);
+
     const error = await rejection(
       github.merge(5, { sha: "s", method: "squash", title: "t" }),
     );
+
     expect([error.outcome, fetchImpl.mock.calls.length]).toEqual([
       "unknown",
       1,
@@ -556,6 +598,7 @@ describe("writes with an uncertain effect", () => {
     const { github, fetchImpl } = client([status(502, "Bad Gateway")], {
       retries: 0,
     });
+
     const error = await rejection(github.comment(4, "hi"));
     expect([error.outcome, error.status, fetchImpl.mock.calls.length]).toEqual([
       "unknown",
@@ -571,6 +614,7 @@ describe("writes with an uncertain effect", () => {
       status(502, "Bad Gateway"),
       json({ id: 9 }, { status: 201 }),
     ]);
+
     await rejection(github.comment(4, "hi"));
     expect([fetchImpl.mock.calls.length, wait.mock.calls.length]).toEqual([
       1, 0,
@@ -582,9 +626,11 @@ describe("writes with an uncertain effect", () => {
       status(502, "Bad Gateway"),
       status(405, "Pull Request is not mergeable"),
     ]);
+
     const error = await rejection(
       github.merge(5, { sha: "s", method: "squash", title: "t" }),
     );
+
     expect([error.outcome, error.status]).toEqual(["unknown", 502]);
   });
 
@@ -593,9 +639,11 @@ describe("writes with an uncertain effect", () => {
       status(422, "A pull request already exists"),
       json({ number: 1 }, { status: 201 }),
     ]);
+
     const error = await rejection(
       github.createPull({ title: "t", head: "h", base: "b" }),
     );
+
     expect([error.outcome, error.status, fetchImpl.mock.calls.length]).toEqual([
       "refused",
       422,
@@ -614,6 +662,7 @@ describe("graphql", () => {
     const { github, calls } = client([
       json({ data: { viewer: { login: "f" } } }),
     ]);
+
     await github.graphql("query { viewer { login } }", { a: 1 });
     expect([
       calls[0].url,
@@ -640,6 +689,7 @@ describe("graphql", () => {
         errors: [{ message: "Could not resolve to a node" }],
       }),
     ]);
+
     const error = await rejection(github.graphql("q", {}));
     expect([error instanceof GitHubError, error.message]).toEqual([
       true,
@@ -651,6 +701,7 @@ describe("graphql", () => {
     const { github } = client([
       json({ data: { repository: null }, errors: [{ message: "denied" }] }),
     ]);
+
     await expect(github.graphql("q", {})).rejects.toThrow("GraphQL: denied");
   });
 
@@ -672,10 +723,12 @@ describe("graphql", () => {
           },
         },
       });
+
     const { github, calls } = client([
       page(["a", "b"], true, "c1"),
       page(["c"], false, null),
     ]);
+
     const threads = await github.reviewThreads(8);
     expect([
       threads,
@@ -692,6 +745,7 @@ describe("graphql", () => {
 
 describe("githubToken", () => {
   type RunOptions = { env: Record<string, string>; timeoutMs: number };
+
   function runner(result: { code: number; stdout: string }) {
     return vi.fn(async (_argv: string[], _options: RunOptions) => ({
       signal: null,
@@ -757,6 +811,7 @@ describe("githubToken", () => {
 
   it("fails as github-auth when gh exits non-zero, even with output", async () => {
     const run = runner({ code: 1, stdout: "gho_stale\n" });
+
     const error = await rejection(
       githubToken({
         gh: "/usr/bin/gh",
@@ -764,6 +819,7 @@ describe("githubToken", () => {
         run,
       }),
     );
+
     expect([error instanceof GitHubError, error.code]).toEqual([
       true,
       "github-auth",
@@ -772,6 +828,7 @@ describe("githubToken", () => {
 
   it("fails as github-auth when gh prints only whitespace", async () => {
     const run = runner({ code: 0, stdout: " \n\t\n" });
+
     const error = await rejection(
       githubToken({
         gh: "/usr/bin/gh",
@@ -779,6 +836,7 @@ describe("githubToken", () => {
         run,
       }),
     );
+
     expect([error instanceof GitHubError, error.code]).toEqual([
       true,
       "github-auth",
@@ -808,6 +866,7 @@ describe("readiness writes and thread identity", () => {
       json({ id: 503, run_id: 77 }),
       new Response(null, { status: 201 }),
     ]);
+
     await github.rerunFailedJob(503);
     expect(calls.map((call) => [call.url, call.init.method])).toEqual([
       [`${API}/repos/acme/core/actions/jobs/503`, "GET"],
@@ -820,6 +879,7 @@ describe("readiness writes and thread identity", () => {
       json({ id: 503, run_id: 77 }),
       new TypeError("socket hang up"),
     ]);
+
     const error = await rejection(github.rerunFailedJob(503));
     expect([error.outcome, calls.length]).toEqual(["unknown", 2]);
   });
@@ -839,6 +899,7 @@ describe("readiness writes and thread identity", () => {
         },
       }),
     ]);
+
     await github.reviewThreads(8);
     const query = JSON.parse(String(calls[0].init.body)).query as string;
     expect(query).toMatch(/recent:\s*comments\(last:\s*\d+\)/);
@@ -849,6 +910,7 @@ describe("readiness writes and thread identity", () => {
 describe("request deadline", () => {
   it("abandons a request GitHub never answers, so one hung call cannot hold a pass", async () => {
     const signals: (AbortSignal | undefined)[] = [];
+
     const github = createGitHub({
       token: "t",
       repo: "acme/core",
@@ -857,6 +919,7 @@ describe("request deadline", () => {
       wait: async () => {},
       fetchImpl: ((_url: string, init: RequestInit) => {
         signals.push(init.signal ?? undefined);
+
         return new Promise((_resolve, reject) => {
           init.signal?.addEventListener("abort", () =>
             reject(init.signal?.reason ?? new Error("aborted")),
@@ -864,6 +927,7 @@ describe("request deadline", () => {
         });
       }) as typeof fetch,
     });
+
     await expect(github.pull(1)).rejects.toThrow(/unavailable/);
     expect(signals[0]).toBeInstanceOf(AbortSignal);
     expect(signals[0]?.aborted).toBe(true);
@@ -876,8 +940,10 @@ describe("request deadline", () => {
 describe("merge through a required merge queue", () => {
   const NODE = "PR_kwDOAbc123";
   const ENTRY = { id: "MQE_1", state: "QUEUED", position: 1 };
+
   const enqueued = () =>
     json({ data: { enqueuePullRequest: { mergeQueueEntry: ENTRY } } });
+
   const queued = { sha: "abc123", method: "merge", title: "T (#5)" };
 
   it("enqueues the pull request at the expected head in one GraphQL write", async () => {
@@ -903,22 +969,26 @@ describe("merge through a required merge queue", () => {
 
   it("reports the queue entry, never a merge", async () => {
     const { github } = client([enqueued()]);
+
     const result = await github.merge(5, {
       ...queued,
       mergeQueue: true,
       nodeId: NODE,
     });
+
     expect(result).toEqual({ queued: true, mergeQueueEntry: ENTRY });
     expect(result).not.toHaveProperty("merged");
   });
 
   it("keeps today's direct merge request exactly when no queue is required", async () => {
     const { github, calls } = client([json({ merged: true, sha: "m" })]);
+
     const result = await github.merge(5, {
       ...queued,
       mergeQueue: false,
       nodeId: NODE,
     });
+
     expect([
       calls.length,
       calls[0].url,
@@ -947,9 +1017,11 @@ describe("merge through a required merge queue", () => {
         ],
       }),
     ]);
+
     const error = await rejection(
       github.merge(5, { ...queued, mergeQueue: true, nodeId: NODE }),
     );
+
     expect([
       error instanceof GitHubError,
       error.outcome,
@@ -969,9 +1041,11 @@ describe("merge through a required merge queue", () => {
           errors: [{ type, path: ["enqueuePullRequest"], message: "no" }],
         }),
       ]);
+
       const error = await rejection(
         github.merge(5, { ...queued, mergeQueue: true, nodeId: NODE }),
       );
+
       expect([error.outcome, fetchImpl.mock.calls.length]).toEqual([
         "refused",
         1,
@@ -998,9 +1072,11 @@ describe("merge through a required merge queue", () => {
         json({ data: { enqueuePullRequest: null }, errors }),
         enqueued(),
       ]);
+
       const error = await rejection(
         github.merge(5, { ...queued, mergeQueue: true, nodeId: NODE }),
       );
+
       expect([
         error instanceof GitHubError,
         error.outcome,
@@ -1013,9 +1089,11 @@ describe("merge through a required merge queue", () => {
     const { github, fetchImpl } = client([
       status(403, "Resource not accessible"),
     ]);
+
     const error = await rejection(
       github.merge(5, { ...queued, mergeQueue: true, nodeId: NODE }),
     );
+
     expect([error.outcome, error.status, fetchImpl.mock.calls.length]).toEqual([
       "refused",
       403,
@@ -1025,9 +1103,11 @@ describe("merge through a required merge queue", () => {
 
   it("never retries an enqueue whose response is lost and reports it unknown", async () => {
     const { github, fetchImpl } = client([new TypeError("reset"), enqueued()]);
+
     const error = await rejection(
       github.merge(5, { ...queued, mergeQueue: true, nodeId: NODE }),
     );
+
     expect([error.outcome, fetchImpl.mock.calls.length]).toEqual([
       "unknown",
       1,
@@ -1039,9 +1119,11 @@ describe("merge through a required merge queue", () => {
       status(502, "Bad Gateway"),
       enqueued(),
     ]);
+
     const error = await rejection(
       github.merge(5, { ...queued, mergeQueue: true, nodeId: NODE }),
     );
+
     expect([error.outcome, error.status, fetchImpl.mock.calls.length]).toEqual([
       "unknown",
       502,
@@ -1053,9 +1135,11 @@ describe("merge through a required merge queue", () => {
     const { github } = client([
       json({ data: { enqueuePullRequest: { mergeQueueEntry: null } } }),
     ]);
+
     const error = await rejection(
       github.merge(5, { ...queued, mergeQueue: true, nodeId: NODE }),
     );
+
     expect([error instanceof GitHubError, error.outcome]).toEqual([
       true,
       "unknown",
@@ -1064,9 +1148,11 @@ describe("merge through a required merge queue", () => {
 
   it("refuses to enqueue without the pull request's node id, before any request", async () => {
     const { github, fetchImpl } = client([enqueued()]);
+
     const error = await rejection(
       github.merge(5, { ...queued, mergeQueue: true }),
     );
+
     expect([error.outcome, fetchImpl.mock.calls.length]).toEqual([
       "refused",
       0,

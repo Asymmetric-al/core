@@ -83,6 +83,7 @@ function AccordionContentLayout({
       : "pt-0 pb-4",
     className,
   );
+
   return useRender({
     defaultTagName: "div",
     render,

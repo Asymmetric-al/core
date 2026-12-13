@@ -117,6 +117,7 @@ describe("contribution operations permissions", () => {
 
   it("requires granular capability for low-risk contribution actions", () => {
     const nonMember = authContext({ role: "staff" });
+
     const financeStaff = authContext({
       memberships: [
         {
@@ -183,6 +184,7 @@ describe("contribution operations permissions", () => {
           },
         ],
       });
+
       const admin = authContext(ADMIN);
 
       expect(() =>
@@ -205,6 +207,7 @@ describe("contribution operations permissions", () => {
           { tenantId: "tenant_1", role: "staff", staffRole, isActive: true },
         ],
       });
+
     const financeStaff = staffWith("finance");
     const donorCare = staffWith("development");
     const admin = authContext(ADMIN);
@@ -220,6 +223,7 @@ describe("contribution operations permissions", () => {
         assertContributionActionPermission(admin, operation),
       ).not.toThrow();
     }
+
     expect(() =>
       assertContributionActionPermission(financeStaff, "stripe_replay"),
     ).toThrow("Forbidden: requires contributions.use_provider_actions");
@@ -254,6 +258,7 @@ describe("contribution operations permissions", () => {
         ],
       }),
     );
+
     expect(donorCare).toContain("contributions.view_detail");
     expect(donorCare).toContain("contributions.request_corrections");
     expect(donorCare).not.toContain("contributions.apply_corrections");
@@ -271,6 +276,7 @@ describe("contribution operations permissions", () => {
         ],
       }),
     );
+
     expect(financeStaff).toContain("contributions.apply_corrections");
     expect(financeStaff).toContain("contributions.manage_receipts");
     expect(financeStaff).not.toContain("contributions.approve_corrections");
@@ -287,6 +293,7 @@ describe("contribution operations permissions", () => {
     const superAdmin = resolveContributionCapabilities(
       authContext({ role: "super_admin", memberships: [] }),
     );
+
     expect(superAdmin).toEqual([]);
   });
 
@@ -312,6 +319,7 @@ describe("contribution operations permissions", () => {
         ],
       }),
     );
+
     const missionaryCapabilities = resolveContributionCapabilities(
       authContext({
         role: "missionary",

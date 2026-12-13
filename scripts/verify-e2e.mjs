@@ -16,6 +16,7 @@ const runPlaywright = () =>
     }
 
     const projects = process.env.VERIFY_E2E_PROJECTS;
+
     const args =
       projects === "all"
         ? ["run", "test:e2e"]
@@ -27,6 +28,7 @@ const runPlaywright = () =>
             "--project=chromium-donor",
             "--project=chromium-admin",
           ];
+
     const child = spawn("bun", args, {
       stdio: ["inherit", "pipe", "pipe"],
       env: process.env,
@@ -48,12 +50,15 @@ const isFailureStatus = (status) =>
 
 const getErrorMessage = (result) => {
   const error = result?.error || result?.errors?.[0];
+
   if (!error) return "Unknown error";
+
   return error.message || error.value || error.stack || "Unknown error";
 };
 
 const lowerString = (value) =>
   typeof value === "string" ? value.toLowerCase() : "";
+
 const stringOrUndefined = (value) =>
   typeof value === "string" ? value : undefined;
 
@@ -61,16 +66,19 @@ const collectAttachments = (result) => {
   const attachments = Array.isArray(result?.attachments)
     ? result.attachments.filter(isObject)
     : [];
+
   const trace = attachments.find(
     (attachment) =>
       lowerString(attachment.name).includes("trace") ||
       lowerString(attachment.path).endsWith(".zip"),
   );
+
   const video = attachments.find(
     (attachment) =>
       lowerString(attachment.name).includes("video") ||
       lowerString(attachment.path).endsWith(".webm"),
   );
+
   return {
     tracePath: stringOrUndefined(trace?.path),
     videoPath: stringOrUndefined(video?.path),
@@ -89,18 +97,24 @@ const collectFailures = (suite, parents = [], notRun = []) => {
     const testTitleBase = [...nextParents, spec.title]
       .filter(Boolean)
       .join(" > ");
+
     for (const test of spec.tests || []) {
       const results = test.results || [];
+
       if (test.status !== "skipped" && !results.length)
         notRun.push(testTitleBase);
+
       // `status` is the aggregate outcome; only "unexpected" is a failure.
       if (test.status !== "unexpected") continue;
       // The last failing attempt is the terminal outcome of a retried test.
       const last = results.at(-1);
+
       const result =
         results.findLast((entry) => isFailureStatus(entry.status)) || last;
+
       const unexpectedPass =
         test.expectedStatus === "failed" && last?.status === "passed";
+
       const { tracePath, videoPath } = collectAttachments(result);
       failures.push({
         test: testTitleBase,
@@ -131,39 +145,59 @@ const badList = (owner, key) =>
 const findInvalidNested = (suites, at = "suites") => {
   for (const [i, suite] of suites.entries()) {
     const s = `${at}[${i}]`;
+
     if (!isObject(suite)) return s;
+
     if (badList(suite, "suites")) return `${s}.suites`;
+
     if (badList(suite, "specs")) return `${s}.specs`;
+
     for (const [j, spec] of (suite.specs || []).entries()) {
       const p = `${s}.specs[${j}]`;
+
       if (!isObject(spec)) return p;
+
       if (badList(spec, "tests")) return `${p}.tests`;
+
       for (const [k, test] of (spec.tests || []).entries()) {
         const t = `${p}.tests[${k}]`;
+
         if (!isObject(test)) return t;
+
         if (badList(test, "results")) return `${t}.results`;
         // Each attempt must be an object before collectFailures reads it.
         const r = (test.results || []).findIndex((entry) => !isObject(entry));
+
         if (r !== -1) return `${t}.results[${r}]`;
+
         // Aggregate status: "interrupted" etc. are per-attempt statuses only.
         if (!STATS.includes(test.status)) return `${t}.status`;
       }
     }
+
     const nested = findInvalidNested(suite.suites || [], `${s}.suites`);
+
     if (nested) return nested;
   }
+
   return null;
 };
 
 const findInvalidField = (report) => {
   if (!isObject(report)) return "(root)";
+
   if (!Array.isArray(report.suites)) return "suites";
+
   if (!Array.isArray(report.errors)) return "errors";
+
   if (!report.stats || typeof report.stats !== "object") return "stats";
+
   const key = STATS.find(
     (k) => !Number.isInteger(report.stats[k]) || report.stats[k] < 0,
   );
+
   if (key) return `stats.${key}`;
+
   return findInvalidNested(report.suites);
 };
 
@@ -176,13 +210,16 @@ const countListed = (
     for (const spec of suite.specs || []) {
       for (const test of spec.tests || []) counts[test.status] += 1;
     }
+
     countListed(suite.suites || [], counts);
   }
+
   return counts;
 };
 
 const collectFailuresFromReport = (report, reportPath) => {
   const failures = [];
+
   const fail = (message) =>
     failures.push({
       test: "playwright-report",
@@ -190,11 +227,15 @@ const collectFailuresFromReport = (report, reportPath) => {
       file: reportPath,
       line: 0,
     });
+
   const invalid = findInvalidField(report);
+
   if (invalid) {
     fail(`Invalid Playwright JSON report: ${invalid}`);
+
     return failures;
   }
+
   for (const error of report.errors) {
     failures.push({
       test: "playwright-runner",
@@ -203,22 +244,27 @@ const collectFailuresFromReport = (report, reportPath) => {
       line: error?.location?.line || 0,
     });
   }
+
   const notRun = [];
   const tests = report.suites.flatMap((s) => collectFailures(s, [], notRun));
   failures.push(...tests);
   const { expected, flaky, skipped } = report.stats;
+
   if (expected + flaky === 0) {
     fail(
       `No tests executed (expected=${expected}, flaky=${flaky}, skipped=${skipped})`,
     );
   }
+
   if (notRun.length) {
     fail(
       `Incomplete run: ${notRun.length} test(s) without results: ${notRun[0]}`,
     );
   }
+
   // Every stats counter must match the listed cases with that aggregate status.
   const listed = countListed(report.suites);
+
   for (const key of STATS) {
     if (report.stats[key] !== listed[key]) {
       fail(
@@ -226,6 +272,7 @@ const collectFailuresFromReport = (report, reportPath) => {
       );
     }
   }
+
   return failures;
 };
 
@@ -236,6 +283,7 @@ const collectFailuresFromReport = (report, reportPath) => {
  */
 export const summarizeRun = ({ exitCode, reportText, reportPath }) => {
   let report;
+
   try {
     report = JSON.parse(reportText ?? "");
   } catch {
@@ -252,10 +300,12 @@ export const summarizeRun = ({ exitCode, reportText, reportPath }) => {
       ],
       artifacts: { reportPath },
     };
+
     return { summary, exit: exitCode || 1 };
   }
 
   const failures = collectFailuresFromReport(report, reportPath);
+
   if (failures.length === 0 && exitCode !== 0) {
     failures.push({
       test: "playwright-process",
@@ -264,6 +314,7 @@ export const summarizeRun = ({ exitCode, reportText, reportPath }) => {
       line: 0,
     });
   }
+
   const traces = failures.map((failure) => failure.tracePath).filter(Boolean);
   const videos = failures.map((failure) => failure.videoPath).filter(Boolean);
 
@@ -283,17 +334,21 @@ export const summarizeRun = ({ exitCode, reportText, reportPath }) => {
 const main = async () => {
   const exitCode = await runPlaywright();
   let reportText = null;
+
   try {
     reportText = fs.readFileSync(reportPath, "utf-8");
   } catch {
     // Missing or unreadable: summarizeRun reports it (O7).
   }
+
   const run = summarizeRun({ exitCode, reportText, reportPath });
+
   if (run.summary.ok && run.flaky > 0) {
     process.stderr.write(
       `verify:e2e: ${run.flaky} flaky test(s) passed on retry\n`,
     );
   }
+
   process.stdout.write(`${JSON.stringify(run.summary)}\n`);
   process.exit(run.exit);
 };
@@ -309,4 +364,5 @@ const isEntrypoint = () => {
     return false;
   }
 };
+
 if (process.argv[1] && isEntrypoint()) main();

@@ -55,8 +55,10 @@ describe("ToggleGroup", () => {
         (candidate) =>
           candidate.tabIndex >= 0 && !(candidate as HTMLButtonElement).disabled,
       );
+
       const next = sequence[sequence.indexOf(element) + 1];
       next?.focus();
+
       return next;
     }
 
@@ -164,6 +166,7 @@ describe("ToggleGroup", () => {
           </ToggleGroup>
         </>
       );
+
       const { rerender } = render(group("board"));
       expect(tabIndexes(["Board", "List"])).toEqual([0, -1]);
 
@@ -178,6 +181,7 @@ describe("ToggleGroup", () => {
     it("keeps focus on the pressed item when the user changes the value from inside", () => {
       function Controlled() {
         const [view, setView] = React.useState(["board"]);
+
         return (
           <ToggleGroup
             aria-label="Task view"
@@ -189,6 +193,7 @@ describe("ToggleGroup", () => {
           </ToggleGroup>
         );
       }
+
       render(<Controlled />);
       const list = screen.getByRole("button", { name: "List" });
 
@@ -207,6 +212,7 @@ describe("ToggleGroup", () => {
         React.useEffect(() => {
           if (view[0] === "list") listRef.current?.focus();
         }, [view]);
+
         return (
           <>
             {view[0] === "board" ? (
@@ -227,6 +233,7 @@ describe("ToggleGroup", () => {
           </>
         );
       }
+
       render(<ShowInList />);
       const show = screen.getByRole("button", { name: "Show in list" });
       show.focus();
@@ -243,6 +250,7 @@ describe("ToggleGroup", () => {
     it("keeps its buttons when a press does not move focus (Safari, touch)", () => {
       function Controlled() {
         const [view, setView] = React.useState(["board"]);
+
         return (
           <ToggleGroup
             aria-label="Task view"
@@ -254,6 +262,7 @@ describe("ToggleGroup", () => {
           </ToggleGroup>
         );
       }
+
       render(<Controlled />);
       const board = screen.getByRole("button", { name: "Board" });
       const list = screen.getByRole("button", { name: "List" });
@@ -274,6 +283,7 @@ describe("ToggleGroup", () => {
             {value}
           </ToggleGroupItem>
         ));
+
       const { rerender } = render(
         <ToggleGroup aria-label="View" defaultValue={["a"]}>
           {items(["a", "b", "c"])}

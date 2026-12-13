@@ -36,6 +36,7 @@ export function PublicCmsImage({
   className,
 }: PublicCmsImageProps) {
   const image = resolveRenderablePublicCmsImage(media, cmsBaseUrl);
+
   if (!image) {
     return null;
   }
@@ -76,6 +77,7 @@ export function PublicCmsMediaFigure({
   className,
 }: PublicCmsMediaFigureProps) {
   const image = resolveRenderablePublicCmsImage(media, cmsBaseUrl);
+
   if (!image) {
     return null;
   }

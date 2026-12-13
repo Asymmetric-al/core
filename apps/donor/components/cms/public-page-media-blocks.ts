@@ -32,14 +32,17 @@ export function readMediaBearingBlocks(
 
     if (block.blockType === "hero") {
       const hero = block as SerializedPublicHeroBlock;
+
       if (resolveRenderablePublicCmsImage(hero.backgroundImage, cmsBaseUrl)) {
         blocks.push({ kind: "hero-image", key, block: hero });
       }
+
       return;
     }
 
     if (block.blockType === "media-feature") {
       const feature = block as SerializedPublicMediaFeatureBlock;
+
       if (resolveRenderablePublicCmsImage(feature.media, cmsBaseUrl)) {
         blocks.push({ kind: "media-figure", key, block: feature });
       }

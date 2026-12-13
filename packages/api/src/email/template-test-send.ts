@@ -88,6 +88,7 @@ async function sendTemplateTestEmail(input: {
         input.request,
         input.ctx,
       );
+
       const rendered = renderTemplateForRecipient(
         { html: input.html, text: input.text },
         {
@@ -98,6 +99,7 @@ async function sendTemplateTestEmail(input: {
         {},
         { messageType: input.messageType },
       );
+
       return {
         content: {
           subject: input.subject,
@@ -157,19 +159,23 @@ export const POST_STORED_TEMPLATE = withOperation<{
   async ({ auth, request, sessionClient }, context) => {
     const { templateId } = await context!.params;
     const body = templateTestSendSchema.parse(await ensureJsonBody(request));
+
     const template = await requireEmailTemplate(
       sessionClient,
       auth.tenantId,
       templateId,
     );
+
     const versions = await listEmailTemplateVersions(
       sessionClient,
       auth.tenantId,
       template.id,
     );
+
     const currentVersion = versions.find(
       (version) => version.version === template.version,
     );
+
     const subject = body.subject ?? template.default_subject;
 
     if (!template.html_content || !template.text_content || !subject) {

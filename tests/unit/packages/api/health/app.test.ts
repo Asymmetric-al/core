@@ -60,6 +60,7 @@ describe("app health handler", () => {
       data: [{ id: "profile-1" }],
       error: null,
     });
+
     const GET = createAppHealthHandler("donor");
 
     const response = await GET();

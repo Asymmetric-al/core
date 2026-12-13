@@ -8,6 +8,7 @@ export const SCALE_LABEL =
 
 const sha = (seed: number) =>
   (seed.toString(16).padStart(8, "0") + "c0ffee".repeat(6)).slice(0, 40);
+
 const uuid = (issue: number, round: number) =>
   `${issue.toString(16).padStart(8, "0")}-${round
     .toString(16)
@@ -27,6 +28,7 @@ const STATUSES = [
   "PR_READY",
   "PR_READY",
 ] as const;
+
 const ROUTES = ["initial", "repair", "feedback", "oracle", "review"] as const;
 
 export function seedScale({
@@ -42,7 +44,9 @@ export function seedScale({
 } = {}): Record<string, unknown> {
   const minutes = (value: number) =>
     new Date(base - value * 60_000).toISOString();
+
   const numbers = Array.from({ length: issues }, (_, index) => first + index);
+
   const seed: Record<string, unknown> = {
     "core/factory": {
       v: 1,
@@ -66,6 +70,7 @@ export function seedScale({
       requests: [],
     },
   };
+
   const decisions: Record<string, unknown>[] = [];
   numbers.forEach((issue, index) => {
     const status = index < 2 ? "waiting" : STATUSES[index % STATUSES.length];
@@ -74,9 +79,11 @@ export function seedScale({
     const head = sha(issue);
     const revision = sha(issue + 1).padEnd(64, "e");
     const terminal = status !== "waiting";
+
     const entries = Array.from({ length: rounds }, (_, round) => {
       const last = round === rounds - 1;
       const end = assigned - (round + 1) * Math.floor(assigned / (rounds + 1));
+
       return {
         round: round + 1,
         run: uuid(issue, round + 1),
@@ -89,6 +96,7 @@ export function seedScale({
         summary: `${SCALE_LABEL}. Round ${round + 1} of synthetic issue #${issue}: ${"a long generated summary that wraps across lines ".repeat(4)}`,
       };
     });
+
     const clean = index % 10 !== 8;
     seed[`core/issues/${issue}`] = {
       v: 1,
@@ -185,6 +193,7 @@ export function seedScale({
       requests: [],
       updatedAt: entries.at(-1)?.at ?? minutes(1),
     };
+
     if (index % 5 === 0)
       seed[`core/issues/${issue}/feedback`] = {
         v: 1,
@@ -205,6 +214,7 @@ export function seedScale({
           },
         },
       };
+
     if (index % 10 === 0)
       decisions.push({
         at: minutes(assigned + 1),
@@ -219,5 +229,6 @@ export function seedScale({
       });
   });
   seed["core/selection"] = { v: 1, decisions: decisions.slice(-200) };
+
   return seed;
 }

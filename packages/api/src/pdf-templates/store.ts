@@ -53,13 +53,18 @@ function normalizeTemplateCategory(row: PdfTemplateRow): PdfTemplateRow {
 }
 
 export type PdfTemplateStatus = (typeof PDF_TEMPLATE_STATUSES)[number];
+
 export type PdfTemplateEngine = (typeof PDF_TEMPLATE_ENGINES)[number];
+
 export type PdfTemplateMigrationStatus =
   (typeof PDF_TEMPLATE_MIGRATION_STATUSES)[number];
+
 export type PdfTemplatePageSize = (typeof PDF_TEMPLATE_PAGE_SIZES)[number];
+
 export type PdfTemplateOrientation = (typeof PDF_TEMPLATE_ORIENTATIONS)[number];
 
 export type { PdfTemplateMargins } from "./answers";
+
 export type PdfTemplateRow = PdfTemplateRowAnswer;
 
 export interface PdfTemplateMutationInput {
@@ -110,6 +115,7 @@ export class PdfTemplateStorageUnavailableError extends ApiHttpError {
 
 function isStorageMissing(error: { code?: string; message?: string }): boolean {
   const message = error.message?.toLowerCase() ?? "";
+
   return (
     message.includes(PDF_TEMPLATES_TABLE) &&
     (error.code === "PGRST205" ||
@@ -124,6 +130,7 @@ function throwSupabaseError(error: { code?: string; message?: string }): never {
   if (isStorageMissing(error)) {
     throw new PdfTemplateStorageUnavailableError();
   }
+
   throw new ApiHttpError(500, error.message ?? "PDF template storage error");
 }
 
@@ -173,35 +180,53 @@ function toPatchPayload(input: PdfTemplatePatchInput) {
   const payload: Record<string, unknown> = {};
 
   if (input.name !== undefined) payload.name = input.name;
+
   if (input.description !== undefined) payload.description = input.description;
+
   if (input.thumbnail !== undefined) payload.thumbnail = input.thumbnail;
+
   if (input.design !== undefined) payload.design = input.design;
+
   if (input.html !== undefined) payload.html = input.html;
+
   if (input.category !== undefined) payload.category = input.category;
+
   if (input.page_size !== undefined) payload.page_size = input.page_size;
+
   if (input.orientation !== undefined) payload.orientation = input.orientation;
+
   if (input.margins !== undefined) payload.margins = input.margins;
+
   if (input.tags !== undefined) payload.tags = input.tags;
+
   if (input.status !== undefined) payload.status = input.status;
+
   if (input.is_default !== undefined) payload.is_default = input.is_default;
+
   if (input.engine !== undefined) payload.engine = input.engine;
+
   if (input.native_schema_version !== undefined) {
     payload.native_schema_version = input.native_schema_version;
   }
+
   if (input.native_template_current_draft_version_id !== undefined) {
     payload.native_template_current_draft_version_id =
       input.native_template_current_draft_version_id;
   }
+
   if (input.native_template_current_published_version_id !== undefined) {
     payload.native_template_current_published_version_id =
       input.native_template_current_published_version_id;
   }
+
   if (input.legacy_unlayer_project_id !== undefined) {
     payload.legacy_unlayer_project_id = input.legacy_unlayer_project_id;
   }
+
   if (input.migration_status !== undefined) {
     payload.migration_status = input.migration_status;
   }
+
   if (input.migration_report !== undefined) {
     payload.migration_report = input.migration_report;
   }
@@ -234,6 +259,7 @@ export async function listPdfTemplates(
   });
 
   if (error) throwSupabaseError(error);
+
   return ((data as unknown as PdfTemplateRow[]) ?? []).map(
     normalizeTemplateCategory,
   );
@@ -252,6 +278,7 @@ export async function readPdfTemplate(
     .maybeSingle();
 
   if (error) throwSupabaseError(error);
+
   return data
     ? normalizeTemplateCategory(data as unknown as PdfTemplateRow)
     : null;
@@ -263,9 +290,11 @@ export async function requirePdfTemplate(
   templateId: string,
 ): Promise<PdfTemplateRow> {
   const template = await readPdfTemplate(client, tenantId, templateId);
+
   if (!template || template.status === "archived") {
     throw new ApiHttpError(404, "PDF template not found");
   }
+
   return template;
 }
 
@@ -280,6 +309,7 @@ export async function createPdfTemplate(input: {
   });
 
   if (error) throwCommandError(error);
+
   return normalizeTemplateCategory(data as PdfTemplateRow);
 }
 
@@ -296,6 +326,7 @@ export async function updatePdfTemplate(input: {
   });
 
   if (error) throwCommandError(error);
+
   return normalizeTemplateCategory(data as PdfTemplateRow);
 }
 

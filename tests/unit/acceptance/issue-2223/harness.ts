@@ -23,6 +23,7 @@ import { afterAll, it } from "vitest";
 export const ROOT = process.cwd();
 export const WRAPPER = path.join(ROOT, "scripts/verify-e2e.mjs");
 export const LOOP = path.join(ROOT, "scripts/verify-e2e-loop.mjs");
+
 /** OQ-8: PATH-shim subprocess cases are POSIX-only (bun-version.test.ts:109). */
 export const itPosix = process.platform === "win32" ? it.skip : it;
 
@@ -35,6 +36,7 @@ export type Step = {
   /** Loop only: run the real wrapper as `bun run verify:e2e` would. */
   wrapper?: boolean;
 };
+
 export type Plan = { e2e?: Step[]; loop?: Step[] };
 
 const FAKE = `
@@ -65,6 +67,7 @@ else process.exitCode = step.exit ?? 0;
 `;
 
 const dirs: string[] = [];
+
 afterAll(() =>
   dirs.forEach((d) => fs.rmSync(d, { recursive: true, force: true })),
 );
@@ -97,15 +100,19 @@ export function run(
   fs.mkdirSync(bin, { recursive: true });
   fs.writeFileSync(path.join(fake, "plan.json"), JSON.stringify(plan));
   fs.writeFileSync(path.join(fake, "fake-bun.mjs"), FAKE);
+
   if (opts.bun !== false) {
     const shim = `#!/bin/sh\nexec "${process.execPath}" "${fake}/fake-bun.mjs" "$@"\n`;
     fs.writeFileSync(path.join(bin, "bun"), shim, { mode: 0o755 });
   }
+
   for (const [rel, body] of Object.entries(opts.files ?? {})) {
     fs.mkdirSync(path.dirname(path.join(cwd, rel)), { recursive: true });
     fs.writeFileSync(path.join(cwd, rel), body);
   }
+
   let argv1 = script;
+
   if (opts.via === "symlink") {
     fs.mkdirSync(path.join(cwd, "linked"));
     fs.symlinkSync(script, path.join(cwd, "linked", path.basename(script)));
@@ -113,18 +120,23 @@ export function run(
   } else if (opts.via === "relative") {
     argv1 = path.relative(cwd, script);
   }
+
   const r = spawnSync(process.execPath, [argv1, ...(opts.args ?? [])], {
     cwd,
     env: { PATH: bin, FAKE_BUN_DIR: fake, ...opts.env },
     encoding: "utf8",
     timeout: 60_000,
   });
+
   const calls = (kind: string) => {
     const f = path.join(fake, `${kind}.jsonl`);
+
     if (!fs.existsSync(f)) return [];
     const lines = fs.readFileSync(f, "utf8").trim().split("\n");
+
     return lines.map((l) => JSON.parse(l) as string[]);
   };
+
   return {
     status: r.status,
     stdout: r.stdout,
@@ -142,6 +154,7 @@ type ResultOpts = {
   trace?: string;
   video?: string;
 };
+
 export function result(
   status: JSONReportTestResult["status"],
   o: ResultOpts = {},
@@ -149,8 +162,10 @@ export function result(
 ): JSONReportTestResult {
   const error: TestError | undefined =
     o.message || o.stack ? { message: o.message, stack: o.stack } : undefined;
+
   const attach = (name: string, p: string | undefined, contentType: string) =>
     p ? [{ name, path: p, contentType }] : [];
+
   return {
     ...{ workerIndex: 0, parallelIndex: 0, status, duration: 5, error, retry },
     errors: o.message ? [{ message: o.message }] : [],
@@ -169,6 +184,7 @@ export function test(
   expectedStatus: JSONReportTest["expectedStatus"] = "passed",
 ): JSONReportTest {
   const base = { timeout: 90_000, annotations: [], expectedStatus };
+
   return {
     ...base,
     projectName: "chromium",
@@ -180,6 +196,7 @@ export function test(
 
 export const SPEC_FILE = "a.spec.ts";
 export const SPEC_LINE = 7;
+
 /** Title path the wrapper reports for a spec: file suite > describe > spec. */
 export const titlePath = (title: string) => `${SPEC_FILE} > group > ${title}`;
 
@@ -189,25 +206,31 @@ export function spec(
 ): JSONReportSpec {
   const ok = tests.every((t) => t.status !== "unexpected");
   const loc = { file: SPEC_FILE, line: SPEC_LINE, column: 3 };
+
   return { tags: [], title, ok, tests, id: title, ...loc };
 }
 
 type Stats = Partial<Omit<JSONReport["stats"], "startTime" | "duration">>;
+
 /** A report whose stats are counted independently from the test outcomes. */
 export function report(
   specs: JSONReportSpec[],
   o: { errors?: TestError[]; stats?: Stats } = {},
 ): JSONReport {
   const all = specs.flatMap((s) => s.tests);
+
   const count = (s: JSONReportTest["status"]) =>
     all.filter((t) => t.status === s).length;
+
   const stats = {
     ...{ startTime: "2026-10-23T16:00:00.000Z", duration: 10 },
     ...{ expected: count("expected"), unexpected: count("unexpected") },
     ...{ flaky: count("flaky"), skipped: count("skipped") },
     ...o.stats,
   };
+
   const group = { title: "group", file: SPEC_FILE, line: 3, column: 1, specs };
+
   const fileSuite = {
     title: SPEC_FILE,
     file: SPEC_FILE,
@@ -215,7 +238,9 @@ export function report(
     column: 0,
     specs: [],
   };
+
   const config = { projects: [] } as unknown as JSONReport["config"];
+
   return {
     config,
     suites: [{ ...fileSuite, suites: [group] }],
@@ -226,4 +251,5 @@ export function report(
 
 export const PASSING = () =>
   report([spec("passes", test("expected", [result("passed")]))]);
+
 export const json = (r: unknown) => JSON.stringify(r);

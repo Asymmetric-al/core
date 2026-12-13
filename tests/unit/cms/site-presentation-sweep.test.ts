@@ -5,10 +5,12 @@ import { describe, expect, it, vi } from "vitest";
 
 const REF = "abcdefghijklmnopqrst";
 const DEVELOPMENT = "pnmlrbgjiqzzsthsoikm";
+
 const CA = readFileSync(
   "tests/unit/scripts/release/fixtures/ca/ca.crt",
   "utf8",
 );
+
 const TENANT_A = "00000000-0000-0000-0000-000000000001";
 const TENANT_B = "00000000-0000-0000-0000-000000000002";
 const SITE_1 = "ffbeafc8-f85f-a2c9-5493-d62f5003e3b8";
@@ -18,6 +20,7 @@ const LOOSE = "0b0f4a52-38b4-4c55-a1d2-2b2a3e9f0c11";
 
 const records = () =>
   import("../../../scripts/cms/lib/site-presentation-records.mjs");
+
 const sweep = () => import("../../../scripts/cms/sweep-site-presentations.mjs");
 
 function recordingQuery(answers: {
@@ -26,35 +29,46 @@ function recordingQuery(answers: {
   sites?: Array<{ id: string; tenantId: string }>;
 }) {
   const reads: string[] = [];
+
   const query = vi.fn(({ sql }: { sql: string }) => {
     if (sql.includes("to_regclass")) {
       reads.push("tables");
+
       return answers.tables ?? { presentations: true, sites: true };
     }
+
     if (sql.includes("FROM cms.site_presentations")) {
       reads.push("presentations");
+
       return answers.presentations ?? [];
     }
+
     if (sql.includes("FROM public.sites")) {
       reads.push("sites");
+
       return answers.sites ?? [];
     }
+
     throw new Error(`unexpected query: ${sql.slice(0, 60)}`);
   });
+
   return { query, reads };
 }
 
 describe("AL-2679 WP6 rest: what the release reads of Sites and their presentations", () => {
   it("reads the presentations before the Sites, so a Site made meanwhile is never taken for an orphan", async () => {
     const { readSitePresentationState } = await records();
+
     const { query, reads } = recordingQuery({
       presentations: [{ id: SITE_1, tenant: TENANT_A }],
       sites: [{ id: SITE_1, tenantId: TENANT_A }],
     });
+
     const state = readSitePresentationState({
       databaseUrl: "postgres://unit@localhost/db",
       query,
     });
+
     expect(reads).toEqual(["tables", "presentations", "sites"]);
     expect(state).toEqual({
       presentationsTable: true,
@@ -65,9 +79,11 @@ describe("AL-2679 WP6 rest: what the release reads of Sites and their presentati
 
   it("reads nothing more where cms.site_presentations does not exist yet", async () => {
     const { readSitePresentationState } = await records();
+
     const { query, reads } = recordingQuery({
       tables: { presentations: false, sites: true },
     });
+
     expect(
       readSitePresentationState({
         databaseUrl: "postgres://unit@localhost/db",
@@ -80,6 +96,7 @@ describe("AL-2679 WP6 rest: what the release reads of Sites and their presentati
   it("names a presentation with no Site and one under another tenant than its Site's, and lists the Sites that have none", async () => {
     const { judgeSitePresentations, describeSitePresentationProblems } =
       await records();
+
     const judged = judgeSitePresentations({
       presentations: [
         { id: SITE_1, tenant: TENANT_A },
@@ -92,6 +109,7 @@ describe("AL-2679 WP6 rest: what the release reads of Sites and their presentati
         { id: SITE_3, tenantId: TENANT_B },
       ],
     });
+
     expect(judged.orphans).toEqual([{ id: LOOSE, tenant: TENANT_B }]);
     expect(judged.mismatches).toEqual([
       { id: SITE_2, tenant: TENANT_A, siteTenant: TENANT_B },
@@ -110,12 +128,15 @@ describe("AL-2679 WP6 rest: what the release reads of Sites and their presentati
     expect(uuidKey(SITE_1.toUpperCase())).toBe(SITE_1);
     expect(uuidKey(`{${SITE_1}}`)).toBe(SITE_1);
     expect(uuidKey(SITE_1.replaceAll("-", ""))).toBe(SITE_1);
+
     for (const bad of ["", "not-a-uuid", ` ${SITE_1}`, `{${SITE_1}`, null])
       expect(uuidKey(bad)).toBeNull();
+
     const judged = judgeSitePresentations({
       presentations: [{ id: SITE_1, tenant: TENANT_A.toUpperCase() }],
       sites: [{ id: SITE_1.toUpperCase(), tenantId: TENANT_A }],
     });
+
     expect(judged).toEqual({ orphans: [], mismatches: [], missing: [] });
   });
 });
@@ -197,12 +218,14 @@ describe("AL-2679 WP6 rest: the sweep's own Payload process", () => {
   it("prints a failure only through the release's redaction, without the run's Payload secret", async () => {
     const { failureText } = await sweep();
     const secret = "f".repeat(64);
+
     const text = failureText(
       new Error(
         `connect failed postgresql://cms_runtime.${REF}:pw@aws-0-us-east-1.pooler.supabase.com:5432/postgres secret=${secret} password "hunter2hunter2"`,
       ),
       { PAYLOAD_SECRET: secret },
     );
+
     expect(text).toContain("connect failed");
     expect(text).not.toContain(secret);
     expect(text).not.toMatch(/postgres(?:ql)?:\/\//);
@@ -215,10 +238,12 @@ describe("AL-2679 WP6 rest: the sweep's own Payload process", () => {
     const uri = `postgresql://cms_runtime.${REF}:${encodeURIComponent(password)}@aws-0-us-east-1.pooler.supabase.com:5432/postgres`;
     const raw = new URL(uri).password;
     expect(raw).not.toBe(password);
+
     const text = failureText(
       new Error(`auth failed with ${raw} after ${password}`),
       { PAYLOAD_SECRET: "f".repeat(64), PAYLOAD_DATABASE_URI: uri },
     );
+
     expect(text).toContain("auth failed");
     expect(text).not.toContain(raw);
     expect(text).not.toContain(password);
@@ -231,6 +256,7 @@ describe("AL-2679 WP6 rest: the sweep's own Payload process", () => {
         JSON.stringify([{ id: SITE_1.toUpperCase(), tenantId: TENANT_A }]),
       ),
     ).toEqual([{ id: SITE_1, tenantId: TENANT_A }]);
+
     for (const bad of [
       "",
       "{}",
@@ -245,15 +271,18 @@ describe("AL-2679 WP6 rest: the sweep's own Payload process", () => {
     const { presentSites } = await sweep();
     const table = new Map<string, { id: string; tenant: string }>();
     let failOn: string | null = SITE_2;
+
     const payload = {
       find: vi.fn(async ({ where }: { where: { id: { equals: string } } }) => {
         const row = table.get(where.id.equals);
+
         return { docs: row ? [row] : [] };
       }),
       create: vi.fn(
         async ({ data }: { data: { id: string; tenant: string } }) => {
           if (data.id === failOn) throw new Error("connection reset");
           table.set(data.id, { id: data.id, tenant: data.tenant });
+
           return table.get(data.id)!;
         },
       ),
@@ -261,11 +290,13 @@ describe("AL-2679 WP6 rest: the sweep's own Payload process", () => {
       update: vi.fn(),
       delete: vi.fn(),
     };
+
     const sites = [
       { id: SITE_1, tenantId: TENANT_A },
       { id: SITE_2, tenantId: TENANT_A },
       { id: SITE_3, tenantId: TENANT_B },
     ];
+
     await expect(
       presentSites(payload as never, sites, { log: () => {} }),
     ).rejects.toThrow(/connection reset/);
@@ -290,20 +321,26 @@ describe("AL-2671 (#2874 item 3): small release environment module", () => {
   function collectRelativeImportGraph(entryFile: string): Set<string> {
     const visited = new Set<string>();
     const queue = [path.resolve(entryFile)];
+
     while (queue.length > 0) {
       const current = queue.pop()!;
+
       if (visited.has(current)) continue;
       visited.add(current);
       const source = readFileSync(current, "utf8");
+
       for (const match of source.matchAll(relativeImportPattern)) {
         const spec = match[1]!;
+
         if (!spec.startsWith(".")) continue;
         const resolved = path.resolve(path.dirname(current), spec);
+
         if (resolved.endsWith(".mjs") || resolved.endsWith(".ts")) {
           queue.push(resolved);
         }
       }
     }
+
     return new Set(
       [...visited].map((file) =>
         path.relative(process.cwd(), file).replaceAll("\\", "/"),
@@ -325,6 +362,7 @@ describe("AL-2671 (#2874 item 3): small release environment module", () => {
     const graph = collectRelativeImportGraph(
       "scripts/cms/sweep-site-presentations.mjs",
     );
+
     expect(graph.has("scripts/release/lib/release-environment.mjs")).toBe(true);
     expect(graph.has("scripts/release/release-database.mjs")).toBe(false);
     expect(graph.has("scripts/release/lib/login-password.mjs")).toBe(false);
@@ -335,8 +373,10 @@ describe("AL-2671 (#2874 item 3): small release environment module", () => {
   it("shares identical ReleaseStop, RELEASE_ENVIRONMENTS and readDatabaseCa exports between the small module and release-database.mjs", async () => {
     const small =
       await import("../../../scripts/release/lib/release-environment.mjs");
+
     const release =
       await import("../../../scripts/release/release-database.mjs");
+
     expect(small.ReleaseStop).toBe(release.ReleaseStop);
     expect(small.RELEASE_ENVIRONMENTS).toBe(release.RELEASE_ENVIRONMENTS);
     expect(small.readDatabaseCa).toBe(release.readDatabaseCa);

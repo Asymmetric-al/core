@@ -135,6 +135,7 @@ export function toDonorHistoryTransaction(
   donation: DonorPortalHistoryGift,
 ): DonorHistoryTransaction {
   const missionary = donation.missionary;
+
   return {
     id: donation.id,
     date: donation.date,
@@ -164,9 +165,11 @@ export function toDonorHistoryTransaction(
 export function toDonorHistoryTransactions(portal: DonorPortalHistory) {
   const rows = portal.donations.map(toDonorHistoryTransaction);
   const oldest = rows.at(-1);
+
   if (oldest && portal.donationsComplete === false) {
     oldest.olderGiftsOmitted = true;
   }
+
   return rows;
 }
 
@@ -186,6 +189,7 @@ async function fetchDonorHistoryTransactions(): Promise<
   }
 
   const payload = (await response.json()) as { portal: DonorPortalHistory };
+
   return toDonorHistoryTransactions(payload.portal);
 }
 

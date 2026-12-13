@@ -166,17 +166,21 @@ function createSupabaseAdmin() {
       if (args[0] === "platform_operator_session")
         return Promise.resolve(operatorSessionMock());
       const resultPromise = Promise.resolve(profileSingleMock(...args));
+
       const query = {
         eq: (column: string, value: string) => {
           directoryEqMock(column, value);
+
           return query;
         },
         limit: (count: number) => {
           directoryLimitMock(count);
+
           return query;
         },
         then: resultPromise.then.bind(resultPromise),
       };
+
       return query;
     },
     from: vi.fn((table: string) => {
@@ -228,6 +232,7 @@ describe("Eve admin-memory route tenant binding", () => {
     async ({ invoke, mutationMock }) => {
       const route =
         await import("../../../../packages/api/src/eve/admin-memory/route");
+
       const response = await invoke(route);
 
       expect(response.status).toBeLessThan(400);
@@ -247,6 +252,7 @@ describe("Eve admin-memory route tenant binding", () => {
           tenantId,
         }),
       );
+
       if (mutationMock) {
         expect(mutationMock).toHaveBeenCalledWith(
           expect.objectContaining({ auth: superAdminAuth }),
@@ -267,6 +273,7 @@ describe("Eve admin-memory route tenant binding", () => {
         data: null,
         error: { code: "42501", message: "operator required" },
       });
+
       const route =
         await import("../../../../packages/api/src/eve/admin-memory/route");
 
@@ -282,6 +289,7 @@ describe("Eve admin-memory route tenant binding", () => {
     "denies a caller with no live membership in the request's tenant before $name memory access",
     async ({ invoke }) => {
       profileSingleMock.mockResolvedValue({ data: [], error: null });
+
       const route =
         await import("../../../../packages/api/src/eve/admin-memory/route");
 
@@ -304,6 +312,7 @@ describe("Eve admin-memory route tenant binding", () => {
         data: null,
         error: { message: "membership read failed" },
       });
+
       const route =
         await import("../../../../packages/api/src/eve/admin-memory/route");
 

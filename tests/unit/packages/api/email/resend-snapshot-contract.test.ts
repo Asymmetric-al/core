@@ -115,6 +115,7 @@ describe("@asym/email Resend validation snapshot contract", () => {
       }),
       FIXED_RESEND_VALIDATED_AT,
     );
+
     const parsed = parseResendValidationSnapshot(snapshot);
 
     expect(snapshot.domainAuthenticated).toBe(false);
@@ -143,6 +144,7 @@ describe("@asym/email Resend validation snapshot contract", () => {
       }),
       FIXED_RESEND_VALIDATED_AT,
     );
+
     const parsed = parseResendValidationSnapshot(snapshot);
 
     expect(snapshot.domainAuthenticated).toBe(true);

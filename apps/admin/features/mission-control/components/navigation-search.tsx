@@ -69,10 +69,12 @@ function OrganizationFundCommands({
   onSelect: (href: string) => void;
 }) {
   const { summary } = useOrganizationFundsSummary(ALL_TIME_PERIOD);
+
   if (!summary) return null;
   const pinned = pinnedOrganizationFunds(summary.funds);
   const pinnedIds = new Set(pinned.map((fund) => fund.id));
   const others = summary.funds.filter((fund) => !pinnedIds.has(fund.id));
+
   return (
     <>
       {pinned.length > 0 ? (
@@ -114,8 +116,10 @@ export function MissionControlNavigationSearch({
   const [query, setQuery] = useState("");
   const returnFocus = useRef<HTMLElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
+
   const items: (NavItem & { keywords?: readonly string[] })[] =
     getNavItemsByRole(role, capabilities);
+
   const shortcut = useShortcutHint(SEARCH_SHORTCUT);
   const canSeeFunds = capabilities?.includes("admin.reports.view") ?? false;
 
@@ -132,8 +136,10 @@ export function MissionControlNavigationSearch({
     () => {
       if (open) {
         setOpen(false);
+
         return;
       }
+
       openSearch(
         document.activeElement instanceof HTMLElement
           ? document.activeElement

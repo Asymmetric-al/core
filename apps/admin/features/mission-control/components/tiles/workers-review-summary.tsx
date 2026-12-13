@@ -17,6 +17,7 @@ function workerCount(count: number) {
 
 export function WorkersReviewSummary() {
   const query = useUnreviewedWorkersCount();
+
   if (query.isError) {
     return (
       <div
@@ -30,7 +31,9 @@ export function WorkersReviewSummary() {
       </div>
     );
   }
+
   if (query.isPending || !query.data) return null;
+
   return (
     <Item
       variant="outline"

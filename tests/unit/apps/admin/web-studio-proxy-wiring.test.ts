@@ -27,6 +27,7 @@ vi.mock("@asym/database/supabase/config", () => ({
     keyType: "anon",
   }),
 }));
+
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({
     auth: {
@@ -36,7 +37,9 @@ vi.mock("@supabase/ssr", () => ({
     },
     rpc: async (fn: string) => {
       state.rpcCalls += 1;
+
       if (fn !== "current_user_assignments") throw new Error(fn);
+
       return { data: state.rows, error: null };
     },
   }),
@@ -71,9 +74,11 @@ describe("the admin proxy, as proxy.ts configures it", () => {
           headers: { origin: ORIGIN },
         }),
       );
+
       expect(response.headers.get("x-middleware-next"), method).toBe("1");
       expect(response.headers.get("location"), method).toBeNull();
     }
+
     expect(state.rpcCalls).toBe(0);
   });
 

@@ -13,6 +13,7 @@ import type {
 } from "payload";
 
 export const PAGE_FAMILIES = ["standard", "missionary", "project"] as const;
+
 export type PageFamily = (typeof PAGE_FAMILIES)[number];
 
 const NO_SESSION =
@@ -37,19 +38,23 @@ export const recordPageWriteMode: CollectionBeforeOperationHook = ({
   req,
 }) => {
   const ctx = req.context as Record<PropertyKey, unknown>;
+
   if (operation === "update" || operation === "restoreVersion") {
     const { draft, unpublishAllLocales } = args as {
       draft?: unknown;
       unpublishAllLocales?: unknown;
     };
+
     const isDraft =
       (draft === true || draft === "true") &&
       !payloadFlagIsSet(unpublishAllLocales);
+
     ctx[DRAFT_WRITE] = isDraft;
     ctx[RESTORE_AS_DRAFT] = operation === "restoreVersion" && isDraft;
   } else if (operation === "create") {
     ctx[RESTORE_AS_DRAFT] = false;
   }
+
   return args;
 };
 
@@ -73,6 +78,7 @@ export const coerceRestoreAsDraft: CollectionBeforeValidateHook = ({
   ) {
     return { ...data, _status: "draft" };
   }
+
   return data;
 };
 
@@ -85,10 +91,12 @@ function lockSeconds(req: PayloadRequest): number {
       { config?: { lockDocuments?: unknown } } | undefined
     >
   ).pages?.config?.lockDocuments;
+
   const duration =
     setting && typeof setting === "object"
       ? (setting as { duration?: unknown }).duration
       : undefined;
+
   return typeof duration === "number" ? duration : LOCK_SECONDS_DEFAULT;
 }
 
@@ -105,6 +113,7 @@ async function versionParent(
       overrideAccess: false,
       req,
     });
+
     return idOf((version as { parent?: unknown } | null)?.parent);
   } catch (error) {
     if ((error as { status?: unknown } | null)?.status === 404) return null;
@@ -119,11 +128,15 @@ export const refuseRestoreUnderLock: CollectionBeforeOperationHook = async ({
 }) => {
   if (operation !== "restoreVersion" || isServicePortRequest(req)) return args;
   const versionId = (args as { id?: unknown }).id;
+
   if (typeof versionId !== "string" && typeof versionId !== "number") {
     return args;
   }
+
   const parent = await versionParent(req, versionId);
+
   if (!parent) return args;
+
   const { docs } = await req.payload.find({
     collection: "payload-locked-documents",
     context: req.context,
@@ -140,18 +153,22 @@ export const refuseRestoreUnderLock: CollectionBeforeOperationHook = async ({
       ],
     },
   });
+
   const lock = docs[0] as
     | { updatedAt?: unknown; user?: { value?: unknown } }
     | undefined;
+
   if (!lock) return args;
   const updatedAt = new Date(String(lock.updatedAt)).getTime();
   const fresh = Date.now() - updatedAt <= lockSeconds(req) * 1000;
   const holder = idOf(lock.user?.value);
+
   if (fresh && holder !== idOf(req.user?.id)) {
     throw new Locked(
       `Document with ID ${parent} is locked by another editor, so none of its versions can be restored until they leave it.`,
     );
   }
+
   return args;
 };
 
@@ -197,15 +214,19 @@ export const pageFamilyRule: DocumentRule = async ({
   const family = merged.family ?? "standard";
   const missionaryId = merged.missionaryId;
   const fundId = merged.fundId;
+
   if (!PAGE_FAMILIES.includes(family as PageFamily)) {
     return [{ path: "family", message: "Choose a page family." }];
   }
+
   const needs = {
     missionaryId: family === "missionary",
     fundId: family === "project",
   };
+
   for (const [path, required] of Object.entries(needs)) {
     const value = merged[path];
+
     if (required && !isSet(value)) {
       refusals.push({
         path,
@@ -223,21 +244,30 @@ export const pageFamilyRule: DocumentRule = async ({
       refusals.push({ path, message: "Must be a valid UUID reference." });
     }
   }
+
   if (refusals.length > 0) return refusals;
+
   const changed = (path: "missionaryId" | "fundId") =>
     operation === "create" || merged[path] !== originalDoc?.[path];
+
   const checks: Array<"missionaryId" | "fundId"> = [];
+
   if (family === "missionary" && changed("missionaryId")) {
     checks.push("missionaryId");
   }
+
   if (family === "project" && changed("fundId")) checks.push("fundId");
+
   if (checks.length === 0) return refusals;
   const session = await openCoreSession(req);
+
   if (!session) {
     return checks.map((path) => ({ path, message: NO_SESSION }));
   }
+
   if (checks.includes("missionaryId")) {
     const missionary = await readMissionary(session, missionaryId as string);
+
     if (!missionary) {
       refusals.push({
         path: "missionaryId",
@@ -245,8 +275,10 @@ export const pageFamilyRule: DocumentRule = async ({
       });
     }
   }
+
   if (checks.includes("fundId")) {
     const fund = await readFund(session, fundId as string);
+
     if (!fund) {
       refusals.push({
         path: "fundId",
@@ -254,5 +286,6 @@ export const pageFamilyRule: DocumentRule = async ({
       });
     }
   }
+
   return refusals;
 };

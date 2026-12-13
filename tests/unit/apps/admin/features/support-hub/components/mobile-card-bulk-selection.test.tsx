@@ -17,6 +17,7 @@ import type { SupportConversation } from "../../../../../../../apps/admin/featur
 const mutations = vi.hoisted(() => ({
   resolve: vi.fn().mockResolvedValue({}),
 }));
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-mutations",
   () => ({
@@ -35,17 +36,21 @@ vi.mock(
     useToggleSupportLabel: () => ({ mutateAsync: vi.fn(), isPending: false }),
   }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-labels",
   () => ({ useSupportLabels: () => ({ data: [] }) }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/lib/current-agent",
   () => ({ useCurrentSupportAgentId: () => "fixture-agent" }),
 );
+
 vi.mock("../../../../../../../apps/admin/features/support-hub/lib/now", () => ({
   useSupportNow: () => "2026-04-15T12:00:00.000Z",
 }));
+
 const first: SupportConversation = {
   id: "fixture-conversation-one",
   subject: "Receipt question",
@@ -77,13 +82,16 @@ const first: SupportConversation = {
   createdAt: "2026-04-15T08:00:00.000Z",
   updatedAt: "2026-04-15T08:00:00.000Z",
 };
+
 const second = {
   ...first,
   id: "fixture-conversation-two",
   subject: "Second receipt question",
   externalContactName: "Second fixture contact",
 };
+
 const rows = [first, second];
+
 function label(row: SupportConversation) {
   return `Select ${row.subject} from ${row.externalContactName}`;
 }
@@ -109,6 +117,7 @@ beforeEach(() => {
     },
   );
 });
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -117,6 +126,7 @@ afterEach(() => {
 describe("Support mobile row selection", () => {
   it("selects original stable rows independently of opening detail and invokes the existing bulk status payload", async () => {
     const onOpen = vi.fn();
+
     const view = render(
       <SupportTableView
         conversations={rows}
@@ -124,10 +134,12 @@ describe("Support mobile row selection", () => {
         onSelectConversation={onOpen}
       />,
     );
+
     const checkbox = await screen.findByRole("checkbox", {
       name: label(first),
       exact: true,
     });
+
     expect(checkbox.closest("button")).toBeNull();
     fireEvent.click(checkbox);
     expect(onOpen).not.toHaveBeenCalled();

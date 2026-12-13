@@ -37,6 +37,7 @@ const h = vi.hoisted(() => ({
   upload: vi.fn(),
   publicUrl: vi.fn(),
 }));
+
 vi.mock("../../../../packages/api/src/storage/media-store", () => ({
   issueSignedUpload: async () => ({
     stagingPath: "server-staging",
@@ -44,10 +45,12 @@ vi.mock("../../../../packages/api/src/storage/media-store", () => ({
   }),
   finalizeMediaUpload: async () => ({ id: ASSET }),
 }));
+
 vi.mock("@asym/auth/context", async (importOriginal) => ({
   ...(await importOriginal<typeof AuthModule>()),
   getAuthContext: h.auth,
 }));
+
 vi.mock(
   "../../../../packages/api/src/shared/request-session-client",
   async (importOriginal) => ({
@@ -57,26 +60,33 @@ vi.mock(
 );
 
 const MOUNTS = ["admin"] as const;
+
 type Mount = (typeof MOUNTS)[number];
+
 const route = (mount: Mount) =>
   `apps/${mount}/app/api/upload/editor-image/route.ts`;
+
 const TOKEN = "acceptance-caller-token";
 const BROWSER_SESSION = `sb-${new URL(process.env.NEXT_PUBLIC_SUPABASE_URL!).hostname.split(".")[0]}-auth-token=base64-e30`;
 const TENANT = "11111111-1111-4111-8111-111111111111";
 const USER = "22222222-2222-4222-8222-222222222222";
 const ASSET = "44444444-4444-4444-8444-444444444444";
+
 const signatures = {
   "image/jpeg": [0xff, 0xd8, 0xff, 0xe0],
   "image/png": [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a],
   "image/gif": [...Buffer.from("GIF89a")],
   "image/webp": [...Buffer.from("RIFF\0\0\0\0WEBP")],
 };
+
 /** Signature-valid bytes of `type`; the client file name always lies (.html). */
 function image(type: keyof typeof signatures = "image/webp", size = 1024) {
   const bytes = new Uint8Array(size);
   bytes.set(signatures[type]);
+
   return new File([bytes], "client-name.html", { type });
 }
+
 type Actor =
   | "staff"
   | "admin"
@@ -84,6 +94,7 @@ type Actor =
   | "super_admin (no tenant)"
   | "missionary"
   | "donor";
+
 const ACTORS: Actor[] = [
   "staff",
   "admin",
@@ -92,17 +103,20 @@ const ACTORS: Actor[] = [
   "missionary",
   "donor",
 ];
+
 const STAFFISH: Actor[] = [
   "staff",
   "admin",
   "super_admin",
   "super_admin (no tenant)",
 ];
+
 /** AuthContext per actor; ctx.tenantId is the demo tenant for S (context.ts:281-300). */
 function ctxFor(actor: Actor): AuthModule.AuthContext {
   const role = actor.startsWith("super_admin") ? "super_admin" : actor;
   const staff = actor === "staff";
   const tenantId = actor === "super_admin (no tenant)" ? DEMO : TENANT;
+
   return {
     userId: USER,
     tenantId,
@@ -125,6 +139,7 @@ function ctxFor(actor: Actor): AuthModule.AuthContext {
     isAuthenticated: true,
   };
 }
+
 function request({
   file = image() as File | null,
   purpose = "care-thread" as string | null,
@@ -133,8 +148,11 @@ function request({
   length = undefined as string | undefined,
 } = {}) {
   const form = new FormData();
+
   if (file) form.set("file", file);
+
   if (purpose !== null) form.set("purpose", purpose);
+
   // Client text that must never reach the key or bucket.
   for (const [k, v] of Object.entries({
     path: "../../evil",
@@ -145,32 +163,40 @@ function request({
   }))
     form.set(k, v);
   const headers = new Headers(cookie ? { cookie } : {});
+
   if (token !== null) headers.set("authorization", `Bearer ${token}`);
+
   if (length !== undefined) headers.set("content-length", length);
+
   return new Request("http://localhost:4000/api/upload/editor-image", {
     method: "POST",
     headers,
     body: form,
   });
 }
+
 async function post(mount: Mount, req: Request) {
   expect(
     existsSync(route(mount)),
     `${route(mount)} missing: #2407a upload route not implemented`,
   ).toBe(true);
+
   const mod = await import(
     /* @vite-ignore */ fileURLToPath(
       new URL(`../../../../${route(mount)}`, import.meta.url),
     )
   );
+
   return (mod as { POST: (r: Request) => Promise<Response> }).POST(req);
 }
+
 async function rejected(mount: Mount, req: Request, status: number) {
   const response = await post(mount, req);
   expect(response.status).toBe(status);
   expect(await response.json()).toEqual({ error: expect.any(String) });
   expect(h.upload).not.toHaveBeenCalled();
 }
+
 async function stored(mount: Mount, req: Request, ext = "webp") {
   const response = await post(mount, req);
   expect(response.status).toBe(201);
@@ -200,6 +226,7 @@ beforeEach(() => {
   h.auth.mockImplementation(async () => ctxFor("staff"));
   h.rpc.mockImplementation(async () => {
     const actor = await h.auth.mock.results[0]!.value;
+
     return actor.role === "staff"
       ? { data: ASSET, error: null }
       : { data: null, error: { code: "42501" } };
@@ -217,6 +244,7 @@ beforeEach(() => {
     new Error("No live services"),
   );
 });
+
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
@@ -276,10 +304,12 @@ describe.each(MOUNTS)("#2407a criterion 12 [A] %s mount", (mount) => {
     await stored(mount, atLimit);
     h.from.mockClear();
     h.upload.mockClear();
+
     const refused = await post(
       mount,
       request({ file: image("image/webp", 4_000_001) }),
     );
+
     expect(refused.status).toBe(413);
     expect(await refused.json()).toEqual({
       error: "Image file must be 4 MB or smaller.",
@@ -291,27 +321,32 @@ describe.each(MOUNTS)("#2407a criterion 12 [A] %s mount", (mount) => {
     const form = await request({
       file: image("image/webp", 4_000_000),
     }).formData();
+
     form.set("padding", "x".repeat(128 * 1024));
     const encoded = new Response(form);
     const bytes = new Uint8Array(await encoded.arrayBuffer());
     let sent = 0;
+
     const body = new ReadableStream<Uint8Array>({
       pull(c) {
         if (sent >= bytes.length) return c.close();
         c.enqueue(bytes.subarray(sent, (sent += 16 * 1024)));
       },
     });
+
     const headers = new Headers({
       authorization: `Bearer ${TOKEN}`,
       "content-type": encoded.headers.get("content-type")!,
       "content-length": "1000",
     });
+
     const req = new Request("http://localhost:4000/api/upload/editor-image", {
       method: "POST",
       headers,
       body,
       duplex: "half",
     } as RequestInit);
+
     await rejected(mount, req, 413);
     expect(h.from).not.toHaveBeenCalled();
   });

@@ -41,6 +41,7 @@ function createLocalE2EPostedRowsClient(
     ctx,
     "contributions.approve_corrections",
   );
+
   const requester = hasContextCapability(
     ctx,
     "contributions.request_corrections",
@@ -69,9 +70,11 @@ function createLocalE2EPostedRowsClient(
           .eq("intake_format", "line_based")
           .in("id", args.p_donation_ids),
       ]);
+
       if (postedResult.error) {
         return { data: null, error: postedResult.error };
       }
+
       if (lineBasedResult.error) {
         return { data: null, error: lineBasedResult.error };
       }
@@ -81,6 +84,7 @@ function createLocalE2EPostedRowsClient(
           (row) => row.id,
         ),
       );
+
       const gifts = (
         (postedResult.data ?? []) as Array<{ id: string; donation_id: string }>
       )
@@ -88,12 +92,14 @@ function createLocalE2EPostedRowsClient(
         .sort((left, right) =>
           left.donation_id.localeCompare(right.donation_id),
         );
+
       if (gifts.length === 0) {
         return { data: [], error: null };
       }
 
       const donationIds = gifts.map((gift) => gift.donation_id);
       const postedGiftIds = gifts.map((gift) => gift.id);
+
       const [
         linesByDonation,
         postedLinesResult,
@@ -120,17 +126,21 @@ function createLocalE2EPostedRowsClient(
           .in("status", ["decision_pending", "decision_approved"])
           .neq("action_type", "refund"),
       ]);
+
       if (postedLinesResult.error) {
         return { data: null, error: postedLinesResult.error };
       }
+
       if (correctionEntriesResult.error) {
         return { data: null, error: correctionEntriesResult.error };
       }
+
       if (requestsResult.error) {
         return { data: null, error: requestsResult.error };
       }
 
       const lineCounts = new Map<string, number>();
+
       for (const row of (postedLinesResult.data ?? []) as Array<{
         posted_gift_id: string;
       }>) {
@@ -145,6 +155,7 @@ function createLocalE2EPostedRowsClient(
         requested_by_profile_id: string | null;
         status: string;
       }>;
+
       const appliedPostedGiftIds = new Set([
         ...(
           (correctionEntriesResult.data ?? []) as Array<{
@@ -155,6 +166,7 @@ function createLocalE2EPostedRowsClient(
           .filter((row) => row.status === "decision_approved")
           .map((row) => row.posted_gift_id),
       ]);
+
       const pendingPostedGiftIds = new Set(
         requestRows
           .filter(
@@ -187,6 +199,7 @@ function createLocalE2EPostedRowsClient(
 
 function requireAdminSupabase() {
   const { client, error } = getAdminClient();
+
   if (!client) {
     throw new Error(error || "Admin client unavailable");
   }
@@ -204,7 +217,9 @@ export async function GET(request: NextRequest) {
     const params = parseAdminContributionsParams(
       new URL(request.url).searchParams,
     );
+
     const scope = requestScopeOf(ctx);
+
     const postedClient: PostedContributionRowsClient =
       scope && requestCarriesSupabaseSession(request)
         ? asPostedContributionRowsClient(
@@ -213,6 +228,7 @@ export async function GET(request: NextRequest) {
         : scope && isE2EAuthBypassEnabled()
           ? createLocalE2EPostedRowsClient(supabaseAdmin, ctx)
           : UNAVAILABLE_POSTED_ROWS_CLIENT;
+
     const result = await listAdminContributions(
       supabaseAdmin,
       ctx.tenantId,

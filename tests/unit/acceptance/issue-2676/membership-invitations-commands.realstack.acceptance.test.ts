@@ -29,34 +29,40 @@ async function runAs(
   },
 ): Promise<RawOutcome> {
   await client.query("savepoint sp_run_as");
+
   try {
     if (opts?.lockTimeoutMs !== undefined) {
       await client.query(
         `set local lock_timeout = '${Math.floor(opts.lockTimeoutMs)}ms'`,
       );
     }
+
     const sessionId = await fixtureSessionId(
       client,
       role,
       sub,
       opts?.headers?.["x-asym-tenant"] ?? opts?.tenant,
     );
+
     const claims: Record<string, unknown> = {
       session_id: sessionId,
       role: role === "tenant_guard" ? "authenticated" : role,
       ...(sub ? { sub } : {}),
       ...(opts?.aal ? { aal: opts.aal } : {}),
     };
+
     await client.query("select set_config('request.jwt.claims', $1, true)", [
       JSON.stringify(claims),
     ]);
     await client.query("select set_config('request.jwt.claim.sub', $1, true)", [
       sub ?? "",
     ]);
+
     const headers = {
       ...(opts?.tenant ? { "x-asym-tenant": opts.tenant } : {}),
       ...(opts?.headers ?? {}),
     };
+
     await client.query("select set_config('request.headers', $1, true)", [
       JSON.stringify(headers),
     ]);
@@ -64,6 +70,7 @@ async function runAs(
     const res = await client.query(sql, opts?.params ?? []);
     await client.query("reset role");
     await client.query("release savepoint sp_run_as");
+
     return {
       code: null,
       message: null,
@@ -73,6 +80,7 @@ async function runAs(
     const err = error as { code?: string; message?: string };
     await client.query("rollback to savepoint sp_run_as");
     await client.query("release savepoint sp_run_as");
+
     return {
       code: err.code ?? "UNKNOWN",
       message: err.message ?? String(error),
@@ -95,34 +103,40 @@ async function runCommittedAs(
   },
 ): Promise<RawOutcome> {
   await client.query("begin");
+
   try {
     if (opts?.lockTimeoutMs !== undefined) {
       await client.query(
         `set local lock_timeout = '${Math.floor(opts.lockTimeoutMs)}ms'`,
       );
     }
+
     const sessionId = await fixtureSessionId(
       client,
       role,
       sub,
       opts?.headers?.["x-asym-tenant"] ?? opts?.tenant,
     );
+
     const claims: Record<string, unknown> = {
       session_id: sessionId,
       role,
       ...(sub ? { sub } : {}),
       ...(opts?.aal ? { aal: opts.aal } : {}),
     };
+
     await client.query("select set_config('request.jwt.claims', $1, true)", [
       JSON.stringify(claims),
     ]);
     await client.query("select set_config('request.jwt.claim.sub', $1, true)", [
       sub ?? "",
     ]);
+
     const headers = {
       ...(opts?.tenant ? { "x-asym-tenant": opts.tenant } : {}),
       ...(opts?.headers ?? {}),
     };
+
     await client.query("select set_config('request.headers', $1, true)", [
       JSON.stringify(headers),
     ]);
@@ -130,6 +144,7 @@ async function runCommittedAs(
     const res = await client.query(sql, opts?.params ?? []);
     await client.query("reset role");
     await client.query("commit");
+
     return {
       code: null,
       message: null,
@@ -138,6 +153,7 @@ async function runCommittedAs(
   } catch (error) {
     const err = error as { code?: string; message?: string };
     await client.query("rollback");
+
     return {
       code: err.code ?? "UNKNOWN",
       message: err.message ?? String(error),
@@ -217,6 +233,7 @@ async function cleanupCommittedFixture(
   i: ReturnType<typeof makeIds>,
 ) {
   const tenants = [i.tenantA, i.tenantB, i.tenantNoAdmin];
+
   const users = [
     i.adminA,
     i.adminA2,
@@ -231,6 +248,7 @@ async function cleanupCommittedFixture(
     i.operatorUser,
     i.nonOperatorUser,
   ];
+
   await client.query(
     "delete from public.tenant_email_settings where tenant_id=any($1::uuid[])",
     [tenants],
@@ -273,6 +291,7 @@ async function cleanupCommittedFixture(
 
 function flipVerifierChar(verifier: string): string {
   const first = verifier[0] === "A" ? "B" : "A";
+
   return first + verifier.slice(1);
 }
 
@@ -294,6 +313,7 @@ describe.skipIf(!ADMIN_URL)(
     ): Promise<void> {
       const i = makeIds();
       await db.query("begin");
+
       try {
         await db.query(seedFixtureSql(i));
         await fn(i);
@@ -304,8 +324,11 @@ describe.skipIf(!ADMIN_URL)(
 
     const queueSql =
       "select tenant_guard.prepare_member_invitation($1,$2,'staff','finance',false,'Join finance',$3,$4) r";
+
     const mintSql = "select public.mint_member_invitation($1,$2) r";
+
     type World = ReturnType<typeof makeIds>;
+
     const address = (i: World) =>
       "invitee-staff-" + i.tenantA.slice(0, 8) + "@example.org";
 
@@ -315,6 +338,7 @@ describe.skipIf(!ADMIN_URL)(
         [i.tenantA, name],
       );
     }
+
     const prepare = (
       i: World,
       key: string,
@@ -328,11 +352,14 @@ describe.skipIf(!ADMIN_URL)(
         headers: { "x-asym-assignment": assignment },
         params: [target, address(i), key, mode],
       });
+
     async function opened(i: World, key: string, mode = "email") {
       const result = await prepare(i, key, mode);
       expect(result.code, result.message ?? "").toBeNull();
+
       return result.rows[0]!.r as Record<string, string>;
     }
+
     const worker = (sql: string, params: unknown[]) =>
       runAs(db, "service_role", null, sql, { params });
 
@@ -342,11 +369,13 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("set local role tenant_guard");
         await db.query("savepoint other_scope");
         await db.query("select tenant_guard.enter($1)", [i.tenantB]);
+
         const decisions = () =>
           db.query(
             "select private.member_invitation_sender_ready($1) as ready, private.member_invitation_handoff_allowed($1,$2) as allowed",
             [i.tenantA, address(i)],
           );
+
         expect((await decisions()).rows).toEqual([
           { ready: false, allowed: false },
         ]);
@@ -388,6 +417,7 @@ describe.skipIf(!ADMIN_URL)(
       tx(async (i) => {
         await sender(i);
         const first = await opened(i, randomUUID());
+
         const other = await prepare(
           i,
           randomUUID(),
@@ -395,9 +425,11 @@ describe.skipIf(!ADMIN_URL)(
           i.adminA2,
           i.mAdminA2,
         );
+
         expect(other.code, other.message ?? "").toBeNull();
         const second = other.rows[0]!.r as Record<string, string>;
         const sql = "select public.read_member_invitation_dispatch($1,$2,$3) r";
+
         const read = async (
           tenant: string,
           dispatch: string,
@@ -405,8 +437,10 @@ describe.skipIf(!ADMIN_URL)(
         ) => {
           const result = await worker(sql, [tenant, dispatch, invitation]);
           expect(result.code, result.message ?? "").toBeNull();
+
           return result.rows[0]!.r;
         };
+
         expect(
           await read(i.tenantA, first.dispatch_id!, first.invitation_id!),
         ).toMatchObject({ inviter_user_id: i.adminA, host_remapped: false });
@@ -427,6 +461,7 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows,
         ).toEqual([{ minted_at: null }, { minted_at: null }]);
+
         for (const role of ["authenticated", "anon"]) {
           expect(
             (
@@ -442,21 +477,27 @@ describe.skipIf(!ADMIN_URL)(
       tx(async (i) => {
         await sender(i);
         const queued = await opened(i, randomUUID());
+
         const readSql =
           "select public.read_member_invitation_dispatch($1,$2,$3) r";
+
         const read = async () => {
           const res = await worker(readSql, [
             i.tenantA,
             queued.dispatch_id,
             queued.invitation_id,
           ]);
+
           expect(res.code, res.message ?? "").toBeNull();
+
           return res.rows[0]!.r as Record<string, unknown>;
         };
+
         const claim = await worker(
           "select public.claim_workflow_dispatch_request($1,300) r",
           [queued.dispatch_id],
         );
+
         expect(claim.rows[0]?.r).toMatchObject({ claimed: true, attempt: 1 });
         expect(await read()).toMatchObject({ host_remapped: false });
 
@@ -472,6 +513,7 @@ describe.skipIf(!ADMIN_URL)(
           "42501",
         );
         expect(await read()).toMatchObject({ host_remapped: true });
+
         for (const mutation of [
           "update public.membership_invitations set status='revoked', revoked_at=now() where id=$1",
           "update public.membership_invitations set created_at=now()-interval '2 days', expires_at=now()-interval '1 day' where id=$1",
@@ -484,6 +526,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(await read()).toMatchObject({ host_remapped: false });
           await db.query("rollback to savepoint inactive_under_remap");
         }
+
         await db.query("rollback to savepoint unminted_remapped");
 
         const minted = await worker(mintSql, [queued.dispatch_id, 1]);
@@ -505,6 +548,7 @@ describe.skipIf(!ADMIN_URL)(
       tx(async (i) => {
         await sender(i);
         const queued = await opened(i, randomUUID());
+
         const list = () =>
           runAs(
             db,
@@ -517,6 +561,7 @@ describe.skipIf(!ADMIN_URL)(
               params: [i.tenantA],
             },
           );
+
         expect((await list()).rows).toEqual([
           { id: queued.invitation_id, mail_delivery: "waiting" },
         ]);
@@ -589,6 +634,7 @@ describe.skipIf(!ADMIN_URL)(
             params: [i.tenantB],
           },
         );
+
         expect(other.code).toBe("42501");
       }));
 
@@ -611,14 +657,17 @@ describe.skipIf(!ADMIN_URL)(
               params: [tenant, address(i), key],
             },
           );
+
         expect((await call(randomUUID(), i.staffA, i.mStaffA)).code).toBe(
           "42501",
         );
         expect(
           (await call(randomUUID(), i.adminA, i.mAdminA, i.tenantB)).code,
         ).toBe("42501");
+
         const key = randomUUID(),
           first = await call(key);
+
         expect(first.code).toBeNull();
         const hand = first.rows[0]?.r as Record<string, unknown>;
         expect(hand.outcome).toBe("handoff");
@@ -682,10 +731,12 @@ describe.skipIf(!ADMIN_URL)(
         ]);
         expect(duplicate.dispatch_id).toBe(first.dispatch_id);
         expect(duplicate.invitation_id).toBe(first.invitation_id);
+
         const result = await db.query(
           "select i.verifier_digest is null as pending,i.verifier_digest_version as version,r.context,r.subject_id,r.tenant_id,i.id::text as id from public.membership_invitations i join public.workflow_dispatch_requests r on r.id=i.dispatch_id where i.issuance_key=$1",
           [key],
         );
+
         expect(result.rows).toEqual([
           {
             pending: true,
@@ -732,14 +783,17 @@ describe.skipIf(!ADMIN_URL)(
         const invite = await opened(i, randomUUID());
         const args = [invite.dispatch_id, 1];
         expect((await worker(mintSql, args)).code).toBe("55000");
+
         const claim = await worker(
           "select public.claim_workflow_dispatch_request($1,300) r",
           [invite.dispatch_id],
         );
+
         expect(claim.rows[0]?.r).toMatchObject({ claimed: true, attempt: 1 });
         expect((await worker(mintSql, [invite.dispatch_id, 2])).code).toBe(
           "55000",
         );
+
         for (const mutation of [
           "update public.membership_invitations set email='another@example.org' where id=$1",
           "update public.membership_invitations set status='revoked',revoked_at=now() where id=$1",
@@ -754,6 +808,7 @@ describe.skipIf(!ADMIN_URL)(
           expect((await worker(mintSql, args)).code).toBe("42501");
           await db.query("rollback to savepoint changed");
         }
+
         const minted = await worker(mintSql, args);
         expect(minted.code, minted.message ?? "").toBeNull();
         const answer = minted.rows[0]!.r as Record<string, string>;
@@ -786,10 +841,12 @@ describe.skipIf(!ADMIN_URL)(
           submission_id: invite.dispatch_id,
         });
         expect(replay.rows[0]?.r).not.toHaveProperty("verifier");
+
         const leaked = await db.query(
           "select position($2 in concat((select jsonb_agg(to_jsonb(r)) from public.workflow_dispatch_requests r where tenant_id=$1),(select jsonb_agg(to_jsonb(a)) from public.audit_logs a where tenant_id=$1),(select jsonb_agg(to_jsonb(m)) from public.email_send_logs m where tenant_id=$1),(select jsonb_agg(to_jsonb(i)) from public.membership_invitations i where tenant_id=$1))) > 0 as leaked",
           [i.tenantA, answer.verifier],
         );
+
         expect(leaked.rows).toEqual([{ leaked: false }]);
       }));
 
@@ -826,10 +883,12 @@ describe.skipIf(!ADMIN_URL)(
               )
             ).rowCount,
           ).toBe(1);
+
           const change =
             state === "revoked"
               ? "update public.membership_invitations set status='revoked',revoked_at=now() where id=$1"
               : "update public.membership_invitations set created_at=now()-interval '2 days',expires_at=now()-interval '1 day' where id=$1";
+
           expect((await db.query(change, [prior.invitation_id])).rowCount).toBe(
             1,
           );
@@ -847,12 +906,15 @@ describe.skipIf(!ADMIN_URL)(
               )
             ).rowCount,
           ).toBe(1);
+
           const decision = await db.query(
             "select private.member_invitation_handoff_allowed($1,$2) as allowed",
             [i.tenantA, address(i)],
           );
+
           expect(decision.rows).toEqual([{ allowed }]);
           const result = await prepare(i, randomUUID(), "member_handoff");
+
           if (allowed) {
             expect(result.code).toBeNull();
             expect(result.rows[0]?.r).toMatchObject({ outcome: "handoff" });
@@ -867,18 +929,21 @@ describe.skipIf(!ADMIN_URL)(
       (mode) =>
         tx(async (i) => {
           if (mode === "email") await sender(i);
+
           const prepareAddress = (email: string) =>
             runAs(db, "tenant_guard", i.adminA, queueSql, {
               tenant: i.tenantA,
               headers: { "x-asym-assignment": i.mAdminA },
               params: [i.tenantA, email, randomUUID(), mode],
             });
+
           for (const email of [
             "person@bad_domain.example",
             "Finance <person@example.org>",
           ]) {
             expect((await prepareAddress(email)).code).toBe("22023");
           }
+
           const valid = await prepareAddress("person@example.org");
           expect(valid.code).toBeNull();
           expect(valid.rows[0]?.r).toMatchObject({
@@ -908,6 +973,7 @@ describe.skipIf(!ADMIN_URL)(
         expect((await prepare(i, randomUUID(), "member_handoff")).code).toBe(
           "55000",
         );
+
         for (const change of [
           "is_connected=false",
           "domain_authenticated=false",
@@ -930,6 +996,7 @@ describe.skipIf(!ADMIN_URL)(
           ).toBe("handoff");
           await db.query("rollback to savepoint sender_change");
         }
+
         await db.query("savepoint settings_outage");
         await db.query(
           "revoke execute on function private.member_invitation_sender_ready(uuid) from tenant_guard",
@@ -984,6 +1051,7 @@ describe.skipIf(!ADMIN_URL)(
       const i = makeIds();
       const s2 = new pg.Client({ connectionString: ADMIN_URL });
       await s2.connect();
+
       try {
         await db.query("begin");
         await db.query(seedFixtureSql(i));
@@ -997,30 +1065,39 @@ describe.skipIf(!ADMIN_URL)(
         await sender(other);
         await db.query("select set_config('app.current_tenant_id','',true)");
         const second = await opened(other, randomUUID());
+
         const hosts = await db.query(
           "select count(*)::int as invitations, count(distinct issuance_host)::int as hosts from public.membership_invitations where id=any($1::uuid[])",
           [[first.invitation_id, second.invitation_id]],
         );
+
         expect(hosts.rows).toEqual([{ invitations: 2, hosts: 1 }]);
+
         const foreign = await worker(
           "select tenant_guard.mint_member_invitation($1,$2,1) r",
           [i.tenantB, first.dispatch_id],
         );
+
         expect(foreign.code).toBe("42501");
         await db.query("select set_config('app.current_tenant_id','',true)");
+
         const claim = await worker(
           "select public.claim_workflow_dispatch_request($1,300) r",
           [first.dispatch_id],
         );
+
         expect(claim.rows[0]?.r).toMatchObject({ claimed: true });
         await db.query("commit");
+
         const {
           rows: [secondSession],
         } = await s2.query<{ pid: number }>("select pg_backend_pid() pid");
+
         await db.query("begin");
         const opts = { params: [first.dispatch_id, 1] };
         const firstMint = await runAs(db, "service_role", null, mintSql, opts);
         expect(firstMint.code).toBeNull();
+
         const secondMint = runCommittedAs(
           s2,
           "service_role",
@@ -1028,6 +1105,7 @@ describe.skipIf(!ADMIN_URL)(
           mintSql,
           opts,
         );
+
         try {
           await vi.waitFor(
             async () => {
@@ -1035,6 +1113,7 @@ describe.skipIf(!ADMIN_URL)(
                 "select pg_backend_pid() = any(pg_blocking_pids($1)) as blocked",
                 [secondSession!.pid],
               );
+
               expect(rows[0]?.blocked).toBe(true);
             },
             { timeout: 5000, interval: 25 },
@@ -1045,11 +1124,14 @@ describe.skipIf(!ADMIN_URL)(
           await secondMint;
           throw error;
         }
+
         const secondResult = await secondMint;
         expect(secondResult.code).toBeNull();
+
         const values = [firstMint, secondResult].map(
           (r) => r.rows[0]!.r as Record<string, unknown>,
         );
+
         expect(values.map((r) => r.outcome).sort()).toEqual([
           "already_minted",
           "minted",
@@ -1078,6 +1160,7 @@ describe.skipIf(!ADMIN_URL)(
     it("a handoff admits only its verified invitee and remains bound to the mapped Core surface until acceptance", () =>
       tx(async (i) => {
         const hand = await opened(i, randomUUID(), "member_handoff");
+
         const accept = (user: string) =>
           runAs(
             db,
@@ -1086,6 +1169,7 @@ describe.skipIf(!ADMIN_URL)(
             "select public.accept_membership_invitation($1,$2) r",
             { params: [hand.selector, hand.verifier] },
           );
+
         expect((await accept(i.otherUser)).code).toBe("42501");
         await db.query("savepoint original_host");
         expect(
@@ -1128,6 +1212,7 @@ describe.skipIf(!ADMIN_URL)(
             ],
           },
         );
+
         expect(staffRes.code, staffRes.message ?? "").toBeNull();
         const staffOut = staffRes.rows[0]!.r as Record<string, unknown>;
         expect(staffOut).toMatchObject({
@@ -1157,6 +1242,7 @@ describe.skipIf(!ADMIN_URL)(
             ],
           },
         );
+
         expect(missRes.code, missRes.message ?? "").toBeNull();
         expect(missRes.rows[0]!.r).toMatchObject({
           tenant_id: i.tenantA,
@@ -1169,7 +1255,9 @@ describe.skipIf(!ADMIN_URL)(
           "select action, resource_type, resource_id, details::text as details_text from public.audit_logs where tenant_id = $1 and action = 'membership_invitation_issued' order by created_at",
           [i.tenantA],
         );
+
         expect(audits.rows).toHaveLength(2);
+
         for (const row of audits.rows) {
           const text = String(row.details_text);
           expect(text).not.toContain(String(staffOut.verifier));
@@ -1180,6 +1268,7 @@ describe.skipIf(!ADMIN_URL)(
           "select count(*)::int as c from public.workflow_dispatch_requests where tenant_id = $1",
           [i.tenantA],
         );
+
         expect(dispatches.rows[0]!.c).toBe(0);
 
         for (const [role, sub, header] of [
@@ -1206,6 +1295,7 @@ describe.skipIf(!ADMIN_URL)(
               params: [i.tenantA, staffEmail],
             },
           );
+
           expect(denied.code, `${role}:${sub}`).toBe("42501");
         }
 
@@ -1229,6 +1319,7 @@ describe.skipIf(!ADMIN_URL)(
               params: badParams,
             },
           );
+
           expect(bad.code, JSON.stringify(badParams)).toBe("22023");
         }
 
@@ -1237,6 +1328,7 @@ describe.skipIf(!ADMIN_URL)(
             "update public.tenants set status = $2 where id = $1",
             [i.tenantA, status],
           );
+
           const inactive = await runAs(
             db,
             "authenticated",
@@ -1248,6 +1340,7 @@ describe.skipIf(!ADMIN_URL)(
               params: [i.tenantA, staffEmail],
             },
           );
+
           expect(inactive.code, status).toBe("42501");
         }
       }));
@@ -1255,6 +1348,7 @@ describe.skipIf(!ADMIN_URL)(
     it("item 2 & R6: revoke_membership_invitation revokes pending invitations, audits, refuses non-admins/blank-reason/non-issued, and blocks acceptance with generic refusal", () =>
       tx(async (i) => {
         const staffEmail = `invitee-staff-${i.tenantA.slice(0, 8)}@example.org`;
+
         const inv = await runAs(
           db,
           "authenticated",
@@ -1266,6 +1360,7 @@ describe.skipIf(!ADMIN_URL)(
             params: [i.tenantA, staffEmail],
           },
         );
+
         expect(inv.code, inv.message ?? "").toBeNull();
         const issued = inv.rows[0]!.r as Record<string, string>;
 
@@ -1280,6 +1375,7 @@ describe.skipIf(!ADMIN_URL)(
             params: [i.tenantA, issued.invitation_id],
           },
         );
+
         expect(denied.code).toBe("42501");
 
         const blankReason = await runAs(
@@ -1293,6 +1389,7 @@ describe.skipIf(!ADMIN_URL)(
             params: [i.tenantA, issued.invitation_id],
           },
         );
+
         expect(blankReason.code).toBe("22023");
 
         const missing = await runAs(
@@ -1306,6 +1403,7 @@ describe.skipIf(!ADMIN_URL)(
             params: [i.tenantA, randomUUID()],
           },
         );
+
         expect(missing.code).toBe("P0002");
 
         const revoked = await runAs(
@@ -1319,6 +1417,7 @@ describe.skipIf(!ADMIN_URL)(
             params: [i.tenantA, issued.invitation_id],
           },
         );
+
         expect(revoked.code, revoked.message ?? "").toBeNull();
         expect(revoked.rows[0]!.r).toMatchObject({
           invitation_id: issued.invitation_id,
@@ -1337,6 +1436,7 @@ describe.skipIf(!ADMIN_URL)(
             params: [i.tenantA, issued.invitation_id],
           },
         );
+
         expect(secondRevoke.code).toBe("55000");
 
         const acceptRevoked = await runAs(
@@ -1346,6 +1446,7 @@ describe.skipIf(!ADMIN_URL)(
           "select public.accept_membership_invitation($1, $2) as r",
           { params: [issued.selector, issued.verifier] },
         );
+
         expect(acceptRevoked.code).toBe("42501");
         expect(acceptRevoked.message).toBe(GENERIC_ACCEPT_REFUSAL);
       }));
@@ -1361,6 +1462,7 @@ describe.skipIf(!ADMIN_URL)(
           "select public.issue_admin_invitation($1, $2, 'development', 'Bootstrap')",
           { aal: "aal1", params: [i.tenantNoAdmin, targetEmail] },
         );
+
         expect(aal1.code).toBe("42501");
 
         const nonOpAal2 = await runAs(
@@ -1370,6 +1472,7 @@ describe.skipIf(!ADMIN_URL)(
           "select public.issue_admin_invitation($1, $2, 'development', 'Bootstrap')",
           { aal: "aal2", params: [i.tenantNoAdmin, targetEmail] },
         );
+
         expect(nonOpAal2.code).toBe("42501");
 
         const hasAdmin = await runAs(
@@ -1379,6 +1482,7 @@ describe.skipIf(!ADMIN_URL)(
           "select public.issue_admin_invitation($1, $2, 'development', 'Has admin')",
           { aal: "aal2", params: [i.tenantA, targetEmail] },
         );
+
         expect(hasAdmin.code).toBe("42501");
 
         const unknownTenant = await runAs(
@@ -1388,6 +1492,7 @@ describe.skipIf(!ADMIN_URL)(
           "select public.issue_admin_invitation($1, $2, 'development', 'Unknown')",
           { aal: "aal2", params: [randomUUID(), targetEmail] },
         );
+
         expect(unknownTenant.code).toBe("P0002");
 
         for (const status of ["suspended", "closed"] as const) {
@@ -1395,6 +1500,7 @@ describe.skipIf(!ADMIN_URL)(
             "update public.tenants set status = $2 where id = $1",
             [i.tenantNoAdmin, status],
           );
+
           const inactive = await runAs(
             db,
             "authenticated",
@@ -1402,9 +1508,11 @@ describe.skipIf(!ADMIN_URL)(
             "select public.issue_admin_invitation($1, $2, 'development', 'Inactive')",
             { aal: "aal2", params: [i.tenantNoAdmin, targetEmail] },
           );
+
           expect(inactive.code, status).toBe("55000");
           expect(inactive.message).not.toBe(GENERIC_ACCEPT_REFUSAL);
         }
+
         await db.query(
           "update public.tenants set status = 'active' where id = $1",
           [i.tenantNoAdmin],
@@ -1417,6 +1525,7 @@ describe.skipIf(!ADMIN_URL)(
           "select public.issue_admin_invitation($1, $2, null, '   ')",
           { aal: "aal2", params: [i.tenantNoAdmin, targetEmail] },
         );
+
         expect(blankReason.code).toBe("22023");
 
         const first = await runAs(
@@ -1426,6 +1535,7 @@ describe.skipIf(!ADMIN_URL)(
           "select public.issue_admin_invitation($1, $2, null, 'Initial admin handoff') as r",
           { aal: "aal2", params: [i.tenantNoAdmin, targetEmail] },
         );
+
         expect(first.code, first.message ?? "").toBeNull();
         const firstOut = first.rows[0]!.r as Record<string, string>;
         expect(firstOut).toMatchObject({
@@ -1445,6 +1555,7 @@ describe.skipIf(!ADMIN_URL)(
           "select public.issue_admin_invitation($1, $2, 'hr', 'Reissue after expiry') as r",
           { aal: "aal2", params: [i.tenantNoAdmin, targetEmail] },
         );
+
         expect(second.code, second.message ?? "").toBeNull();
         const secondOut = second.rows[0]!.r as Record<string, string>;
         expect(secondOut.staff_role).toBe("hr");
@@ -1453,6 +1564,7 @@ describe.skipIf(!ADMIN_URL)(
           "select status, revoked_by from public.membership_invitations where id = $1",
           [firstOut.invitation_id],
         );
+
         expect(priorRow.rows[0]).toEqual({
           status: "revoked",
           revoked_by: i.operatorUser,
@@ -1465,6 +1577,7 @@ describe.skipIf(!ADMIN_URL)(
           "select public.issue_admin_invitation($1, $2, 'finance', 'Replace live link') as r",
           { aal: "aal2", params: [i.tenantNoAdmin, targetEmail] },
         );
+
         expect(third.code, third.message ?? "").toBeNull();
         const thirdOut = third.rows[0]!.r as Record<string, string>;
 
@@ -1475,6 +1588,7 @@ describe.skipIf(!ADMIN_URL)(
           "select public.accept_membership_invitation($1, $2)",
           { params: [secondOut.selector, secondOut.verifier] },
         );
+
         expect(oldAttempt.code).toBe("42501");
         expect(oldAttempt.message).toBe(GENERIC_ACCEPT_REFUSAL);
 
@@ -1485,6 +1599,7 @@ describe.skipIf(!ADMIN_URL)(
           "select public.accept_membership_invitation($1, $2) as r",
           { params: [thirdOut.selector, thirdOut.verifier] },
         );
+
         expect(newAccept.code, newAccept.message ?? "").toBeNull();
         expect(newAccept.rows[0]!.r).toMatchObject({
           tenant_id: i.tenantNoAdmin,
@@ -1500,12 +1615,14 @@ describe.skipIf(!ADMIN_URL)(
           "select public.issue_admin_invitation($1, $2, 'finance', 'Should fail now')",
           { aal: "aal2", params: [i.tenantNoAdmin, targetEmail] },
         );
+
         expect(afterAdmin.code).toBe("42501");
 
         const dispatches = await db.query(
           "select count(*)::int as c from public.workflow_dispatch_requests where tenant_id = $1",
           [i.tenantNoAdmin],
         );
+
         expect(dispatches.rows[0]!.c).toBe(0);
       }));
 
@@ -1548,6 +1665,7 @@ describe.skipIf(!ADMIN_URL)(
             "select public.accept_membership_invitation($1, $2)",
             { params: [sel, ver] },
           );
+
           expect([label, r.code, r.message]).toEqual([
             label,
             "42501",
@@ -1576,6 +1694,7 @@ describe.skipIf(!ADMIN_URL)(
           "select public.accept_membership_invitation($1, $2)",
           { params: [unconfInv.selector, unconfInv.verifier] },
         );
+
         expect(unconfAccept.code).toBe("42501");
         expect(unconfAccept.message).toBe(GENERIC_ACCEPT_REFUSAL);
 
@@ -1584,6 +1703,7 @@ describe.skipIf(!ADMIN_URL)(
             "update public.tenants set status = $2 where id = $1",
             [i.tenantA, status],
           );
+
           const refused = await runAs(
             db,
             "authenticated",
@@ -1591,14 +1711,18 @@ describe.skipIf(!ADMIN_URL)(
             "select public.accept_membership_invitation($1, $2)",
             { params: [issued.selector, issued.verifier] },
           );
+
           expect(refused.code, status).toBe("55000");
           expect(refused.message).not.toBe(GENERIC_ACCEPT_REFUSAL);
+
           const stillIssued = await db.query(
             "select status from public.membership_invitations where id = $1",
             [issued.invitation_id],
           );
+
           expect(stillIssued.rows[0]!.status).toBe("issued");
         }
+
         await db.query(
           "update public.tenants set status = 'active' where id = $1",
           [i.tenantA],
@@ -1611,6 +1735,7 @@ describe.skipIf(!ADMIN_URL)(
           "select public.accept_membership_invitation($1, $2) as r",
           { params: [issued.selector, issued.verifier] },
         );
+
         expect(ok.code, ok.message ?? "").toBeNull();
         expect(ok.rows[0]!.r).toMatchObject({
           invitation_id: issued.invitation_id,
@@ -1628,6 +1753,7 @@ describe.skipIf(!ADMIN_URL)(
           "select public.accept_membership_invitation($1, $2) as r",
           { params: [issued.selector, issued.verifier] },
         );
+
         expect(replay.code, replay.message ?? "").toBeNull();
         expect(replay.rows[0]!.r).toEqual(ok.rows[0]!.r);
 
@@ -1644,6 +1770,7 @@ describe.skipIf(!ADMIN_URL)(
             },
           )
         ).rows[0]!.r as Record<string, string>;
+
         const dupAccept = await runAs(
           db,
           "authenticated",
@@ -1651,11 +1778,14 @@ describe.skipIf(!ADMIN_URL)(
           "select public.accept_membership_invitation($1, $2)",
           { params: [dupInv.selector, dupInv.verifier] },
         );
+
         expect(dupAccept.code).toBe("23505");
+
         const mobRow = await db.query(
           "select is_tenant_admin from authz.memberships where user_id = $1 and tenant_id = $2 and role = 'staff' and staff_role = 'mobilizer'",
           [i.inviteeStaff, i.tenantA],
         );
+
         expect(mobRow.rows[0]!.is_tenant_admin).toBe(false);
 
         const expInv = (
@@ -1671,10 +1801,12 @@ describe.skipIf(!ADMIN_URL)(
             },
           )
         ).rows[0]!.r as Record<string, string>;
+
         await db.query(
           "update public.membership_invitations set created_at = now() - interval '2 days', expires_at = now() - interval '1 day' where id = $1",
           [expInv.invitation_id],
         );
+
         const expAccept = await runAs(
           db,
           "authenticated",
@@ -1682,6 +1814,7 @@ describe.skipIf(!ADMIN_URL)(
           "select public.accept_membership_invitation($1, $2)",
           { params: [expInv.selector, expInv.verifier] },
         );
+
         expect(expAccept.code).toBe("42501");
         expect(expAccept.message).toBe(GENERIC_ACCEPT_REFUSAL);
 
@@ -1698,6 +1831,7 @@ describe.skipIf(!ADMIN_URL)(
             },
           )
         ).rows[0]!.r as Record<string, string>;
+
         const revived = await runAs(
           db,
           "authenticated",
@@ -1705,16 +1839,19 @@ describe.skipIf(!ADMIN_URL)(
           "select public.accept_membership_invitation($1, $2) as r",
           { params: [reviveInv.selector, reviveInv.verifier] },
         );
+
         expect(revived.code, revived.message ?? "").toBeNull();
         expect(revived.rows[0]!.r).toMatchObject({
           membership_id: i.mRevokedStaff,
           revived: true,
           is_tenant_admin: true,
         });
+
         const revivedRow = await db.query(
           "select id, is_active, revoked_at, granted_by, is_tenant_admin from authz.memberships where id = $1",
           [i.mRevokedStaff],
         );
+
         expect(revivedRow.rows[0]).toEqual({
           id: i.mRevokedStaff,
           is_active: true,
@@ -1722,10 +1859,12 @@ describe.skipIf(!ADMIN_URL)(
           granted_by: i.adminA2,
           is_tenant_admin: true,
         });
+
         const priorAuditStillThere = await db.query(
           "select count(*)::int as c from public.audit_logs where tenant_id = $1 and resource_id = $2 and action = 'membership_revoked'",
           [i.tenantA, i.mRevokedStaff],
         );
+
         expect(priorAuditStillThere.rows[0]!.c).toBe(1);
 
         const donorToStaffInv = (
@@ -1741,6 +1880,7 @@ describe.skipIf(!ADMIN_URL)(
             },
           )
         ).rows[0]!.r as Record<string, string>;
+
         const donorAccepted = await runAs(
           db,
           "authenticated",
@@ -1748,11 +1888,14 @@ describe.skipIf(!ADMIN_URL)(
           "select public.accept_membership_invitation($1, $2) as r",
           { params: [donorToStaffInv.selector, donorToStaffInv.verifier] },
         );
+
         expect(donorAccepted.code, donorAccepted.message ?? "").toBeNull();
+
         const donorRows = await db.query(
           "select role::text, staff_role::text, is_active, revoked_at from authz.memberships where user_id = $1 and tenant_id = $2 order by role::text",
           [i.donorA, i.tenantA],
         );
+
         expect(donorRows.rows).toEqual([
           {
             role: "donor",
@@ -1771,6 +1914,7 @@ describe.skipIf(!ADMIN_URL)(
         const hasDeletedAt = await db.query(
           "select 1 from information_schema.columns where table_schema = 'auth' and table_name = 'users' and column_name = 'deleted_at'",
         );
+
         if (hasDeletedAt.rows.length > 0) {
           const delInv = (
             await runAs(
@@ -1788,10 +1932,12 @@ describe.skipIf(!ADMIN_URL)(
               },
             )
           ).rows[0]!.r as Record<string, string>;
+
           await db.query(
             "update auth.users set deleted_at = now() where id = $1",
             [i.otherUser],
           );
+
           const delAccept = await runAs(
             db,
             "authenticated",
@@ -1799,6 +1945,7 @@ describe.skipIf(!ADMIN_URL)(
             "select public.accept_membership_invitation($1, $2)",
             { params: [delInv.selector, delInv.verifier] },
           );
+
           expect(delAccept.code).toBe("42501");
           expect(delAccept.message).toBe(GENERIC_ACCEPT_REFUSAL);
         }
@@ -1816,6 +1963,7 @@ describe.skipIf(!ADMIN_URL)(
           "insert into public.crm_notes (tenant_id, title, body, visibility, author_name) values ($1, 'Standard B', 'Open note', 'standard', 'Admin B'), ($1, 'Restricted B', 'Secret note', 'restricted', 'Admin B')",
           [i.tenantB],
         );
+
         const crossTenantRes = await runAs(
           db,
           "authenticated",
@@ -1827,11 +1975,14 @@ describe.skipIf(!ADMIN_URL)(
             params: [i.tenantB, adminAEmail],
           },
         );
+
         expect(crossTenantRes.code, crossTenantRes.message ?? "").toBeNull();
+
         const crossTenantInv = crossTenantRes.rows[0]!.r as Record<
           string,
           string
         >;
+
         const crossAccepted = await runAs(
           db,
           "authenticated",
@@ -1839,10 +1990,13 @@ describe.skipIf(!ADMIN_URL)(
           "select public.accept_membership_invitation($1, $2) as r",
           { params: [crossTenantInv.selector, crossTenantInv.verifier] },
         );
+
         expect(crossAccepted.code, crossAccepted.message ?? "").toBeNull();
+
         const crossMembershipId = String(
           (crossAccepted.rows[0]!.r as Record<string, unknown>).membership_id,
         );
+
         const notesInB = await runAs(
           db,
           "authenticated",
@@ -1855,6 +2009,7 @@ describe.skipIf(!ADMIN_URL)(
             },
           },
         );
+
         expect(notesInB.code, notesInB.message ?? "").toBeNull();
         expect(notesInB.rows).toEqual([
           { title: "Standard B", visibility: "standard" },
@@ -1873,6 +2028,7 @@ describe.skipIf(!ADMIN_URL)(
           "select public.issue_admin_invitation($1, $2, 'development', 'Initial operator invite') as r",
           { aal: "aal2", params: [i.tenantNoAdmin, otherEmail] },
         );
+
         expect(opRes.code, opRes.message ?? "").toBeNull();
         const opInv = opRes.rows[0]!.r as Record<string, string>;
 
@@ -1884,6 +2040,7 @@ describe.skipIf(!ADMIN_URL)(
              )`,
           [i.tenantNoAdmin, staffEmail, i.adminA],
         );
+
         const mInv = memberAdminInv.rows[0] as {
           invitation_id: string;
           selector: string;
@@ -1897,20 +2054,24 @@ describe.skipIf(!ADMIN_URL)(
           "select public.accept_membership_invitation($1, $2) as r",
           { params: [mInv.selector, mInv.verifier] },
         );
+
         expect(accepted.code, accepted.message ?? "").toBeNull();
 
         const opAfter = await db.query(
           "select status, revoked_by from public.membership_invitations where id = $1",
           [opInv.invitation_id],
         );
+
         expect(opAfter.rows[0]).toEqual({
           status: "revoked",
           revoked_by: i.inviteeStaff,
         });
+
         const revokedAudit = await db.query(
           "select count(*)::int as c from public.audit_logs where tenant_id = $1 and resource_id = $2 and action = 'membership_invitation_revoked'",
           [i.tenantNoAdmin, opInv.invitation_id],
         );
+
         expect(revokedAudit.rows[0]!.c).toBe(1);
       }));
 
@@ -1919,12 +2080,14 @@ describe.skipIf(!ADMIN_URL)(
       const c1 = new pg.Client({ connectionString: ADMIN_URL });
       const c2 = new pg.Client({ connectionString: ADMIN_URL });
       await Promise.all([c1.connect(), c2.connect()]);
+
       try {
         await c1.query("begin");
         await c1.query(seedFixtureSql(i));
         await c1.query("commit");
 
         const staffEmail = `invitee-staff-${i.tenantA.slice(0, 8)}@example.org`;
+
         const invRes = await runCommittedAs(
           c1,
           "authenticated",
@@ -1936,6 +2099,7 @@ describe.skipIf(!ADMIN_URL)(
             params: [i.tenantA, staffEmail],
           },
         );
+
         expect(invRes.code, invRes.message ?? "").toBeNull();
         const issued = invRes.rows[0]!.r as Record<string, string>;
 
@@ -1954,6 +2118,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         await c1.query("begin");
+
         const wrongEmail = await runAs(
           c1,
           "authenticated",
@@ -1964,11 +2129,13 @@ describe.skipIf(!ADMIN_URL)(
             lockTimeoutMs: 250,
           },
         );
+
         const tenantCtxAfterWrongEmail = (
           await c1.query(
             "select coalesce(current_setting('app.current_tenant_id', true), '') as v",
           )
         ).rows[0]!.v;
+
         await c1.query("rollback");
 
         expect(wrongEmail.code).toBe("42501");
@@ -1985,6 +2152,7 @@ describe.skipIf(!ADMIN_URL)(
             lockTimeoutMs: 250,
           },
         );
+
         expect(rightEmailWhileLocked.code).toBe("55P03");
 
         await c2.query("rollback");
@@ -1993,11 +2161,14 @@ describe.skipIf(!ADMIN_URL)(
           "select status from public.membership_invitations where id = $1",
           [issued.invitation_id],
         );
+
         expect(invAfter.rows[0]!.status).toBe("issued");
+
         const auditAfter = await c1.query(
           "select count(*)::int as c from public.audit_logs where tenant_id = $1 and action = 'membership_invitation_accepted'",
           [i.tenantA],
         );
+
         expect(auditAfter.rows[0]!.c).toBe(0);
 
         const redeemed = await runCommittedAs(
@@ -2007,6 +2178,7 @@ describe.skipIf(!ADMIN_URL)(
           "select public.accept_membership_invitation($1, $2) as r",
           { params: [issued.selector, issued.verifier] },
         );
+
         expect(redeemed.code, redeemed.message ?? "").toBeNull();
       } finally {
         await c2.query("rollback").catch(() => undefined);
@@ -2020,12 +2192,14 @@ describe.skipIf(!ADMIN_URL)(
       const c1 = new pg.Client({ connectionString: ADMIN_URL });
       const c2 = new pg.Client({ connectionString: ADMIN_URL });
       await Promise.all([c1.connect(), c2.connect()]);
+
       try {
         await c1.query("begin");
         await c1.query(seedFixtureSql(i));
         await c1.query("commit");
 
         const staffEmail = `invitee-staff-${i.tenantA.slice(0, 8)}@example.org`;
+
         const pendingRes = await runCommittedAs(
           c1,
           "authenticated",
@@ -2037,6 +2211,7 @@ describe.skipIf(!ADMIN_URL)(
             params: [i.tenantA, staffEmail],
           },
         );
+
         const pendingId = String(
           (pendingRes.rows[0]!.r as Record<string, unknown>).invitation_id,
         );
@@ -2062,6 +2237,7 @@ describe.skipIf(!ADMIN_URL)(
             params: [i.tenantA, staffEmail],
           },
         );
+
         await new Promise((r) => setTimeout(r, 120));
         await c1.query("commit");
         const inviteRaceOut = await inviteWaiting;
@@ -2080,6 +2256,7 @@ describe.skipIf(!ADMIN_URL)(
           "update authz.memberships set is_tenant_admin = false where id = $1",
           [i.mAdminA2],
         );
+
         const revokeWaiting = runCommittedAs(
           c2,
           "authenticated",
@@ -2091,6 +2268,7 @@ describe.skipIf(!ADMIN_URL)(
             params: [i.tenantA, pendingId],
           },
         );
+
         await new Promise((r) => setTimeout(r, 120));
         await c1.query("commit");
         const revokeRaceOut = await revokeWaiting;
@@ -2105,6 +2283,7 @@ describe.skipIf(!ADMIN_URL)(
           "delete from authz.platform_operators where user_id = $1",
           [i.operatorUser],
         );
+
         const opWaiting = runCommittedAs(
           c2,
           "authenticated",
@@ -2115,6 +2294,7 @@ describe.skipIf(!ADMIN_URL)(
             params: [i.tenantNoAdmin, staffEmail],
           },
         );
+
         await new Promise((r) => setTimeout(r, 120));
         await c1.query("commit");
         const opRaceOut = await opWaiting;
@@ -2132,6 +2312,7 @@ describe.skipIf(!ADMIN_URL)(
       const c1 = new pg.Client({ connectionString: ADMIN_URL });
       const c2 = new pg.Client({ connectionString: ADMIN_URL });
       await Promise.all([barrier.connect(), c1.connect(), c2.connect()]);
+
       try {
         await barrier.query("begin");
         await barrier.query(seedFixtureSql(i));
@@ -2159,6 +2340,7 @@ describe.skipIf(!ADMIN_URL)(
           "select 1 from public.tenants where id = $1 for update",
           [i.tenantA],
         );
+
         const a1 = runCommittedAs(
           c1,
           "authenticated",
@@ -2166,6 +2348,7 @@ describe.skipIf(!ADMIN_URL)(
           "select public.accept_membership_invitation($1, $2) as r",
           { params: [dblInv.selector, dblInv.verifier] },
         );
+
         const a2 = runCommittedAs(
           c2,
           "authenticated",
@@ -2173,6 +2356,7 @@ describe.skipIf(!ADMIN_URL)(
           "select public.accept_membership_invitation($1, $2) as r",
           { params: [dblInv.selector, dblInv.verifier] },
         );
+
         await new Promise((r) => setTimeout(r, 120));
         await barrier.query("rollback");
         const [r1, r2] = await Promise.all([a1, a2]);
@@ -2199,6 +2383,7 @@ describe.skipIf(!ADMIN_URL)(
           "select 1 from public.tenants where id = $1 for update",
           [i.tenantA],
         );
+
         const pRevoke = runCommittedAs(
           c1,
           "authenticated",
@@ -2210,6 +2395,7 @@ describe.skipIf(!ADMIN_URL)(
             params: [i.tenantA, revInv.invitation_id],
           },
         );
+
         const pAccept = runCommittedAs(
           c2,
           "authenticated",
@@ -2217,6 +2403,7 @@ describe.skipIf(!ADMIN_URL)(
           "select public.accept_membership_invitation($1, $2) as r",
           { params: [revInv.selector, revInv.verifier] },
         );
+
         await new Promise((r) => setTimeout(r, 120));
         await barrier.query("rollback");
         const [revOut, accOut] = await Promise.all([pRevoke, pAccept]);
@@ -2239,6 +2426,7 @@ describe.skipIf(!ADMIN_URL)(
           "select 1 from public.tenants where id = $1 for update",
           [i.tenantNoAdmin],
         );
+
         const pAcceptAdmin = runCommittedAs(
           c1,
           "authenticated",
@@ -2246,6 +2434,7 @@ describe.skipIf(!ADMIN_URL)(
           "select public.accept_membership_invitation($1, $2) as r",
           { params: [opInv.selector, opInv.verifier] },
         );
+
         const pReissue = runCommittedAs(
           c2,
           "authenticated",
@@ -2253,6 +2442,7 @@ describe.skipIf(!ADMIN_URL)(
           "select public.issue_admin_invitation($1, $2, 'hr', 'Racing reissue') as r",
           { aal: "aal2", params: [i.tenantNoAdmin, missEmail] },
         );
+
         await new Promise((r) => setTimeout(r, 120));
         await barrier.query("rollback");
         await Promise.all([pAcceptAdmin, pReissue]);
@@ -2269,10 +2459,12 @@ describe.skipIf(!ADMIN_URL)(
              ) as has_live_op_invite`,
           [i.tenantNoAdmin],
         );
+
         const row = invariantCheck.rows[0] as {
           has_admin: boolean;
           has_live_op_invite: boolean;
         };
+
         expect(row.has_admin && row.has_live_op_invite).toBe(false);
       } finally {
         await barrier.query("rollback").catch(() => undefined);
@@ -2299,7 +2491,9 @@ describe.skipIf(!ADMIN_URL)(
             params: [i.tenantA, adminEmail],
           },
         );
+
         expect(selfMemberRes.code, selfMemberRes.message ?? "").toBeNull();
+
         const selfMemberInv = selfMemberRes.rows[0]!.r as Record<
           string,
           string
@@ -2312,17 +2506,22 @@ describe.skipIf(!ADMIN_URL)(
           "select public.accept_membership_invitation($1, $2) as r",
           { params: [selfMemberInv.selector, selfMemberInv.verifier] },
         );
+
         expect(selfMemberAccept.code).toBe("42501");
         expect(selfMemberAccept.message).toBe(GENERIC_ACCEPT_REFUSAL);
+
         const selfCareCount = await db.query<{ c: number }>(
           "select count(*)::int as c from authz.memberships where tenant_id = $1 and user_id = $2 and staff_role = 'member_care'",
           [i.tenantA, i.adminA],
         );
+
         expect(selfCareCount.rows[0]!.c).toBe(0);
+
         const selfMemberStatus = await db.query<{ status: string }>(
           "select status from public.membership_invitations where id = $1",
           [selfMemberInv.invitation_id],
         );
+
         expect(selfMemberStatus.rows[0]!.status).toBe("issued");
 
         const selfOpRes = await runAs(
@@ -2332,6 +2531,7 @@ describe.skipIf(!ADMIN_URL)(
           "select public.issue_admin_invitation($1, $2, 'development', 'Operator invites self') as r",
           { aal: "aal2", params: [i.tenantNoAdmin, opEmail] },
         );
+
         expect(selfOpRes.code, selfOpRes.message ?? "").toBeNull();
         const selfOpInv = selfOpRes.rows[0]!.r as Record<string, string>;
 
@@ -2342,23 +2542,29 @@ describe.skipIf(!ADMIN_URL)(
           "select public.accept_membership_invitation($1, $2) as r",
           { params: [selfOpInv.selector, selfOpInv.verifier] },
         );
+
         expect(selfOpAccept.code).toBe("42501");
         expect(selfOpAccept.message).toBe(GENERIC_ACCEPT_REFUSAL);
+
         const opNoAdminRows = await db.query<{ c: number }>(
           "select count(*)::int as c from authz.memberships where tenant_id = $1 and user_id = $2",
           [i.tenantNoAdmin, i.operatorUser],
         );
+
         expect(opNoAdminRows.rows[0]!.c).toBe(0);
+
         const selfOpStatus = await db.query<{ status: string }>(
           "select status from public.membership_invitations where id = $1",
           [selfOpInv.invitation_id],
         );
+
         expect(selfOpStatus.rows[0]!.status).toBe("issued");
 
         await db.query(
           "insert into authz.platform_operators (user_id, added_by, reason) values ($1, 'test-runner', 'Temporary operator for R14')",
           [i.nonOperatorUser],
         );
+
         const exOpSelfRes = await runAs(
           db,
           "authenticated",
@@ -2366,6 +2572,7 @@ describe.skipIf(!ADMIN_URL)(
           "select public.issue_admin_invitation($1, $2, 'hr', 'Temporary operator invites self') as r",
           { aal: "aal2", params: [i.tenantNoAdmin, secondOpEmail] },
         );
+
         expect(exOpSelfRes.code, exOpSelfRes.message ?? "").toBeNull();
         const exOpSelfInv = exOpSelfRes.rows[0]!.r as Record<string, string>;
 
@@ -2373,6 +2580,7 @@ describe.skipIf(!ADMIN_URL)(
           "delete from authz.platform_operators where user_id = $1",
           [i.nonOperatorUser],
         );
+
         const exOpSelfAccept = await runAs(
           db,
           "authenticated",
@@ -2380,12 +2588,15 @@ describe.skipIf(!ADMIN_URL)(
           "select public.accept_membership_invitation($1, $2) as r",
           { params: [exOpSelfInv.selector, exOpSelfInv.verifier] },
         );
+
         expect(exOpSelfAccept.code).toBe("42501");
         expect(exOpSelfAccept.message).toBe(GENERIC_ACCEPT_REFUSAL);
+
         const exOpRows = await db.query<{ c: number }>(
           "select count(*)::int as c from authz.memberships where tenant_id = $1 and user_id = $2",
           [i.tenantNoAdmin, i.nonOperatorUser],
         );
+
         expect(exOpRows.rows[0]!.c).toBe(0);
       }));
 
@@ -2406,6 +2617,7 @@ describe.skipIf(!ADMIN_URL)(
             params: [i.tenantA, opEmail],
           },
         );
+
         expect(opByAdminRes.code, opByAdminRes.message ?? "").toBeNull();
         const opByAdminInv = opByAdminRes.rows[0]!.r as Record<string, string>;
 
@@ -2416,23 +2628,29 @@ describe.skipIf(!ADMIN_URL)(
           "select public.accept_membership_invitation($1, $2) as r",
           { params: [opByAdminInv.selector, opByAdminInv.verifier] },
         );
+
         expect(opByAdminAccept.code).toBe("42501");
         expect(opByAdminAccept.message).toBe(GENERIC_ACCEPT_REFUSAL);
+
         const opTenantARows = await db.query<{ c: number }>(
           "select count(*)::int as c from authz.memberships where tenant_id = $1 and user_id = $2",
           [i.tenantA, i.operatorUser],
         );
+
         expect(opTenantARows.rows[0]!.c).toBe(0);
+
         const opByAdminStatus = await db.query<{ status: string }>(
           "select status from public.membership_invitations where id = $1",
           [opByAdminInv.invitation_id],
         );
+
         expect(opByAdminStatus.rows[0]!.status).toBe("issued");
 
         await db.query(
           "insert into authz.platform_operators (user_id, added_by, reason) values ($1, 'test-runner', 'Second operator for R15')",
           [i.nonOperatorUser],
         );
+
         const opToOpRes = await runAs(
           db,
           "authenticated",
@@ -2440,6 +2658,7 @@ describe.skipIf(!ADMIN_URL)(
           "select public.issue_admin_invitation($1, $2, 'finance', 'Operator invites other operator') as r",
           { aal: "aal2", params: [i.tenantNoAdmin, secondOpEmail] },
         );
+
         expect(opToOpRes.code, opToOpRes.message ?? "").toBeNull();
         const opToOpInv = opToOpRes.rows[0]!.r as Record<string, string>;
 
@@ -2450,12 +2669,15 @@ describe.skipIf(!ADMIN_URL)(
           "select public.accept_membership_invitation($1, $2) as r",
           { params: [opToOpInv.selector, opToOpInv.verifier] },
         );
+
         expect(opToOpAccept.code).toBe("42501");
         expect(opToOpAccept.message).toBe(GENERIC_ACCEPT_REFUSAL);
+
         const secondOpRows = await db.query<{ c: number }>(
           "select count(*)::int as c from authz.memberships where tenant_id = $1 and user_id = $2",
           [i.tenantNoAdmin, i.nonOperatorUser],
         );
+
         expect(secondOpRows.rows[0]!.c).toBe(0);
       }));
 
@@ -2465,23 +2687,28 @@ describe.skipIf(!ADMIN_URL)(
       const c1 = new pg.Client({ connectionString: ADMIN_URL });
       const c2 = new pg.Client({ connectionString: ADMIN_URL });
       await Promise.all([observer.connect(), c1.connect(), c2.connect()]);
+
       const waitForLock = async (pid: number) => {
         for (let attempt = 0; attempt < 150; attempt += 1) {
           const res = await observer.query<{ wait_event_type: string | null }>(
             "select wait_event_type from pg_stat_activity where pid = $1",
             [pid],
           );
+
           if (res.rows[0]?.wait_event_type === "Lock") return;
           await new Promise((r) => setTimeout(r, 20));
         }
+
         throw new Error("Timed out waiting for concurrent session lock wait");
       };
+
       try {
         await observer.query("begin");
         await observer.query(seedFixtureSql(i));
         await observer.query("commit");
 
         const tag = i.tenantA.slice(0, 8);
+
         const c2Pid = Number(
           (await c2.query<{ pid: number }>("select pg_backend_pid() as pid"))
             .rows[0]!.pid,
@@ -2496,6 +2723,7 @@ describe.skipIf(!ADMIN_URL)(
               for update`,
           [i.tenantA, i.mAdminA2, i.mStaffA],
         );
+
         const order1Invite = runCommittedAs(
           c2,
           "authenticated",
@@ -2507,7 +2735,9 @@ describe.skipIf(!ADMIN_URL)(
             params: [i.tenantA, `r17-o1-${tag}@example.org`],
           },
         );
+
         await waitForLock(c2Pid);
+
         const order1Revoke = await runAs(
           c1,
           "authenticated",
@@ -2519,12 +2749,14 @@ describe.skipIf(!ADMIN_URL)(
             params: [i.tenantA, i.mStaffA],
           },
         );
+
         await c1.query("commit");
         const order1InviteOut = await order1Invite;
         expect(order1Revoke.code, order1Revoke.message ?? "").toBeNull();
         expect(order1InviteOut.code, order1InviteOut.message ?? "").toBeNull();
 
         await c1.query("begin");
+
         const order2Invite = await runAs(
           c1,
           "authenticated",
@@ -2536,7 +2768,9 @@ describe.skipIf(!ADMIN_URL)(
             params: [i.tenantA, `r17-o2-${tag}@example.org`],
           },
         );
+
         expect(order2Invite.code, order2Invite.message ?? "").toBeNull();
+
         const order2Revoke = runCommittedAs(
           c2,
           "authenticated",
@@ -2548,12 +2782,14 @@ describe.skipIf(!ADMIN_URL)(
             params: [i.tenantA, i.mMissionaryA],
           },
         );
+
         await waitForLock(c2Pid);
         await c1.query("commit");
         const order2RevokeOut = await order2Revoke;
         expect(order2RevokeOut.code, order2RevokeOut.message ?? "").toBeNull();
 
         await c1.query("begin");
+
         const lockInvite = await runAs(
           c1,
           "authenticated",
@@ -2565,6 +2801,7 @@ describe.skipIf(!ADMIN_URL)(
             params: [i.tenantA, `r17-fk1-${tag}@example.org`],
           },
         );
+
         expect(lockInvite.code, lockInvite.message ?? "").toBeNull();
         await c2.query("begin");
         await c2.query("set local lock_timeout = '1000ms'");
@@ -2576,6 +2813,7 @@ describe.skipIf(!ADMIN_URL)(
         await c1.query("commit");
 
         await c1.query("begin");
+
         const lockOp = await runAs(
           c1,
           "authenticated",
@@ -2586,6 +2824,7 @@ describe.skipIf(!ADMIN_URL)(
             params: [i.tenantNoAdmin, `r17-fk2-${tag}@example.org`],
           },
         );
+
         expect(lockOp.code, lockOp.message ?? "").toBeNull();
         await c2.query("begin");
         await c2.query("set local lock_timeout = '1000ms'");
@@ -2631,6 +2870,7 @@ describe.skipIf(!ADMIN_URL)(
             )
             order by 1`,
         );
+
         expect(res.rows).toHaveLength(10);
         const byFn = Object.fromEntries(res.rows.map((r) => [String(r.fn), r]));
         expect(
@@ -2679,6 +2919,7 @@ describe.skipIf(!ADMIN_URL)(
           config: ['search_path=""'],
           grantees: ["tenant_guard"],
         });
+
         for (const pubFn of [
           "invite_member(uuid,text,text,text,boolean,text)",
           "revoke_membership_invitation(uuid,uuid,text)",
@@ -2700,11 +2941,13 @@ describe.skipIf(!ADMIN_URL)(
           "select private.lock_tenant($1)",
           { params: [i.tenantA] },
         );
+
         expect(direct.code).toBe("42501");
 
         const resolveSrc = await db.query(
           "select prosrc from pg_proc where oid = to_regprocedure('private.resolve_invitation_for_caller(text,text,uuid)')",
         );
+
         expect(String(resolveSrc.rows[0]!.prosrc)).toContain(
           "to_jsonb(u) ->> 'deleted_at'",
         );

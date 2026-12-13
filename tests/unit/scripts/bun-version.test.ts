@@ -17,22 +17,26 @@ afterEach(() => {
   for (const root of fixtureRoots) {
     rmSync(root, { recursive: true, force: true });
   }
+
   fixtureRoots.clear();
 });
 
 function createTempFixture(prefix: string): string {
   const root = mkdtempSync(path.join(tmpdir(), prefix));
   fixtureRoots.add(root);
+
   return root;
 }
 
 const repoRoot = process.cwd();
 const scriptPath = path.join(repoRoot, "scripts", "verify", "bun-version.sh");
+
 const expectedPackageManager = (
   JSON.parse(readFileSync(path.join(repoRoot, "package.json"), "utf8")) as {
     packageManager: string;
   }
 ).packageManager;
+
 const bashSystemPath =
   "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
 
@@ -51,6 +55,7 @@ function toBashPath(filePath: string): string {
 
 function resolveBunPath(): string {
   const execPathBase = path.basename(process.execPath).toLowerCase();
+
   if (execPathBase === "bun" || execPathBase === "bun.exe") {
     return process.execPath;
   }
@@ -85,6 +90,7 @@ function canRunBunVersionGuard(): boolean {
   try {
     const bunPath = resolveBunPath();
     const bashBunDir = toBashPath(path.dirname(bunPath));
+
     const result = spawnSync(
       "bash",
       ["-c", "command -v bun >/dev/null 2>&1 && bun --version >/dev/null"],
@@ -105,6 +111,7 @@ function canRunBunVersionGuard(): boolean {
 }
 
 const itIfBashCanRunBun = canRunBunVersionGuard() ? it : it.skip;
+
 const itIfFakeBunCanShadowPath =
   process.platform === "win32" ? it.skip : itIfBashCanRunBun;
 

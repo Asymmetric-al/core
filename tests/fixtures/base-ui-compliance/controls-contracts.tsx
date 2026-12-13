@@ -30,6 +30,7 @@ export function ControlsContracts() {
   const [range, setRange] = useState([10, 80]);
   const [saved, setSaved] = useState("");
   const [submissionCount, setSubmissionCount] = useState(0);
+
   const form = useAsymForm({
     defaultValues: {
       name: "",
@@ -48,6 +49,7 @@ export function ControlsContracts() {
       setSaved(JSON.stringify(value));
     },
   });
+
   return (
     <section
       id="controls-contracts"

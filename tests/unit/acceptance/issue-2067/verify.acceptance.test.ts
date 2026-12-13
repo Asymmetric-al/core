@@ -34,6 +34,7 @@ import type { MintedProof } from "./command-harness";
 vi.mock("@supabase/supabase-js", async (importOriginal) =>
   (await import("./fake-supabase")).mockSupabaseModule(await importOriginal()),
 );
+
 vi.mock("pg", async () => (await import("./fake-postgres")).mockPgModule());
 
 afterEach(() => {
@@ -55,6 +56,7 @@ async function verifyVariant(
     minted.absPath,
     typeof variant === "string" ? variant : JSON.stringify(variant, null, 2),
   );
+
   try {
     return await verify(minted.relPath);
   } finally {
@@ -68,6 +70,7 @@ async function resealedWith(
 ): Promise<Record<string, unknown>> {
   const modified = structuredClone(minted.proof);
   change(modified);
+
   return reseal(modified);
 }
 
@@ -75,9 +78,11 @@ function environmentOf(
   proof: Record<string, unknown>,
 ): Record<string, unknown> {
   const environment = proof.environment;
+
   if (!environment || typeof environment !== "object") {
     throw new Error("#2067: proof has no environment object");
   }
+
   return environment as Record<string, unknown>;
 }
 
@@ -92,21 +97,25 @@ describe("issue #2067 — --verify on a genuine clean proof (control)", () => {
 describe("issue #2067 — DC2 --verify rejects attestation and digest tampering", () => {
   it("DC2: rejects a proof carrying a legacy cli:<user> / git:<sha> attestation object (re-sealed)", async () => {
     const minted = await mintCleanProof();
+
     const variant = await resealedWith(minted, (proof) => {
       proof.attestation = {
         attestedBy: "cli:acceptance-operator",
         attestationContext: "git:0123456789abcdef0123456789abcdef01234567",
       };
     });
+
     expect((await verifyVariant(minted, variant)).exitCode).toBe(1);
   });
 
   it("DC2: rejects a proof carrying top-level cli:<user> / git:<sha> attestation fields (re-sealed)", async () => {
     const minted = await mintCleanProof();
+
     const variant = await resealedWith(minted, (proof) => {
       proof.attestedBy = "cli:acceptance-operator";
       proof.attestationContext = "git:0123456789abcdef0123456789abcdef01234567";
     });
+
     expect((await verifyVariant(minted, variant)).exitCode).toBe(1);
   });
 
@@ -117,10 +126,12 @@ describe("issue #2067 — DC2 --verify rejects attestation and digest tampering"
     const at = text.indexOf(marker);
     expect(at).toBeGreaterThanOrEqual(0);
     const index = at + marker.length;
+
     const tampered =
       text.slice(0, index) +
       (text[index] === "0" ? "1" : "0") +
       text.slice(index + 1);
+
     expect((await verifyVariant(minted, tampered)).exitCode).toBe(1);
   });
 });
@@ -134,10 +145,12 @@ describe("issue #2067 — DC2 digest coverage (addendum 2 item 2: only `digest` 
       expect(typeof value).toBe("string");
       const original = value as string;
       const last = original.at(-1) === "x" ? "y" : "x";
+
       const variant = {
         ...minted.proof,
         [field]: original.slice(0, -1) + last,
       };
+
       expect((await verifyVariant(minted, variant)).exitCode).toBe(1);
     },
   );
@@ -154,9 +167,11 @@ describe("issue #2067 — DC8 --verify compares the proof's environment with the
     async (_label, field, otherValue) => {
       const minted = await mintCleanProof();
       expect(environmentOf(minted.proof)[field]).not.toBe(otherValue);
+
       const variant = await resealedWith(minted, (proof) => {
         environmentOf(proof)[field] = otherValue;
       });
+
       expect((await verifyVariant(minted, variant)).exitCode).toBe(1);
     },
   );
@@ -167,13 +182,16 @@ describe("issue #2067 — DC8 --verify compares the proof's environment with the
       REPO_ROOT,
       "tests/unit/acceptance/issue-2066/tenant-safety.acceptance.test.ts",
     );
+
     expect(
       existsSync(file),
       "#2066 acceptance suite (tests/unit/acceptance/issue-2066/) must be merged before #2067 can satisfy DC8",
     ).toBe(true);
     const source = readFileSync(file, "utf8");
+
     const declaration =
       /\b(it|test)(\.fails)?\(\s*["'`]#2067 verify-env-mismatch/.exec(source);
+
     expect(declaration, "the '#2067 verify-env-mismatch' case").not.toBeNull();
     expect(declaration?.[2], "still declared as it.fails").toBeUndefined();
   });
@@ -185,6 +203,7 @@ describe("issue #2067 — DC9 --verify freshness (24h from recordedAt)", () => {
     vi.setSystemTime(new Date(atMs));
     // A brand-new file (e.g. just merged) must not refresh the proof.
     utimesSync(minted.absPath, new Date(atMs), new Date(atMs));
+
     try {
       return await verify(minted.relPath);
     } finally {

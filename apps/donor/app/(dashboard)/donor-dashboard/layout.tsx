@@ -76,6 +76,7 @@ function DonorPortalFooter() {
     { label: "Terms", href: "/terms" },
     { label: "Help", href: "/help/about" },
   ];
+
   return (
     <footer className="border-t border-border pb-20 md:pb-0">
       <div className="container-responsive flex flex-col gap-2 py-6 text-sm text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
@@ -113,6 +114,7 @@ async function DonorPortalDocument({
   children: React.ReactNode;
 }) {
   const authContext = await getAuthContext(undefined, { roleClass: "donor" });
+
   const authRedirectPath = getProtectedAppRedirectPath(
     authContext,
     "/login?next=/donor-dashboard",
@@ -126,6 +128,7 @@ async function DonorPortalDocument({
   ) {
     redirect(await unassignedDonorRedirect());
   }
+
   if (authRedirectPath) {
     redirect(authRedirectPath);
   }
@@ -135,11 +138,13 @@ async function DonorPortalDocument({
   }
 
   const scope = await readPortalDocumentScope(authContext);
+
   if (!scope) {
     redirect("/no-access");
   }
 
   const linkRedirect = await donorPortalLinkRedirect(scope);
+
   if (linkRedirect) redirect(linkRedirect);
 
   return (

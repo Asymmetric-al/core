@@ -15,15 +15,19 @@ const fixtureIdentity = vi.hoisted(() => ({
     return this.capabilities.includes(capability);
   },
 }));
+
 export const identity = fixtureIdentity;
+
 vi.mock("@asym/lib/mission-control/context", () => ({
   useMC: () => fixtureIdentity,
 }));
+
 vi.mock("@asym/lib/hooks/use-locale-format", () => ({
   useLocaleFormat: () => ({ formatDateTime: () => "Formatted post date" }),
 }));
 
 export const WORKER = "6f7a1c2e-0000-4000-8000-000000000001";
+
 const UUID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -42,6 +46,7 @@ const WAITING = {
   created_at: "2026-11-10T12:00:00Z",
   author: { first_name: "Lee", last_name: null, avatar_url: null },
 };
+
 const LIVE = {
   ...WAITING,
   id: "live",
@@ -50,6 +55,7 @@ const LIVE = {
   review_state: "approved",
   content_version: 5,
 };
+
 const HELD = {
   ...WAITING,
   id: "held",
@@ -83,19 +89,25 @@ export function stubServer(
   } = {},
 ) {
   const sent: Sent[] = [];
+
   const queue = {
     waiting: { ...WAITING },
     live: { ...LIVE },
     held: { ...HELD },
   };
+
   const faults: Fault[] = [];
   const reads = { fail: false };
+
   const nextFault = async () => {
     const fault = faults.shift();
+
     if (typeof fault !== "object") return fault;
     await fault.wait;
+
     return fault.then;
   };
+
   const policies = new Map([
     [
       `${WORKER}:update`,
@@ -107,15 +119,19 @@ export function stubServer(
       },
     ],
   ]);
+
   const stored = () => [queue.waiting, queue.live, queue.held];
+
   const refuse = (status: number, error: string) =>
     Response.json({ error }, { status });
+
   const decide = (url: string, body: unknown): Response | "commit" => {
     const { decision, version, reason } = (body ?? {}) as {
       decision?: string;
       version?: unknown;
       reason?: unknown;
     };
+
     if (
       !["approve", "reject", "withdraw"].includes(decision ?? "") ||
       (reason !== undefined &&
@@ -126,21 +142,28 @@ export function stubServer(
           version < 1))
     )
       return refuse(400, "Invalid review");
+
     if (
       decision !== "approve" &&
       (reason === undefined || normalizesToNothing(reason))
     )
       return refuse(400, "Give a reason.");
+
     if (decision !== "withdraw" && version === undefined)
       return refuse(400, "Reload the update before you review it.");
     const post = stored().find((item) => url.includes(`/${item.id}/review`));
+
     if (!post) return refuse(403, "You can’t review this update.");
+
     if (decision === "approve" && post.review_state !== "submitted")
       return refuse(409, "Only a submitted update can be approved");
+
     if (decision === "reject" && post.review_state !== "submitted")
       return refuse(409, "Only a submitted update can be rejected");
+
     if (decision === "withdraw" && post.review_state === "withdrawn")
       return refuse(409, "The update is already withdrawn");
+
     if (decision !== "withdraw" && version !== post.content_version)
       return refuse(409, "The update changed since it was read");
     Object.assign(post, {
@@ -152,36 +175,51 @@ export function stubServer(
             : "withdrawn",
       review_reason: decision === "approve" ? null : reason,
     });
+
     return "commit";
   };
+
   const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
     const method = init?.method ?? "GET";
+
     if (method !== "GET") {
       const body = init?.body ? JSON.parse(String(init.body)) : null;
       sent.push({ url, method, body });
+
       if (url.includes("/profile-revisions"))
         return answers.profileDecision?.() ?? refuse(404, "Revision not found");
+
       if (url.includes("/review")) {
         if (answers.review) return answers.review();
         const fault = await nextFault();
+
         if (fault === "fail") return refuse(500, NOTHING_CHANGED);
+
         if (fault === "forbidden")
           return refuse(403, "You can’t review this update.");
+
         if (fault === "dropped") throw new TypeError("Failed to fetch");
         const answer = decide(url, body);
+
         if (answer !== "commit") return answer;
+
         if (fault === "lost") throw new TypeError("Failed to fetch");
+
         return Response.json({ success: true });
       }
+
       if (answers.policy) return answers.policy();
+
       if (!identity.capabilities.includes("safety.restrict_publication"))
         return refuse(403, "Forbidden: requires safety.restrict_publication");
+
       const { ministryAssignmentId, path, mode, reason } = (body ?? {}) as {
         ministryAssignmentId?: unknown;
         path?: unknown;
         mode?: unknown;
         reason?: unknown;
       };
+
       if (
         typeof ministryAssignmentId !== "string" ||
         !UUID.test(ministryAssignmentId) ||
@@ -191,7 +229,9 @@ export function stubServer(
         reason.length > 500
       )
         return refuse(400, "Invalid policy");
+
       if (normalizesToNothing(reason)) return refuse(400, "Give a reason.");
+
       if (
         !stored().some(
           (post) => post.ministry_assignment_id === ministryAssignmentId,
@@ -202,7 +242,9 @@ export function stubServer(
           "You can’t change this missionary’s publication policy.",
         );
       const fault = await nextFault();
+
       if (fault === "fail") return refuse(500, NOTHING_CHANGED);
+
       if (fault === "dropped") throw new TypeError("Failed to fetch");
       policies.set(`${ministryAssignmentId}:${path}`, {
         ministry_assignment_id: ministryAssignmentId,
@@ -210,37 +252,49 @@ export function stubServer(
         mode,
         reason,
       });
+
       if (fault === "lost") throw new TypeError("Failed to fetch");
+
       return Response.json({ success: true });
     }
+
     if (reads.fail) return refuse(500, "Could not load moderation data.");
+
     if (url.includes("/profile-revisions"))
       return (
         answers.profiles?.() ?? Response.json({ revisions: [], hasMore: false })
       );
+
     if (url.includes("comments"))
       return Response.json({ comments: [], total: 0 });
+
     if (url.includes("publication-policies") && answers.policies)
       return answers.policies();
+
     if (url.includes("publication-policies"))
       return Response.json({ policies: [...policies.values()] });
+
     const waiting = stored().filter(
       (post) =>
         post.status === "published" && post.review_state === "submitted",
     );
+
     if (url.includes("reviewState=submitted"))
       return Response.json({
         posts: waiting,
         total: waiting.length,
         stats: { total: 3, flagged: 0, hidden: 0, waiting: waiting.length },
       });
+
     return Response.json({
       posts: stored(),
       total: 3,
       stats: { total: 3, flagged: 0, hidden: 0, waiting: waiting.length },
     });
   });
+
   vi.stubGlobal("fetch", fetcher);
+
   return { fetcher, sent, queue, faults, reads };
 }
 
@@ -255,6 +309,7 @@ export function mount() {
 beforeEach(() => {
   identity.capabilities = ["updates.review"];
 });
+
 afterEach(() => {
   cleanup();
   getQueryClient().clear();

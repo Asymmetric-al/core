@@ -23,6 +23,7 @@ const STEPS = [
   { key: "note", label: "Add private note", detail: "Callback" },
   { key: "status", label: "Change status", detail: "Open" },
 ];
+
 const LABELS = new Map(STEPS.map((step) => [step.key, step.label]));
 const DETAILS = new Map(STEPS.map((step) => [step.key, step.detail]));
 const ALLOW = [{ component: "sortable-list", actions: ["move"] }] as const;

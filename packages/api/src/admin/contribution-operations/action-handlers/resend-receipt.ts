@@ -36,19 +36,24 @@ export async function executeResendReceipt<TContribution>(
       "Unsupported contribution action: resend_receipt",
     );
   }
+
   const stagedGiftId =
     input.stagedGiftId ??
     requireNonEmptyString(input.command.stagedGiftId, "stagedGiftId");
+
   const canonicalContribution = await assertStagedGiftBelongsToContribution(
     input,
     stagedGiftId,
   );
+
   assertExpectedRevisionMatches(input, canonicalContribution);
+
   if (canonicalContribution && typeof canonicalContribution === "object") {
     const record = canonicalContribution as {
       isLineBasedGift?: boolean;
       stagedGift?: { status?: string | null } | null;
     };
+
     if (
       record.isLineBasedGift === true &&
       record.stagedGift?.status !== "posted" &&
@@ -57,25 +62,32 @@ export async function executeResendReceipt<TContribution>(
       throw new ApiHttpError(409, UNPOSTED_LINE_BASED_RECEIPT_REASON);
     }
   }
+
   if (input.command.currentReceipt) {
     throw new ApiHttpError(409, CORRECTED_RECEIPT_BOUNDARY_MESSAGE);
   }
+
   const sendReceipt = requireDependency(input.dependencies, "sendReceipt");
+
   const receipt = await sendReceipt({
     tenantId: input.tenantId,
     contributionId: input.contributionId,
     stagedGiftId,
     ...(input.command.resendOf ? { resendOf: input.command.resendOf } : {}),
   });
+
   const nothingSent = NOTHING_SENT[receipt.status];
+
   if (nothingSent) {
     throw new ApiHttpError(409, nothingSent);
   }
+
   const providerOutcome = {
     provider: "resend" as const,
     status: receipt.status,
     referenceId: receipt.sendLogId ?? null,
   };
+
   const auditEventId = await appendAuditEvent(
     input,
     auditInput(input, {

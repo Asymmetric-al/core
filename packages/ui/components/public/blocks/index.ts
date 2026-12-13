@@ -6,6 +6,7 @@ export {
   type PublicBlockDefinition,
   type PublicBlockType,
 } from "./registry";
+
 export type {
   PublicBlockAction,
   PublicBlockMediaSlot,

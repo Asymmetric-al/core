@@ -50,6 +50,7 @@ const tenantField = {
   type: "relationship",
   relationTo: "tenants",
 };
+
 const authorField = {
   name: "author",
   type: "relationship",
@@ -59,14 +60,17 @@ const authorField = {
 const fetchMock = vi.fn(
   async (input: RequestInfo | URL, _init?: RequestInit) => {
     const url = String(input);
+
     if (url.includes("/tenants?")) {
       return Response.json({ docs: [{ id: 1, name: "E2E Tenant" }] });
     }
+
     if (url.includes("/users?")) {
       return Response.json({
         docs: [{ id: "u1", email: "editor@example.org" }],
       });
     }
+
     throw new Error(`Unexpected request: ${url}`);
   },
 );
@@ -91,6 +95,7 @@ it("loads each relationship's documents once, named by the related collection's 
   const { result } = renderHook(() =>
     useRelationshipFilterOptions([tenantField]),
   );
+
   await waitFor(() =>
     expect(result.current).toEqual({
       tenant: [{ label: "E2E Tenant", value: "1" }],
@@ -108,6 +113,7 @@ it("does not load again when the fields or Payload's config are rebuilt with the
       useRelationshipFilterOptions(fields),
     { initialProps: { fields: [tenantField] } },
   );
+
   await waitFor(() => expect(result.current.tenant).toHaveLength(1));
 
   payload.getEntityConfig = lookupTitles();
@@ -125,6 +131,7 @@ it("loads again when the relationships change", async () => {
       useRelationshipFilterOptions(fields),
     { initialProps: { fields: [tenantField] } },
   );
+
   await waitFor(() => expect(result.current.tenant).toHaveLength(1));
 
   rerender({ fields: [tenantField, authorField] });
@@ -140,6 +147,7 @@ it("loads again from a changed API route", async () => {
   const { result, rerender } = renderHook(() =>
     useRelationshipFilterOptions([tenantField]),
   );
+
   await waitFor(() => expect(result.current.tenant).toHaveLength(1));
 
   payload.config = { serverURL: "", routes: { api: "/cms-api" } };
@@ -152,6 +160,7 @@ it("requests nothing for a collection without relationships", async () => {
   const { result } = renderHook(() =>
     useRelationshipFilterOptions([{ name: "title", type: "text" }]),
   );
+
   await Promise.resolve();
   expect(fetchMock).not.toHaveBeenCalled();
   expect(result.current).toEqual({});
@@ -161,6 +170,7 @@ it("cancels an unfinished load when the list unmounts", async () => {
   const { unmount } = renderHook(() =>
     useRelationshipFilterOptions([tenantField]),
   );
+
   await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
   const signal = fetchMock.mock.calls[0]?.[1]?.signal;
   expect(signal?.aborted).toBe(false);

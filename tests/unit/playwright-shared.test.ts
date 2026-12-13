@@ -177,6 +177,7 @@ describe("defineBoneyardConfig", () => {
     const config = defineBoneyardConfig(ADMIN_SURFACE, {
       E2E_AUTH_BYPASS: "false",
     });
+
     expect(singleWebServer(config)?.env?.E2E_AUTH_BYPASS).toBe("false");
   });
 
@@ -193,6 +194,7 @@ describe("defineBoneyardConfig", () => {
     const config = defineBoneyardConfig(ADMIN_SURFACE, {
       E2E_AUTH_TENANT_ID: "6f1c2a4e-9b3d-4c5e-8f7a-0b1c2d3e4f5a",
     });
+
     expect(singleWebServer(config)?.env?.E2E_AUTH_TENANT_ID).toBe(
       "6f1c2a4e-9b3d-4c5e-8f7a-0b1c2d3e4f5a",
     );
@@ -202,6 +204,7 @@ describe("defineBoneyardConfig", () => {
     const config = defineBoneyardConfig(ADMIN_SURFACE, {
       PLAYWRIGHT_ADMIN_BASE_URL: "https://admin-preview.vercel.app",
     });
+
     expect(config.webServer).toBeUndefined();
   });
 
@@ -209,6 +212,7 @@ describe("defineBoneyardConfig", () => {
     const config = defineBoneyardConfig(DONOR_SURFACE, {
       PLAYWRIGHT_DONOR_BASE_URL: "http://localhost:3000",
     });
+
     expect(config.webServer).toBeUndefined();
   });
 
@@ -216,6 +220,7 @@ describe("defineBoneyardConfig", () => {
     const config = defineBoneyardConfig(ADMIN_SURFACE, {
       PLAYWRIGHT_ADMIN_BASE_URL: "http://localhost:3030",
     });
+
     expect(singleWebServer(config)).toBeDefined();
   });
 
@@ -229,6 +234,7 @@ describe("defineBoneyardConfig", () => {
       const webServer = singleWebServer(
         defineBoneyardConfig(surface, { [variable]: "http://127.0.0.1:4130" }),
       );
+
       expect(webServer?.command).toContain("--port 4130");
       expect(webServer?.command).toContain("--hostname localhost");
       expect(webServer?.url).toBe("http://localhost:4130");
@@ -259,10 +265,12 @@ describe("defineBoneyardConfig", () => {
       vi.stubEnv("CI", runner.CI);
       vi.stubEnv("GITHUB_STEP_SUMMARY", runner.GITHUB_STEP_SUMMARY);
       vi.stubEnv("VITEST_WORKER_ID", runner.VITEST_WORKER_ID);
+
       return (
         defineBoneyardConfig(surface, { CI: "1" }).reporter as [string][]
       ).map(([name]) => path.basename(name));
     };
+
     try {
       for (const surface of [
         ADMIN_SURFACE,
@@ -303,6 +311,7 @@ describe("defineBoneyardConfig", () => {
       CI: "1",
       PLAYWRIGHT_REUSE_EXISTING_SERVER: "1",
     });
+
     expect(singleWebServer(ciReuse)?.reuseExistingServer).toBe(true);
   });
 });
@@ -339,9 +348,11 @@ describe("devServerCommand", () => {
   it("passes the boneyard environment through to the command", () => {
     const local = singleWebServer(defineBoneyardConfig(MISSIONARY_SURFACE, {}));
     expect(local?.command).toMatch(/^node tests\/e2e\/dev-server-lock\.mjs /);
+
     const ci = singleWebServer(
       defineBoneyardConfig(MISSIONARY_SURFACE, { CI: "true" }),
     );
+
     expect(ci?.command).toMatch(/^bun run --cwd apps\/missionary /);
   });
 });
@@ -352,16 +363,20 @@ describe("the running dev-server check", () => {
     for (const root of roots.splice(0))
       rmSync(root, { recursive: true, force: true });
   });
+
   function rootWithLock(app: string, content: string | undefined) {
     const root = mkdtempSync(path.join(os.tmpdir(), "dev-server-lock-"));
     roots.push(root);
+
     if (content !== undefined) {
       const lock = devServerLockPath(app, root);
       mkdirSync(path.dirname(lock), { recursive: true });
       writeFileSync(lock, content);
     }
+
     return root;
   }
+
   const server = {
     pid: 4242,
     port: 3000,
@@ -391,12 +406,14 @@ describe("the running dev-server check", () => {
     ["a live process that is not listening", true, false, false],
   ])("reports %s", async (_label, alive, listening, reported) => {
     const root = rootWithLock("donor", JSON.stringify(server));
+
     const found = await runningDevServer({
       app: "donor",
       root,
       isAlive: () => alive,
       isListening: async () => listening,
     });
+
     expect(found).toEqual(reported ? server : null);
   });
 
@@ -408,6 +425,7 @@ describe("the running dev-server check", () => {
       server,
       platform: "win32",
     });
+
     expect(message).toContain("apps/donor");
     expect(message).toContain("http://localhost:3000");
     expect(message).toContain("PID 4242");
@@ -428,12 +446,14 @@ describe("the running dev-server check", () => {
   it("fails with the message when a server holds the lock, and passes otherwise", async () => {
     const root = rootWithLock("donor", JSON.stringify(server));
     const errors: string[] = [];
+
     const options = {
       root,
       isAlive: () => true,
       isListening: async () => true,
       error: (line: string) => errors.push(line),
     };
+
     expect(
       await checkDevServerLock(["donor", "3005", "127.0.0.1"], options),
     ).toBe(1);
@@ -449,6 +469,7 @@ describe("the running dev-server check", () => {
       ["tests/e2e/dev-server-lock.mjs", "no-such-app", "4000", "localhost"],
       { encoding: "utf8", shell: false },
     );
+
     expect(result.status, result.stderr).toBe(0);
   });
 });

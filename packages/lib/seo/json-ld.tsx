@@ -12,6 +12,7 @@ interface BreadcrumbJsonLdProps {
 
 export function BreadcrumbJsonLd({ origin, items }: BreadcrumbJsonLdProps) {
   const baseOrigin = origin.replace(/\/+$/, "");
+
   const jsonLd = {
     "@context": "https://schema.org",
     "@type": "BreadcrumbList",

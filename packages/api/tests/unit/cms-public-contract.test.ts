@@ -133,6 +133,7 @@ describe("checkout handoff contract", () => {
 
   it("serializes populated reserved fields under their reserved wire names", () => {
     const siteContext = { ...context, siteId: "site_1" };
+
     const handoff = buildCheckoutHandoff(siteContext, {
       target: { fundId: "fund_1" },
       suggestedAmount: "100",
@@ -193,6 +194,7 @@ describe("checkout handoff contract", () => {
     const handoff = buildCheckoutHandoff(context, {
       target: { missionaryId: "mis_1" },
     });
+
     const params = checkoutHandoffSearchParams(context, handoff);
 
     expect([...params.keys()].sort()).toEqual(
@@ -214,6 +216,7 @@ describe("checkout handoff contract", () => {
     const callerControlledDraft = {
       attribution: { siteId: "forged-site", sourceCode: "spring-appeal" },
     } as CheckoutHandoffDraft;
+
     const siteContext = { ...context, siteId: "trusted-site" };
 
     const handoff = buildCheckoutHandoff(siteContext, callerControlledDraft);
@@ -264,6 +267,7 @@ describe("cache-tag scheme", () => {
     };
 
     const forgedAttempt = publicTenantCacheTag(forgingContext);
+
     const legitimateCollectionTag = publicCollectionCacheTag(
       { operationalTenantId: "tenant-op-2", cmsTenantId: 7, siteId: null },
       "pages",
@@ -285,18 +289,21 @@ describe("cache-tag scheme", () => {
       context,
       collection: "pages",
     });
+
     expect(withoutReserved).toEqual([
       "public-cms:tenant:7",
       "public-cms:tenant:7:collection:pages",
     ]);
 
     const siteContext: PublicRequestContext = { ...context, siteId: "site1" };
+
     const withReserved = buildPublishedReadCacheTags({
       context: siteContext,
       collection: "pages",
       documentId: 5,
       locale: "en-us",
     });
+
     expect(withReserved).toContain("public-cms:site:site1");
     expect(withReserved).toContain("public-cms:locale:en-us");
 
@@ -355,6 +362,7 @@ describe("reader contract", () => {
       async getPublishedPage(ctx, query) {
         expect(ctx.siteId).toBeNull();
         expect(query.pageType).toBe("page");
+
         return { status: "not-found" };
       },
       async getNavigation() {
@@ -366,6 +374,7 @@ describe("reader contract", () => {
       },
       async getUpdates(_ctx, query) {
         expect(clampPublishedUpdatesLimit(query?.limit)).toBe(5);
+
         return { status: "found", updates: [], tenant: { slug: "t" } };
       },
     };
@@ -374,6 +383,7 @@ describe("reader contract", () => {
       pageType: "page",
       key: "home",
     });
+
     expect(page.status).toBe("not-found");
 
     const navigation = await reader.getNavigation(context);

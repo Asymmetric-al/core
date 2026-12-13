@@ -56,6 +56,7 @@ export function AutomationActionRow({
   const { data: teams } = useSupportTeams();
   const errorId = React.useId();
   const row = `Action ${index + 1}`;
+
   const invalid = error
     ? { "aria-invalid": true, "aria-describedby": errorId }
     : {};
@@ -302,6 +303,7 @@ function defaultForKind(
       return { kind: "run_macro", macroId: "" };
     default: {
       const _exhaustive: never = kind;
+
       return { kind: "mark_escalated" };
     }
   }

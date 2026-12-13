@@ -34,6 +34,7 @@ const named = (fields: Record<string, unknown> = {}) => ({
 /** Runtime call with untyped input, as a forged caller would make it. */
 function resolveUntyped(...sources: unknown[]) {
   const context = { tenantId: TENANT, sources };
+
   return Reflect.apply(resolveEffectiveCapabilities, undefined, [context]);
 }
 
@@ -42,8 +43,10 @@ function errorOf(run: () => unknown) {
     run();
   } catch (error) {
     expect(error).toBeInstanceOf(CapabilityResolutionError);
+
     return error as CapabilityResolutionError;
   }
+
   throw new Error("expected a CapabilityResolutionError");
 }
 
@@ -52,12 +55,14 @@ const codeOf = (run: () => unknown) => errorOf(run).code;
 /** Paths of every object or array node under `value` that is not frozen. */
 function unfrozenPaths(value: unknown, path: string): string[] {
   if (typeof value !== "object" || value === null) return [];
+
   const nested = Reflect.ownKeys(value).flatMap((key) =>
     unfrozenPaths(
       (value as Record<PropertyKey, unknown>)[key],
       `${path}.${String(key)}`,
     ),
   );
+
   return Object.isFrozen(value) ? nested : [path, ...nested];
 }
 
@@ -68,15 +73,19 @@ function counted<T extends object>(
   after = 1,
 ) {
   const reads = new Map<PropertyKey, number>();
+
   const proxy = new Proxy(target, {
     get(object, key, receiver) {
       const count = (reads.get(key) ?? 0) + 1;
       reads.set(key, count);
+
       if (count > after && typeof key === "string" && key in later)
         return later[key];
+
       return Reflect.get(object, key, receiver);
     },
   });
+
   return { proxy, reads };
 }
 
@@ -163,14 +172,18 @@ describe("resolveEffectiveCapabilities", () => {
   // Review r1 F3: each field is read once, so accessors cannot change it between checks.
   it("reads the context and every source field at most once", () => {
     const sources = [counted(assignment()), counted(named())];
+
     const context = counted({
       tenantId: TENANT,
       sources: sources.map(({ proxy }) => proxy),
     });
+
     const resolved = Reflect.apply(resolveEffectiveCapabilities, undefined, [
       context.proxy,
     ]);
+
     expect(resolved).toEqual(resolveUntyped(assignment(), named()));
+
     for (const { reads } of [context, ...sources])
       expect(Math.max(...reads.values())).toBe(1);
   });
@@ -186,11 +199,13 @@ describe("resolveEffectiveCapabilities", () => {
     // The reviewer's case: `kind` reads as named for three reads, then as an
     // assignment carrying a finance subrole.
     const forged = { ...named(), role: "staff", staffRole: "finance" };
+
     const flipping = counted(
       { ...forged, isActive: true },
       { kind: "assignment" },
       3,
     );
+
     const resolved = resolveUntyped(assignment(), flipping.proxy);
     expect(resolved).toEqual(resolveUntyped(assignment(), named()));
   });
@@ -228,10 +243,12 @@ describe("static capability tables", () => {
     const before = resolveUntyped(assignment(), named());
     const registry = CAPABILITY_REGISTRY as Record<string, { label: string }>;
     const bundles = CAPABILITY_BUNDLES as unknown as Record<string, string[]>;
+
     const defaults = ROLE_DEFAULT_BUNDLES as unknown as Record<
       string,
       string[]
     >;
+
     expect(() => {
       registry["permissions.view"]!.label = "x";
     }).toThrow(TypeError);

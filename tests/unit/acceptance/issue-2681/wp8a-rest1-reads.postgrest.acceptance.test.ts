@@ -48,10 +48,12 @@ const s = vi.hoisted(() => ({
   auth: null as unknown,
   session: null as unknown,
 }));
+
 vi.mock("@asym/auth/context", async (orig) => ({
   ...(await orig<typeof AuthModule>()),
   getAuthContext: async () => s.auth,
 }));
+
 vi.mock(
   "../../../../packages/api/src/shared/request-session-client",
   async (orig) => ({
@@ -59,8 +61,10 @@ vi.mock(
     createRequestSessionClient: async () => s.session,
   }),
 );
+
 vi.mock("@asym/database/supabase/admin", () => {
   let client: ReturnType<typeof createClient> | undefined;
+
   return {
     getAdminClient: () => {
       client ??= createClient(
@@ -68,10 +72,12 @@ vi.mock("@asym/database/supabase/admin", () => {
         process.env.WP8A_REST_IT_SERVICE_KEY ?? "no-key",
         { auth: { persistSession: false, autoRefreshToken: false } },
       );
+
       return { client, error: null };
     },
   };
 });
+
 vi.mock("next/cache", () => ({
   revalidateTag: vi.fn(),
   cacheLife: vi.fn(),
@@ -89,10 +95,12 @@ describe.skipIf(!ready)(
   "AL-2681 WP8a part 2 rest, PR 1: what a person reads of a line-based gift, through the routes, readers and Data API they use, beside a legacy gift whose reading does not change (closes :1161; :1162 in part; fix round F1, F2, F5, F7, F12; real stack and PostgREST; the fixture commits and is removed in afterAll)",
   () => {
     const db = new pg.Client({ connectionString: database });
+
     const admin = () =>
       createClient(url!, service!, {
         auth: { persistSession: false, autoRefreshToken: false },
       });
+
     let fx: Fixture;
     const ids: Record<string, string> = {};
     const amounts: Record<string, number> = {};
@@ -103,11 +111,14 @@ describe.skipIf(!ready)(
 
     async function commit<T>(step: () => Promise<T>) {
       await db.query("BEGIN");
+
       try {
         const value = await step();
         await role(db, null);
+
         for (const statement of GUARD_TEST_REVOKES) await db.query(statement);
         await db.query("COMMIT");
+
         return value;
       } catch (error) {
         await db.query("ROLLBACK");
@@ -120,6 +131,7 @@ describe.skipIf(!ready)(
         email: `rest1-reads-${label}-${randomUUID().slice(0, 8)}@example.test`,
         password: randomUUID(),
       };
+
       const created = await fetch(`${url}/auth/v1/admin/users`, {
         method: "POST",
         headers: {
@@ -129,17 +141,22 @@ describe.skipIf(!ready)(
         },
         body: JSON.stringify({ ...credentials, email_confirm: true }),
       });
+
       if (!created.ok) throw new Error(`auth user ${label}: ${created.status}`);
       const id = ((await created.json()) as { id: string }).id;
       createdUsers.push(id);
+
       const login = await fetch(`${url}/auth/v1/token?grant_type=password`, {
         method: "POST",
         headers: { apikey: anon!, "content-type": "application/json" },
         body: JSON.stringify(credentials),
       });
+
       if (!login.ok) throw new Error(`sign-in ${label}: ${login.status}`);
+
       const token = ((await login.json()) as { access_token: string })
         .access_token;
+
       return { id, email: credentials.email, token };
     }
 
@@ -160,10 +177,12 @@ describe.skipIf(!ready)(
           [fx.A.tenant, name],
         )
       ).rows[0].id as string;
+
       await db.query(
         "INSERT INTO public.account_links (tenant_id, user_id, party_id, linked_via) VALUES ($1, $2, $3, 'account_claim')",
         [fx.A.tenant, user, party],
       );
+
       return party;
     }
 
@@ -185,6 +204,7 @@ describe.skipIf(!ready)(
           })
         ).id,
       );
+
       return intake;
     }
 
@@ -215,16 +235,19 @@ describe.skipIf(!ready)(
           )
         ).rows[0].id;
         ids.worker = await worker(db, fx.A, "standard");
+
         const actor = {
           user: ids.login,
           email: logins.alice!.email,
           confirmed: true,
         };
+
         const paid = await giftIntake(db, fx.A, {
           actor,
           anonymous: true,
           lines: [{ missionary: ids.worker, amount: 10000 }],
         });
+
         ids.paid = paid.donationId;
         await pay(db, paid);
         ids.declined = (await declinedBy(actor)).donationId;
@@ -268,9 +291,11 @@ describe.skipIf(!ready)(
         ]);
         await role(db, null);
         const restricted = await worker(db, fx.A, "restricted");
+
         const held = await giftIntake(db, fx.A, {
           lines: [{ missionary: restricted, amount: 4000 }],
         });
+
         ids.held = held.donationId;
         await pay(db, held);
         ids.otherDonor = await existingDonor(db, fx.B, {
@@ -281,6 +306,7 @@ describe.skipIf(!ready)(
         const attributed = await giftIntake(db, fx.A, {
           contact: { email: ids.aliceEmail, first: "Pat", last: "Linked" },
         });
+
         ids.attributed = attributed.donationId;
         await pay(db, attributed);
 
@@ -299,6 +325,7 @@ describe.skipIf(!ready)(
         ids.relinked = relinked.donationId;
         await pay(db, relinked);
         await role(db, null);
+
         const moved = await db.query(
           `UPDATE public.donations d SET donor_id = $2
              FROM public.donation_intake_contacts c
@@ -306,6 +333,7 @@ describe.skipIf(!ready)(
             RETURNING d.donor_id, c.actor_user_id, c.actor_email, c.actor_email_confirmed`,
           [ids.relinked, ids.donor],
         );
+
         expect(moved.rows).toEqual([
           {
             donor_id: ids.donor,
@@ -335,6 +363,7 @@ describe.skipIf(!ready)(
           logins.missionary!.id,
           "Missionary Login",
         );
+
         ids.missionaryRow = (
           await db.query(
             "INSERT INTO public.missionaries (tenant_id, legal_entity_id, party_id, profile_id) VALUES ($1, $2, $3, $4) RETURNING id",
@@ -380,19 +409,23 @@ describe.skipIf(!ready)(
           [fx.A.tenant, ids.carolDonor, fx.A.fund],
         );
         const carolEmail = logins.carol!.email;
+
         const carolLine = await giftIntake(db, fx.A, {
           actor: { user: ids.carol, email: carolEmail, confirmed: true },
         });
+
         await pay(db, carolLine);
         amounts.carolLine = carolLine.amount;
 
         ids.feeFund = await feeFund(db, fx.A);
+
         const feeCovered = await giftIntake(db, fx.A, {
           lines: [
             { amount: 10000 },
             { fund: ids.feeFund, fee: true, amount: 300 },
           ],
         });
+
         await pay(db, feeCovered);
         ids.feeGift = (await giftOf(db, feeCovered.donationId))!.id as string;
       });
@@ -413,6 +446,7 @@ describe.skipIf(!ready)(
       try {
         if (fx) await removeTwoTenants(db, fx);
         const users = [ids.bee, ids.carol, ...createdUsers].filter(Boolean);
+
         if (users.length)
           await db.query("DELETE FROM auth.users WHERE id = ANY($1::uuid[])", [
             users,
@@ -427,6 +461,7 @@ describe.skipIf(!ready)(
 
     const authFor = (tenant: string, user = ids.login!): AuthContext => {
       const who = loginKeyFor(user);
+
       return {
         userId: user,
         email: null,
@@ -480,6 +515,7 @@ describe.skipIf(!ready)(
       const who = loginKeyFor(user);
       s.auth = authFor(tenant, user);
       s.session = asUser(who, tenant);
+
       const response = await getPortal(
         new Request("http://localhost/api/donor/portal", {
           headers: {
@@ -488,6 +524,7 @@ describe.skipIf(!ready)(
           },
         }) as never,
       );
+
       return {
         status: response.status,
         body: (await response.json()) as Record<string, unknown>,
@@ -514,6 +551,7 @@ describe.skipIf(!ready)(
     it("the donor portal (GET /api/donor/portal): a paid line-based gift awaiting review reads Received and is designated from its line by the worker's public name; a declined one reads Failed; a retry on another card is one gift; unpaid and abandoned intakes are absent; the legacy gift reads as before; the anonymous choice does not hide the giver from themself", async () => {
       const { status, body } = await portal(fx.A.tenant);
       expect(status).toBe(200);
+
       const gifts = (
         body.portal as {
           donations: {
@@ -523,6 +561,7 @@ describe.skipIf(!ready)(
           }[];
         }
       ).donations;
+
       const byId = Object.fromEntries(gifts.map((g) => [g.id, g]));
       expect(Object.keys(byId).sort()).toEqual(
         [
@@ -577,39 +616,48 @@ describe.skipIf(!ready)(
         ["staffer", ids.relinked],
       ] as const) {
         const client = asUser(who);
+
         const readable = await client
           .from("donations")
           .select("id")
           .eq("id", rowId!);
+
         expect([who, readable.error, readable.data]).toEqual([
           who,
           null,
           [{ id: rowId }],
         ]);
+
         const asked = await client
           .from("donations")
           .select("id, actor_user_id, actor_email, actor_email_confirmed")
           .eq("id", rowId!);
+
         expect([who, asked.data, asked.error?.code]).toEqual([
           who,
           null,
           "42703",
         ]);
+
         const star = await client
           .from("donations")
           .select("*")
           .eq("id", rowId!);
+
         expect([who, star.error, star.data?.length]).toEqual([who, null, 1]);
+
         for (const key of [
           "actor_user_id",
           "actor_email",
           "actor_email_confirmed",
         ])
           expect(star.data![0]).not.toHaveProperty(key);
+
         const contacts = await client
           .from("donation_intake_contacts")
           .select("donation_id")
           .limit(1);
+
         expect([who, contacts.data, contacts.error?.code]).toEqual([
           who,
           null,
@@ -620,11 +668,13 @@ describe.skipIf(!ready)(
 
     it("Mission Control's contribution detail shows a held gift's holds and names the anonymous giver to finance; an abandoned or unpaid intake is not found; organization B gets not found on A's line-based gift", async () => {
       const client = admin();
+
       const held = await loadContributionDetailFromSupabase({
         supabaseAdmin: client as never,
         tenantId: fx.A.tenant,
         contributionId: ids.held!,
       });
+
       expect(
         (
           held as {
@@ -639,12 +689,15 @@ describe.skipIf(!ready)(
           resolvedAt: null,
         }),
       ]);
+
       const paid = await loadContributionDetailFromSupabase({
         supabaseAdmin: client as never,
         tenantId: fx.A.tenant,
         contributionId: ids.paid!,
       });
+
       expect(JSON.stringify(paid)).toContain("Pat Linked");
+
       for (const [tenant, id] of [
         [fx.A.tenant, ids.abandoned],
         [fx.A.tenant, ids.pending],
@@ -661,14 +714,17 @@ describe.skipIf(!ready)(
 
     it("Mission Control's contribution list reads paid and declined line-based gifts and the legacy one, never an unpaid or abandoned intake, and organization B's list has none of them", async () => {
       const client = admin();
+
       const listed = await listAdminContributions(
         client as never,
         fx.A.tenant,
         parseAdminContributionsParams(new URLSearchParams("limit=100")),
       );
+
       const listedIds = (
         listed as unknown as { rows: { id: string }[] }
       ).rows.map((c) => c.id);
+
       for (const id of [
         ids.paid,
         ids.declined,
@@ -677,13 +733,16 @@ describe.skipIf(!ready)(
         ids.legacy,
       ])
         expect(listedIds).toContain(id);
+
       for (const id of [ids.pending, ids.abandoned])
         expect(listedIds).not.toContain(id);
+
       const other = await listAdminContributions(
         client as never,
         fx.B.tenant,
         parseAdminContributionsParams(new URLSearchParams("limit=100")),
       );
+
       expect((other as unknown as { rows: unknown[] }).rows).toEqual([]);
     });
 
@@ -693,6 +752,7 @@ describe.skipIf(!ready)(
         fx.A.tenant,
         parseAdminContributionsParams(new URLSearchParams()),
       );
+
       expect(summary).toMatchObject({
         pendingCount: 1,
         pendingAmount: amounts.beeProcessing,
@@ -709,6 +769,7 @@ describe.skipIf(!ready)(
             [ids.feeGift],
           )
         ).rows;
+
       const giftState = async () =>
         (
           await db.query(
@@ -727,11 +788,14 @@ describe.skipIf(!ready)(
           commands: number;
           audits: number;
         };
+
       const before = await allocationsOf();
       const stateBefore = await giftState();
+
       const review = async (allocations: unknown[]) => {
         s.auth = financeFor(fx.A.tenant);
         s.session = asUser("finance");
+
         const response = await reviewPOST(
           new Request("http://localhost/api/admin/contributions/review", {
             method: "POST",
@@ -748,11 +812,13 @@ describe.skipIf(!ready)(
             }),
           }) as never,
         );
+
         return {
           status: response.status,
           body: (await response.json()) as Record<string, unknown>,
         };
       };
+
       expect(
         await review([
           { fund_id: fx.A.fund, amount: 10100 },
@@ -806,10 +872,12 @@ describe.skipIf(!ready)(
     it("issue 2857 item 8: lifetime given and the gift count cover every settled legacy gift past the 250-row cap while excluding unposted line-based gifts awaiting review (D-18 WP8b 2b never line 6)", async () => {
       const { status, body } = await portal(fx.A.tenant, ids.carol);
       expect(status).toBe(200);
+
       const portalBody = body.portal as {
         donations: unknown[];
         summary: { lifetimeGivenCents: number; giftCount: number };
       };
+
       expect(portalBody.donations).toHaveLength(250);
       expect(portalBody.summary).toMatchObject({
         lifetimeGivenCents: 251 * 1000,
@@ -823,6 +891,7 @@ describe.skipIf(!ready)(
         fx.B.tenant,
         manyGifts,
       );
+
       expect(lines.size).toBe(250);
       expect([...lines.values()].reduce((n, l) => n + l.length, 0)).toBe(1250);
     });
@@ -833,6 +902,7 @@ describe.skipIf(!ready)(
         ids.worker!,
         "2000-01-01T00:00:00Z",
       );
+
       expect(history.error).toBeNull();
       expect(history.data).toEqual([]);
     });

@@ -14,6 +14,7 @@ const gift = z.object({
   refunded: z.number().int().nonnegative(),
   source: z.enum(["legacy", "posted", "import", "previous_system"]),
 });
+
 const pages = z.array(
   z.object({
     page_number: z.number().int().positive(),
@@ -23,7 +24,9 @@ const pages = z.array(
     gifts: z.array(gift),
   }),
 );
+
 const PAGE_SIZE = 500;
+
 export function incompleteActivity() {
   return new ApiHttpError(
     503,
@@ -38,16 +41,21 @@ export async function loadAnnualActivity(
   const { data, error, count } = await client
     .rpc("donor_annual_activity", { p_year: year }, { count: "exact" })
     .order("page_number");
+
   if (error || count == null) throw incompleteActivity();
   const result = pages.safeParse(data);
+
   if (!result.success || result.data.length !== count)
     throw incompleteActivity();
   const first = result.data[0];
+
   if (!first) throw new ApiHttpError(404, "Giving activity not found.");
+
   if (count !== Math.max(1, Math.ceil(first.gift_count / PAGE_SIZE)))
     throw incompleteActivity();
   const gifts: z.infer<typeof gift>[] = [];
   const ids = new Set<string>();
+
   for (const [index, page] of result.data.entries()) {
     if (
       page.page_number !== index + 1 ||
@@ -57,6 +65,7 @@ export async function loadAnnualActivity(
       page.gifts.length !== Math.min(PAGE_SIZE, first.gift_count - gifts.length)
     )
       throw incompleteActivity();
+
     for (const item of page.gifts) {
       if (ids.has(item.id) || !item.date.startsWith(year + "-"))
         throw incompleteActivity();
@@ -64,5 +73,6 @@ export async function loadAnnualActivity(
       gifts.push(item);
     }
   }
+
   return { name: first.donor_name, email: first.donor_email, gifts };
 }

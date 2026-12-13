@@ -57,6 +57,7 @@ export function StatCard({
 
 function ValueText({ value }: { value: number }) {
   const reduceMotion = useReducedMotion();
+
   return (
     <motion.span
       key={value}
@@ -89,6 +90,7 @@ export function TaskStats({
   onViewChange,
 }: TaskStatsProps) {
   const reduceMotion = useReducedMotion();
+
   return (
     <motion.div
       initial={reduceMotion ? { opacity: 0 } : { opacity: 0, y: 10 }}

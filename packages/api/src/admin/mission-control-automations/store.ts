@@ -19,11 +19,14 @@ import type {
 import type { RequestSessionClient } from "../../shared/request-session-client";
 
 type AutomationClient = RequestSessionClient;
+
 type JsonRecord = Record<string, unknown>;
 
 const ACTIVITY_LOG_LOOKBACK_MS = 24 * 60 * 60 * 1000;
+
 /** PostgREST max_rows (supabase/config.toml): the activity read pages. */
 const ACTIVITY_LOG_PAGE_SIZE = 1000;
+
 const AUTOMATION_ACTIVATION_STATUSES = new Set<AutomationActivationStatus>([
   "draft",
   "ready",
@@ -34,12 +37,14 @@ const AUTOMATION_ACTIVATION_STATUSES = new Set<AutomationActivationStatus>([
 
 function toActivationStatus(value: unknown): AutomationActivationStatus {
   const status = asString(value);
+
   if (
     status &&
     AUTOMATION_ACTIVATION_STATUSES.has(status as AutomationActivationStatus)
   ) {
     return status as AutomationActivationStatus;
   }
+
   return "draft";
 }
 
@@ -51,6 +56,7 @@ const RETIRED_AUTOMATION_ACTION_TASKS: Record<string, string> = {
 function retiredAutomationActionTask(action: unknown): string | null {
   if (!isRecord(action) || action.kind !== "contribution_action") return null;
   const actionType = asString(action.actionType);
+
   return actionType
     ? (RETIRED_AUTOMATION_ACTION_TASKS[actionType] ?? null)
     : null;
@@ -61,12 +67,15 @@ function normalizePersistedAutomationActions(value: unknown): {
   retiredActionRemoved: boolean;
 } {
   const rawActions = Array.isArray(value) ? value : [];
+
   const retiredTasks = rawActions
     .map(retiredAutomationActionTask)
     .filter((task): task is string => task !== null);
+
   const actions = rawActions.filter(
     (action) => retiredAutomationActionTask(action) === null,
   );
+
   const [firstRetiredTask] = retiredTasks;
 
   if (firstRetiredTask && actions.length === 0) {
@@ -184,6 +193,7 @@ function assertActiveStatusReady(input: {
   }
 
   const readinessFailure = getActivationReadinessFailure(input.activationReady);
+
   if (readinessFailure) {
     throw new ApiHttpError(400, readinessFailure);
   }
@@ -191,6 +201,7 @@ function assertActiveStatusReady(input: {
 
 const AUTOMATION_RULE_COLUMNS =
   "id, name, mode, trigger, conditions, actions, run_mode, enabled, activation_status, updated_at";
+
 const AUTOMATION_RULE_PAGE_LIMIT = 100;
 
 export async function listMissionControlAutomationRules(input: {
@@ -253,14 +264,18 @@ function summarizeActivityByRule(
   rows: JsonRecord[],
 ): Map<string, AutomationRuleRecentActivity> {
   const byRule = new Map<string, AutomationRuleRecentActivity>();
+
   for (const row of rows) {
     const ruleId = asString(row.rule_id);
+
     if (!ruleId) continue;
     const current = byRule.get(ruleId) ?? { ...NO_RECENT_ACTIVITY };
     current.runs24h += 1;
+
     if (activityLogHasFailures(row)) {
       current.failedRuns24h += 1;
       const createdAt = asString(row.created_at);
+
       if (
         createdAt &&
         (current.lastFailureAt === null ||
@@ -269,8 +284,10 @@ function summarizeActivityByRule(
         current.lastFailureAt = createdAt;
       }
     }
+
     byRule.set(ruleId, current);
   }
+
   return byRule;
 }
 
@@ -290,6 +307,7 @@ async function loadMissionControlAutomationActivitySummary(input: {
   // Every run in the window, page by page: a rule past one page must not
   // read as "No runs", and the totals must count every run.
   const rows: JsonRecord[] = [];
+
   for (let from = 0; ;) {
     const { data, error } = await input.client
       .from("mission_control_automation_activity_logs")
@@ -305,6 +323,7 @@ async function loadMissionControlAutomationActivitySummary(input: {
     }
 
     const page = (data ?? []) as JsonRecord[];
+
     if (page.length === 0) break;
     rows.push(...page);
     from += page.length;
@@ -335,13 +354,16 @@ export async function loadMissionControlAutomationDashboard(input: {
   const listedIds = new Set(
     pageRules.flatMap((rule) => (rule.id ? [rule.id] : [])),
   );
+
   const ranOutsidePage = [...activity.byRule.keys()].filter(
     (ruleId) => !listedIds.has(ruleId),
   );
+
   const extraRules = await listMissionControlAutomationRulesById({
     ...input,
     ruleIds: ranOutsidePage,
   });
+
   const automationRules = [...pageRules, ...extraRules];
   const ruleSummary = countRuleSummary(automationRules);
 
@@ -350,6 +372,7 @@ export async function loadMissionControlAutomationDashboard(input: {
   const readIds = new Set(
     extraRules.flatMap((rule) => (rule.id ? [rule.id] : [])),
   );
+
   const failedRunsOfUnreadRules = ranOutsidePage
     .filter((ruleId) => !readIds.has(ruleId))
     .reduce(
@@ -387,6 +410,7 @@ export async function saveMissionControlAutomationRule(input: {
     activationStatus,
     activationReady: input.activationReady,
   });
+
   const { data, error } = await input.client.rpc(
     "save_mission_control_automation_rule",
     {
@@ -407,6 +431,7 @@ export async function saveMissionControlAutomationRule(input: {
     throw commandHttpError(error, {
       fallback: "Failed to save automation rule.",
     });
+
   if (!isRecord(data)) throw new Error("Failed to save automation rule.");
 
   return toAutomationRule(data);

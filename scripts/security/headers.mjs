@@ -56,7 +56,9 @@ function policyPagesOf(app) {
   return Object.freeze(
     POLICY_PAGE_PATHS[app].map((path) => {
       const adds = PAGE_HOSTS[/** @type {keyof typeof PAGE_HOSTS} */ (path)];
+
       if (!adds) throw new Error(`No hosts for the policy page ${path}.`);
+
       return Object.freeze({ path, tenant: app !== "donor", adds });
     }),
   );
@@ -86,6 +88,7 @@ const PAGE_PERMISSIONS = Object.freeze({
 /** @param {string} [page] */
 function permissionsPolicy(page) {
   const features = { ...PERMISSIONS, ...(page && PAGE_PERMISSIONS[page]) };
+
   return Object.entries(features)
     .map(([feature, allowed]) => `${feature}=${allowed}`)
     .join(", ");
@@ -101,17 +104,21 @@ const STORAGE_USE = Object.freeze({
 function originOf(value) {
   if (!value) return null;
   let url;
+
   try {
     url = new URL(value.trim());
   } catch {
     return null;
   }
+
   if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+
   if (url.hostname.includes("*")) {
     throw new Error(
       `A configured address names a wildcard host (${url.hostname}); the content policy admits exact hosts only.`,
     );
   }
+
   return url.origin;
 }
 
@@ -122,6 +129,7 @@ function originOf(value) {
 function basePolicy(app, { basePath = "", env = process.env } = {}) {
   const storage = originOf(env.NEXT_PUBLIC_SUPABASE_URL);
   const uses = STORAGE_USE[app];
+
   return {
     "default-src": ["'self'"],
     "base-uri": ["'self'"],
@@ -160,12 +168,15 @@ function basePolicy(app, { basePath = "", env = process.env } = {}) {
  */
 function withAdds(policy, adds) {
   const next = { ...policy };
+
   for (const [directive, sources] of Object.entries(adds)) {
     const kept = (next[directive] ?? []).filter(
       (source) => source !== "'none'",
     );
+
     next[directive] = [...kept, ...sources];
   }
+
   return next;
 }
 
@@ -182,9 +193,12 @@ function serialize(policy) {
  */
 export function contentPolicy(app, options = {}) {
   const base = basePolicy(app, options);
+
   if (!options.page) return serialize(base);
   const page = POLICY_PAGES[app].find((entry) => entry.path === options.page);
+
   if (!page) throw new Error(`No policy page ${options.page} in ${app}.`);
+
   return serialize(withAdds(base, page.adds));
 }
 
@@ -215,12 +229,14 @@ export function securityHeaderRules(app, options = {}) {
   if (!Object.hasOwn(STORAGE_USE, app)) {
     throw new Error(`Unknown app for securityHeaderRules: ${String(app)}`);
   }
+
   const policyHeader = (/** @type {string | undefined} */ page) => [
     {
       key: "Content-Security-Policy-Report-Only",
       value: contentPolicy(app, { ...options, page }),
     },
   ];
+
   return [
     {
       source: "/(.*)",

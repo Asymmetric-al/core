@@ -19,12 +19,14 @@ async function cacheRules(mode: string, keeps: (value: string) => boolean) {
   vi.stubEnv("FRONT_MISSIONARY_ORIGIN", "https://m.example.test");
   const { pathToRegexp } = await import("next/dist/compiled/path-to-regexp");
   const config = (await import("../../../../apps/donor/next.config")).default;
+
   const rules = ((await config.headers?.()) ?? []).filter((rule) =>
     rule.headers.some(
       (header) =>
         header.key.toLowerCase() === "cache-control" && keeps(header.value),
     ),
   );
+
   return {
     count: rules.length,
     matches: (path: string) =>
@@ -39,6 +41,7 @@ async function cacheRules(mode: string, keeps: (value: string) => boolean) {
 async function yearLongRules(mode: string) {
   const rules = await cacheRules(mode, (value) => /immutable/.test(value));
   expect(rules.count).toBe(3);
+
   return rules.matches;
 }
 
@@ -49,6 +52,7 @@ const PAGE_SEGMENT = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 function isPagePath(path: string) {
   const segments = path.slice(1).split("/");
+
   return (
     path.startsWith("/") &&
     segments.length <= 10 &&
@@ -146,6 +150,7 @@ describe.each([
         const rules = await cacheRules(mode, (value) =>
           /max-age=86400/.test(value),
         );
+
         expect(rules.matches(path)).toBe(true);
       },
     );
@@ -187,6 +192,7 @@ describe.each([
 
 it("on, the rules still leave the dashboards' paths to the dashboards (guard)", async () => {
   const matches = await yearLongRules("1");
+
   for (const path of [
     "/admin/_next/static/chunks/a.js",
     "/admin/x.png",

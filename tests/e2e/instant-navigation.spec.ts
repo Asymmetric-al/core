@@ -27,6 +27,7 @@ test.describe("Instant navigation (donor public site)", () => {
       "/login?next=%2Fcheckout%3Fmissionary_id%3D20000000-0000-0000-0000-000000000001",
       baseURL,
     ).toString();
+
     const heading = page.getByRole("heading", { name: "Sign In" });
     const giftLine = page.getByText(/sign in to finish your gift/i);
 

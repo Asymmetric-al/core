@@ -19,9 +19,11 @@ export function LinkCell<TData extends RowData>({
 }: LinkCellProps<TData>) {
   const resolvedHref = useMemo(() => {
     if (!value && !href) return null;
+
     if (typeof href === "function") {
       return href(value, row.original);
     }
+
     return href ?? value;
   }, [value, href, row.original]);
 

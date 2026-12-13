@@ -35,6 +35,7 @@ describe.skipIf(!ADMIN_URL)(
         [user, tenant, staffRole],
       );
       users.push(user);
+
       return user;
     }
 
@@ -45,12 +46,14 @@ describe.skipIf(!ADMIN_URL)(
           [tenant, name],
         )
       ).rows[0].id as string;
+
       if (profile !== null) {
         await admin.query(
           "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'profile_backfill')",
           [tenant, profile, party],
         );
       }
+
       return (
         await admin.query(
           "insert into public.missionaries (tenant_id, party_id, profile_id, legal_entity_id) values ($1, $2, $3, $1) returning id",
@@ -62,6 +65,7 @@ describe.skipIf(!ADMIN_URL)(
     async function directory(user: string) {
       const c = new pg.Client({ connectionString: ADMIN_URL });
       await c.connect();
+
       try {
         await c.query("begin");
         const sessionId = await fixtureSessionId(c, "authenticated", user);
@@ -71,6 +75,7 @@ describe.skipIf(!ADMIN_URL)(
                   set_config('request.jwt.claim.sub', '', true),
                   set_config('request.headers', '${JSON.stringify({ "x-asym-tenant": tenant })}', true);`,
         );
+
         return (
           await c.query(
             "select id, display_name, full_name, first_name, last_name, total_count from public.member_care_directory_rows($1, null, 250)",

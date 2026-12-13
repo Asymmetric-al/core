@@ -13,10 +13,12 @@ import type * as SessionClientModule from "../../../../packages/api/src/shared/r
 import type * as AuthModule from "../../../../packages/auth/context";
 
 const donorSession = vi.hoisted(() => ({ auth: vi.fn(), client: vi.fn() }));
+
 vi.mock("@asym/auth/context", async (load) => ({
   ...(await load<typeof AuthModule>()),
   getAuthContext: donorSession.auth,
 }));
+
 vi.mock(
   "../../../../packages/api/src/shared/request-session-client",
   async (load) => ({
@@ -33,9 +35,11 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 );
 
 type Ctx = { userId: string; tenantId: string; assignmentId: string };
+
 type Outcome<T> =
   | { ok: true; rows: T[] }
   | { ok: false; code?: string; message: string };
+
 type Json = Record<string, unknown>;
 
 type WorkerSpec = {
@@ -83,10 +87,14 @@ const WORKERS = {
     publishable: true,
   },
 } as const satisfies Record<string, WorkerSpec>;
+
 type WorkerKey = keyof typeof WORKERS;
+
 const WORKER_KEYS = Object.keys(WORKERS) as WorkerKey[];
 const SELF_WORKERS = WORKER_KEYS.filter((key) => key !== "tenantB");
+
 type SelfWorker = (typeof SELF_WORKERS)[number];
+
 const WITHHELD = SELF_WORKERS.filter((key) => !WORKERS[key].publishable);
 const PUBLISHABLE_A = SELF_WORKERS.filter((key) => WORKERS[key].publishable);
 
@@ -100,6 +108,7 @@ describe.skipIf(!ADMIN_URL)(
 
     const tenant = { A: randomUUID(), B: randomUUID() };
     const entity = { A: randomUUID(), B: randomUUID() };
+
     const donor = {
       self: {
         user: randomUUID(),
@@ -123,6 +132,7 @@ describe.skipIf(!ADMIN_URL)(
         tenant: "B" as const,
       },
     };
+
     type DonorKey = keyof typeof donor;
 
     const worker = Object.fromEntries(
@@ -182,6 +192,7 @@ describe.skipIf(!ADMIN_URL)(
 
     const withheldLiterals = (key: WorkerKey): string[] => {
       const w = worker[key];
+
       return [
         w.partyName,
         w.approvedName,
@@ -206,6 +217,7 @@ describe.skipIf(!ADMIN_URL)(
     function serial<T>(work: () => Promise<T>): Promise<T> {
       const next = queue.then(work, work);
       queue = next.catch(() => undefined);
+
       return next;
     }
 
@@ -217,12 +229,14 @@ describe.skipIf(!ADMIN_URL)(
       return serial(async () => {
         const sp = `sp_gift_withheld_${++savepoint}`;
         await db.query(`SAVEPOINT ${sp}`);
+
         try {
           const sessionId = await fixtureSessionId(
             db,
             "authenticated",
             ctx.userId,
           );
+
           await db.query("SET LOCAL ROLE authenticated");
           await db.query(
             "SELECT set_config('request.jwt.claim.sub', $1, true), set_config('request.jwt.claims', $2, true), set_config('request.headers', $3, true)",
@@ -242,11 +256,13 @@ describe.skipIf(!ADMIN_URL)(
           const res = await db.query<T>(sql, params);
           await db.query("RESET ROLE");
           await db.query(`RELEASE SAVEPOINT ${sp}`);
+
           return { ok: true as const, rows: res.rows };
         } catch (err) {
           await db.query(`ROLLBACK TO SAVEPOINT ${sp}`);
           await db.query(`RELEASE SAVEPOINT ${sp}`);
           const e = err as { code?: string; message?: string };
+
           return {
             ok: false as const,
             code: e.code,
@@ -263,14 +279,17 @@ describe.skipIf(!ADMIN_URL)(
       return serial(async () => {
         const sp = `sp_gift_withheld_${++savepoint}`;
         await db.query(`SAVEPOINT ${sp}`);
+
         try {
           const res = await db.query(sql, params);
           await db.query(`RELEASE SAVEPOINT ${sp}`);
+
           return { ok: true as const, rows: res.rows };
         } catch (err) {
           await db.query(`ROLLBACK TO SAVEPOINT ${sp}`);
           await db.query(`RELEASE SAVEPOINT ${sp}`);
           const e = err as { code?: string; message?: string };
+
           return {
             ok: false as const,
             code: e.code,
@@ -285,7 +304,9 @@ describe.skipIf(!ADMIN_URL)(
         ctxOf(who),
         "SELECT public.donor_own_donations(200, 0) AS gifts",
       );
+
       expect(outcome.ok, outcome.ok ? "" : outcome.message).toBe(true);
+
       return outcome.ok ? outcome.rows[0]!.gifts : [];
     }
 
@@ -297,6 +318,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(name, "the donations route reads donor_own_donations").toBe(
             "donor_own_donations",
           );
+
           return asCaller<{ gifts: unknown }>(
             ctx,
             "SELECT public.donor_own_donations($1::integer, $2::integer) AS gifts",
@@ -317,24 +339,28 @@ describe.skipIf(!ADMIN_URL)(
           let columns: string[] = [];
           const where: string[] = [];
           const params: unknown[] = [];
+
           const query = {
             select(list: string) {
               columns = list.split(",").map((column) => column.trim());
               expect(columns.every((column) => IDENTIFIER.test(column))).toBe(
                 true,
               );
+
               return query;
             },
             eq(column: string, value: unknown) {
               expect(IDENTIFIER.test(column)).toBe(true);
               params.push(value);
               where.push(`${column} = $${params.length}`);
+
               return query;
             },
             is(column: string, value: null) {
               expect(IDENTIFIER.test(column)).toBe(true);
               expect(value).toBeNull();
               where.push(`${column} IS NULL`);
+
               return query;
             },
             then<R>(
@@ -354,6 +380,7 @@ describe.skipIf(!ADMIN_URL)(
                 .then(resolve, reject);
             },
           };
+
           return query;
         },
       };
@@ -380,6 +407,7 @@ describe.skipIf(!ADMIN_URL)(
           isTenantAdmin: false,
         },
       });
+
       const response = await GET(
         new NextRequest("http://localhost/api/donations?limit=200", {
           headers: {
@@ -389,8 +417,10 @@ describe.skipIf(!ADMIN_URL)(
           },
         }),
       );
+
       const text = await response.text();
       expect(response.status, text).toBe(200);
+
       return {
         text,
         donations: (JSON.parse(text) as { donations: Json[] }).donations,
@@ -400,6 +430,7 @@ describe.skipIf(!ADMIN_URL)(
     const giftTo = (gifts: Json[], giftId: string) => {
       const found = gifts.find((row) => row.id === giftId);
       expect(found, `gift ${giftId} is in the list`).toBeDefined();
+
       return found!;
     };
 
@@ -424,6 +455,7 @@ describe.skipIf(!ADMIN_URL)(
         ...Object.values(donor).map((d) => d.user),
         ...WORKER_KEYS.map((key) => worker[key].login),
       ];
+
       await db.query(
         "INSERT INTO auth.users (id, email) SELECT u, u::text || '@withheld-gift.test' FROM unnest($1::uuid[]) AS u",
         [logins],
@@ -491,6 +523,7 @@ describe.skipIf(!ADMIN_URL)(
            VALUES ($1, $2, $3, 'approved', $4, $5, $6, $7)`,
           [t, w.id, w.login, w.approvedName, w.story, w.tagline, w.photo],
         );
+
         if (spec.level !== "standard" || spec.doNotPublish) {
           await db.query(
             "UPDATE public.parties SET security_level = $2, do_not_publish = $3 WHERE id = $1",
@@ -513,6 +546,7 @@ describe.skipIf(!ADMIN_URL)(
         [gift.sameTenantToStandard, "sameTenant", "standard", 3_125],
         [gift.tenantB, "tenantB", "tenantB", 4_480],
       ];
+
       for (const [giftId, who, key, cents] of gifts) {
         await db.query(
           `INSERT INTO public.donations (id, tenant_id, donor_id, missionary_id, amount, currency, status, intake_format, gift_date)
@@ -534,6 +568,7 @@ describe.skipIf(!ADMIN_URL)(
         "SELECT m.id::text AS id, public.worker_is_publishable(m) AS publishable FROM public.missionaries AS m WHERE m.id = ANY($1::uuid[])",
         [WORKER_KEYS.map((key) => worker[key].id)],
       );
+
       expect(
         Object.fromEntries(
           publishability.rows.map((row) => [row.id, row.publishable]),
@@ -560,6 +595,7 @@ describe.skipIf(!ADMIN_URL)(
         Object.values(gift.self).sort(),
       );
       const serialized = JSON.stringify(gifts);
+
       for (const key of WITHHELD) {
         const w = worker[key];
         const row = giftTo(gifts, gift.self[key]);
@@ -588,6 +624,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(Date.parse(String(missionary.updated_at))).toBe(
           Date.parse(w.updatedAt),
         );
+
         for (const literal of withheldLiterals(key)) {
           expect(
             serialized.includes(literal),
@@ -599,6 +636,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("the function, called as the donor, keeps every field a publishable worker shows today: tenant, public name, field of service, funding goal and current funding, the approved profile and the worker's login", async () => {
       const gifts = await giftListAsDonor("self");
+
       for (const key of PUBLISHABLE_A) {
         const w = worker[key];
         const missionary = giftTo(gifts, gift.self[key]).missionary as Json;
@@ -630,6 +668,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(donations.map((row) => row.id).sort()).toEqual(
         Object.values(gift.self).sort(),
       );
+
       for (const key of WITHHELD) {
         const w = worker[key];
         const missionary = giftTo(donations, gift.self[key]).missionary;
@@ -649,6 +688,7 @@ describe.skipIf(!ADMIN_URL)(
           current_funding: null,
           profile: null,
         });
+
         for (const literal of withheldLiterals(key)) {
           expect(
             text.includes(literal),
@@ -660,6 +700,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("the donations route's JSON body keeps every field a publishable worker shows today: field of service, funding goal and current funding, the approved story as bio, and the worker's login with the approved photo", async () => {
       const { donations } = await giftListThroughRoute("self");
+
       for (const key of PUBLISHABLE_A) {
         const w = worker[key];
         expect(giftTo(donations, gift.self[key]).missionary, key).toMatchObject(
@@ -687,6 +728,7 @@ describe.skipIf(!ADMIN_URL)(
           present(giftTo(sameTenant, gift.sameTenantToRestricted).missionary),
         ).sort(),
       ).toEqual(["created_at", "id", "updated_at", "worker_public_name"]);
+
       for (const literal of withheldLiterals("restricted"))
         expect(JSON.stringify(sameTenant).includes(literal), literal).toBe(
           false,
@@ -705,6 +747,7 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       const self = JSON.stringify(await giftListAsDonor("self"));
+
       for (const literal of [
         gift.tenantB,
         gift.sameTenantToRestricted,
@@ -720,18 +763,21 @@ describe.skipIf(!ADMIN_URL)(
         "INSERT INTO public.missionaries (id, tenant_id, party_id, legal_entity_id) VALUES ($1, $2, NULL, $3)",
         [randomUUID(), tenant.A, entity.A],
       );
+
       expect(missing.ok ? "inserted" : missing.code).toBe("23502");
 
       const foreign = await asOwner(
         "INSERT INTO public.missionaries (id, tenant_id, party_id, legal_entity_id) VALUES ($1, $2, $3, $4)",
         [randomUUID(), tenant.A, worker.tenantB.party, entity.A],
       );
+
       expect(foreign.ok ? "inserted" : foreign.code).toBe("23503");
       expect(foreign.ok ? "" : foreign.message).toContain(
         "missionaries_party_same_tenant_fk",
       );
 
       const [loneParty, loneWorker] = [randomUUID(), randomUUID()];
+
       const seeded = await asOwner(
         `WITH party AS (
            INSERT INTO public.parties (id, tenant_id, display_name) VALUES ($1, $3, 'Lone worker party') RETURNING id
@@ -740,11 +786,14 @@ describe.skipIf(!ADMIN_URL)(
          SELECT $2, $3, party.id, $4 FROM party`,
         [loneParty, loneWorker, tenant.A, entity.A],
       );
+
       expect(seeded.ok, seeded.ok ? "" : seeded.message).toBe(true);
+
       const removed = await asOwner(
         "DELETE FROM public.parties WHERE id = $1",
         [loneParty],
       );
+
       expect(removed.ok ? "deleted" : removed.code).toBe("23503");
       expect(removed.ok ? "" : removed.message).toContain(
         "missionaries_party_same_tenant_fk",
@@ -754,6 +803,7 @@ describe.skipIf(!ADMIN_URL)(
         "SELECT public.worker_is_publishable(jsonb_populate_record(NULL::public.missionaries, jsonb_build_object('id', $1::uuid, 'tenant_id', $2::uuid, 'party_id', $3::uuid))) AS publishable",
         [randomUUID(), tenant.A, randomUUID()],
       );
+
       expect(orphan.ok ? orphan.rows[0]!.publishable : orphan.message).toBe(
         false,
       );

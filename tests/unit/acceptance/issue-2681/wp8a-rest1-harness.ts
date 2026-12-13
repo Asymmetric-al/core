@@ -23,6 +23,7 @@ import type pg from "pg";
 export * from "./wp8a-p2r2a-harness";
 
 export type Actor = { user: string; email?: string | null; confirmed: boolean };
+
 export type Contact = {
   email?: string | null;
   first?: string | null;
@@ -66,6 +67,7 @@ export async function giftIntake(
     ],
   );
   await insertLines(db, side, donationId, lines);
+
   const contact =
     options.contact === null
       ? null
@@ -75,6 +77,7 @@ export async function giftIntake(
           last: `Giver ${randomUUID().slice(0, 6)}`,
           ...options.contact,
         };
+
   if (contact || options.actor) {
     const values: unknown[] = [
       side.tenant,
@@ -85,6 +88,7 @@ export async function giftIntake(
       contact?.last ?? null,
       contact?.address ? JSON.stringify(contact.address) : null,
     ];
+
     if (options.actor)
       values.push(
         options.actor.user,
@@ -103,12 +107,15 @@ export async function giftIntake(
       values,
     );
   }
+
   await role(db, null);
+
   if (options.status && options.status !== "pending")
     await db.query(
       "UPDATE public.donations SET status = $3 WHERE tenant_id = $1 AND id = $2",
       [side.tenant, donationId, options.status],
     );
+
   return { side, donationId, amount, lines, contact };
 }
 
@@ -120,11 +127,14 @@ export async function pay(
   pi = paymentIntent(),
 ) {
   await recordReference(db, intake.donationId, pi);
+
   const event = await storeEvent(db, intake.side, {
     pi,
     amount: intake.amount,
   });
+
   const outcome = await work(db, event.id);
+
   return { pi, event, outcome };
 }
 
@@ -158,6 +168,7 @@ export async function person(
     [user, email, options.confirmed === false ? null : new Date()],
   );
   const p: Person = { user, email };
+
   if (options.link || options.donor || options.worker || options.donorProfile) {
     p.party = randomUUID();
     await db.query(
@@ -165,12 +176,14 @@ export async function person(
       [p.party, side.tenant, options.partyName ?? "Linked Party Name"],
     );
   }
+
   if (options.link)
     await db.query(
       `INSERT INTO public.account_links (tenant_id, user_id, party_id, linked_via)
        VALUES ($1, $2, $3, 'account_claim')`,
       [side.tenant, user, p.party],
     );
+
   if (options.worker)
     p.worker = (
       await db.query(
@@ -179,6 +192,7 @@ export async function person(
         [side.tenant, side.entity, p.party, user],
       )
     ).rows[0].id as string;
+
   if (options.donor || options.donorProfile)
     p.donor = (
       await db.query(
@@ -193,6 +207,7 @@ export async function person(
         ],
       )
     ).rows[0].id as string;
+
   return p;
 }
 
@@ -211,6 +226,7 @@ export async function existingDonor(
     "INSERT INTO public.parties (id, tenant_id, display_name) VALUES ($1, $2, $3)",
     [party, side.tenant, values.name],
   );
+
   return (
     await db.query(
       `INSERT INTO public.donors (tenant_id, party_id, name, email, address)
@@ -228,8 +244,10 @@ export async function existingDonor(
 
 export async function identityRows(db: pg.Client, tenant: string) {
   await role(db, null);
+
   const q = async (sql: string) =>
     (await db.query(sql, [tenant])).rows as Row[];
+
   return {
     parties: await q(
       "SELECT id, display_name FROM public.parties WHERE tenant_id = $1 ORDER BY created_at, id",
@@ -248,6 +266,7 @@ export async function identityRows(db: pg.Client, tenant: string) {
 
 export async function intakeRow(db: pg.Client, donationId: string) {
   await role(db, null);
+
   return (
     await db.query(
       `SELECT status, donor_id, abandoned_by, stripe_payment_intent_id
@@ -259,6 +278,7 @@ export async function intakeRow(db: pg.Client, donationId: string) {
 
 export async function giftOf(db: pg.Client, donationId: string) {
   await role(db, null);
+
   return (
     await db.query(
       `SELECT id, donor_id, status, donor_match_status, review_reason, legal_entity_id
@@ -270,6 +290,7 @@ export async function giftOf(db: pg.Client, donationId: string) {
 
 export async function holdsOf(db: pg.Client, giftId: string) {
   await role(db, null);
+
   return (
     await db.query(
       `SELECT id, reason, details, resolved_at, resolution_reason, resolution_details
@@ -283,6 +304,7 @@ export const reasons = (rows: Row[]) => rows.map((r) => r.reason).sort();
 
 export async function requestRow(db: pg.Client, operationId: string) {
   await role(db, null);
+
   return (
     await db.query(
       `SELECT status, outcome_unknown, park_reason, parked_at, attempt_count, request_kind
@@ -318,6 +340,7 @@ export async function worker(
        VALUES ($1, $2, 'Rest1 worker', 'Field partner', $3, 'manual')`,
     [party, side.tenant, level],
   );
+
   return (
     await db.query(
       `INSERT INTO public.missionaries (tenant_id, legal_entity_id, party_id)
@@ -338,6 +361,7 @@ export async function staff(
     "INSERT INTO auth.users (id, email, email_confirmed_at) VALUES ($1, $2, now())",
     [user, uniqueEmail("staff")],
   );
+
   const assignment = (
     await db.query(
       `INSERT INTO authz.memberships (user_id, tenant_id, role, staff_role, is_active, is_tenant_admin)
@@ -350,6 +374,7 @@ export async function staff(
       ],
     )
   ).rows[0].id as string;
+
   return { user, assignment, tenant: side.tenant };
 }
 
@@ -366,12 +391,14 @@ export async function asCaller(
   },
 ): Promise<Attempt> {
   await role(db, null);
+
   const sessionId = await fixtureSessionId(
     db,
     "authenticated",
     who.user,
     who.tenant,
   );
+
   await db.query(
     `SELECT set_config('request.jwt.claims', $1, true),
             set_config('request.jwt.claim.sub', '', true),
@@ -392,16 +419,19 @@ export async function asCaller(
   await db.query(
     "SELECT set_config('request.jwt.claims', '', true), set_config('request.headers', '', true), set_config('app.current_tenant_id', '', true)",
   );
+
   return r;
 }
 
 export const outcomeOf = (a: Attempt) => {
   if (!a.ok) throw new Error(`refused: ${a.code} ${a.message}`);
+
   return a.rows[0]!.r as Outcome;
 };
 
 export async function accountClosedEvent(db: pg.Client, side: Side) {
   const id = `evt_${randomUUID().replaceAll("-", "")}`;
+
   const payload = {
     id,
     object: "v2.core.event",
@@ -414,10 +444,12 @@ export async function accountClosedEvent(db: pg.Client, side: Side) {
       url: `/v2/core/accounts/${side.account}`,
     },
   };
+
   const raw = JSON.stringify(payload);
   await role(db, null);
   await db.query("SELECT set_config('app.current_tenant_id', '', true)");
   await role(db, "service_role");
+
   const eventId = (
     await db.query(
       `INSERT INTO public.stripe_connect_events
@@ -433,10 +465,13 @@ export async function accountClosedEvent(db: pg.Client, side: Side) {
       ],
     )
   ).rows[0].id as string;
+
   await role(db, null);
   const claimed = await claimEvent(db, eventId);
+
   if (claimed.outcome !== "claimed")
     throw new Error(`account event not claimed: ${JSON.stringify(claimed)}`);
+
   return eventId;
 }
 

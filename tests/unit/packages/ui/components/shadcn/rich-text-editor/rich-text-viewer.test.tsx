@@ -15,8 +15,10 @@ describe("rich-text-editor/rich-text-viewer", () => {
     "adds the admin prefix to a care image in %s including empty variant queries",
     (kind) => {
       vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
+
       try {
         const src = "/api/media/33333333-3333-4333-8333-333333333333";
+
         for (const saved of [src, `${src}?variant=`]) {
           const value =
             kind === "json"
@@ -27,6 +29,7 @@ describe("rich-text-editor/rich-text-viewer", () => {
                   ],
                 })
               : `<p><img src="${saved}" alt="care"/></p>`;
+
           const { unmount } = render(<RichTextViewer value={value} />);
           expect(
             screen.getByRole("img", { name: "care" }).getAttribute("src"),
@@ -140,6 +143,7 @@ describe("rich-text-editor/rich-text-viewer", () => {
     const { container } = render(
       <RichTextViewer value='{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"Note"}]}]}' />,
     );
+
     const root = container.firstElementChild!;
     expect(root.classList.contains("prose-sm")).toBe(true);
     expect(root.classList.contains("sm:prose-base")).toBe(true);
@@ -148,10 +152,12 @@ describe("rich-text-editor/rich-text-viewer", () => {
   it("keeps compact type at every width when size is sm", () => {
     const json =
       '{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"Note"}]}]}';
+
     for (const value of [json, "<p>Legacy note</p>"]) {
       const { container, unmount } = render(
         <RichTextViewer value={value} size="sm" className="custom-class" />,
       );
+
       const root = container.firstElementChild!;
       expect(root.classList.contains("prose-sm"), value).toBe(true);
       expect(root.classList.contains("sm:prose-base"), value).toBe(false);
@@ -162,12 +168,15 @@ describe("rich-text-editor/rich-text-viewer", () => {
 
   it("drops external <img> and <image> elements under care imagePolicy in both HTML and TipTap JSON", () => {
     vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
+
     try {
       const id = "33333333-3333-4333-8333-333333333333";
       const htmlValue = `<p>Care</p><img alt=">" src="/api/media/${id}"/><img alt="x>y" src="https://evil.example/pixel"><image src="https://evil.example/pixel2"/><IMAGE SRC="https://evil.example/pixel3">`;
+
       const htmlRender = render(
         <RichTextViewer value={htmlValue} imagePolicy="care" />,
       );
+
       const htmlImgs = [...htmlRender.container.querySelectorAll("img")];
       expect(htmlImgs.map((img) => img.getAttribute("src"))).toEqual([
         `/admin/api/media/${id}`,
@@ -192,9 +201,11 @@ describe("rich-text-editor/rich-text-viewer", () => {
           },
         ],
       });
+
       const jsonRender = render(
         <RichTextViewer value={jsonValue} imagePolicy="care" />,
       );
+
       const jsonImgs = [...jsonRender.container.querySelectorAll("img")];
       expect(jsonImgs.map((img) => img.getAttribute("src"))).toEqual([
         `/admin/api/media/${id}`,
@@ -213,13 +224,16 @@ describe("rich-text-editor/rich-text-viewer", () => {
         imagePolicy="care"
       />,
     );
+
     expect(container.querySelector(".tiptap")?.innerHTML).toBe("");
   });
 
   it("rejects CSS declarations injected via image width while preserving valid numeric and percentage widths", () => {
     vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
+
     try {
       const id = "33333333-3333-4333-8333-333333333333";
+
       const injected = JSON.stringify({
         type: "doc",
         content: [
@@ -249,9 +263,11 @@ describe("rich-text-editor/rich-text-viewer", () => {
           },
         ],
       });
+
       const { container } = render(
         <RichTextViewer value={injected} imagePolicy="care" />,
       );
+
       expect(container.innerHTML).not.toContain("evil.example");
       expect(container.innerHTML).not.toContain("background");
       const injectedImg = screen.getByRole("img", { name: "injected-width" });

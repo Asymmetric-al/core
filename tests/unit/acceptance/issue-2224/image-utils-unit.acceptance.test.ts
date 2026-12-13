@@ -26,6 +26,7 @@ const runs = new Map<string, UnitRun>();
 beforeAll(async () => {
   if (!file) return;
   const original = read(IMAGE_UTILS);
+
   const jobs: [string, string | undefined][] = [
     ["original", undefined],
     ...IMAGE_UTILS_MUTANTS.map((m): [string, string] => {
@@ -33,9 +34,11 @@ beforeAll(async () => {
         throw new Error(
           `mutant ${m.id}: "${m.from}" not found in image-utils.ts`,
         );
+
       return [m.id, original.replace(m.from, m.to)];
     }),
   ];
+
   const queue = [...jobs];
   await Promise.all(
     Array.from({ length: 4 }, async () => {

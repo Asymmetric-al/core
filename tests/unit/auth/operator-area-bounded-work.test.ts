@@ -13,6 +13,7 @@ const work = vi.hoisted(() => ({
 function spend(text: unknown, form: boolean) {
   if (form) work.forms += 1;
   work.characters += typeof text === "string" ? text.length : 0;
+
   if (work.forms > work.formBudget || work.characters > work.characterBudget) {
     throw new Error("the host gate's work bound is exceeded");
   }
@@ -20,12 +21,14 @@ function spend(text: unknown, form: boolean) {
 
 vi.mock("../../../packages/auth/tenant-address", async (importOriginal) => {
   const actual = await importOriginal<typeof TenantAddress>();
+
   return Object.fromEntries(
     Object.entries(actual).map(([name, value]) => [
       name,
       typeof value === "function"
         ? (...args: unknown[]) => {
             spend(args[0], true);
+
             return (value as (...inner: unknown[]) => unknown)(...args);
           }
         : value,
@@ -131,15 +134,18 @@ async function measure(base: string, path: string) {
   const decode = globalThis.decodeURIComponent;
   vi.spyOn(globalThis, "decodeURIComponent").mockImplementation((text) => {
     spend(text, false);
+
     return decode(text);
   });
   work.forms = 0;
   work.characters = 0;
   work.formBudget = FORM_BOUND;
   work.characterBudget = CHARACTER_FACTOR * path.length;
+
   try {
     await admitOperatorArea(request, process.env);
     refuseEveOffOperations(request, process.env);
+
     return { forms: work.forms, characters: work.characters };
   } finally {
     work.formBudget = Number.POSITIVE_INFINITY;
@@ -194,12 +200,14 @@ describe("AL-2910 lane A2d: suffix work across overlapping path prefixes", () =>
         const path = `/${UPPER}/x${".rsc".repeat(count)}${tail}`;
         const starts = vi.spyOn(String.prototype, "startsWith");
         let probes: number;
+
         try {
           operatorPathFacts(path);
           probes = starts.mock.calls.filter(([part]) => part === ".rsc").length;
         } finally {
           starts.mockRestore();
         }
+
         expect(probes).toBeGreaterThanOrEqual(count);
         expect(probes).toBeLessThanOrEqual(5 * count + 8);
       }

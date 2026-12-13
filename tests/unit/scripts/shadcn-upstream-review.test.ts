@@ -34,6 +34,7 @@ import {
 
 vi.mock(import("node:child_process"), async (importOriginal) => {
   const actual = await importOriginal();
+
   return { ...actual, spawn: vi.fn(actual.spawn) };
 });
 
@@ -44,6 +45,7 @@ afterEach(() => {
   vi.mocked(childProcess.spawn).mockReset();
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
+
   for (const directory of temporaryDirectories.splice(0)) {
     rmSync(directory, { recursive: true, force: true });
   }
@@ -81,6 +83,7 @@ function diff(component: string, file = `components/shadcn/${component}.tsx`) {
 function fixture() {
   const root = mkdtempSync(path.join(tmpdir(), "core-shadcn-review-"));
   temporaryDirectories.push(root);
+
   const config = {
     style: "base-maia",
     rsc: false,
@@ -93,6 +96,7 @@ function fixture() {
     },
     aliases: { ui: "@/components/shadcn", utils: "@/lib/utils" },
   };
+
   const sources: Record<string, string> = {
     "packages/ui/components.json": JSON.stringify(config),
     "packages/ui/components/shadcn/button.tsx":
@@ -108,14 +112,18 @@ function fixture() {
     "docs/keyboard-contract.md":
       "Reviewed keyboard activation and focus contracts.\n",
   };
+
   for (const file of SHADCN_REQUIRED_SUPPORTING_SOURCES) {
     sources[file] ??= "export const reviewedSupport = 'owned';\n";
   }
+
   for (const [file, source] of Object.entries(sources)) {
     mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
     writeFileSync(path.join(root, file), source);
   }
+
   mkdirSync(path.join(root, "packages/ui/components/shadcn/custom-kit"));
+
   const previews = {
     button: preview("button"),
     dialog: preview("dialog", [
@@ -123,11 +131,14 @@ function fixture() {
       "components/shadcn/dialog.tsx",
     ]),
   };
+
   const diffs = { button: diff("button"), dialog: diff("dialog") };
+
   const review = {
     reason: "Preserve the reviewed Core interaction and visual contract.",
     proofs: ["docs/ui-contract.md", "docs/keyboard-contract.md"],
   };
+
   const baseline = {
     schemaVersion: 2,
     cliVersion: SHADCN_CLI_VERSION,
@@ -170,18 +181,23 @@ function fixture() {
       sha256: sourceHash(sources[file]),
     })),
   };
+
   const runCli = vi.fn(async (args: string[]) => {
     if (args[0] === "--version") return SHADCN_CLI_VERSION;
+
     if (args[0] === "info")
       return JSON.stringify({
         config: { base: "base", style: "base-maia" },
         components: ["dialog", "button"],
       });
+
     if (args[2] === "--dry-run")
       return previews[args[1] as keyof typeof previews];
+
     if (args[2] === "--diff") return diffs[args[1] as keyof typeof diffs];
     throw new Error("Unreviewed CLI mutation");
   });
+
   return { root, baseline, runCli, previews, diffs };
 }
 
@@ -227,6 +243,7 @@ function installedCliFixture() {
     ].join("\n"),
   );
   chmodSync(command, 0o755);
+
   return {
     root,
     cwd,
@@ -241,10 +258,12 @@ describe("shadcn upstream review gate", () => {
     const runCli = createCliRunner({
       cwd: path.join(process.cwd(), "packages/ui"),
     });
+
     const versions = await Promise.all([
       runCli(["--version"]),
       runCli(["--version"]),
     ]);
+
     expect(versions.map((version) => version.trim())).toEqual([
       "4.22.1",
       "4.22.1",
@@ -253,6 +272,7 @@ describe("shadcn upstream review gate", () => {
 
   describe("bounded public registry retries", () => {
     const readOnlyArgs = ["add", "button", "--dry-run"];
+
     const publicFailure = (status: number) =>
       "Failed to fetch from registry (" +
       status +
@@ -295,6 +315,7 @@ describe("shadcn upstream review gate", () => {
             ");",
         ].join("\n"),
       );
+
       return {
         ...input,
         command: process.execPath,
@@ -308,6 +329,7 @@ describe("shadcn upstream review gate", () => {
         const input = failingCli({
           message: publicFailure(status) + "opaque-test-provider-token\n",
         });
+
         const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
         const output = await createCliRunner(input)(readOnlyArgs);
         expect(parseDryRun(output, "button", input.root)).toEqual(
@@ -414,6 +436,7 @@ describe("shadcn upstream review gate", () => {
         // Real process startup is covered above. Control this test's process
         // events and clock so a loaded worker cannot consume the retry budget.
         vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+
         const spawn = vi.mocked(childProcess.spawn).mockImplementation(() => {
           const child = new childProcess.ChildProcess();
           const stdout = new PassThrough();
@@ -421,30 +444,38 @@ describe("shadcn upstream review gate", () => {
           child.stderr = new PassThrough();
           vi.spyOn(child, "kill").mockImplementation(() => {
             queueMicrotask(() => child.emit("close", null, "SIGTERM"));
+
             return true;
           });
           children.push(child);
+
           if (children.length === 1) {
             setTimeout(() => {
               stdout.end(publicFailure(503));
               child.emit("close", 1);
             }, 180);
           }
+
           return child;
         });
+
         let completed = false;
+
         const outcome = createCliRunner({ ...input, timeoutMs })(
           readOnlyArgs,
         ).then(
           (value: unknown) => {
             completed = true;
+
             return value;
           },
           (error: unknown) => {
             completed = true;
+
             return error;
           },
         );
+
         try {
           await vi.advanceTimersByTimeAsync(timeoutMs - 1);
           expect(spawn).toHaveBeenCalledTimes(attempts);
@@ -457,9 +488,11 @@ describe("shadcn upstream review gate", () => {
             "message",
             "shadcn CLI coverage timed out",
           );
+
           if (attempts === 2) {
             expect(children[1].kill).toHaveBeenCalledTimes(1);
           }
+
           await vi.advanceTimersByTimeAsync(2_000);
           expect(spawn).toHaveBeenCalledTimes(attempts);
           expect(vi.getTimerCount()).toBe(0);
@@ -487,6 +520,7 @@ describe("shadcn upstream review gate", () => {
         "npx shadcn@4.21.0 add button --dry-run",
         "",
       ].join("\n");
+
     const connectTimeout =
       "Connect Timeout Error (attempted address: ui.shadcn.com:443, timeout: 10000ms)";
 
@@ -517,10 +551,13 @@ describe("shadcn upstream review gate", () => {
         failures: 10,
         message: requestFailure(connectTimeout),
       });
+
       vi.spyOn(console, "warn").mockImplementation(() => {});
+
       const error = await createCliRunner(input)(readOnlyArgs).catch(
         (caught: Error) => caught,
       );
+
       expect(input.attempts()).toHaveLength(3);
       expect(error).toBeInstanceOf(Error);
       const message = (error as Error).message;
@@ -568,6 +605,7 @@ describe("shadcn upstream review gate", () => {
         message: requestFailure("read ECONNRESET"),
         failures: 10,
       });
+
       await expect(createCliRunner(input)(["add", "button"])).rejects.toThrow(
         "shadcn CLI coverage failed (exit 1) for button: Request to",
       );
@@ -592,14 +630,18 @@ describe("shadcn upstream review gate", () => {
           ["proxy-user", "proxy-secret"],
         ],
       ];
+
       for (const [message, shown, hidden] of cases) {
         const input = failingCli({ message, failures: 10 });
         vi.spyOn(console, "warn").mockImplementation(() => {});
+
         const error = (await createCliRunner(input)(readOnlyArgs).catch(
           (caught: Error) => caught,
         )) as Error;
+
         expect(error.message).toContain(" for button: ");
         expect(error.message).toContain(shown);
+
         for (const secret of hidden)
           expect(error.message).not.toContain(secret);
       }
@@ -607,10 +649,12 @@ describe("shadcn upstream review gate", () => {
 
     it("names the diff path when a per-file diff fails", async () => {
       const args = ["add", "button", "--diff", "components/shadcn/button.tsx"];
+
       const input = failingCli({
         message: requestFailure("connect ECONNREFUSED 127.0.0.1:9"),
         failures: 10,
       });
+
       await expect(createCliRunner(input)(args)).rejects.toThrow(
         "for button (diff components/shadcn/button.tsx): Request to",
       );
@@ -635,10 +679,12 @@ describe("shadcn upstream review gate", () => {
       'console.log(JSON.stringify({runtime:process.versions.bun?"bun":"node",args:process.argv.slice(2)}));\n',
     );
     const runCli = createCliRunner({ cwd: directory, prefix: [executable] });
+
     const outputs = await Promise.all([
       runCli(["--version"]),
       runCli(["info", "--json"]),
     ]);
+
     expect(outputs.map((output) => JSON.parse(output))).toEqual([
       { runtime: "node", args: ["--version"] },
       { runtime: "node", args: ["info", "--json"] },
@@ -748,6 +794,7 @@ describe("shadcn upstream review gate", () => {
       path.join(root, SHADCN_REVIEW_BASELINE),
       JSON.stringify(baseline),
     );
+
     const result = childProcess.spawnSync(
       process.execPath,
       [path.join(scripts, "shadcn-diff.mjs")],
@@ -760,6 +807,7 @@ describe("shadcn upstream review gate", () => {
         },
       },
     );
+
     expect(result.error).toBeUndefined();
     expect(result.status).not.toBe(0);
     expect(`${result.stdout}${result.stderr}`).toMatch(
@@ -930,6 +978,7 @@ describe("shadcn upstream review gate", () => {
     "rejects %s review proof inventory",
     async (omission) => {
       const input = fixture();
+
       if (omission === "empty") input.baseline.proofSources = [];
       else if (omission === "partial") input.baseline.proofSources.pop();
       else Reflect.deleteProperty(input.baseline, "proofSources");
@@ -961,6 +1010,7 @@ describe("shadcn upstream review gate", () => {
     "rejects a %s review proof inventory",
     async (change) => {
       const input = fixture();
+
       if (change === "duplicate")
         input.baseline.proofSources.push(input.baseline.proofSources[0]);
       else if (change === "reordered") input.baseline.proofSources.reverse();
@@ -988,6 +1038,7 @@ describe("shadcn upstream review gate", () => {
     const baselineFile = path.join(input.root, SHADCN_REVIEW_BASELINE);
     mkdirSync(path.dirname(baselineFile), { recursive: true });
     writeFileSync(baselineFile, "{}\n");
+
     for (const entry of [
       ...input.baseline.files,
       ...input.baseline.localOnly,
@@ -996,6 +1047,7 @@ describe("shadcn upstream review gate", () => {
     ]) {
       entry.proofs = [SHADCN_REVIEW_BASELINE];
     }
+
     input.baseline.proofSources = [
       { path: SHADCN_REVIEW_BASELINE, sha256: sourceHash("{}\n") },
     ];
@@ -1028,6 +1080,7 @@ describe("shadcn upstream review gate", () => {
       maximum = Math.max(maximum, active);
       await new Promise((resolve) => setTimeout(resolve, 2));
       active -= 1;
+
       return original(args);
     });
     await expect(runUpstreamReview(input)).resolves.toMatchObject({ files: 2 });
@@ -1079,6 +1132,7 @@ describe("shadcn upstream review gate", () => {
 
   it("does not pass provider credentials to the public CLI process", async () => {
     vi.stubEnv("SHADCN_TEST_PROVIDER_SECRET", "opaque-test-only-value");
+
     const runCli = createCliRunner({
       cwd: process.cwd(),
       command: process.execPath,
@@ -1087,11 +1141,13 @@ describe("shadcn upstream review gate", () => {
         "console.log(Boolean(process.env.SHADCN_TEST_PROVIDER_SECRET))",
       ],
     });
+
     await expect(runCli([])).resolves.toBe("false\n");
   });
 
   describe("approved credential-free checker transport", () => {
     const proxy = "http://approved-cloud-proxy.invalid:3128";
+
     // Public Node.js test CA, not copied from host trust or credential files:
     // https://github.com/nodejs/node/blob/v24.15.0/test/fixtures/keys/ca1-cert.pem
     const publicTestCertificate = `-----BEGIN CERTIFICATE-----
@@ -1117,6 +1173,7 @@ YYBVprXGlTP/hiYRLDoP20xKOYznx5cvHPJ9p+lVcOZUJsJj/Iy750+2n5UiBmXt
 lz88C25ucKA=
 -----END CERTIFICATE-----
 `;
+
     // Public leaf fixture from the same pinned Node release; no private key:
     // https://github.com/nodejs/node/blob/v24.15.0/test/fixtures/keys/agent1-cert.pem
     const publicLeafCertificate = `-----BEGIN CERTIFICATE-----
@@ -1143,6 +1200,7 @@ G1IJUv6oiGF/MvWCr84REVgc1j78xomGANJIu2hN7bnD1nEMON6em8IfnDOUtynV
 9wfWTqiQYD5Zifj6WcGa0aAHMuetyFG4lIfMAHmd3gaKpks7j9l26LwRPvI=
 -----END CERTIFICATE-----
 `;
+
     const transportKeys = [
       "HTTP_PROXY",
       "HTTPS_PROXY",
@@ -1165,9 +1223,11 @@ G1IJUv6oiGF/MvWCr84REVgc1j78xomGANJIu2hN7bnD1nEMON6em8IfnDOUtynV
       const directory = mkdtempSync(
         path.join(process.cwd(), ".shadcn-public-ca-test-"),
       );
+
       temporaryDirectories.push(directory);
       const certificate = path.join(directory, "public-test-ca.pem");
       writeFileSync(certificate, publicTestCertificate);
+
       return { directory, certificate };
     }
 
@@ -1186,6 +1246,7 @@ G1IJUv6oiGF/MvWCr84REVgc1j78xomGANJIu2hN7bnD1nEMON6em8IfnDOUtynV
       clearTransport();
       vi.stubEnv("HTTP_PROXY", proxy);
       vi.stubEnv("HTTPS_PROXY", proxy);
+
       const excluded = [
         "SHADCN_TEST_PROVIDER_SECRET",
         "GITHUB_TOKEN",
@@ -1201,14 +1262,17 @@ G1IJUv6oiGF/MvWCr84REVgc1j78xomGANJIu2hN7bnD1nEMON6em8IfnDOUtynV
         "NODE_OPTIONS",
         "NODE_TLS_REJECT_UNAUTHORIZED",
       ];
+
       for (const key of excluded)
         vi.stubEnv(key, "opaque-test-only-excluded-value");
       vi.stubEnv("NODE_TLS_REJECT_UNAUTHORIZED", "0");
+
       const runCli = observeEnvironment([
         "HTTP_PROXY",
         "HTTPS_PROXY",
         ...excluded,
       ]);
+
       expect(JSON.parse(await runCli([]))).toEqual({
         HTTP_PROXY: true,
         HTTPS_PROXY: true,
@@ -1231,6 +1295,7 @@ G1IJUv6oiGF/MvWCr84REVgc1j78xomGANJIu2hN7bnD1nEMON6em8IfnDOUtynV
 
     it("preserves direct concurrent CLI behavior when no proxy is configured", async () => {
       clearTransport();
+
       const runCli = createCliRunner({
         cwd: process.cwd(),
         command: process.execPath,
@@ -1239,10 +1304,12 @@ G1IJUv6oiGF/MvWCr84REVgc1j78xomGANJIu2hN7bnD1nEMON6em8IfnDOUtynV
           `console.log(JSON.stringify({args:process.argv.slice(1),transport:${JSON.stringify(transportKeys)}.filter(key=>process.env[key]!==undefined)}))`,
         ],
       });
+
       const outputs = await Promise.all([
         runCli(["--", "--version"]),
         runCli(["--", "info", "--json"]),
       ]);
+
       expect(outputs.map((output) => JSON.parse(output))).toEqual([
         { args: ["--version"], transport: [] },
         { args: ["info", "--json"], transport: [] },
@@ -1270,11 +1337,14 @@ G1IJUv6oiGF/MvWCr84REVgc1j78xomGANJIu2hN7bnD1nEMON6em8IfnDOUtynV
       async ({ key, value }) => {
         clearTransport();
         vi.stubEnv(key, value);
+
         const directory = mkdtempSync(
           path.join(process.cwd(), ".shadcn-transport-test-"),
         );
+
         temporaryDirectories.push(directory);
         const marker = path.join(directory, "child-started");
+
         const attempt = () =>
           createCliRunner({
             cwd: directory,
@@ -1284,12 +1354,14 @@ G1IJUv6oiGF/MvWCr84REVgc1j78xomGANJIu2hN7bnD1nEMON6em8IfnDOUtynV
               `require('node:fs').writeFileSync(${JSON.stringify(marker)}, 'started')`,
             ],
           })([]);
+
         const error = await Promise.resolve()
           .then(attempt)
           .then(
             () => undefined,
             (failure: unknown) => failure,
           );
+
         expect(error).toBeInstanceOf(Error);
         const message = String(error);
         expect(message).toMatch(/proxy|transport/i);
@@ -1307,6 +1379,7 @@ G1IJUv6oiGF/MvWCr84REVgc1j78xomGANJIu2hN7bnD1nEMON6em8IfnDOUtynV
       const log = vi.spyOn(console, "log").mockImplementation(() => {});
       const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
       const errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
+
       const runCli = createCliRunner({
         cwd: process.cwd(),
         command: process.execPath,
@@ -1315,6 +1388,7 @@ G1IJUv6oiGF/MvWCr84REVgc1j78xomGANJIu2hN7bnD1nEMON6em8IfnDOUtynV
           `console.error(${JSON.stringify(proxy)}); console.log('opaque-test-provider-token'); process.exit(17)`,
         ],
       });
+
       await expect(runCli([])).rejects.toThrow(
         "shadcn CLI coverage failed (exit 17)",
       );
@@ -1332,6 +1406,7 @@ G1IJUv6oiGF/MvWCr84REVgc1j78xomGANJIu2hN7bnD1nEMON6em8IfnDOUtynV
       writeFileSync(input.certificate, certificateBytes);
       vi.stubEnv("HTTPS_PROXY", proxy);
       vi.stubEnv("NODE_EXTRA_CA_CERTS", input.certificate);
+
       const excluded = [
         "SSL_CERT_FILE",
         "NODE_OPTIONS",
@@ -1339,10 +1414,12 @@ G1IJUv6oiGF/MvWCr84REVgc1j78xomGANJIu2hN7bnD1nEMON6em8IfnDOUtynV
         "GH_TOKEN",
         "SUPABASE_SERVICE_ROLE_KEY",
       ];
+
       for (const key of excluded)
         vi.stubEnv(key, "opaque-test-only-excluded-value");
       vi.stubEnv("SSL_CERT_FILE", input.certificate);
       vi.stubEnv("NODE_TLS_REJECT_UNAUTHORIZED", "0");
+
       const runCli = createCliRunner({
         cwd: input.directory,
         command: process.execPath,
@@ -1351,6 +1428,7 @@ G1IJUv6oiGF/MvWCr84REVgc1j78xomGANJIu2hN7bnD1nEMON6em8IfnDOUtynV
           `console.log(JSON.stringify({publicCaMatches:process.env.NODE_EXTRA_CA_CERTS===${JSON.stringify(input.certificate)},excluded:${JSON.stringify(excluded)}.filter(key=>process.env[key]!==undefined)}))`,
         ],
       });
+
       expect(JSON.parse(await runCli([]))).toEqual({
         publicCaMatches: true,
         excluded: [],
@@ -1404,6 +1482,7 @@ G1IJUv6oiGF/MvWCr84REVgc1j78xomGANJIu2hN7bnD1nEMON6em8IfnDOUtynV
         "NODE_EXTRA_CA_CERTS",
         path.relative(process.cwd(), input.certificate),
       );
+
       const runCli = createCliRunner({
         cwd: childDirectory,
         command: process.execPath,
@@ -1412,6 +1491,7 @@ G1IJUv6oiGF/MvWCr84REVgc1j78xomGANJIu2hN7bnD1nEMON6em8IfnDOUtynV
           `const configured=process.env.NODE_EXTRA_CA_CERTS; const sameCertificate=Boolean(configured)&&require('node:path').resolve(configured)===${JSON.stringify(input.certificate)}; console.log(JSON.stringify({sameCertificate,sameBytes:sameCertificate&&require('node:fs').readFileSync(configured,'utf8')===${JSON.stringify(publicTestCertificate)}}))`,
         ],
       });
+
       expect(JSON.parse(await runCli([]))).toEqual({
         sameCertificate: true,
         sameBytes: true,
@@ -1439,6 +1519,7 @@ G1IJUv6oiGF/MvWCr84REVgc1j78xomGANJIu2hN7bnD1nEMON6em8IfnDOUtynV
         vi.stubEnv("HTTPS_PROXY", proxy);
         vi.stubEnv("NODE_EXTRA_CA_CERTS", input.certificate);
         const marker = path.join(input.directory, "child-started");
+
         const failure = await Promise.resolve()
           .then(() =>
             createCliRunner({
@@ -1454,6 +1535,7 @@ G1IJUv6oiGF/MvWCr84REVgc1j78xomGANJIu2hN7bnD1nEMON6em8IfnDOUtynV
             () => undefined,
             (error: unknown) => error,
           );
+
         expect(failure).toBeInstanceOf(Error);
         const message = String(failure);
         expect(message).toBe("Error: Invalid public CA certificate transport");
@@ -1466,6 +1548,7 @@ G1IJUv6oiGF/MvWCr84REVgc1j78xomGANJIu2hN7bnD1nEMON6em8IfnDOUtynV
 
     it("rejects unsafe CA files before child startup with one constant diagnostic", async () => {
       const failures: string[] = [];
+
       for (const defect of [
         "absent",
         "directory",
@@ -1478,8 +1561,10 @@ G1IJUv6oiGF/MvWCr84REVgc1j78xomGANJIu2hN7bnD1nEMON6em8IfnDOUtynV
       ]) {
         clearTransport();
         const input = publicCaFixture();
+
         const privateMaterial =
           "-----BEGIN PRIVATE KEY-----\nopaque-test-only-material\n-----END PRIVATE KEY-----\n";
+
         if (defect === "absent") rmSync(input.certificate);
         else if (defect === "directory") {
           rmSync(input.certificate);
@@ -1510,6 +1595,7 @@ G1IJUv6oiGF/MvWCr84REVgc1j78xomGANJIu2hN7bnD1nEMON6em8IfnDOUtynV
         vi.stubEnv("HTTPS_PROXY", proxy);
         vi.stubEnv("NODE_EXTRA_CA_CERTS", input.certificate);
         const marker = path.join(input.directory, "child-started");
+
         const failure = await Promise.resolve()
           .then(() =>
             createCliRunner({
@@ -1525,6 +1611,7 @@ G1IJUv6oiGF/MvWCr84REVgc1j78xomGANJIu2hN7bnD1nEMON6em8IfnDOUtynV
             () => undefined,
             (error: unknown) => error,
           );
+
         expect(failure).toBeInstanceOf(Error);
         const message = String(failure);
         expect(message).toMatch(/certificate|public.?CA|trust/i);
@@ -1535,11 +1622,13 @@ G1IJUv6oiGF/MvWCr84REVgc1j78xomGANJIu2hN7bnD1nEMON6em8IfnDOUtynV
         expect(existsSync(marker)).toBe(false);
         failures.push(message);
       }
+
       expect(new Set(failures).size).toBe(1);
     });
 
     const itNonRootPosix =
       process.platform !== "win32" && process.getuid?.() !== 0 ? it : it.skip;
+
     // Root can read chmod(000) files. A non-root offline run supplies this
     // required readability evidence; a skip cannot establish acceptance.
     itNonRootPosix(
@@ -1551,6 +1640,7 @@ G1IJUv6oiGF/MvWCr84REVgc1j78xomGANJIu2hN7bnD1nEMON6em8IfnDOUtynV
         vi.stubEnv("NODE_EXTRA_CA_CERTS", input.certificate);
         chmodSync(input.certificate, 0o000);
         const marker = path.join(input.directory, "child-started");
+
         try {
           const failure = await Promise.resolve()
             .then(() =>
@@ -1567,6 +1657,7 @@ G1IJUv6oiGF/MvWCr84REVgc1j78xomGANJIu2hN7bnD1nEMON6em8IfnDOUtynV
               () => undefined,
               (error: unknown) => error,
             );
+
           expect(failure).toBeInstanceOf(Error);
           const message = String(failure);
           expect(message).toMatch(/certificate|public.?CA|trust/i);
@@ -1583,15 +1674,19 @@ G1IJUv6oiGF/MvWCr84REVgc1j78xomGANJIu2hN7bnD1nEMON6em8IfnDOUtynV
 
 function splitFixture() {
   const input = fixture();
+
   const write = (file: string, content: string) => {
     const target = path.join(input.root, file);
     mkdirSync(path.dirname(target), { recursive: true });
     writeFileSync(target, content);
   };
+
   const hash = (file: string) =>
     sourceHash(readFileSync(path.join(input.root, file), "utf8"));
+
   const sourceMappings = structuredClone(SHADCN_SOURCE_MAPPINGS);
   const exports: Record<string, string> = {};
+
   for (const mapping of sourceMappings) {
     rmSync(path.join(input.root, "packages/ui", mapping.registryPath), {
       force: true,
@@ -1607,17 +1702,21 @@ function splitFixture() {
     write(`packages/ui/${mapping.support}`, "export const style = 'Core';\n");
     exports[`./components/shadcn/${mapping.name}`] = `./${mapping.entrypoint}`;
   }
+
   write("packages/ui/package.json", JSON.stringify({ exports }));
+
   const names = [
     ...new Set([
       ...input.baseline.components.map((x) => x.name),
       ...sourceMappings.map((x) => x.name),
     ]),
   ].sort();
+
   const review = {
     reason: input.baseline.files[0].reason,
     proofs: input.baseline.files[0].proofs,
   };
+
   const previews = Object.fromEntries(
     names.map((name) => [
       name,
@@ -1629,10 +1728,12 @@ function splitFixture() {
       ),
     ]),
   );
+
   const files = names.map((name) => {
     const registryPath = `components/shadcn/${name}.tsx`;
     const mapping = sourceMappings.find((x) => x.name === name);
     const localPath = mapping?.implementation ?? registryPath;
+
     return {
       path: registryPath,
       localPath,
@@ -1643,6 +1744,7 @@ function splitFixture() {
       ...review,
     };
   });
+
   const baseline = {
     ...input.baseline,
     schemaVersion: 3,
@@ -1668,17 +1770,22 @@ function splitFixture() {
       .sort()
       .map((file) => ({ path: file, localSha256: hash(file), ...review })),
   };
+
   const runCli = vi.fn(async (args: string[]) => {
     if (args[0] === "--version") return SHADCN_CLI_VERSION;
+
     if (args[0] === "info")
       return JSON.stringify({
         config: { base: "base", style: "base-maia" },
         components: names,
       });
+
     if (args[2] === "--dry-run") return previews[args[1]];
+
     if (args[2] === "--diff") return diff(args[1], args[3]);
     throw new Error("Unexpected CLI mutation");
   });
+
   return { ...input, baseline, runCli, sourceMappings };
 }
 
@@ -1725,10 +1832,14 @@ describe("split TypeScript public component review", () => {
     "rejects %s mapping coverage",
     async (kind) => {
       const input = splitFixture();
+
       if (kind === "missing") input.baseline.sourceMappings.pop();
+
       if (kind === "duplicate")
         input.baseline.sourceMappings[0] = input.baseline.sourceMappings[1];
+
       if (kind === "unknown") input.baseline.sourceMappings[0].name = "unknown";
+
       if (kind === "redirected")
         input.baseline.sourceMappings[0].implementation = "../other.tsx";
       await expect(runUpstreamReview(input)).rejects.toThrow(
@@ -1787,16 +1898,19 @@ describe("split TypeScript public component review", () => {
     const input = splitFixture();
     mkdirSync(path.join(input.root, ".git"));
     writeFileSync(path.join(input.root, ".git/index"), "owned index\n");
+
     const before = input.sourceMappings.map((m) =>
       readFileSync(
         path.join(input.root, "packages/ui", m.implementation),
         "utf8",
       ),
     );
+
     const view = createUpstreamSourceView(
       input.root,
       validateSourceMappings(input.root, input.baseline),
     );
+
     try {
       for (const [i, m] of input.sourceMappings.entries())
         expect(readFileSync(path.join(view.cwd, m.registryPath), "utf8")).toBe(
@@ -1806,6 +1920,7 @@ describe("split TypeScript public component review", () => {
       expect(readFileSync(path.join(input.root, ".git/index"), "utf8")).toBe(
         "owned index\n",
       );
+
       for (const [i, m] of input.sourceMappings.entries()) {
         expect(
           readFileSync(
@@ -1820,12 +1935,14 @@ describe("split TypeScript public component review", () => {
     } finally {
       view.dispose();
     }
+
     expect(existsSync(view.root)).toBe(false);
   });
   it("cleans a failed source view only after both in-flight preview reads finish", async () => {
     const input = splitFixture(),
       original = input.runCli.getMockImplementation()!,
       before = sourceViewNames();
+
     let active = 0;
     input.runCli.mockImplementation(async (args) => {
       if (args[2] !== "--dry-run") return original(args);
@@ -1834,7 +1951,9 @@ describe("split TypeScript public component review", () => {
         setTimeout(resolve, args[1] === "badge" ? 2 : 8),
       );
       active--;
+
       if (args[1] === "badge") throw new Error("preview failed");
+
       return original(args);
     });
     await expect(runUpstreamReview(input)).rejects.toThrow(/preview failed/);
@@ -1859,24 +1978,29 @@ it.skipIf(process.platform === "win32")(
   async () => {
     const input = splitFixture(),
       view = createUpstreamSourceView(input.root, input.sourceMappings);
+
     const marker = path.join(input.root, "exited.json"),
       script = path.join(input.root, "delayed-cli.cjs");
+
     const canonical = path.join(view.cwd, input.sourceMappings[0].registryPath);
     writeFileSync(
       script,
       `const fs=require('node:fs');process.on('SIGTERM',()=>setTimeout(()=>{fs.writeFileSync(process.argv[3],JSON.stringify({readable:fs.existsSync(process.argv[2])}));process.exit(0)},50));setInterval(()=>{},1000);`,
     );
+
     const run = createCliRunner({
       cwd: view.cwd,
       root: input.root,
       prefix: [script, canonical, marker],
       timeoutMs: 1000,
     });
+
     try {
       await expect(run([])).rejects.toThrow("shadcn CLI coverage timed out");
     } finally {
       view.dispose();
     }
+
     expect(JSON.parse(readFileSync(marker, "utf8"))).toEqual({
       readable: true,
     });
@@ -1888,6 +2012,7 @@ it("rejects downgrading a split source tree to a reduced legacy registry invento
   const input = splitFixture();
   const baseline = { ...input.baseline, schemaVersion: 2 };
   Reflect.deleteProperty(baseline, "sourceMappings");
+
   for (const file of baseline.files) Reflect.deleteProperty(file, "localPath");
   baseline.components = baseline.components.filter(
     (x) => !SHADCN_SOURCE_MAPPINGS.some((m) => m.name === x.name),

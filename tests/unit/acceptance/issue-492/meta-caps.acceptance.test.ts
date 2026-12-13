@@ -12,6 +12,7 @@ describe("#492 criterion 9: four-eyes cannot collapse", () => {
     async (s, has, lacks) => {
       const caps = await H.resolveFor(s);
       expect(caps).toEqual(expect.arrayContaining(has));
+
       for (const c of lacks) expect(caps).not.toContain(c);
     },
   );
@@ -20,6 +21,7 @@ describe("#492 criterion 9: four-eyes cannot collapse", () => {
     for (const s of H.SUBJECTS) {
       const caps = await H.resolveFor(s);
       expect(caps, s).not.toContain(H.APPROVE);
+
       if (/^(member|staff):/.test(s))
         expect(
           caps.filter((c) => H.PERMS.includes(c)),
@@ -50,6 +52,7 @@ describe("#492 criterion 10: dormant tenantOverrides", () => {
   it("criterion 10: any non-undefined value throws tenant_overrides_dormant at runtime", async () => {
     const values = [{}, null, [], 0, "", false, { [H.APPROVE]: true }];
     const c = H.ctx(H.sourceFor("tenant_admin"));
+
     for (const v of values)
       expect((await H.thrown(c, v)).code, JSON.stringify(v)).toBe(
         "tenant_overrides_dormant",
@@ -64,9 +67,11 @@ describe("#492 criterion 10: dormant tenantOverrides", () => {
         'export const bad = r({ tenantId: "t", sources: [] }, {});',
       ].join("\n"),
     });
+
     const mine = diags
       .filter(H.inCapDir)
       .map((d) => [d.file.slice(-13), d.line]);
+
     expect(mine).toEqual([["acc492-ovr.ts", 3]]);
   });
 });

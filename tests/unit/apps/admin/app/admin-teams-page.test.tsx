@@ -48,6 +48,7 @@ beforeEach(() => {
     if (String(url).startsWith("/api/admin/members/invitations")) {
       return { ok: true, json: async () => ({ invitations: [] }) };
     }
+
     return { ok: true, json: async () => ({ users: [] }) };
   });
   vi.stubGlobal(
@@ -95,6 +96,7 @@ describe("Members screen", () => {
       if (String(url).startsWith("/api/admin/members/invitations")) {
         return { ok: true, json: async () => ({ invitations: [] }) };
       }
+
       return {
         ok: true,
         json: async () => ({
@@ -198,6 +200,7 @@ describe("Members screen", () => {
 
   it("ignores an invitation response that resolves after Cancel during Creating and never shows its outcome on reopen", async () => {
     let resolveInvite!: (value: unknown) => void;
+
     const pendingInvite = new Promise((resolve) => {
       resolveInvite = resolve;
     });
@@ -209,9 +212,11 @@ describe("Members screen", () => {
       ) {
         return pendingInvite;
       }
+
       if (String(url).startsWith("/api/admin/members/invitations")) {
         return { ok: true, json: async () => ({ invitations: [] }) };
       }
+
       return { ok: true, json: async () => ({ users: [] }) };
     });
 
@@ -247,9 +252,11 @@ describe("Members screen", () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
 
     fireEvent.click(view.getByRole("button", { name: /invite member/i }));
+
     const emailInput = (await view.findByLabelText(
       "Email address",
     )) as HTMLInputElement;
+
     expect(emailInput.value).toBe("");
     expect(view.queryByText("Invitation sent")).toBeNull();
     expect(view.queryByLabelText("Invitation link")).toBeNull();
@@ -297,14 +304,17 @@ describe("Members screen", () => {
             }),
           };
         }
+
         if (String(url).startsWith(`${base}/api/admin/members/invitations`)) {
           return { ok: true, json: async () => ({ invitations: [] }) };
         }
+
         return { ok: true, json: async () => ({ users: [] }) };
       });
 
       const view = show();
       await view.findByText("No members found");
+
       const invite = async (email: string) => {
         fireEvent.click(view.getByRole("button", { name: /invite member/i }));
         fireEvent.change(view.getByLabelText("Email address"), {
@@ -371,18 +381,23 @@ describe("Members screen", () => {
             }),
           };
         }
+
         if (String(url).startsWith(`${base}/api/admin/members/invitations`)) {
           return { ok: true, json: async () => ({ invitations: [] }) };
         }
+
         return { ok: true, json: async () => ({ users: [] }) };
       });
 
       const view = show();
       await view.findByText("No members found");
+
       const open = async () => {
         fireEvent.click(view.getByRole("button", { name: /invite member/i }));
+
         return await view.findByRole("dialog");
       };
+
       const submit = (email: string) => {
         fireEvent.change(view.getByLabelText("Email address"), {
           target: { value: email },
@@ -467,9 +482,11 @@ describe("Members screen", () => {
             }),
           };
         }
+
         if (String(url).startsWith("/api/admin/members/invitations")) {
           return { ok: true, json: async () => ({ invitations: [] }) };
         }
+
         return { ok: true, json: async () => ({ users: [] }) };
       });
 
@@ -502,8 +519,10 @@ describe("Members screen", () => {
           init?.method === "POST"
         )
           return { ok: post.ok, json: async () => post.body };
+
         if (String(url).startsWith("/api/admin/members/invitations"))
           return { ok: true, json: async () => ({ invitations: [] }) };
+
         return { ok: true, json: async () => ({ users: [] }) };
       });
     }
@@ -521,6 +540,7 @@ describe("Members screen", () => {
         target: { value: "Reason read" },
       });
       fireEvent.click(view.getByRole("button", { name: /create invitation/i }));
+
       return view;
     }
 
@@ -539,14 +559,17 @@ describe("Members screen", () => {
         "a".repeat(32) +
         "#" +
         "b".repeat(43);
+
       answering({
         ok: true,
         body: { invitation: created, delivery: "handoff", handoffUrl },
       });
       const view = await invite();
+
       const field = await view.findByLabelText<HTMLInputElement>(
         "Private invitation link",
       );
+
       expect(field.value === handoffUrl && field.readOnly).toBe(true);
       expect(Boolean(field.closest("[data-sentry-block]"))).toBe(true);
       expect(
@@ -620,6 +643,7 @@ describe("Members screen", () => {
             ok: true,
             json: async () => ({ invitations: [{ id: "inv-bad", email: 7 }] }),
           };
+
         return { ok: true, json: async () => ({ users: [] }) };
       });
       const view = show();
@@ -688,6 +712,7 @@ describe("Members screen", () => {
       expect(
         (await view.findByText(new RegExp(copy, "i"))).textContent,
       ).toContain(copy);
+
       if (!["sent", "waiting"].includes(delivery))
         expect(
           view.getByText(/revoke this invitation and invite again/i),
@@ -703,6 +728,7 @@ describe("Members screen", () => {
         method,
         body: init?.body ? JSON.parse(String(init.body)) : null,
       });
+
       if (
         String(url) === "/api/admin/members/invitations" &&
         method === "GET"
@@ -728,6 +754,7 @@ describe("Members screen", () => {
           }),
         };
       }
+
       if (
         String(url) === "/api/admin/members/invitations/inv-pending-1/revoke" &&
         method === "POST"
@@ -744,6 +771,7 @@ describe("Members screen", () => {
           }),
         };
       }
+
       if (String(url) === "/api/admin/members/role" && method === "POST") {
         return {
           ok: true,
@@ -762,6 +790,7 @@ describe("Members screen", () => {
           }),
         };
       }
+
       return {
         ok: true,
         json: async () => ({
@@ -820,6 +849,7 @@ describe("Members screen", () => {
       const roleCall = calls.find(
         (c) => c.url === "/api/admin/members/role" && c.method === "POST",
       );
+
       expect(roleCall?.body).toMatchObject({
         membershipId: "00000000-0000-4000-8000-00000000a0a3",
         expectedUpdatedAt: "2026-11-23T09:12:34.567890+00:00",
@@ -833,6 +863,7 @@ describe("Members screen", () => {
       if (String(url).startsWith("/api/admin/members/invitations")) {
         return { ok: true, json: async () => ({ invitations: [] }) };
       }
+
       return {
         ok: true,
         json: async () => ({
@@ -930,6 +961,7 @@ describe("Members screen", () => {
         if (String(url).startsWith("/api/admin/members/invitations")) {
           return { ok: true, json: async () => ({ invitations: [] }) };
         }
+
         return {
           ok: true,
           json: async () => ({
@@ -962,6 +994,7 @@ describe("Members screen", () => {
       if (String(url).startsWith("/api/admin/members/invitations")) {
         return { ok: true, json: async () => ({ invitations: [] }) };
       }
+
       return {
         ok: true,
         json: async () => ({
@@ -1017,8 +1050,10 @@ describe("Members screen", () => {
             status: answer.status,
             json: async () => answer.body,
           };
+
         if (String(url).startsWith("/api/admin/members/invitations"))
           return { ok: true, json: async () => ({ invitations: [] }) };
+
         return {
           ok: true,
           json: async () => ({
@@ -1050,6 +1085,7 @@ describe("Members screen", () => {
         target: { value: "Promote Sam" },
       });
       fireEvent.click(view.getByRole("button", { name: /save role/i }));
+
       return view;
     }
 
@@ -1109,6 +1145,7 @@ describe("Members screen", () => {
 describe("a members write whose outcome is unknown is never offered again until the list has been read (rule A)", () => {
   const UNKNOWN_CHANGE =
     "The change may have been made, but its answer couldn’t be read. What is stored is being read again: check it before you try again.";
+
   const UNKNOWN_INVITATION =
     "The invitation may have been created, but its answer couldn’t be read. Pending invitations are being read again: check them before you invite again.";
 
@@ -1155,17 +1192,25 @@ describe("a members write whose outcome is unknown is never offered again until 
     const reads = { users: 0, invitations: 0 };
     fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
       const method = init?.method ?? "GET";
+
       if (String(url) === write.url && method === "POST") return write.answer();
+
       if (String(url).startsWith("/api/admin/members/invitations")) {
         reads.invitations += 1;
+
         if (reads.invitations > 1 && write.secondInvitations)
           return write.secondInvitations;
+
         return { ok: true, json: async () => ({ invitations: [pending] }) };
       }
+
       reads.users += 1;
+
       if (reads.users > 1 && write.secondUsers) return write.secondUsers;
+
       return { ok: true, json: async () => ({ users: [sam("finance")] }) };
     });
+
     return reads;
   }
 
@@ -1196,11 +1241,13 @@ describe("a members write whose outcome is unknown is never offered again until 
       target: { value: "Promote Sam" },
     });
     fireEvent.click(view.getByRole("button", { name: /save role/i }));
+
     return view;
   }
 
   it("keeps the role change open and unavailable after a cut-off answer, reads the list again at once, then offers it once the read succeeds, and the next save sends the same change against the version the read showed", async () => {
     let answerUsers: (value: unknown) => void = () => {};
+
     const reads = serving({
       url: "/api/admin/members/role",
       answer: cutOff,
@@ -1208,6 +1255,7 @@ describe("a members write whose outcome is unknown is never offered again until 
         answerUsers = resolve;
       }),
     });
+
     const view = await changeRole();
 
     await waitFor(() => expect(reads.users).toBe(2));
@@ -1250,6 +1298,7 @@ describe("a members write whose outcome is unknown is never offered again until 
       target: { value: "Mistyped address" },
     });
     fireEvent.click(view.getByRole("button", { name: /^revoke invitation$/i }));
+
     return view;
   }
 
@@ -1274,11 +1323,15 @@ describe("a members write whose outcome is unknown is never offered again until 
       const reads = { users: 0, invitations: 0 };
       fetchMock.mockImplementation(async (path: string, init?: RequestInit) => {
         if (String(path) === url && init?.method === "POST") return cutOff();
+
         const read = String(path).startsWith("/api/admin/members/invitations")
           ? "invitations"
           : "users";
+
         reads[read] += 1;
+
         if (read === list && reads[read] === 2) return { ok: false };
+
         return read === "users"
           ? { ok: true, json: async () => ({ users: [sam("finance")] }) }
           : { ok: true, json: async () => ({ invitations: [pending] }) };
@@ -1309,6 +1362,7 @@ describe("a members write whose outcome is unknown is never offered again until 
       target: { value: "Left the organization" },
     });
     fireEvent.click(view.getByRole("button", { name: "Revoke membership" }));
+
     return view;
   }
 
@@ -1370,6 +1424,7 @@ describe("a members write whose outcome is unknown is never offered again until 
         secondUsers: list === "users" ? unanswered() : undefined,
         secondInvitations: list === "invitations" ? unanswered() : undefined,
       });
+
       const view = await start();
 
       expect(await view.findByText(UNKNOWN_CHANGE)).toBeTruthy();
@@ -1383,6 +1438,7 @@ describe("a members write whose outcome is unknown is never offered again until 
       answer: thrown,
       secondUsers: unanswered(),
     });
+
     const view = await changeRole();
 
     expect(await view.findByText(UNKNOWN_CHANGE)).toBeTruthy();
@@ -1399,6 +1455,7 @@ describe("a members write whose outcome is unknown is never offered again until 
       answer: thrown,
       secondUsers: unanswered(),
     });
+
     const view = show();
     fireEvent.click(
       await view.findByRole("button", { name: "Revoke Sam Staff" }),
@@ -1421,6 +1478,7 @@ describe("a members write whose outcome is unknown is never offered again until 
       answer: thrown,
       secondInvitations: unanswered(),
     });
+
     const view = show();
     fireEvent.click(
       await view.findByRole("button", {
@@ -1448,6 +1506,7 @@ describe("a members write whose outcome is unknown is never offered again until 
         json: async () => ({ users: [] }),
       }),
     });
+
     const view = show();
     fireEvent.click(
       await view.findByRole("button", { name: "Revoke Sam Staff" }),
@@ -1474,6 +1533,7 @@ describe("a members write whose outcome is unknown is never offered again until 
         json: async () => ({ invitations: [] }),
       }),
     });
+
     const view = await revokeInvitation();
 
     await waitFor(() => expect(reads.invitations).toBe(2));
@@ -1487,11 +1547,13 @@ describe("a members write whose outcome is unknown is never offered again until 
   it("says an invitation that threw after it was sent may have been created, and reads the invitations again", async () => {
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
     vi.stubEnv("CORE_APP_BASE_PATH", "");
+
     const reads = serving({
       url: "/api/admin/members/invitations",
       answer: thrown,
       secondInvitations: unanswered(),
     });
+
     const view = show();
     fireEvent.click(
       await view.findByRole("button", { name: /invite member/i }),
@@ -1525,6 +1587,7 @@ describe("a members write whose outcome is unknown is never offered again until 
 
   it("never shows the member's old role or offers their row while the change is unconfirmed (note 4)", async () => {
     let answerUsers: (value: unknown) => void = () => {};
+
     const reads = serving({
       url: "/api/admin/members/role",
       answer: cutOff,
@@ -1532,6 +1595,7 @@ describe("a members write whose outcome is unknown is never offered again until 
         answerUsers = resolve;
       }),
     });
+
     const view = await changeRole();
     await waitFor(() => expect(reads.users).toBe(2));
     fireEvent.click(view.getByRole("button", { name: /^cancel$/i }));
@@ -1563,6 +1627,7 @@ describe("a members write whose outcome is unknown is never offered again until 
 
   it("keeps the open editor on the row the read returned, so a save after it is checked against what is stored (note 4)", async () => {
     let answerUsers: (value: unknown) => void = () => {};
+
     const reads = serving({
       url: "/api/admin/members/role",
       answer: cutOff,
@@ -1570,6 +1635,7 @@ describe("a members write whose outcome is unknown is never offered again until 
         answerUsers = resolve;
       }),
     });
+
     const view = await changeRole();
     await waitFor(() => expect(reads.users).toBe(2));
 
@@ -1598,6 +1664,7 @@ describe("a members write whose outcome is unknown is never offered again until 
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
     vi.stubEnv("CORE_APP_BASE_PATH", "");
     let answerInvite: (value: unknown) => void = () => {};
+
     const reads = serving({
       url: "/api/admin/members/invitations",
       answer: () =>
@@ -1606,6 +1673,7 @@ describe("a members write whose outcome is unknown is never offered again until 
         }),
       secondInvitations: new Promise(() => {}),
     });
+
     const view = show();
     fireEvent.click(
       await view.findByRole("button", { name: /invite member/i }),
@@ -1682,14 +1750,17 @@ describe("AL-2676: Members screen displays revoked invitations and their revocat
           }),
         };
       }
+
       return { ok: true, json: async () => ({ users: [] }) };
     });
 
     const view = show();
     expect(await view.findByText("still-pending@example.org")).toBeTruthy();
+
     const revokedHeading = await view.findByRole("heading", {
       name: "Revoked invitations",
     });
+
     const revokedSection = revokedHeading.closest("section");
     expect(revokedSection).not.toBeNull();
     const scoped = within(revokedSection!);
@@ -1729,6 +1800,7 @@ describe("AL-2676: Members screen displays revoked invitations and their revocat
           }),
         };
       }
+
       return { ok: true, json: async () => ({ users: [] }) };
     });
 

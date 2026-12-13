@@ -29,6 +29,7 @@ export function documentCutoverProofPath(
 ): string {
   const base = directory.replace(/\/+$/, "");
   const segments = base.split("/");
+
   if (
     base !== DOCUMENT_CUTOVER_PROOFS_DIR &&
     (!base.startsWith(`${DOCUMENT_CUTOVER_PROOFS_DIR}/`) ||
@@ -40,6 +41,7 @@ export function documentCutoverProofPath(
       `Proof directory "${directory}" is outside ${DOCUMENT_CUTOVER_PROOFS_DIR}/; proofs are written only there.`,
     );
   }
+
   return `${base}/${documentCutoverProofFileName(recordedAt, proofId)}`;
 }
 
@@ -57,6 +59,7 @@ export class InMemoryDocumentCutoverProofStore implements DocumentCutoverProofSt
         `Proof ${proof.proofId} already exists; proofs are append-only and never edited.`,
       );
     }
+
     this.proofs.set(proof.proofId, structuredClone(proof));
   }
 
@@ -64,6 +67,7 @@ export class InMemoryDocumentCutoverProofStore implements DocumentCutoverProofSt
     proofId: string,
   ): Promise<DocumentCutoverEnvironmentProof | null> {
     const proof = this.proofs.get(proofId);
+
     return proof ? structuredClone(proof) : null;
   }
 

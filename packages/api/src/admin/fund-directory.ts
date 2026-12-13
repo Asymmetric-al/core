@@ -6,6 +6,7 @@ import type { FundDirectoryAnswer } from "./fund-directory-answers";
 
 const GUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 const MAX_SEARCH_LENGTH = 100;
 
 /** `%`, `_` and `\` are LIKE wildcards; a search for them means the text. */
@@ -23,13 +24,17 @@ export const GET = withOperation(
     const { searchParams } = new URL(request.url);
     const rawLimit = Number.parseInt(searchParams.get("limit") || "50", 10);
     const rawOffset = Number.parseInt(searchParams.get("offset") || "0", 10);
+
     const limit = Number.isNaN(rawLimit)
       ? 50
       : Math.min(Math.max(rawLimit, 1), 200);
+
     const offset = Number.isNaN(rawOffset) ? 0 : Math.max(rawOffset, 0);
+
     const search = (searchParams.get("q") ?? "")
       .trim()
       .slice(0, MAX_SEARCH_LENGTH);
+
     const requestedTenantId = searchParams.get("tenantId")?.trim() || null;
 
     if (requestedTenantId && !GUID_PATTERN.test(requestedTenantId)) {

@@ -39,14 +39,17 @@ const EARLIER = "2026-11-10T08:00:00.000Z";
 const RUN_ID = "0f8fad5b-d9cb-469f-a165-70867728950e";
 const REQUEST = "req-0001";
 const PORT = 3190;
+
 // Test-only Standard Webhooks key (32 bytes of 0x07), written to a temp file.
 const SIGNING_KEY = Buffer.alloc(32, 7);
 const SIGNING_SECRET = `whsec_${SIGNING_KEY.toString("base64")}`;
 
 type Doc = { revision: number; value: unknown; lease: unknown };
+
 type Dict = Record<string, unknown>;
 
 const roots: string[] = [];
+
 afterEach(() => {
   for (const root of roots.splice(0))
     rmSync(root, { recursive: true, force: true });
@@ -58,6 +61,7 @@ afterEach(() => {
 function factoryRoot() {
   const native = mkdtempSync(path.join(os.tmpdir(), "archon-control-"));
   roots.push(native);
+
   return native
     .replace(/^[A-Za-z]:/, "")
     .split(path.sep)
@@ -109,6 +113,7 @@ function fakeArchon(
   { leases = {} as Record<string, unknown> } = {},
 ) {
   const store = new Map<string, Doc>();
+
   for (const [name, value] of Object.entries(seed))
     store.set(name, {
       revision: 1,
@@ -119,9 +124,11 @@ function fakeArchon(
   // our conditional write.
   const interference: ((value: unknown) => unknown)[] = [];
   let putFailure: Error | null = null;
+
   const archon = {
     get: vi.fn(async (name: string) => {
       const doc = store.get(name);
+
       return doc
         ? {
             name,
@@ -148,6 +155,7 @@ function fakeArchon(
         { ifRevision }: { ifRevision?: number } = {},
       ) => {
         if (putFailure) throw putFailure;
+
         if (
           typeof ifRevision !== "number" ||
           !Number.isSafeInteger(ifRevision) ||
@@ -155,6 +163,7 @@ function fakeArchon(
         )
           throw new Error("put requires an explicit ifRevision");
         const other = interference.shift();
+
         if (other) {
           const doc = store.get(name);
           store.set(name, {
@@ -163,8 +172,10 @@ function fakeArchon(
             lease: doc?.lease ?? null,
           });
         }
+
         const doc = store.get(name);
         const revision = doc?.revision ?? 0;
+
         if (ifRevision !== revision)
           throw new StateConflict(
             `state put ${name}: revision or lease conflict`,
@@ -175,10 +186,12 @@ function fakeArchon(
           value: structuredClone(value),
           lease: doc?.lease ?? null,
         });
+
         return { name, revision: revision + 1, value };
       },
     ),
   };
+
   return {
     archon,
     revision: (name: string) => store.get(name)?.revision ?? 0,
@@ -207,10 +220,12 @@ function harness(seed: Record<string, unknown> = {}, options = {}) {
 `,
   );
   const state = fakeArchon(seed, options);
+
   const fetchImpl = vi.fn(
     async (_url: string, _init?: RequestInit) =>
       new Response("unexpected", { status: 500 }),
   );
+
   // executor.mjs removeLabeledContainers for cancel-run's container
   // reconcile (I5): by default no labelled containers exist.
   const removeContainers = vi.fn(
@@ -219,6 +234,7 @@ function harness(seed: Record<string, unknown> = {}, options = {}) {
       labels: Record<string, string>;
     }): Promise<Dict> => ({ ok: true, found: [], remaining: [] }),
   );
+
   const verifyIdentity = vi.fn(
     async ({
       owner,
@@ -233,12 +249,14 @@ function harness(seed: Record<string, unknown> = {}, options = {}) {
       profileDigest: expectedDigest,
     }),
   );
+
   // recover-native's readback of the issue's remote branch: by default the
   // branch is not on the remote.
   const readEffects = vi.fn(async (_input: { value: Dict }): Promise<Dict> => ({
     ok: true,
     remoteHead: null,
   }));
+
   const run = (argv: string[]) =>
     runControl(argv, {
       archon: state.archon,
@@ -249,6 +267,7 @@ function harness(seed: Record<string, unknown> = {}, options = {}) {
       readEffects,
       now: () => NOW,
     });
+
   return {
     root,
     config,
@@ -270,9 +289,12 @@ async function verifiedRecoveryHarness(overrides: Dict = {}) {
       ...overrides,
     }),
   });
+
   const { config, root, releaseFile, state, verifyIdentity } = fixture;
+
   const sha = (value: string) =>
     createHash("sha256").update(value).digest("hex");
+
   const auth = {
     loggedIn: true,
     authMethod: "claude.ai",
@@ -282,12 +304,15 @@ async function verifiedRecoveryHarness(overrides: Dict = {}) {
     email: "fixture@example.invalid",
     orgId: "fixture-org",
   };
+
   const roleFiles = controlFiles({
     node: "/opt/node/bin/node",
     claude: "/opt/factory/native-claude",
     runtime: "/control/.shared",
   });
+
   const archonHome = archonHomeConfig({ claude: "/opt/factory/native-claude" });
+
   const release = {
     policyRevision: hex("c"),
     nativeIdentity: {
@@ -315,6 +340,7 @@ async function verifiedRecoveryHarness(overrides: Dict = {}) {
       archonHomeConfig: `${config.archon.home}/config.yaml`,
     },
   };
+
   const files = new Map<string, string>([
     [release.claudeBinary, "claude"],
     [release.claudeLauncher.path, "launcher"],
@@ -327,13 +353,16 @@ async function verifiedRecoveryHarness(overrides: Dict = {}) {
       text,
     ]),
   ]);
+
   const saveRelease = () => writeFileSync(releaseFile, JSON.stringify(release));
   saveRelease();
+
   const authStatus = vi.fn(async () => ({
     code: 0,
     stdout: JSON.stringify(auth),
     stderr: "",
   }));
+
   const verify = (options = {}) =>
     verifyNativeIdentity({
       config,
@@ -346,16 +375,20 @@ async function verifiedRecoveryHarness(overrides: Dict = {}) {
       readManaged: () => ({}),
       readFile: (file: string) => {
         if (file === releaseFile) return readFileSync(file, "utf8");
+
         if (!files.has(file)) throw new Error("fixture-file-missing");
+
         return files.get(file)!;
       },
       ...options,
     });
+
   const binding = await verify();
   (state.value("core/issues/12")!.assignment as Dict).profileDigest =
     binding.profileDigest;
   authStatus.mockClear();
   verifyIdentity.mockImplementation(verify);
+
   return { ...fixture, release, saveRelease, files, auth, authStatus };
 }
 
@@ -550,6 +583,7 @@ describe("factory controls", () => {
 
   it("reports the revision and value the conditional write produced", async () => {
     const { run } = harness({ "core/factory": factoryDoc() });
+
     const result = await run([
       "factory",
       "hold-merge",
@@ -560,6 +594,7 @@ describe("factory controls", () => {
       "--reason",
       "release freeze",
     ]);
+
     expect(result).toEqual({
       ok: true,
       revision: 2,
@@ -634,6 +669,7 @@ describe("factory controls", () => {
     const { run, state } = harness({
       "core/factory": factoryDoc({ mode: "stop" }),
     });
+
     await run(["factory", "resume-intake", "--request", REQUEST]);
     expect(state.archon.put).not.toHaveBeenCalled();
   });
@@ -717,6 +753,7 @@ describe("issue controls", () => {
         ],
       }),
     });
+
     await run(["issue", "12", "retry", "--request", REQUEST]);
     expect(state.value("core/issues/12")).toMatchObject({
       status: "pending",
@@ -762,9 +799,11 @@ describe("issue controls", () => {
         { "core/issues/12": abandoned() },
         { leases: { "core/issues/12": { runId: RUN_ID, live: false } } },
       );
+
       fetchImpl.mockImplementation(async () =>
         Response.json({ run: { id: RUN_ID, status: "cancelled" } }),
       );
+
       const result = await run([
         "issue",
         "12",
@@ -774,6 +813,7 @@ describe("issue controls", () => {
         "--by",
         "ops",
       ]);
+
       expect({
         ok: result.ok,
         asked: fetchImpl.mock.calls.map(([url]) => url),
@@ -796,9 +836,11 @@ describe("issue controls", () => {
         { "core/issues/12": abandoned() },
         { leases: { "core/issues/12": { runId: RUN_ID, live: false } } },
       );
+
       fetchImpl.mockImplementation(async () =>
         Response.json({ run: { id: RUN_ID, status: "running" } }),
       );
+
       const result = await run([
         "issue",
         "12",
@@ -806,6 +848,7 @@ describe("issue controls", () => {
         "--request",
         REQUEST,
       ]);
+
       expect({ result, puts: state.archon.put.mock.calls.length }).toEqual({
         result: {
           ok: false,
@@ -821,6 +864,7 @@ describe("issue controls", () => {
         { "core/issues/12": abandoned() },
         { leases: { "core/issues/12": { runId: RUN_ID, live: true } } },
       );
+
       fetchImpl.mockImplementation(async () =>
         Response.json({ run: { id: RUN_ID, status: "paused" } }),
       );
@@ -847,6 +891,7 @@ describe("issue controls", () => {
         },
       }),
     });
+
     mkdirSync(`${root}/control/.archon`, { recursive: true });
     writeFileSync(
       `${root}/control/.archon/core-factory-release.json`,
@@ -876,6 +921,7 @@ describe("issue controls", () => {
           at: EARLIER,
         },
       });
+
     // The installed release moved to policy d...; the release the assignment
     // was bound under keeps its own record beside it.
     function moved(seedPredecessor: unknown = undefined) {
@@ -889,10 +935,12 @@ describe("issue controls", () => {
           release: `${root}/releases/${hex("d").slice(0, 16)}`,
         }),
       );
+
       const predecessor =
         seedPredecessor === undefined
           ? { policyRevision: former, settingsDigest: hex("5") }
           : seedPredecessor;
+
       if (predecessor !== null) {
         mkdirSync(`${root}/releases/${former.slice(0, 16)}`, {
           recursive: true,
@@ -904,8 +952,10 @@ describe("issue controls", () => {
             : JSON.stringify(predecessor),
         );
       }
+
       return { ...fixture, former, predecessor };
     }
+
     const adopt = (run: (argv: string[]) => Promise<unknown>) =>
       run(["issue", "12", "adopt-policy", "--request", REQUEST, "--by", "ops"]);
 
@@ -1024,6 +1074,7 @@ describe("issue controls", () => {
       const fixture = harness({
         "core/issues/12": workItem({ status: "waiting", route: "feedback" }),
       });
+
       writeFileSync(
         `${fixture.root}/control/.archon/core-factory-release.json`,
         JSON.stringify({ policyRevision: hex("d") }),
@@ -1066,6 +1117,7 @@ describe("recovery compatibility proof", () => {
     async (action, overrides) => {
       const { run, state, release, saveRelease, fetchImpl } =
         await verifiedRecoveryHarness(overrides);
+
       release.policyRevision = hex("d");
       saveRelease();
       (state.value("core/issues/12")!.assignment as Dict).policyRevision =
@@ -1091,6 +1143,7 @@ describe("recovery compatibility proof", () => {
     async (action, overrides) => {
       const { run, state, verifyIdentity, fetchImpl } =
         await verifiedRecoveryHarness(overrides);
+
       const before = structuredClone(state.value("core/issues/12"));
       expect(
         await run(["issue", "12", action, "--request", REQUEST]),
@@ -1112,9 +1165,12 @@ describe("recovery compatibility proof", () => {
     "refuses actual %s fingerprint drift from an installer-shaped release before writing",
     async (change) => {
       const fixture = await verifiedRecoveryHarness();
+
       const { release, saveRelease, files, auth, state, run, fetchImpl } =
         fixture;
+
       const before = structuredClone(state.value("core/issues/12"));
+
       if (change === "settings") {
         const name = `${fixture.root}/control/CLAUDE.md`;
         files.set(name, `${files.get(name)}\nChanged trusted policy`);
@@ -1125,12 +1181,14 @@ describe("recovery compatibility proof", () => {
         files.set(release.claudeLauncher.path, "launcher");
         saveRelease();
       } else auth.email = "other-fixture@example.invalid";
+
       const expected = {
         settings: "identity-settings-drift",
         binary: "identity-binary-drift",
         launcher: "identity-drift",
         account: "identity-account-drift",
       }[change];
+
       await expect(
         run(["issue", "12", "retry", "--request", REQUEST]),
       ).resolves.toMatchObject({ ok: false, code: expected });
@@ -1153,6 +1211,7 @@ describe("recovery compatibility proof", () => {
       const { run, state, verifyIdentity } = harness({
         "core/issues/12": workItem({ status: "BLOCKED" }),
       });
+
       const before = structuredClone(state.value("core/issues/12"));
       verifyIdentity.mockResolvedValue(proof as never);
       await expect(
@@ -1170,6 +1229,7 @@ describe("recovery compatibility proof", () => {
     const { run, state, verifyIdentity } = harness({
       "core/issues/12": workItem({ status: "BLOCKED" }),
     });
+
     verifyIdentity.mockRejectedValue(
       new NativeIdentityRefusal("identity-auth-unavailable"),
     );
@@ -1183,9 +1243,11 @@ describe("recovery compatibility proof", () => {
     const { run, state, verifyIdentity } = harness({
       "core/issues/12": workItem({ status: "BLOCKED" }),
     });
+
     let resolveProof!: (
       proof: Awaited<ReturnType<typeof verifyIdentity>>,
     ) => void;
+
     verifyIdentity.mockImplementation(
       () =>
         new Promise((resolve) => {
@@ -1208,8 +1270,10 @@ describe("recovery compatibility proof", () => {
     const { run, state, releaseFile, verifyIdentity } = harness({
       "core/issues/12": workItem({ status: "BLOCKED" }),
     });
+
     state.interfere((value) => {
       writeFileSync(releaseFile, JSON.stringify({ policyRevision: hex("d") }));
+
       return { ...(value as Dict), controlReason: "other operator" };
     });
     await expect(
@@ -1229,6 +1293,7 @@ describe("recovery compatibility proof", () => {
     const { run, state, verifyIdentity } = harness({
       "core/issues/12": workItem({ status: "BLOCKED" }),
     });
+
     verifyIdentity.mockResolvedValue({
       owner: "primary",
       profile: "/home/admin/.claude",
@@ -1263,11 +1328,13 @@ describe("recovery compatibility proof", () => {
     const { run, state, releaseFile, verifyIdentity } = harness({
       "core/issues/12": workItem({ status: "BLOCKED" }),
     });
+
     verifyIdentity.mockImplementationOnce(async ({ owner, expectedDigest }) => {
       writeFileSync(
         releaseFile,
         JSON.stringify({ policyRevision: hex("c"), settingsDigest: hex("e") }),
       );
+
       return {
         owner,
         profile: "/home/admin/.claude",
@@ -1286,6 +1353,7 @@ describe("recovery compatibility proof", () => {
     const { run, state, releaseFile, verifyIdentity } = harness({
       "core/issues/12": workItem({ status: "BLOCKED" }),
     });
+
     expect(
       await run(["issue", "12", "retry", "--request", REQUEST]),
     ).toMatchObject({ ok: true });
@@ -1306,6 +1374,7 @@ describe("recovery compatibility proof", () => {
       const { run, state, releaseFile, verifyIdentity } = harness({
         "core/issues/12": workItem(),
       });
+
       rmSync(releaseFile);
       verifyIdentity.mockRejectedValue(
         new NativeIdentityRefusal("identity-drift"),
@@ -1451,6 +1520,7 @@ describe("scope", () => {
         allowProtected: { 12: true, 13: ["package.json"] },
       }),
     });
+
     await run(scopeArgs("13,14"));
     expect(state.value("core/scope")?.allowProtected).toEqual({
       13: ["package.json"],
@@ -1461,6 +1531,7 @@ describe("scope", () => {
     const { run, state } = harness({
       "core/scope": scopeDoc({ allowProtected: { 12: true } }),
     });
+
     await run(scopeArgs("14"));
     expect(state.value("core/scope")).not.toHaveProperty("allowProtected");
   });
@@ -1469,6 +1540,7 @@ describe("scope", () => {
     const { run, state } = harness({
       "core/scope": scopeDoc({ priorities: { 13: 80 } }),
     });
+
     await run(scopeArgs("13,14"));
     expect(state.value("core/scope")?.priorities).toEqual({ 13: 80 });
   });
@@ -1491,9 +1563,11 @@ describe("scope", () => {
       by: "ops",
       at: EARLIER,
     }));
+
     const { run, state } = harness({
       "core/scope": scopeDoc({ requests: earlier }),
     });
+
     await run(scopeArgs("12"));
     expect(
       (state.value("core/scope")?.requests as { id: string }[]).map(
@@ -1568,6 +1642,7 @@ describe("scope", () => {
     ["empty", " , "],
   ])("refuses %s issues", async (_label, issues) => {
     const { run } = harness();
+
     const argv = [
       "scope",
       ...(issues === undefined ? [] : ["--issues", issues]),
@@ -1578,6 +1653,7 @@ describe("scope", () => {
       "--request",
       REQUEST,
     ];
+
     await expect(run(argv)).rejects.toMatchObject({
       code: "scope-issues-required",
     });
@@ -1628,6 +1704,7 @@ describe("prioritize", () => {
     const { run, state } = harness({
       "core/scope": scopeDoc({ priorities: { 13: 10 } }),
     });
+
     await run(["prioritize", "12", "50", "--request", REQUEST, "--by", "ops"]);
     expect(state.value("core/scope")).toEqual(
       scopeDoc({
@@ -1727,6 +1804,7 @@ describe("allow-protected (I11)", () => {
     const { run, state } = harness({
       "core/scope": scopeDoc({ allowProtected: { 13: true } }),
     });
+
     await run(allow("12", "package.json, .github/**,package.json"));
     expect(state.value("core/scope")?.allowProtected).toEqual({
       12: [".github/**", "package.json"],
@@ -1740,6 +1818,7 @@ describe("allow-protected (I11)", () => {
         allowProtected: { 12: true, 13: ["package.json"] },
       }),
     });
+
     await run(allow("12", "none"));
     expect(state.value("core/scope")?.allowProtected).toEqual({
       13: ["package.json"],
@@ -1819,6 +1898,7 @@ describe("recover-native", () => {
       },
       ...overrides,
     });
+
   // The engine reports `statuses` in turn (the last one repeats) and answers
   // an abandon with `abandon`.
   function engine(
@@ -1830,14 +1910,19 @@ describe("recover-native", () => {
     fixture.fetchImpl.mockImplementation(async (url, init) => {
       if (String(url).endsWith(`/runs/${RUN_ID}/abandon`)) {
         calls.push(`${init?.method} abandon`);
+
         return new Response("{}", { status: abandon });
       }
+
       const status = statuses.length > 1 ? statuses.shift() : statuses[0];
       calls.push(`status ${status}`);
+
       return Response.json({ run: { id: RUN_ID, status } });
     });
+
     return calls;
   }
+
   const recover = (fixture: ReturnType<typeof harness>) =>
     fixture.run([
       "issue",
@@ -2017,6 +2102,7 @@ describe("recover-native", () => {
         },
       },
     );
+
     const calls = engine(fixture, ["completed"]);
 
     const result = await recover(fixture);
@@ -2073,6 +2159,7 @@ describe("recover-native", () => {
         },
       },
     );
+
     const calls = engine(fixture, ["failed", "cancelled"]);
 
     const result = await recover(fixture);
@@ -2093,12 +2180,14 @@ describe("recover-native", () => {
 describe("nativeEffects", () => {
   const HEAD = "a".repeat(40);
   const OTHER = "b".repeat(40);
+
   const read = (value: Dict, remote: string | null | Error) =>
     nativeEffects({
       config: {},
       value,
       readRemoteHead: async () => {
         if (remote instanceof Error) throw remote;
+
         return remote;
       },
     });
@@ -2133,6 +2222,7 @@ describe("nativeEffects", () => {
         HEAD,
       ),
     ];
+
     expect(results.map((result) => [result.ok, result.detail])).toEqual([
       [
         false,
@@ -2255,23 +2345,29 @@ describe("cancel-run", () => {
           run: { id: RUN_ID, route: "repair" },
         }),
       });
+
       const failure = new Error(`${operation} connection reset`);
       fetchImpl.mockImplementation(async (url) => {
         if (url.endsWith("/cancel")) {
           if (operation === "cancel") throw failure;
           const response = Response.json({ success: true });
+
           if (operation === "cancel-body")
             response.text = async () => {
               throw failure;
             };
+
           return response;
         }
+
         if (operation === "status") throw failure;
         const response = Response.json({ run: { status: "cancelled" } });
+
         if (operation === "status-body")
           response.json = async () => {
             throw failure;
           };
+
         return response;
       });
       removeContainers.mockResolvedValue({
@@ -2404,9 +2500,11 @@ describe("cancel-run", () => {
       }),
       "core/issues/13": workItem({ issue: 13 }),
     });
+
     fetchImpl.mockImplementation(async (url) =>
       server(Response.json({ success: true }))(url),
     );
+
     const result = await run([
       "cancel-run",
       RUN_ID,
@@ -2415,6 +2513,7 @@ describe("cancel-run", () => {
       "--by",
       "ops",
     ]);
+
     expect({
       held: result.held,
       item: state.value("core/issues/12"),
@@ -2442,6 +2541,7 @@ describe("cancel-run", () => {
         run: { id: RUN_ID, startedAt: EARLIER, route: "repair", head: null },
       }),
     });
+
     state.interfere(
       ...Array.from({ length: 4 }, () => (value: unknown) => value),
     );
@@ -2469,6 +2569,7 @@ describe("cancel-run", () => {
         requests: [{ id: REQUEST, action: "hold", by: "ops", at: EARLIER }],
       }),
     });
+
     fetchImpl.mockImplementation(async (url) =>
       server(Response.json({ success: true }))(url),
     );
@@ -2564,6 +2665,7 @@ function deliveries(fetchImpl: ReturnType<typeof harness>["fetchImpl"]) {
 function accepting(receipt: Dict = { receiptId: "rcpt-0001" }) {
   const context = harness();
   context.fetchImpl.mockImplementation(async () => Response.json(receipt));
+
   return context;
 }
 
@@ -2611,11 +2713,13 @@ describe("ask", () => {
     const { run, fetchImpl } = accepting();
     await run(askArgs());
     const [{ headers, rawBody }] = deliveries(fetchImpl);
+
     const expected = `v1,${createHmac("sha256", SIGNING_KEY)
       .update(
         `${headers["webhook-id"]}.${headers["webhook-timestamp"]}.${rawBody}`,
       )
       .digest("base64")}`;
+
     expect(headers["webhook-signature"]).toBe(expected);
   });
 
@@ -2760,6 +2864,7 @@ describe("analyze", () => {
 describe("status", () => {
   it("returns the factory, scope and per-issue summaries", async () => {
     const lease = { runId: RUN_ID, live: true };
+
     const { run } = harness(
       {
         "core/factory": factoryDoc(),
@@ -2785,6 +2890,7 @@ describe("status", () => {
       },
       { leases: { "core/issues/12": lease } },
     );
+
     await expect(run(["status"])).resolves.toEqual({
       ok: true,
       factory: factoryDoc(),

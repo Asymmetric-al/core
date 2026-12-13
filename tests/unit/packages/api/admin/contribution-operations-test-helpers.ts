@@ -17,6 +17,7 @@ export function executeContributionActionFromBag<TContribution = unknown>(
   },
 ) {
   const { actionType, payload, ...rest } = input;
+
   return executeContributionAction({
     ...rest,
     command: parseContributionCommand(actionType, payload),

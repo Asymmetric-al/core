@@ -53,6 +53,7 @@ const people: Person[] = [
 ];
 
 const namesInDataOrder = people.map((person) => person.name);
+
 const namesAscending = [
   "Ada",
   "Alan",
@@ -65,6 +66,7 @@ const namesAscending = [
   "Mallory",
   "Zoe",
 ];
+
 const namesDescending = [...namesAscending].reverse();
 
 const columns: ColumnDef<Person>[] = [
@@ -101,6 +103,7 @@ function renderPeopleTable(overrides: Partial<PeopleTableProps> = {}) {
 /** Names visible in the table body, in row order. */
 function visibleNames(container: HTMLElement): string[] {
   const rows = Array.from(container.querySelectorAll("tbody tr"));
+
   return rows
     .map(
       (row) =>
@@ -113,9 +116,11 @@ function rowByName(container: HTMLElement, name: string): HTMLElement {
   const row = Array.from(container.querySelectorAll("tbody tr")).find((tr) =>
     tr.textContent?.includes(name),
   );
+
   if (!row) {
     throw new Error(`No rendered row contains "${name}"`);
   }
+
   return row as HTMLElement;
 }
 
@@ -137,9 +142,11 @@ beforeAll(() => {
       disconnect() {}
     },
   );
+
   if (typeof Element.prototype.scrollIntoView !== "function") {
     Element.prototype.scrollIntoView = () => {};
   }
+
   if (typeof window.matchMedia !== "function") {
     Object.defineProperty(window, "matchMedia", {
       configurable: true,
@@ -221,6 +228,7 @@ describe("DataTable sorting", () => {
       "checkbox",
       { name: "Select row" },
     );
+
     fireEvent.click(malloryCheckbox);
 
     expect(screen.getByText("1 of 10 row(s) selected")).toBeTruthy();
@@ -303,10 +311,12 @@ describe("DataTable pagination", () => {
       fireEvent.mouseDown(
         screen.getByRole("combobox", { name: "Rows per page" }),
       );
+
       const selected = await screen.findByRole("option", {
         name: "5",
         exact: true,
       });
+
       expect(selected.getAttribute("aria-selected")).toBe("true");
       fireEvent.keyDown(selected, { key: "Escape" });
       await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
@@ -325,6 +335,7 @@ describe("DataTable pagination", () => {
     });
 
     const nextButton = screen.getByRole("button", { name: "Go to next page" });
+
     const previousButton = screen.getByRole("button", {
       name: "Go to previous page",
     });
@@ -375,10 +386,13 @@ describe("DataTable row selection", () => {
     const rowCheckboxes = screen.getAllByRole("checkbox", {
       name: "Select row",
     });
+
     expect(rowCheckboxes).toHaveLength(5);
+
     for (const checkbox of rowCheckboxes) {
       expect(checkbox.getAttribute("aria-checked")).toBe("true");
     }
+
     for (const name of namesInDataOrder.slice(0, 5)) {
       expect(rowByName(container, name).getAttribute("data-state")).toBe(
         "selected",
@@ -398,6 +412,7 @@ describe("DataTable row selection", () => {
     const clearSelectionButton = screen.getByRole("button", {
       name: "Clear selection",
     });
+
     const actionBar = clearSelectionButton.parentElement;
 
     expect(actionBar).toBeTruthy();
@@ -437,6 +452,7 @@ describe("DataTable column visibility", () => {
     const roleMenuItem = await screen.findByRole("menuitemcheckbox", {
       name: "role",
     });
+
     // The injected select column is not offered in the menu.
     expect(
       screen.queryByRole("menuitemcheckbox", { name: "select" }),

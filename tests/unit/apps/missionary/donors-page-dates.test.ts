@@ -24,6 +24,7 @@ describe("parseDisplayDate", () => {
       "../../../../apps/missionary/app/donors/donors-page-dates.ts",
       import.meta.url,
     ).href;
+
     const result = spawnSync(
       process.execPath,
       [

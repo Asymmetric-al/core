@@ -21,6 +21,7 @@ function fakeTable(
     columnDef: { header: c.header },
     getIsVisible: () => true,
   }));
+
   const rows = data.map((original) => ({
     original,
     getAllCells: () =>
@@ -29,6 +30,7 @@ function fakeTable(
         getValue: () => original[c.id],
       })),
   }));
+
   return {
     getAllLeafColumns: () => columns,
     getFilteredRowModel: () => ({ rows }),
@@ -40,9 +42,11 @@ function fakeTable(
 describe("exportToCSV — DataTable client export hardening", () => {
   it("neutralizes formula injection in donor-controlled cell values", () => {
     const payload = '=HYPERLINK("http://evil.example","x")';
+
     const csv = exportToCSV(
       fakeTable([{ id: "name", header: "Name" }], [{ name: payload }]),
     );
+
     const [header, dataRow] = csv.split("\n");
 
     expect(header).toBe(csvSafeCell("Name"));
@@ -56,6 +60,7 @@ describe("exportToCSV — DataTable client export hardening", () => {
     const csv = exportToCSV(
       fakeTable([{ id: "name", header: "Name" }], [{ name: "Ada Lovelace" }]),
     );
+
     expect(csv.split("\n")[1]).toBe(`"Ada Lovelace"`);
   });
 });

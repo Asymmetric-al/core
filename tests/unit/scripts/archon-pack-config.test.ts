@@ -16,8 +16,10 @@ import {
 type Json = Record<string, unknown>;
 
 const roots: string[] = [];
+
 afterEach(() => {
   vi.unstubAllEnvs();
+
   for (const root of roots.splice(0))
     rmSync(root, { recursive: true, force: true });
 });
@@ -57,6 +59,7 @@ function validConfig(): Json {
 function withChange(change: (config: Json) => void): Json {
   const config = validConfig();
   change(config);
+
   return config;
 }
 
@@ -64,9 +67,11 @@ function configFile(content: unknown) {
   const root = realpathSync(
     mkdtempSync(path.join(os.tmpdir(), "archon-pack-config-")),
   );
+
   roots.push(root);
   const file = path.join(root, "core-factory.json");
   writeFileSync(file, JSON.stringify(content));
+
   return file;
 }
 
@@ -202,6 +207,7 @@ describe("validateConfig", () => {
     const config = withChange(
       (value) => (value.bindings = { deliver: "relative" }),
     );
+
     expect(validateConfig(config)).toBe(config);
   });
 
@@ -231,6 +237,7 @@ describe("reviewProviders", () => {
         { login: "codex", required: true, skipMarkers: [] },
       ];
     });
+
     expect({
       absent: reviewProviders(validateConfig(validConfig())),
       configured: reviewProviders(validateConfig(configured)),

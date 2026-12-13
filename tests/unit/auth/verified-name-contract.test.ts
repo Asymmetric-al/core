@@ -25,6 +25,7 @@ function forwardMigrations(): Array<[string, string]> {
 
 function lastDefinition(migrations: Array<[string, string]>) {
   let last: { file: string; columns: string[] } | null = null;
+
   for (const [file, sql] of migrations) {
     for (const match of sql.matchAll(DEFINITION)) {
       last = {
@@ -36,12 +37,14 @@ function lastDefinition(migrations: Array<[string, string]>) {
       };
     }
   }
+
   return last;
 }
 
 function migrationColumns(): string[] {
   const last = lastDefinition(forwardMigrations());
   expect(last).not.toBeNull();
+
   return last!.columns;
 }
 
@@ -49,12 +52,15 @@ function typeColumns(): string[] {
   const block = read("packages/database/types/database.ts").match(
     /resolve_verified_host: \{([\s\S]*?)\}\)\[\];/,
   )?.[1];
+
   expect(block).toBeTruthy();
   const pick = block!.match(/Pick<\s*SiteDomain,\s*([^>]*)>/)?.[1] ?? "";
   const picked = [...pick.matchAll(/"(\w+)"/g)].map((match) => match[1]!);
+
   const added = [...block!.matchAll(/^\s*(\w+):/gm)]
     .map((match) => match[1]!)
     .filter((name) => name !== "Args" && name !== "Returns");
+
   return [...new Set([...picked, ...added])].sort();
 }
 
@@ -70,6 +76,7 @@ describe("the verified-name lookup reads the anonymous lookup it was written for
   it("names the six fields of the last migration's RETURNS TABLE and of the database type", async () => {
     const { VERIFIED_HOST_FIELDS } =
       await import("../../../packages/auth/verified-name");
+
     const fields = [...VERIFIED_HOST_FIELDS].sort();
     expect(fields).toHaveLength(6);
     expect(fields).toEqual(migrationColumns());
@@ -82,6 +89,7 @@ describe("the verified-name lookup reads the anonymous lookup it was written for
     expect(lastDefinition(migrations)?.file).toBe(
       "20261125010000_wp3a1b_claimed_names.sql",
     );
+
     const later = lastDefinition([
       ...migrations,
       [
@@ -89,6 +97,7 @@ describe("the verified-name lookup reads the anonymous lookup it was written for
         "CREATE OR REPLACE FUNCTION public.resolve_verified_host(p_host text)\nRETURNS TABLE (tenant_id uuid, generation bigint, surfaces text[], state text, is_home boolean)",
       ],
     ]);
+
     expect(later?.file).toBe("29991231000000_later.sql");
     expect(later?.columns).not.toEqual(migrationColumns());
   });
@@ -112,8 +121,10 @@ describe("the verified-name lookup reads the anonymous lookup it was written for
     expect(source).toMatch(
       /\.rpc\(\s*"resolve_verified_host",\s*\{\s*p_host:\s*host\s*\}\s*\)/,
     );
+
     const { SURFACE_ADMISSION } =
       await import("../../../packages/auth/verified-name");
+
     expect(Object.keys(SURFACE_ADMISSION).sort()).toEqual([
       "donor_account",
       "missionary",

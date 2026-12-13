@@ -74,11 +74,14 @@ function intake(
   } = {},
 ) {
   const calls: Call[] = [];
+
   const rpc = vi.fn(async (asked: string, args: Record<string, unknown>) => {
     const fn = logical(asked, args);
     calls.push({ fn, args });
+
     if (fn === "check_signed_in_repeat_gift")
       return { data: { state: "clear" }, error: null };
+
     if (fn === "take_intake_attempt")
       return (
         over.attempt ?? {
@@ -86,6 +89,7 @@ function intake(
           error: null,
         }
       );
+
     return (
       over.begin ?? {
         data: {
@@ -101,6 +105,7 @@ function intake(
       }
     );
   });
+
   const deps: GuestIntakeDeps = {
     enabled: () => true,
     challengeSecret: () => "1x0000000000000000000000000000000AA",
@@ -115,6 +120,7 @@ function intake(
     }),
     ...over,
   };
+
   return { handler: createGuestIntakeHandler(deps), calls };
 }
 
@@ -126,6 +132,7 @@ const beginArgs = (calls: Call[]) =>
 describe("AL-2681 PR 2b item zero 4: the handed-off source Site reaches the intake", () => {
   it("a signed-in gift on Core passes its source Site to the designation's wrapper", async () => {
     const s = intake();
+
     const res = await s.handler(
       post(
         "/api/donate",
@@ -137,12 +144,14 @@ describe("AL-2681 PR 2b item zero 4: the handed-off source Site reaches the inta
         CORE,
       ),
     );
+
     expect(res.status).toBe(200);
     expect(sent(beginArgs(s.calls))).toMatchObject({ source_site: SITE });
   });
 
   it("a source Site that is not a UUID is sent as none, never refused (ruling row 3)", async () => {
     const s = intake();
+
     const res = await s.handler(
       post(
         "/api/donate",
@@ -154,6 +163,7 @@ describe("AL-2681 PR 2b item zero 4: the handed-off source Site reaches the inta
         CORE,
       ),
     );
+
     expect(res.status).toBe(200);
     expect(sent(beginArgs(s.calls))).toMatchObject({ source_site: null });
   });
@@ -165,9 +175,11 @@ describe("AL-2681 PR 2b item zero 4: the handed-off source Site reaches the inta
         error: { code: "22023", message: "source_site_not_admitted" },
       },
     });
+
     const res = await s.handler(
       post("/api/donate", giftBody({ sourceSiteId: SITE })),
     );
+
     expect(res.status).toBe(400);
     expect(await res.json()).toEqual({ error: "source_site_not_admitted" });
     expect(beginArgs(s.calls)).toMatchObject({
@@ -215,6 +227,7 @@ describe("AL-2681 PR 2b item zero 6: the limit of gift attempts", () => {
         error: null,
       },
     });
+
     const res = await s.handler(post("/api/donate", giftBody()));
     expect(res.status).toBe(429);
     expect(res.headers.get("retry-after")).toBe("37");
@@ -233,21 +246,26 @@ describe("AL-2681 PR 2b item zero 6: the limit of gift attempts", () => {
         error: { code: "42501", message: "host_not_admitted" },
       },
     });
+
     const refused = await host.handler(post("/api/donate", giftBody()));
     expect(refused.status).toBe(503);
     expect(await refused.json()).toEqual({ error: "giving_unavailable" });
+
     const broken = intake({
       attempt: { data: null, error: { message: "rpc_failed" } },
     });
+
     const failed = await broken.handler(post("/api/donate", giftBody()));
     expect(failed.status).toBe(503);
     expect(await failed.json()).toEqual({
       error: "payment_not_started",
       retry: true,
     });
+
     const malformed = intake({
       attempt: { data: { admitted: "yes" }, error: null },
     });
+
     expect(
       (await malformed.handler(post("/api/donate", giftBody()))).status,
     ).toBe(503);
@@ -262,21 +280,25 @@ function config(over: Partial<GivingConfigDeps> & { rows?: unknown } = {}) {
         : over.rows,
     error: null,
   }));
+
   const deps: GivingConfigDeps = {
     enabled: () => true,
     publishableKey: () => "pk_test_51abc",
     rpc: () => rpc as never,
     ...over,
   };
+
   return { handler: createGivingConfigHandler(deps), rpc };
 }
 
 describe("AL-2681 PR 2b item zero 5: the config read says which surface asks, and the way back", () => {
   it("a website request asks as website with no source Site, and answers no way back", async () => {
     const s = config();
+
     const res = await s.handler(
       post("/api/checkout/config", { targets: [{ fundId: FUND }] }),
     );
+
     expect(await res.json()).toEqual({
       publishableKey: "pk_test_51abc",
       connectedAccountId: "acct_alpha1",
@@ -303,6 +325,7 @@ describe("AL-2681 PR 2b item zero 5: the config read says which surface asks, an
         email_confirmed: true,
       }),
     });
+
     const res = await s.handler(
       post(
         "/api/checkout/config",
@@ -314,6 +337,7 @@ describe("AL-2681 PR 2b item zero 5: the config read says which surface asks, an
         CORE,
       ),
     );
+
     expect(await res.json()).toMatchObject({
       wayBackHost: "site.give.example.test",
     });
@@ -329,12 +353,14 @@ describe("AL-2681 PR 2b item zero 5: the config read says which surface asks, an
 
   it("an unknown surface, or a source Site that is not a UUID, is not sent: the surface is refused as unavailable and the Site as none", async () => {
     const odd = config();
+
     const res = await odd.handler(
       post("/api/checkout/config", {
         targets: [{ fundId: FUND }],
         surface: "elsewhere",
       }),
     );
+
     expect(res.status).toBe(503);
     expect(odd.rpc).not.toHaveBeenCalled();
     const loose = config();
@@ -362,6 +388,7 @@ describe("AL-2681 PR 2b, issue 2857 item 37: a wrong server secret is the server
             { status: 200 },
           ),
       );
+
       expect(
         await verifyGuestChallenge({
           token: "token-1",
@@ -388,6 +415,7 @@ describe("AL-2681 PR 2b: amount_out_of_range carries the bounds the command stat
         } as never,
       },
     });
+
     const res = await s.handler(post("/api/donate", giftBody()));
     expect(res.status).toBe(400);
     expect(await res.json()).toEqual({

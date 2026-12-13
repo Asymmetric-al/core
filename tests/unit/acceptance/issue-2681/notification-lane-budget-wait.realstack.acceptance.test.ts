@@ -22,6 +22,7 @@ const http = vi.hoisted(() => ({ calls: [] as string[] }));
 
 vi.mock("@asym/database/supabase/admin", async () => {
   const harness = await import("./wp8b-3-p3-harness");
+
   return {
     getAdminClient: () => ({
       client: harness.serviceClient(
@@ -55,6 +56,7 @@ vi.mock("@asym/api/eve/governance", () => ({
 
 async function discord(input: RequestInfo | URL) {
   http.calls.push(String(input instanceof Request ? input.url : input));
+
   return new Response(JSON.stringify({ id: `discord-${randomUUID()}` }), {
     status: 200,
     headers: { "content-type": "application/json" },
@@ -100,6 +102,7 @@ describe.skipIf(!ADMIN_URL)(
          DO UPDATE SET used_requests = EXCLUDED.used_requests`,
         [tenant, left],
       );
+
     const waitsForWindow = async (id: string) =>
       (
         await db.query(
@@ -132,6 +135,7 @@ describe.skipIf(!ADMIN_URL)(
     afterAll(async () => {
       vi.unstubAllGlobals();
       vi.unstubAllEnvs();
+
       if (saved)
         await db.query(
           "UPDATE public.eve_governance_state SET release_enabled = $1, emergency_off = $2, policy_status = $3, kill_switch_state = $4::jsonb WHERE id = 'global'",
@@ -151,27 +155,32 @@ describe.skipIf(!ADMIN_URL)(
       const a = await laneOrg(db, "Budget wait");
       orgs.push(a);
       vi.stubEnv("EVE_GITHUB_TENANT_ID", a.tenant);
+
       const low = await laneRecord(db, a.tenant, {
         severity: "low",
         createdIn: -900,
         nextIn: -600,
       });
+
       const critical = await laneRecord(db, a.tenant, {
         severity: "critical",
         createdIn: -300,
         nextIn: -60,
       });
+
       const lapsing = await laneRecord(db, a.tenant, {
         severity: "high",
         createdIn: -900,
         nextIn: -500,
         deliveryIn: 3_000,
       });
+
       await spend(a.tenant, 0);
 
       await runEveNotificationSweep();
 
       expect(http.calls).toEqual([]);
+
       for (const id of [low, critical, lapsing]) {
         expect(await laneRow(db, id)).toMatchObject({
           status: "pending",

@@ -15,11 +15,13 @@ const state = vi.hoisted(() => ({
   verify: vi.fn(),
   storage: vi.fn(),
 }));
+
 vi.mock("node:fs", async (original) => ({
   ...(await original<Record<string, any>>()),
   readFileSync: () => JSON.stringify(state.ledger),
   writeFileSync: (...args: unknown[]) => state.write(...args),
 }));
+
 vi.mock(
   "../../../scripts/archon-factory/pack/.shared/config.mjs",
   async (original) => ({
@@ -27,6 +29,7 @@ vi.mock(
     loadConfig: () => state.config,
   }),
 );
+
 vi.mock(
   "../../../scripts/archon-factory/pack/.shared/identity.mjs",
   async (original) => ({
@@ -35,6 +38,7 @@ vi.mock(
     verifyNativeIdentity: (...args: unknown[]) => state.verify(...args),
   }),
 );
+
 vi.mock(
   "../../../scripts/archon-factory/pack/.shared/archon.mjs",
   async (original) => ({
@@ -48,32 +52,40 @@ vi.mock(
     }),
   }),
 );
+
 vi.mock("../../../scripts/archon-factory/pack/.shared/round.mjs", () => ({
   policyRevision: () => ({ policyRevision: "c".repeat(64) }),
 }));
+
 vi.mock("../../../scripts/archon-factory/pack/.shared/github.mjs", () => ({
   githubToken: async () => "synthetic-fixture",
   createGitHub: () => ({}),
 }));
+
 vi.mock(
   "../../../scripts/archon-factory/pack/.shared/storage-policy.mjs",
   () => ({
     checkFactoryStorage: (...args: unknown[]) => state.storage(...args),
   }),
 );
+
 vi.mock(
   "../../../scripts/archon-factory/pack/select/scripts/intake-logic.mjs",
   () => ({ admissionCheck: () => ({ ok: true, endState: "PR_READY" }) }),
 );
+
 vi.mock(
   "../../../scripts/archon-factory/pack/select/scripts/admission-observations.mjs",
   () => ({ observeAdmission: (...args: unknown[]) => state.observe(...args) }),
 );
+
 const stopped = new Error("final admission fixture stopped");
+
 beforeEach(() => {
   vi.resetModules();
   vi.clearAllMocks();
   vi.stubEnv("WORKFLOW_ID", "select-final-check");
+
   const candidate = {
     id: "#12",
     contextRevision: "context-v1",
@@ -88,10 +100,12 @@ beforeEach(() => {
       resources: "clear",
     },
   };
+
   const input = {
     scope: { revision: "b".repeat(64), approvedIssueIds: ["#12"] },
     items: { "#12": { status: "found", value: candidate } },
   };
+
   state.ledger = {
     frontier: ["#12"],
     scopeRevision: "b".repeat(64),
@@ -113,10 +127,12 @@ beforeEach(() => {
   });
   vi.spyOn(process.stdout, "write").mockImplementation(() => true);
 });
+
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
 });
+
 const run = async () =>
   expect(
     import("../../../scripts/archon-factory/pack/select/scripts/admit.ts"),

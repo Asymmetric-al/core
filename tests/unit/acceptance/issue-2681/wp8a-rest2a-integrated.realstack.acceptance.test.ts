@@ -55,15 +55,18 @@ function autocommitWorker(
   const call = async (sql: string, params: unknown[]) => {
     try {
       const res = await client.query(sql, params);
+
       return { data: res.rows[0].r as unknown, error: null };
     } catch (e) {
       const err = e as { code?: string; message?: string };
+
       return {
         data: null,
         error: { code: err.code, message: err.message ?? "" },
       };
     }
   };
+
   const rpc: ProviderOperationRpc = (
     fn: ProviderOperationRpcName,
     args:
@@ -85,6 +88,7 @@ function autocommitWorker(
             ],
           )
         : Promise.reject(new Error(`unexpected RPC ${fn}`));
+
   return runProviderOperation({
     rpc,
     adapter: createStripePaymentAdapter({
@@ -109,6 +113,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function legacyGift(client: pg.Client, side: Side) {
       await grant(client, HOSTED_SERVICE_GRANTS);
+
       return legacySagaGift(client, side.tenant);
     }
 
@@ -164,9 +169,11 @@ describe.skipIf(!ADMIN_URL)(
         const fake = createStripeProviderFake();
         const legacyBefore = await legacyGift(db, fx.A);
         await role(db, null);
+
         const legacyFirst = (await legacyRows(db, fx.A.tenant)).find(
           (row) => row.id === legacyBefore.donation_id,
         );
+
         expect(legacyFirst).toBeDefined();
 
         const request: GiftRequest = {
@@ -176,6 +183,7 @@ describe.skipIf(!ADMIN_URL)(
           fee: 175,
           contact: guestContact(),
         };
+
         const first = begun(await begin(db, request));
         const lost = begun(await begin(db, request));
         expect(lost).toEqual({ ...first, outcome: "replayed" });
@@ -194,6 +202,7 @@ describe.skipIf(!ADMIN_URL)(
         const crashed = await runWorker(db, first.operation_id, fake, {
           dropReport: true,
         });
+
         expect(crashed).toMatchObject({
           sent: true,
           answer: { result: "succeeded" },
@@ -209,12 +218,15 @@ describe.skipIf(!ADMIN_URL)(
         expect("report" in recorded && recorded.report.error).toBeNull();
         expect(fake.objects()).toHaveLength(1);
         const pi = fake.objects()[0]!.id;
+
         const sentCreates = fake
           .requests()
           .filter(
             (q) => q.method === "POST" && /\/payment_intents$/.test(q.path),
           );
+
         expect(sentCreates.length).toBeGreaterThan(0);
+
         for (const sent of sentCreates) {
           expect(sent.body.payment_method_types).toEqual(["card"]);
           expect(sent.body).not.toHaveProperty("automatic_payment_methods");
@@ -233,10 +245,13 @@ describe.skipIf(!ADMIN_URL)(
             asym_intake: first.donation_id,
           },
         });
+
         const firstClaim = await claimEvent(db, event.id);
         expect(firstClaim.outcome).toBe("claimed");
+
         const stagedCount = async () => {
           await role(db, null);
+
           return (
             await db.query(
               "SELECT count(*)::int AS n FROM public.staged_gifts WHERE donation_id = $1",
@@ -244,6 +259,7 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows[0].n as number;
         };
+
         await db.query("SAVEPOINT gate_apply");
         expect(
           await apply(db, event.id, firstClaim.attempt as number),
@@ -255,6 +271,7 @@ describe.skipIf(!ADMIN_URL)(
         expect((await work(db, event.id)).outcome).toBe("applied");
 
         await role(db, "service_role");
+
         const second = await attempt(
           db,
           `INSERT INTO public.stripe_connect_events
@@ -263,6 +280,7 @@ describe.skipIf(!ADMIN_URL)(
              FROM public.stripe_connect_events WHERE id = $1`,
           [event.id],
         );
+
         await role(db, null);
         expect(second.code).toBe("23505");
         expect(await claimEvent(db, event.id)).toMatchObject({
@@ -308,12 +326,14 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         const fx = await seedTwoTenants(db);
         const hosts = await admitHosts(db, fx.A);
+
         const request: GiftRequest = {
           host: hosts.site,
           key: randomUUID(),
           lines: [{ fund: fx.A.fund, amount: 2200 }],
           contact: guestContact(),
         };
+
         const before = await intakeCounts(db, fx.A.tenant);
         await db.query("SAVEPOINT gate_rollback");
         begun(await begin(db, request));
@@ -336,16 +356,19 @@ describe.skipIf(!ADMIN_URL)(
         let fx: Fixture | undefined;
         let fake: StripeProviderFake | undefined;
         let firstWorker: Promise<unknown> | undefined;
+
         try {
           await s1.connect();
           opened.push(s1);
           await s2.connect();
           opened.push(s2);
+
           for (const s of opened) await s.query("SET ROLE service_role");
           const world = await committedWorld(db);
           fx = world.fx;
           const hosts = world.hosts;
           await db.query("BEGIN");
+
           const r = begun(
             await begin(db, {
               host: hosts.site,
@@ -354,6 +377,7 @@ describe.skipIf(!ADMIN_URL)(
               contact: guestContact(),
             }),
           );
+
           await db.query("COMMIT");
           fake = createStripeProviderFake();
           fake.script(hold());
@@ -381,6 +405,7 @@ describe.skipIf(!ADMIN_URL)(
 
           const pi = fake.objects()[0]!.id;
           await db.query("BEGIN");
+
           const event = await storeEvent(db, fx.A, {
             pi,
             amount: 3300,
@@ -389,7 +414,9 @@ describe.skipIf(!ADMIN_URL)(
               asym_intake: r.donation_id,
             },
           });
+
           await db.query("COMMIT");
+
           const claims = await Promise.all(
             [s1, s2].map((s) =>
               s
@@ -400,15 +427,18 @@ describe.skipIf(!ADMIN_URL)(
                 .then((res) => res.rows[0].r as Record<string, unknown>),
             ),
           );
+
           expect(claims.filter((c) => c.claimed === true)).toHaveLength(1);
           const winner = claims.find((c) => c.claimed === true)!;
           const session = claims[0] === winner ? s1 : s2;
+
           const applied = (
             await session.query(
               "SELECT public.apply_payment_outcome($1::uuid, $2) AS r",
               [event.id, winner.attempt],
             )
           ).rows[0].r as Record<string, unknown>;
+
           expect(applied.outcome).toBe("applied");
           expect(
             (
@@ -421,8 +451,10 @@ describe.skipIf(!ADMIN_URL)(
         } finally {
           fake?.release();
           await firstWorker?.catch(() => undefined);
+
           for (const s of opened) await s.end().catch(() => undefined);
           await db.query("ROLLBACK").catch(() => undefined);
+
           if (fx) await removeRest2aTenants(db, fx);
         }
       });

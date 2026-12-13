@@ -24,6 +24,7 @@ export const D_A = {
   is_tenant_admin: false,
   updated_at: "2026-11-25T09:00:00.000000+00:00",
 };
+
 export const D_B = {
   id: "00000000-0000-4000-8000-000000000902",
   user_id: USER_D,
@@ -33,6 +34,7 @@ export const D_B = {
   is_tenant_admin: false,
   updated_at: "2026-11-25T09:00:00.000000+00:00",
 };
+
 export const E_A = {
   id: "00000000-0000-4000-8000-000000000903",
   user_id: USER_E,
@@ -114,9 +116,11 @@ export function donorRequest(
 ) {
   const origin = `http://${host && host.trim() ? host.trim() : "placeholder.localhost:25160"}`;
   const headers: Record<string, string> = { ...(init.headers ?? {}) };
+
   if (host !== null && !("host" in headers)) {
     headers.host = host;
   }
+
   return new NextRequest(`${origin}${path}`, {
     ...init,
     headers,
@@ -130,6 +134,7 @@ export function rawPathRequest(host: string, rawPathname: string) {
     value: rawPathname,
     configurable: true,
   });
+
   return req;
 }
 
@@ -165,6 +170,7 @@ export async function expectNotFoundPageRewrite(
   expect(response.headers.get("set-cookie"), label).toBeNull();
   expect(response.headers.get("x-middleware-next"), label).toBeNull();
   expect(response.headers.get("location"), label).toBeNull();
+
   for (const name of [
     "x-asym-release-id",
     "x-asym-name-tenant",
@@ -230,20 +236,26 @@ export function readInstalledNextTransport() {
   const donorDir = fileURLToPath(
     new URL("../../../../apps/donor", import.meta.url),
   );
+
   const repoRoot = fileURLToPath(new URL("../../../..", import.meta.url));
   const req = createRequire(import.meta.url);
+
   const nextPkgPath = req.resolve("next/package.json", {
     paths: [donorDir, repoRoot],
   });
+
   const nextDir = path.dirname(nextPkgPath);
+
   const constants = req(path.join(nextDir, "dist/lib/constants.js")) as {
     RSC_SEGMENTS_DIR_SUFFIX: string;
     RSC_SEGMENT_SUFFIX: string;
     RSC_SUFFIX: string;
     NEXT_DATA_SUFFIX: string;
   };
+
   const readDist = (rel: string) =>
     readFileSync(path.join(nextDir, "dist", rel), "utf8");
+
   return {
     constants,
     strippedSegmentSuffix: constants.RSC_SEGMENT_SUFFIX.slice(

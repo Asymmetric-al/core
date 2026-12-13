@@ -42,6 +42,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function tx(fn: () => Promise<void>) {
       await db.query("begin");
+
       try {
         await db.query(fixtureSql(id));
         // A published public post in TA, commented on by the administrator
@@ -76,8 +77,10 @@ describe.skipIf(!ADMIN_URL)(
       UB: ["TB", "mB"],
       UREV: ["TA", "mRev"],
     };
+
     const call = (sub = "UDON") => {
       const [tenant, assignment] = SCOPES[sub]!;
+
       return as(
         "authenticated",
         {
@@ -90,6 +93,7 @@ describe.skipIf(!ADMIN_URL)(
         `select * from public.post_comment_authors('${post}') order by user_id`,
       );
     };
+
     const byUser = (
       rows: {
         user_id: string;
@@ -153,8 +157,10 @@ describe.skipIf(!ADMIN_URL)(
         const answer = async () => {
           const r = await call();
           expect(r.code, r.message).toBeNull();
+
           return r.rows;
         };
+
         expect(await answer()).toHaveLength(2);
         await db.query(
           "update public.posts set visibility = 'followers' where id = $1",
@@ -175,7 +181,9 @@ describe.skipIf(!ADMIN_URL)(
           {},
           `select * from public.post_comment_authors('${post}')`,
         );
+
         expect(anon.code).toBe("42501");
+
         const { rows } = await db.query(
           `select p.oid::regprocedure::text as fn, p.prosecdef, p.proconfig, pg_get_userbyid(p.proowner) as owner,
                   array(
@@ -189,6 +197,7 @@ describe.skipIf(!ADMIN_URL)(
                             'authz.post_comment_author_names(uuid)'::regprocedure)
             order by 1`,
         );
+
         expect(rows).toEqual([
           {
             fn: "authz.post_comment_author_names(uuid)",

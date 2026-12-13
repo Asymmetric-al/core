@@ -32,6 +32,7 @@ function expectAllUseMaxProfile(): void {
 
 function silenceExpectedConsoleErrors() {
   consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
   return consoleErrorSpy;
 }
 

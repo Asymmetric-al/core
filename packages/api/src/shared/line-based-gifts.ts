@@ -63,7 +63,9 @@ export async function loadLineBasedGiftLines(
   donationIds: string[],
 ): Promise<Map<string, LineBasedGiftLine[]>> {
   const byIntake = new Map<string, LineBasedGiftLine[]>();
+
   if (donationIds.length === 0) return byIntake;
+
   for (let from = 0; ; from += GIFT_LINES_PAGE) {
     const { data, error } = await (client as RpcClient)
       .rpc("line_based_gift_lines", {
@@ -73,13 +75,16 @@ export async function loadLineBasedGiftLines(
       .order("donation_id")
       .order("line_number")
       .range(from, from + GIFT_LINES_PAGE - 1);
+
     if (error) throw new Error(error.message || "Unable to load gift lines");
     const rows = (Array.isArray(data) ? data : []) as LineBasedGiftLine[];
+
     for (const row of rows) {
       const lines = byIntake.get(row.donation_id) ?? [];
       lines.push({ ...row, amount: Number(row.amount) });
       byIntake.set(row.donation_id, lines);
     }
+
     if (rows.length < GIFT_LINES_PAGE) return byIntake;
   }
 }
@@ -169,11 +174,17 @@ function postedFilterArgs(
   filter: PostedEffectiveLinesFilter,
 ): Record<string, unknown> {
   const args: Record<string, unknown> = {};
+
   if (filter.donorId) args.p_donor_id = filter.donorId;
+
   if (filter.fundId) args.p_fund_id = filter.fundId;
+
   if (filter.missionaryId) args.p_missionary_id = filter.missionaryId;
+
   if (filter.dateFrom) args.p_date_from = filter.dateFrom;
+
   if (filter.dateTo) args.p_date_to = filter.dateTo;
+
   return args;
 }
 
@@ -202,20 +213,25 @@ export async function loadPostedEffectiveLinesForStaff(
 ): Promise<PostedEffectiveLineForStaff[]> {
   const rows: PostedEffectiveLineForStaff[] = [];
   const args = postedFilterArgs(filter);
+
   for (let from = 0; ;) {
     const { data, error } = await (client as PostedLinesRpcClient)
       .rpc("posted_gift_effective_lines_for_staff", args)
       .range(from, from + POSTED_LINES_PAGE - 1);
+
     if (error) {
       throw toApiHttpError(
         error,
         error.message || "Unable to load posted gift effective lines",
       );
     }
+
     const page = (Array.isArray(data) ? data : []) as Record<string, unknown>[];
+
     for (const row of page) {
       rows.push(mapStaffPostedLine(row));
     }
+
     if (page.length < POSTED_LINES_PAGE) return rows;
     from += page.length;
   }
@@ -226,20 +242,25 @@ export async function loadPostedEffectiveLinesForMissionary(
   input: { dateFrom?: string | null } = {},
 ): Promise<PostedEffectiveLineForTenant[]> {
   const rows: PostedEffectiveLineForTenant[] = [];
+
   const args: Record<string, unknown> = input.dateFrom
     ? { p_date_from: input.dateFrom }
     : {};
+
   for (let from = 0; ;) {
     const { data, error } = await (client as PostedLinesRpcClient)
       .rpc("missionary_posted_effective_lines", args)
       .range(from, from + POSTED_LINES_PAGE - 1);
+
     if (error) {
       throw toApiHttpError(
         error,
         error.message || "Unable to load posted gift effective lines",
       );
     }
+
     const page = (Array.isArray(data) ? data : []) as Record<string, unknown>[];
+
     for (const row of page) {
       rows.push({
         ...mapStaffPostedLine(row),
@@ -251,6 +272,7 @@ export async function loadPostedEffectiveLinesForMissionary(
         posted_at: typeof row.posted_at === "string" ? row.posted_at : "",
       });
     }
+
     if (page.length < POSTED_LINES_PAGE) return rows;
     from += page.length;
   }
@@ -261,20 +283,25 @@ export async function loadPostedEffectiveLinesForTenant(
   input: PostedEffectiveLinesFilter & { tenantId: string },
 ): Promise<PostedEffectiveLineForTenant[]> {
   const rows: PostedEffectiveLineForTenant[] = [];
+
   const args: Record<string, unknown> = {
     p_tenant_id: input.tenantId,
     ...postedFilterArgs(input),
   };
+
   for (let from = 0; ;) {
     const { data, error } = await (client as PostedLinesRpcClient)
       .rpc("posted_gift_effective_lines_for_tenant", args)
       .range(from, from + POSTED_LINES_PAGE - 1);
+
     if (error) {
       throw new Error(
         error.message || "Unable to load posted gift effective lines",
       );
     }
+
     const page = (Array.isArray(data) ? data : []) as Record<string, unknown>[];
+
     for (const row of page) {
       rows.push({
         ...mapStaffPostedLine(row),
@@ -285,6 +312,7 @@ export async function loadPostedEffectiveLinesForTenant(
         posted_at: typeof row.posted_at === "string" ? row.posted_at : "",
       });
     }
+
     if (page.length < POSTED_LINES_PAGE) return rows;
     from += page.length;
   }
@@ -305,20 +333,25 @@ export async function loadPostedGiftAnonymityForStaff(
 ): Promise<Map<string, boolean>> {
   const uniqueIds = Array.from(new Set(postedGiftIds.filter(Boolean)));
   const result = new Map<string, boolean>();
+
   if (uniqueIds.length === 0) return result;
+
   for (
     let start = 0;
     start < uniqueIds.length;
     start += POSTED_ANONYMITY_CHUNK_SIZE
   ) {
     const chunk = uniqueIds.slice(start, start + POSTED_ANONYMITY_CHUNK_SIZE);
+
     const { data, error } = await (client as PostedAnonymityRpcClient).rpc(
       "posted_gift_anonymity_for_staff",
       { p_posted_gift_ids: chunk },
     );
+
     if (error) {
       throw new Error(error.message || "Unable to load posted gift anonymity");
     }
+
     for (const row of (Array.isArray(data) ? data : []) as Array<{
       posted_gift_id?: unknown;
       is_anonymous?: unknown;
@@ -328,6 +361,7 @@ export async function loadPostedGiftAnonymityForStaff(
       }
     }
   }
+
   return result;
 }
 
@@ -371,7 +405,9 @@ export async function loadOpenAttributionHeldDonationIds(
   donationIds: string[],
 ): Promise<Set<string>> {
   const held = new Set<string>();
+
   if (donationIds.length === 0) return held;
+
   const { data, error } = await (client as AttributionHoldQueryClient)
     .from("staged_gift_holds")
     .select("donation_id")
@@ -379,9 +415,11 @@ export async function loadOpenAttributionHeldDonationIds(
     .in("donation_id", donationIds)
     .in("reason", [...ATTRIBUTION_REVIEW_HOLD_REASONS])
     .is("resolved_at", null);
+
   if (error) {
     throw new Error(error.message || "Unable to load gift attribution holds");
   }
+
   for (const row of (Array.isArray(data) ? data : []) as Array<{
     donation_id?: unknown;
   }>) {
@@ -389,6 +427,7 @@ export async function loadOpenAttributionHeldDonationIds(
       held.add(row.donation_id);
     }
   }
+
   return held;
 }
 
@@ -411,7 +450,9 @@ export async function loadGiftHolds(
     .eq("tenant_id", tenantId)
     .eq("staged_gift_id", stagedGiftId)
     .order("created_at", { ascending: true });
+
   if (error) throw new Error(error.message || "Unable to load gift holds");
+
   return ((Array.isArray(data) ? data : []) as Record<string, unknown>[]).map(
     (row) => ({
       id: String(row.id),

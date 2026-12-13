@@ -274,8 +274,10 @@ function createNativeTemplateFromMetadata(
   metadata: PDFMetadata,
 ): DocumentTemplateV1 {
   const nativeCategory = coreToNativeCategory[metadata.category];
+
   const fixtureCategory =
     nativeCategory === "custom" ? "donation_receipt" : nativeCategory;
+
   const fixture = starterPdfTemplateFixtureByCategory[fixtureCategory];
   const now = new Date().toISOString();
 
@@ -311,7 +313,9 @@ function corePageSizeToNative(
   pageSize: PDFMetadata["pageSize"],
 ): DocumentTemplateV1["pageSettings"]["pageSize"] {
   if (pageSize === "A4") return "a4";
+
   if (pageSize === "Legal") return "legal";
+
   return "letter";
 }
 
@@ -319,7 +323,9 @@ function nativePageSizeToCore(
   pageSize: DocumentTemplateV1["pageSettings"]["pageSize"],
 ): PDFMetadata["pageSize"] {
   if (pageSize === "a4") return "A4";
+
   if (pageSize === "legal") return "Legal";
+
   return "Letter";
 }
 
@@ -469,9 +475,11 @@ export function PDFStudioHeaderSection({
   const undoShortcut = useShortcutHint(PDF_STUDIO_SHORTCUTS.undo);
   const redoShortcut = useShortcutHint(PDF_STUDIO_SHORTCUTS.redo);
   const exportShortcut = useShortcutHint(PDF_STUDIO_SHORTCUTS.exportHtml);
+
   const exitFullscreenShortcut = useShortcutHint(
     PDF_STUDIO_SHORTCUTS.exitFullscreen,
   );
+
   return (
     <>
       <header className="h-12 md:h-14 bg-background border-b border-border flex items-center justify-between px-2 md:px-4 shrink-0 z-20">
@@ -751,6 +759,7 @@ export function PDFSaveDialogSection({
   onConfirmSave: () => void;
 }) {
   const fieldId = useId();
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-130">
@@ -758,6 +767,7 @@ export function PDFSaveDialogSection({
           className="grid gap-4"
           onSubmit={(event) => {
             event.preventDefault();
+
             if (!isSaving && metadata.name.trim()) onConfirmSave();
           }}
         >
@@ -803,6 +813,7 @@ export function PDFSaveDialogSection({
                     if (value === null) {
                       return;
                     }
+
                     setMetadata((prev) => ({
                       ...prev,
                       category: value as PDFTemplateCategory,
@@ -832,6 +843,7 @@ export function PDFSaveDialogSection({
                     if (value === null) {
                       return;
                     }
+
                     setMetadata((prev) => ({ ...prev, pageSize: value }));
                   }}
                 >
@@ -859,6 +871,7 @@ export function PDFSaveDialogSection({
                   if (value === null) {
                     return;
                   }
+
                   setMetadata((prev) => ({ ...prev, orientation: value }));
                 }}
               >
@@ -1082,11 +1095,13 @@ export function PDFTemplatePickerDialog({
   onSelect: (template: PDFTemplateListEntry) => void;
 }) {
   const [search, setSearch] = useState("");
+
   const visibleTemplates = templates.filter((template) =>
     `${template.name} ${template.category.replaceAll("_", " ")} ${template.engine === "asym_pdf_document_builder" ? "Native document builder" : "Unlayer"} ${template.status ?? ""}`
       .toLowerCase()
       .includes(search.trim().toLowerCase()),
   );
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-140">
@@ -1198,10 +1213,12 @@ function storedAsSent(template: PDFTemplateListEntry, sent: PDFMetadata) {
     template.name.trim() === sent.name.trim()
   );
 }
+
 const UNKNOWN_WRITE_TITLES = {
   save: "Template may have been saved",
   archive: "Template may have been archived",
 } as const;
+
 const TEMPLATES_REFUSED = "Failed to load PDF templates";
 const TEMPLATES_UNREAD = "The saved templates couldn’t be read.";
 const ARCHIVE_REFUSED = "Failed to archive template";
@@ -1209,10 +1226,13 @@ const SAVE_REFUSED = "Failed to save template";
 const NATIVE_SAVE_REFUSED = "Failed to save native template";
 const PREVIEW_REFUSED = "Failed to preview native template";
 const PREVIEW_UNREAD = "The preview couldn’t be read.";
+
 const UNKNOWN_PDF_SAVE =
   "The template may have been saved, but its answer couldn’t be read. The saved templates are being read again: check them before you save again.";
+
 const UNKNOWN_PDF_ARCHIVE =
   "The template may have been archived, but its answer couldn’t be read. The saved templates are being read again: check them before you try again.";
+
 const UNREAD_TEST_RENDER =
   "The render may have finished, but its answer couldn’t be read. No file was saved or downloaded.";
 
@@ -1222,6 +1242,7 @@ async function fetchPdfTemplates(): Promise<PDFTemplateListEntry[]> {
     pdfTemplatesAnswerSchema,
     { refused: TEMPLATES_REFUSED, unread: TEMPLATES_UNREAD },
   );
+
   return templates;
 }
 
@@ -1252,6 +1273,7 @@ async function sendTemplateSave(
     pdfTemplateAnswerSchema,
     { refused, unknown: UNKNOWN_PDF_SAVE },
   );
+
   return template.id;
 }
 
@@ -1335,6 +1357,7 @@ async function runSaveNativeTemplate(options: {
 async function runNativePreview(template: DocumentTemplateV1) {
   const sampleDataCategory =
     template.category === "custom" ? "donation_receipt" : template.category;
+
   const { preflight, preview } = await readRoute(
     () =>
       ownApiFetch("/api/pdf-templates/native/preview", {
@@ -1361,24 +1384,29 @@ export function usePDFStudioController() {
   const editorRef = useRef<LegacyUnlayerDocumentEditorHandle>(null);
   const copyHtmlInFlightRef = useRef(false);
   const copiedHtmlTimeoutRef = useRef<number | null>(null);
+
   const [ui, dispatchUi] = useReducer(
     pdfStudioUiReducer,
     INITIAL_PDF_STUDIO_UI_STATE,
   );
+
   const currentDesignRef = useRef<UnlayerDesignJSON | null>(null);
   const [metadata, setMetadata] = useState<PDFMetadata>(DEFAULT_PDF_METADATA);
   const [showTemplatePicker, setShowTemplatePicker] = useState(false);
   const [templates, setTemplates] = useState<PDFTemplateListEntry[]>([]);
   const [isLoadingTemplates, setIsLoadingTemplates] = useState(false);
   const [templateLoadFailed, setTemplateLoadFailed] = useState(false);
+
   const [nativeTemplateText, setNativeTemplateText] = useState(() =>
     stringifyNativeTemplate(
       createNativeTemplateFromMetadata(DEFAULT_PDF_METADATA),
     ),
   );
+
   const [nativePreview, setNativePreview] = useState<NativePreviewState>(
     EMPTY_NATIVE_PREVIEW_STATE,
   );
+
   const {
     isEditorReady,
     isSaving,
@@ -1394,29 +1422,36 @@ export function usePDFStudioController() {
     copiedHtml,
     isCopyingHtml,
   } = ui;
+
   const discardGuard = useStudioDiscardGuard(hasUnsavedChanges);
 
   const loadTemplates = useCallback(async () => {
     setIsLoadingTemplates(true);
     setTemplateLoadFailed(false);
+
     try {
       const read = await fetchPdfTemplates();
       setTemplates(read);
+
       return read;
     } catch {
       setTemplateLoadFailed(true);
+
       return null;
     } finally {
       setIsLoadingTemplates(false);
     }
   }, []);
+
   const [draft, setDraft] = useState(newPdfDraft);
   const saveTarget = metadata.id ? `template:${metadata.id}` : draft;
   const sentDrafts = useRef(new Map<string, PDFMetadata>());
+
   const [draftFound, setDraftFound] = useState<{
     draft: string;
     template: PDFTemplateListEntry | null;
   } | null>(null);
+
   const {
     held,
     write: heldWrite,
@@ -1428,12 +1463,14 @@ export function usePDFStudioController() {
     {
       refetch: async () => {
         const read = await loadTemplates();
+
         return read ? { isSuccess: true, data: read } : { isSuccess: false };
       },
     },
     (things, read) => {
       for (const thing of things) {
         const sent = sentDrafts.current.get(thing);
+
         if (!sent) continue;
         sentDrafts.current.delete(thing);
         setDraftFound({
@@ -1444,9 +1481,11 @@ export function usePDFStudioController() {
       }
     },
   );
+
   const isWriteHeld =
     held(saveTarget) ||
     (metadata.id !== null && held(archiveThing(metadata.id)));
+
   const draftMatch =
     draftFound && draftFound.draft === saveTarget
       ? { template: draftFound.template }
@@ -1471,23 +1510,29 @@ export function usePDFStudioController() {
 
   const handleSaveClick = useCallback(() => {
     if (isWriteHeld) return;
+
     if (metadata.engine !== "asym_pdf_document_builder" && !editorRef.current) {
       return;
     }
+
     dispatchUi({ type: "set_show_save_dialog", value: true });
   }, [isWriteHeld, metadata.engine]);
 
   const handleExportHtml = useCallback(async () => {
     if (metadata.engine === "asym_pdf_document_builder") {
       dispatchUi({ type: "open_export_dialog", html: nativeTemplateText });
+
       return;
     }
+
     if (!editorRef.current) return;
+
     try {
       const data = await editorRef.current.exportHtml({
         minify: false,
         cleanup: studioConfig?.export.cleanupCss ?? true,
       });
+
       dispatchUi({ type: "open_export_dialog", html: data.html });
     } catch {
       toast.error("Failed to export HTML");
@@ -1499,6 +1544,7 @@ export function usePDFStudioController() {
       try {
         dispatchUi({ type: "set_exporting", value: true });
         const template = parseNativeTemplateJson(nativeTemplateText);
+
         const response = await ownApiFetch("/api/pdf-templates/native/render", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -1513,10 +1559,13 @@ export function usePDFStudioController() {
             template,
           }),
         });
+
         const { ok, body } = await readJsonBody<unknown>(response);
         const answer = nativeRenderAnswerSchema.safeParse(body);
+
         const said =
           ok || response.status >= 500 ? null : readRefusalError(body);
+
         if (ok && !answer.success) {
           toast.error("Test render couldn’t be read", {
             description: UNREAD_TEST_RENDER,
@@ -1528,6 +1577,7 @@ export function usePDFStudioController() {
             ok,
             answer.success ? answer.data : undefined,
           );
+
           const notify = feedback.success ? toast.success : toast.error;
           notify(feedback.title, { description: feedback.description });
         }
@@ -1539,6 +1589,7 @@ export function usePDFStudioController() {
       } finally {
         dispatchUi({ type: "set_exporting", value: false });
       }
+
       return;
     }
 
@@ -1553,13 +1604,16 @@ export function usePDFStudioController() {
       toast.error("PDF export isn't available in free mode", {
         description: FREE_MODE_PDF_EXPORT_NOTE,
       });
+
       return;
     }
 
     const editor = editorRef.current;
+
     if (!editor) return;
     dispatchUi({ type: "set_exporting", value: true });
     const result = await runUnlayerPdfExport(() => editor.exportPdf());
+
     if (result.status === "ready") {
       window.open(result.url, "_blank", "noopener,noreferrer");
       toast.success("PDF exported", {
@@ -1579,6 +1633,7 @@ export function usePDFStudioController() {
           "Unlayer only exports PDFs on a paid plan. Check the plan for this Unlayer project, or export as HTML.",
       });
     }
+
     dispatchUi({ type: "set_exporting", value: false });
   }, [metadata.engine, nativeTemplateText, studioConfig]);
 
@@ -1645,6 +1700,7 @@ export function usePDFStudioController() {
 
   const handleConfirmSave = useCallback(async () => {
     if (isWriteHeld) return;
+
     if (metadata.engine !== "asym_pdf_document_builder" && !editorRef.current) {
       return;
     }
@@ -1658,6 +1714,7 @@ export function usePDFStudioController() {
     if (metadata.engine === "asym_pdf_document_builder") {
       try {
         const template = parseNativeTemplateJson(nativeTemplateText);
+
         const normalizedTemplate = {
           ...template,
           category: coreToNativeCategory[metadata.category],
@@ -1669,6 +1726,7 @@ export function usePDFStudioController() {
           },
           status: "draft" as const,
         };
+
         normalizedNativeTemplateText =
           stringifyNativeTemplate(normalizedTemplate);
         result = await runSaveNativeTemplate({
@@ -1693,9 +1751,11 @@ export function usePDFStudioController() {
 
     if (result.ok) {
       setMetadata((prev) => ({ ...prev, id: result.templateId }));
+
       if (normalizedNativeTemplateText) {
         setNativeTemplateText(normalizedNativeTemplateText);
       }
+
       dispatchUi({ type: "set_unsaved_changes", value: false });
 
       toast.success("Template saved", {
@@ -1710,8 +1770,11 @@ export function usePDFStudioController() {
         { description: result.error.message },
       );
     }
+
     dispatchUi({ type: "set_saving", value: false });
+
     if (result.ok) return;
+
     if (!metadata.id) sentDrafts.current.set(saveTarget, metadata);
     afterWriteError(result.error, saveTarget);
   }, [afterWriteError, isWriteHeld, metadata, nativeTemplateText, saveTarget]);
@@ -1732,10 +1795,13 @@ export function usePDFStudioController() {
           description: error instanceof Error ? error.message : ARCHIVE_REFUSED,
         },
       );
+
       if (error instanceof Error)
         afterWriteError(error, archiveThing(metadata.id));
+
       return;
     }
+
     toast.success("Template archived");
     setDraft(newPdfDraft());
     setMetadata(DEFAULT_PDF_METADATA);
@@ -1746,30 +1812,38 @@ export function usePDFStudioController() {
       ),
     );
     setNativePreview(EMPTY_NATIVE_PREVIEW_STATE);
+
     if (editorRef.current) {
       editorRef.current.loadDesign(DEFAULT_DESIGN);
     }
+
     dispatchUi({ type: "set_unsaved_changes", value: false });
   }, [afterWriteError, isWriteHeld, metadata.id]);
 
   const handleCopyHtml = useCallback(async () => {
     if (copyHtmlInFlightRef.current) return;
     copyHtmlInFlightRef.current = true;
+
     if (copiedHtmlTimeoutRef.current !== null) {
       window.clearTimeout(copiedHtmlTimeoutRef.current);
       copiedHtmlTimeoutRef.current = null;
     }
+
     dispatchUi({ type: "set_copying_html", value: true });
+
     const format =
       metadata.engine === "asym_pdf_document_builder" ? "JSON" : "HTML";
+
     try {
       if (typeof navigator.clipboard?.writeText !== "function") {
         toast.error("Copy unavailable", {
           description:
             "Clipboard access is unavailable. Download the source instead.",
         });
+
         return;
       }
+
       await navigator.clipboard.writeText(exportedHtml);
       dispatchUi({ type: "set_copied_html", value: true });
       copiedHtmlTimeoutRef.current = window.setTimeout(() => {
@@ -1789,9 +1863,11 @@ export function usePDFStudioController() {
 
   const handleDownloadHtml = useCallback(() => {
     const isNative = metadata.engine === "asym_pdf_document_builder";
+
     const blob = new Blob([exportedHtml], {
       type: isNative ? "application/json" : "text/html",
     });
+
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
@@ -1809,6 +1885,7 @@ export function usePDFStudioController() {
     async (device: PreviewDevice) => {
       if (metadata.engine === "asym_pdf_document_builder") {
         dispatchUi({ type: "set_preview_device", value: device });
+
         try {
           const template = parseNativeTemplateJson(nativeTemplateText);
           setNativePreview((prev) => ({
@@ -1828,12 +1905,14 @@ export function usePDFStudioController() {
             error instanceof Error
               ? error.message
               : "Failed to preview native template";
+
           setNativePreview((prev) => ({
             ...prev,
             error: message,
             status: "error",
           }));
         }
+
         return;
       }
 
@@ -1849,9 +1928,11 @@ export function usePDFStudioController() {
     setMetadata(DEFAULT_PDF_METADATA);
     currentDesignRef.current = null;
     setNativePreview(EMPTY_NATIVE_PREVIEW_STATE);
+
     if (editorRef.current) {
       editorRef.current.loadDesign(DEFAULT_DESIGN);
     }
+
     dispatchUi({ type: "set_unsaved_changes", value: false });
   }, []);
 
@@ -1860,6 +1941,7 @@ export function usePDFStudioController() {
       ...DEFAULT_PDF_METADATA,
       engine: "asym_pdf_document_builder",
     };
+
     const template = createNativeTemplateFromMetadata(nextMetadata);
 
     setDraft(newPdfDraft());
@@ -1872,6 +1954,7 @@ export function usePDFStudioController() {
 
   const handleOpenTemplatePicker = useCallback(async () => {
     setShowTemplatePicker(true);
+
     if (heldWrite) readAgain();
     else await loadTemplates();
   }, [heldWrite, loadTemplates, readAgain]);
@@ -1879,12 +1962,16 @@ export function usePDFStudioController() {
   const replaceWithTemplate = useCallback((template: PDFTemplateListEntry) => {
     const cannotOpen = (description: string) =>
       toast.error("This template can’t be opened", { description });
+
     if (template.engine === "asym_pdf_document_builder") {
       const stored = DocumentTemplateV1Schema.safeParse(template.design);
+
       if (!stored.success) {
         cannotOpen("Its stored design can’t be read.");
+
         return;
       }
+
       const nativeTemplate = stored.data;
       setMetadata(metadataFromNativeTemplate(nativeTemplate, template.id));
       setNativeTemplateText(stringifyNativeTemplate(nativeTemplate));
@@ -1896,6 +1983,7 @@ export function usePDFStudioController() {
         orientation,
         design: storedDesign,
       } = template;
+
       if (
         pageSize === null ||
         orientation === null ||
@@ -1904,8 +1992,10 @@ export function usePDFStudioController() {
         Array.isArray(storedDesign)
       ) {
         cannotOpen("Its page size, orientation or design is unavailable.");
+
         return;
       }
+
       setMetadata({
         id: template.id,
         name: template.name,
@@ -1919,6 +2009,7 @@ export function usePDFStudioController() {
       currentDesignRef.current = design;
       editorRef.current?.loadDesign(design);
     }
+
     dispatchUi({ type: "set_unsaved_changes", value: false });
     setShowTemplatePicker(false);
     toast.success("PDF template opened", {
@@ -1982,6 +2073,7 @@ export function usePDFStudioController() {
     handleSelectTemplate: (template: PDFTemplateListEntry) => {
       if (isSaving || isExporting) return;
       setShowTemplatePicker(false);
+
       if (template.id === metadata.id) return;
       discardGuard.requestAction(() => replaceWithTemplate(template));
     },
@@ -2038,6 +2130,7 @@ export default function PDFStudio() {
     handleOpenTemplatePicker,
     handleSelectTemplate,
   } = usePDFStudioController();
+
   const storedDraft = draftMatch?.template ?? null;
   const rootRef = useRef<HTMLDivElement>(null);
   useStudioFullscreen(isFullscreen, rootRef);

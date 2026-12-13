@@ -11,6 +11,7 @@ const NAME_COLUMNS = new Set([
   "first_name",
   "last_name",
 ]);
+
 const AUTHOR_COLUMNS = new Set(["id", "avatar_url"]);
 const MISSION_CONTROL = [/^apps\/admin\//, /^packages\/api\/src\/admin\//];
 const ALLOWLIST: { file: string; owner: string }[] = [];
@@ -26,13 +27,16 @@ type Violation = { file: string; rule: string; text: string };
 
 function matchingParen(text: string, open: number): number {
   let depth = 0;
+
   for (let i = open; i < text.length; i++) {
     if (text[i] === "(") depth++;
     else if (text[i] === ")") {
       depth--;
+
       if (depth === 0) return i;
     }
   }
+
   return -1;
 }
 
@@ -40,6 +44,7 @@ function splitTopLevel(text: string): string[] {
   const parts: string[] = [];
   let depth = 0;
   let start = 0;
+
   for (let i = 0; i < text.length; i++) {
     if (text[i] === "(") depth++;
     else if (text[i] === ")") depth--;
@@ -48,26 +53,33 @@ function splitTopLevel(text: string): string[] {
       start = i + 1;
     }
   }
+
   parts.push(text.slice(start));
+
   return parts.map((p) => p.trim()).filter(Boolean);
 }
 
 function parseSelect(text: string): Item[] | null {
   const items: Item[] = [];
+
   for (const part of splitTopLevel(text)) {
     const m =
       /^(?:\.\.\.)?\s*(?:[A-Za-z_]\w*\s*:\s*)?([A-Za-z_]\w*|\*)((?:\s*!\s*\w+)*)\s*(?:->>?\s*\S+)?\s*(?:::\s*\w+)?\s*([\s\S]*)$/.exec(
         part,
       );
+
     if (!m) return null;
     const rest = m[3]!.trim();
     let children: Item[] | null = null;
+
     if (rest) {
       if (!rest.startsWith("(") || matchingParen(rest, 0) !== rest.length - 1)
         return null;
       children = parseSelect(rest.slice(1, -1));
+
       if (!children) return null;
     }
+
     items.push({
       name: m[1]!,
       hints: m[2]!
@@ -77,30 +89,37 @@ function parseSelect(text: string): Item[] | null {
       children,
     });
   }
+
   return items;
 }
 
 function workerSelectProblems(items: Item[]): string[] {
   const problems: string[] = [];
+
   for (const item of items) {
     if (item.children === null && NAME_COLUMNS.has(item.name))
       problems.push(`a worker row's ${item.name}`);
+
     if (item.children === null && item.name === "*")
       problems.push("every column of a worker row");
   }
+
   return [...problems, ...nestedProfileProblems(items)];
 }
 
 function nestedProfileProblems(items: Item[]): string[] {
   const problems: string[] = [];
+
   for (const item of items) {
     if (item.children === null) continue;
+
     if (item.name === "profiles")
       for (const child of item.children)
         if (child.name === "*" || NAME_COLUMNS.has(child.name))
           problems.push(`a worker's profile ${child.name}`);
     problems.push(...nestedProfileProblems(item.children));
   }
+
   return problems;
 }
 
@@ -130,11 +149,13 @@ const CACHE_DIRECTIVES = new Set([
   "use cache: remote",
   "use cache: private",
 ]);
+
 const WORKER_NAME_COLUMN =
   /(?<![A-Za-z0-9_])(?:worker_public_name|post_author_public_name)(?![A-Za-z0-9_])/;
 
 function unwrap(expr: ts.Expression): ts.Expression {
   let cur = expr;
+
   for (;;) {
     if (ts.isParenthesizedExpression(cur)) cur = cur.expression;
     else if (ts.isAsExpression(cur)) cur = cur.expression;
@@ -152,21 +173,26 @@ function assignedString(
     return node.initializer
       ? { name: node.name.text, value: node.initializer }
       : null;
+
   if (
     ts.isBinaryExpression(node) &&
     node.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
     ts.isIdentifier(node.left)
   )
     return { name: node.left.text, value: node.right };
+
   return null;
 }
 
 function stringVariablesOf(sf: ts.SourceFile): Map<string, Set<string>> {
   const values = new Map<string, Set<string>>();
+
   const visit = (node: ts.Node) => {
     const assigned = assignedString(node);
+
     if (assigned) {
       const value = unwrap(assigned.value);
+
       if (
         ts.isStringLiteral(value) ||
         ts.isNoSubstitutionTemplateLiteral(value)
@@ -176,14 +202,18 @@ function stringVariablesOf(sf: ts.SourceFile): Map<string, Set<string>> {
         values.set(assigned.name, set);
       }
     }
+
     ts.forEachChild(node, visit);
   };
+
   visit(sf);
+
   return values;
 }
 
 function importsOf(sf: ts.SourceFile): Imports {
   const imports: Imports = new Map();
+
   for (const node of sf.statements) {
     if (
       !ts.isImportDeclaration(node) ||
@@ -191,6 +221,7 @@ function importsOf(sf: ts.SourceFile): Imports {
     )
       continue;
     const bindings = node.importClause?.namedBindings;
+
     if (bindings && ts.isNamedImports(bindings))
       for (const el of bindings.elements)
         imports.set(el.name.text, {
@@ -198,6 +229,7 @@ function importsOf(sf: ts.SourceFile): Imports {
           importedName: el.propertyName?.text ?? el.name.text,
         });
   }
+
   return imports;
 }
 
@@ -208,13 +240,16 @@ function startsWithCacheDirective(statements: ts.NodeArray<ts.Statement>) {
       !ts.isStringLiteral(statement.expression)
     )
       return false;
+
     if (CACHE_DIRECTIVES.has(statement.expression.text)) return true;
   }
+
   return false;
 }
 
 function opensCache(node: ts.Node) {
   if (ts.isSourceFile(node)) return startsWithCacheDirective(node.statements);
+
   if (
     (ts.isFunctionDeclaration(node) ||
       ts.isFunctionExpression(node) ||
@@ -224,6 +259,7 @@ function opensCache(node: ts.Node) {
     ts.isBlock(node.body)
   )
     return startsWithCacheDirective(node.body.statements);
+
   return false;
 }
 
@@ -238,15 +274,19 @@ function propertyNamed(
       p.name.text === name
     )
       return unwrap(p.initializer);
+
     if (ts.isShorthandPropertyAssignment(p) && p.name.text === name)
       return p.name;
   }
+
   return null;
 }
 
 function revalidateCaches(value: ts.Expression) {
   const v = unwrap(value);
+
   if (ts.isNumericLiteral(v)) return Number(v.text) > 0;
+
   return true;
 }
 
@@ -270,12 +310,15 @@ function factsOf(
     calls: [],
     cachedSpans: [],
   };
+
   const objectBindings = new Map<
     string,
     { count: number; literal: ts.ObjectLiteralExpression | null }
   >();
+
   const countBindings = (node: ts.Node) => {
     const assigned = assignedString(node);
+
     if (assigned) {
       const value = unwrap(assigned.value);
       const seen = objectBindings.get(assigned.name);
@@ -284,39 +327,58 @@ function factsOf(
         literal: ts.isObjectLiteralExpression(value) ? value : null,
       });
     }
+
     ts.forEachChild(node, countBindings);
   };
+
   countBindings(sf);
+
   const optionsOf = (arg: ts.Expression | undefined) => {
     const e = arg && unwrap(arg);
+
     if (!e) return null;
+
     if (ts.isObjectLiteralExpression(e)) return e;
+
     if (ts.isIdentifier(e)) {
       const bound = objectBindings.get(e.text);
+
       if (bound?.count === 1 && bound.literal) return bound.literal;
     }
+
     return null;
   };
+
   const tableOf = (arg: ts.Expression | undefined): ReadonlySet<string> => {
     if (!arg) return new Set();
     const e = unwrap(arg);
+
     if (ts.isStringLiteral(e) || ts.isNoSubstitutionTemplateLiteral(e))
       return new Set([e.text]);
+
     if (ts.isIdentifier(e)) return valuesOf(file, e.text);
+
     return new Set();
   };
+
   const rootOf = (receiver: ts.Expression): ReadonlySet<string> => {
     let cur = unwrap(receiver);
+
     while (ts.isCallExpression(cur)) {
       const callee = unwrap(cur.expression);
+
       if (!ts.isPropertyAccessExpression(callee)) return new Set();
+
       if (callee.name.text === "from") return tableOf(cur.arguments[0]);
       cur = unwrap(callee.expression);
     }
+
     return new Set();
   };
+
   const textsOf = (expr: ts.Node): string[] => {
     const out: string[] = [];
+
     const walk = (n: ts.Node) => {
       if (
         ts.isStringLiteral(n) ||
@@ -329,47 +391,60 @@ function factsOf(
       else if (ts.isIdentifier(n)) out.push(...valuesOf(file, n.text));
       ts.forEachChild(n, walk);
     };
+
     walk(expr);
+
     return out;
   };
+
   const isUnstableCache = (callee: ts.Expression) => {
     if (ts.isPropertyAccessExpression(callee))
       return callee.name.text === "unstable_cache";
+
     if (!ts.isIdentifier(callee)) return false;
     const imported = imports.get(callee.text);
+
     return imported
       ? imported.specifier === "next/cache" &&
           imported.importedName === "unstable_cache"
       : callee.text === "unstable_cache";
   };
+
   const isFetch = (callee: ts.Expression) =>
     (ts.isIdentifier(callee) && callee.text === "fetch") ||
     (ts.isPropertyAccessExpression(callee) && callee.name.text === "fetch");
+
   const collectIds = (node: ts.Node, out: Set<string>) => {
     if (ts.isIdentifier(node)) out.add(node.text);
     else if (ts.isPropertyAccessExpression(node))
       collectIds(node.expression, out);
     else ts.forEachChild(node, (c) => collectIds(c, out));
   };
+
   let cached = 0;
+
   const visit = (node: ts.Node) => {
     const opens = opensCache(node);
+
     if (opens) {
       cached++;
       facts.cachedSpans.push([node.getStart(sf), node.getEnd()]);
     }
+
     if (ts.isFunctionDeclaration(node) && node.name)
       facts.functions.push({
         name: node.name.text,
         start: node.getStart(sf),
         end: node.getEnd(),
       });
+
     if (
       ts.isVariableDeclaration(node) &&
       ts.isIdentifier(node.name) &&
       node.initializer
     ) {
       const init = unwrap(node.initializer);
+
       if (ts.isArrowFunction(init) || ts.isFunctionExpression(init))
         facts.functions.push({
           name: node.name.text,
@@ -377,6 +452,7 @@ function factsOf(
           end: init.getEnd(),
         });
     }
+
     if (
       ts.isStringLiteral(node) ||
       ts.isNoSubstitutionTemplateLiteral(node) ||
@@ -392,28 +468,35 @@ function factsOf(
           ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node),
       });
     const assigned = assignedString(node);
+
     if (assigned) {
       const spans = facts.varSpans.get(assigned.name) ?? [];
       spans.push([assigned.value.getStart(sf), assigned.value.getEnd()]);
       facts.varSpans.set(assigned.name, spans);
     }
+
     if (ts.isCallExpression(node)) {
       const callee = unwrap(node.expression);
+
       if (ts.isIdentifier(callee))
         facts.calls.push({ pos: node.getStart(sf), name: callee.text });
+
       if (isUnstableCache(callee))
         facts.cacheReads.push({
           rule: "unstable_cache outside Mission Control",
           text: node.getText(sf),
         });
       const options = optionsOf(node.arguments[1]);
+
       if (isFetch(callee) && options) {
         const cache = propertyNamed(options, "cache");
         const next = propertyNamed(options, "next");
+
         const revalidate =
           next && ts.isObjectLiteralExpression(next)
             ? propertyNamed(next, "revalidate")
             : null;
+
         if (
           (cache !== null && tableOf(cache).has("force-cache")) ||
           (revalidate !== null && revalidateCaches(revalidate))
@@ -423,34 +506,41 @@ function factsOf(
             text: node.getText(sf),
           });
       }
+
       if (ts.isPropertyAccessExpression(callee)) {
         if (
           callee.name.text === "from" &&
           tableOf(node.arguments[0]).has("parties")
         )
           facts.partiesFrom.push(node.getText(sf));
+
         if (
           callee.name.text === "rpc" &&
           (tableOf(node.arguments[0]).has("post_comment_authors") ||
             tableOf(node.arguments[0]).has("post_comments_for_reader"))
         ) {
           facts.workerReads.push(node.getStart(sf));
+
           if (cached > 0)
             facts.cacheReads.push({
               rule: "commenters' names in a server cache",
               text: node.getText(sf),
             });
         }
+
         if (callee.name.text === "select" && node.arguments[0]) {
           const arg = node.arguments[0];
+
           if (textsOf(arg).some((t) => WORKER_NAME_COLUMN.test(t))) {
             facts.workerReads.push(node.getStart(sf));
+
             if (cached > 0)
               facts.cacheReads.push({
                 rule: "a worker's public name in a server cache",
                 text: node.getText(sf),
               });
           }
+
           for (const root of rootOf(callee.expression)) {
             facts.fromRoots.push({
               start: arg.getStart(sf),
@@ -459,26 +549,33 @@ function factsOf(
             });
             const ids = new Set<string>();
             collectIds(arg, ids);
+
             for (const name of ids) facts.selectIds.push({ name, root });
           }
         }
       }
     }
+
     if (
       ts.isPropertyAccessExpression(node) &&
       NAME_COLUMNS.has(node.name.text)
     ) {
       const target = unwrap(node.expression);
+
       if (
         (ts.isIdentifier(target) && target.text === "author") ||
         (ts.isPropertyAccessExpression(target) && target.name.text === "author")
       )
         facts.authorNames.push(node.getText(sf));
     }
+
     ts.forEachChild(node, visit);
+
     if (opens) cached--;
   };
+
   visit(sf);
+
   return facts;
 }
 
@@ -488,6 +585,7 @@ function resolveModule(
   files: Set<string>,
 ): string | null {
   const bases: string[] = [];
+
   if (specifier.startsWith("."))
     bases.push(
       path.posix.normalize(
@@ -497,15 +595,18 @@ function resolveModule(
   else if (specifier.startsWith("@asym/")) {
     const rest = specifier.slice("@asym/".length);
     const slash = rest.indexOf("/");
+
     if (slash > 0)
       bases.push(
         `packages/${rest.slice(0, slash)}/src/${rest.slice(slash + 1)}`,
         `packages/${rest.slice(0, slash)}/${rest.slice(slash + 1)}`,
       );
   }
+
   for (const base of bases)
     for (const ext of RESOLVE_EXTS)
       if (files.has(base + ext)) return base + ext;
+
   return null;
 }
 
@@ -525,6 +626,7 @@ type Embed = {
 
 function embedsIn(text: string): Embed[] {
   const out: Embed[] = [];
+
   for (const m of text.matchAll(EMBED_RE)) {
     const open = m.index + m[0].length - 1;
     out.push({
@@ -538,12 +640,14 @@ function embedsIn(text: string): Embed[] {
       close: matchingParen(text, open),
     });
   }
+
   return out;
 }
 
 function scanSources(sources: Map<string, string>): Violation[] {
   const files = new Set(sources.keys());
   const parsed = new Map<string, ts.SourceFile>();
+
   for (const [file, text] of sources)
     parsed.set(
       file,
@@ -551,32 +655,44 @@ function scanSources(sources: Map<string, string>): Violation[] {
     );
   const strings = new Map<string, Map<string, Set<string>>>();
   const imports = new Map<string, Imports>();
+
   for (const [file, sf] of parsed) {
     strings.set(file, stringVariablesOf(sf));
     imports.set(file, importsOf(sf));
   }
+
   const none: ReadonlySet<string> = new Set();
+
   const valuesOf: ValuesOf = (file, name) => {
     const own = strings.get(file)?.get(name);
     const imported = imports.get(file)?.get(name);
     const resolved = imported && resolveModule(file, imported.specifier, files);
+
     const theirs =
       resolved && strings.get(resolved)?.get(imported.importedName);
+
     if (own && theirs) return new Set([...own, ...theirs]);
+
     return own ?? theirs ?? none;
   };
+
   const facts = new Map<string, FileFacts>();
+
   for (const [file, sf] of parsed)
     facts.set(file, factsOf(file, sf, imports.get(file)!, valuesOf));
   const varRoots = new Map<string, Set<string>>();
+
   const bind = (file: string, name: string, root: string) => {
     const f = facts.get(file)!;
     const targets: [string, string][] = [];
+
     if (f.varSpans.has(name)) targets.push([file, name]);
     const imp = f.imports.get(name);
     const resolved = imp && resolveModule(file, imp.specifier, files);
+
     if (resolved && facts.get(resolved)!.varSpans.has(imp!.importedName))
       targets.push([resolved, imp!.importedName]);
+
     for (const [targetFile, targetName] of targets) {
       const key = `${targetFile}\0${targetName}`;
       const set = varRoots.get(key) ?? new Set<string>();
@@ -584,19 +700,24 @@ function scanSources(sources: Map<string, string>): Violation[] {
       varRoots.set(key, set);
     }
   };
+
   for (const [file, f] of facts)
     for (const ref of f.selectIds) bind(file, ref.name, ref.root);
+
   const readsThrough = (
     file: string,
     name: string,
     seen: Set<string>,
   ): boolean => {
     const key = `${file}\0${name}`;
+
     if (seen.has(key)) return false;
     seen.add(key);
     const f = facts.get(file);
+
     if (!f) return false;
     const own = f.functions.filter((fn) => fn.name === name);
+
     if (
       own.some(
         (fn) =>
@@ -612,17 +733,23 @@ function scanSources(sources: Map<string, string>): Violation[] {
       return true;
     const imp = f.imports.get(name);
     const resolved = imp && resolveModule(file, imp.specifier, files);
+
     return resolved ? readsThrough(resolved, imp.importedName, seen) : false;
   };
 
   const violations: Violation[] = [];
+
   for (const [file, f] of facts) {
     const push = (rule: string, text: string) =>
       violations.push({ file, rule, text });
+
     for (const call of f.partiesFrom) push("a parties read", call);
+
     for (const access of f.authorNames)
       push("a post author's profile name", access);
+
     for (const read of f.cacheReads) push(read.rule, read.text);
+
     for (const [start, end] of f.cachedSpans)
       for (const call of f.calls)
         if (
@@ -634,18 +761,23 @@ function scanSources(sources: Map<string, string>): Violation[] {
             "a worker's public name in a server cache, through a call",
             call.name,
           );
+
     for (const lit of f.literals) {
       if (lit.text.trim() === "parties") push("a parties read", lit.text);
       const roots = new Set<string>();
+
       for (const r of f.fromRoots)
         if (lit.start >= r.start && lit.end <= r.end) roots.add(r.root);
+
       for (const [name, spans] of f.varSpans)
         if (spans.some(([s, e]) => lit.start >= s && lit.end <= e))
           for (const root of varRoots.get(`${file}\0${name}`) ?? [])
             roots.add(root);
+
       if (!lit.whole && INTERPOLATED_HINT.test(lit.text))
         push("an unreadable worker embed: its hint is interpolated", lit.text);
       const embeds = embedsIn(lit.text);
+
       const inside = (e: Embed, resource: string) =>
         embeds.some(
           (o) =>
@@ -654,25 +786,30 @@ function scanSources(sources: Map<string, string>): Violation[] {
             o.open < e.start &&
             (o.close === -1 || o.close > e.start),
         );
+
       for (const e of embeds) {
         const body =
           e.close === -1
             ? null
             : parseSelect(lit.text.slice(e.open + 1, e.close));
+
         const shown = lit.text.slice(
           e.start,
           e.close === -1 ? undefined : e.close + 1,
         );
+
         if (e.resource === "parties") {
           push("a parties read", shown);
           continue;
         }
+
         if (
           e.resource === "donors" ||
           e.resource === "posts" ||
           e.resource === "post_comments"
         )
           continue;
+
         if (e.resource === "missionaries") {
           if (body === null) push("an unreadable worker embed", shown);
           else
@@ -680,12 +817,14 @@ function scanSources(sources: Map<string, string>): Violation[] {
               push(problem, shown);
           continue;
         }
+
         const nested = embeds.some(
           (o) =>
             o !== e &&
             o.open < e.start &&
             (o.close === -1 || o.close > e.start),
         );
+
         if (
           (!nested && roots.has("post_comments")) ||
           inside(e, "post_comments")
@@ -696,6 +835,7 @@ function scanSources(sources: Map<string, string>): Violation[] {
           );
           continue;
         }
+
         if (
           e.hints.includes("missionary_id") ||
           e.hints.includes("posts_missionary_id_fkey") ||
@@ -709,41 +849,52 @@ function scanSources(sources: Map<string, string>): Violation[] {
             push("a post author's profile beyond id and avatar_url", shown);
           continue;
         }
+
         if (inside(e, "missionaries") || inside(e, "donors")) continue;
+
         if (nested) continue;
         const workerRead = roots.size === 0 || roots.has("missionaries");
+
         if (!workerRead) continue;
+
         if (body === null) push("an unreadable worker embed", shown);
         else
           for (const child of body)
             if (child.name === "*" || NAME_COLUMNS.has(child.name))
               push(`a worker's profile ${child.name}`, shown);
       }
+
       if (roots.has("missionaries")) {
         if (lit.whole) {
           const top = parseSelect(lit.text);
+
           if (top === null)
             push("an unreadable worker select", lit.text.trim());
           else
             for (const item of top) {
               if (item.children === null && NAME_COLUMNS.has(item.name))
                 push(`a worker row's ${item.name}`, lit.text.trim());
+
               if (item.children === null && item.name === "*")
                 push("every column of a worker row", lit.text.trim());
             }
         } else {
           let flat = lit.text;
+
           while (/\([^()]*\)/.test(flat))
             flat = flat.replace(/\([^()]*\)/g, "");
+
           for (const name of NAME_COLUMNS)
             if (new RegExp(`(?<![\\w.])${name}(?![\\w])`).test(flat))
               push(`a worker row's ${name}`, lit.text.trim());
+
           if (/(?<![\w.])\*/.test(flat))
             push("every column of a worker row", lit.text.trim());
         }
       }
     }
   }
+
   return violations;
 }
 
@@ -775,15 +926,19 @@ function sourceFiles(): string[] {
 }
 
 let cached: Violation[] | null = null;
+
 function repoViolations(): Violation[] {
   if (cached) return cached;
   const sources = new Map<string, string>();
+
   for (const file of [...new Set(sourceFiles())].sort()) {
     try {
       sources.set(file, readFileSync(file, "utf8"));
     } catch {}
   }
+
   cached = scanSources(sources);
+
   return cached;
 }
 
@@ -905,8 +1060,10 @@ const PASSES: [string, string][] = [
 
 const FEED_SELECT_MODULE =
   'export const FEED_POST_SELECT = "*, author:profiles!missionary_id(id, avatar_url), post_author_public_name";';
+
 const CACHED_FEED_READ =
   'export async function g(db) { "use cache"; return db.from("posts").select(FEED_POST_SELECT); }';
+
 const FEED_IMPORT = 'import { FEED_POST_SELECT } from "./t";\n';
 
 function planted(code: string, t: string | null) {
@@ -1238,6 +1395,7 @@ describe("AL-2678 r1: outside Mission Control a worker is named only by worker_p
   it("the scan reaches the readers this contract moved (D-18, AL-2677 WP4b PR 9: D-07 retires the donor GraphQL endpoint, so its handler is no longer there to scan)", () => {
     const scanned = new Set(sourceFiles());
     expect(scanned.has("packages/graphql/handler.ts")).toBe(false);
+
     for (const file of [
       "packages/api/src/donor-portal/service.ts",
       "packages/api/src/posts/index.ts",

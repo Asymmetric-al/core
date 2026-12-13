@@ -18,6 +18,7 @@ export function TeamsReport() {
   const teams = useSupportTeams();
   const series = report.data;
   const { rootRef, ...reportStatus } = useReportStatus([report, teams]);
+
   if (reportStatus.isError || reportStatus.isLoading)
     return (
       <div ref={rootRef} className="flex flex-col gap-6">
@@ -51,6 +52,7 @@ export function TeamsReport() {
         )}
       </div>
     );
+
   return (
     <div ref={rootRef} className="flex flex-col gap-6">
       {/* Team counts are conversations created in the window, per team: no

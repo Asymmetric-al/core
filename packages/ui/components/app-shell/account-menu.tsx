@@ -45,6 +45,7 @@ export type AccountMenuProps = {
 function initialsFor(name: string) {
   const parts = name.trim().split(/\s+/).filter(Boolean);
   const letters = parts.length > 1 ? [parts[0], parts.at(-1)] : parts;
+
   return (
     letters
       .map((part) => part?.charAt(0) ?? "")
@@ -109,6 +110,7 @@ export function AccountMenu({
           <DropdownMenuSeparator />
           {links.map((link) => {
             const Icon = link.icon;
+
             return (
               <DropdownMenuItem
                 key={link.href}

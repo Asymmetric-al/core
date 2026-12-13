@@ -24,6 +24,7 @@ vi.mock("next/navigation", () => ({
 }));
 
 type DonorCmsClientModule = typeof import("../../../apps/donor/lib/cms/client");
+
 type CmsPublicPageModule =
   typeof import("../../../apps/donor/app/(public)/(solid)/[[...cmsSlug]]/page");
 

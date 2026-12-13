@@ -29,6 +29,7 @@ function jobBlock(workflow: string, jobId: string): string {
   expect(index).toBeGreaterThanOrEqual(0);
 
   const blockStart = headers[index].index!;
+
   const blockEnd =
     index + 1 < headers.length ? headers[index + 1].index! : jobsYaml.length;
 
@@ -54,6 +55,7 @@ function expectPositiveInstallTimeoutValidatedBeforeRetry(script: string) {
   const defaultIndex = script.indexOf(
     'APT_GET_INSTALL_TIMEOUT_SECONDS="${APT_GET_INSTALL_TIMEOUT_SECONDS:-240}"',
   );
+
   const validationIndex = script.indexOf(POSITIVE_INSTALL_TIMEOUT_PATTERN);
   const retryIndex = script.indexOf("if ! bounded_apt_install; then");
 
@@ -67,6 +69,7 @@ function expectPositiveUpdateTimeoutValidatedBeforeRetry(script: string) {
   const defaultIndex = script.indexOf(
     'APT_GET_TIMEOUT_SECONDS="${APT_GET_TIMEOUT_SECONDS:-180}"',
   );
+
   const validationIndex = script.indexOf(POSITIVE_UPDATE_TIMEOUT_PATTERN);
   const retryIndex = script.indexOf("if ! bounded_apt_get update; then");
 
@@ -134,10 +137,12 @@ describe("github apt install scripts bound hung metadata fetches", () => {
       "install-postgresql-client.sh",
     ] as const) {
       const text = readScript(`scripts/github/${scriptName}`);
+
       const match =
         /APT_STEP_TIMEOUT_SECONDS="\$\{APT_STEP_TIMEOUT_SECONDS:-(\d+)\}"/.exec(
           text,
         );
+
       expect(match, scriptName).not.toBeNull();
       expect(Number(match![1])).toBeLessThan(10 * 60);
     }
@@ -156,6 +161,7 @@ describe("github apt install scripts bound hung metadata fetches", () => {
 
     for (const scriptName of aptScripts) {
       const text = readScript(`scripts/github/${scriptName}`);
+
       for (const pattern of forbidden) {
         expect(text, `${scriptName} must not match ${pattern}`).not.toMatch(
           pattern,
@@ -197,6 +203,7 @@ describeLinux("github apt timeout variable validation", () => {
           script,
           env: { APT_STEP_TIMEOUT_SECONDS: value },
         });
+
         expect({
           status: stepRes.status,
           spawnError: stepRes.error,
@@ -215,6 +222,7 @@ describeLinux("github apt timeout variable validation", () => {
           script,
           env: { APT_GET_INSTALL_TIMEOUT_SECONDS: value },
         });
+
         expect({
           status: installRes.status,
           spawnError: installRes.error,
@@ -238,14 +246,17 @@ describeLinux("github apt timeout variable validation", () => {
       const updateRes = aptFixture().run({
         env: { APT_GET_TIMEOUT_SECONDS: oversized },
       });
+
       const stepRes = aptFixture().run({
         script: "install-canvas-deps.sh",
         env: { APT_STEP_TIMEOUT_SECONDS: oversized },
       });
+
       const installRes = aptFixture().run({
         script: "install-postgresql-client.sh",
         env: { APT_GET_INSTALL_TIMEOUT_SECONDS: oversized },
       });
+
       const deadlineRes = aptFixture().run({
         env: { APT_STEP_DEADLINE_SECONDS: "99999999999" },
       });

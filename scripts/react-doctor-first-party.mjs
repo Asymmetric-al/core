@@ -3,6 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const reactDoctorRunner = "bunx";
+
 // Do not add `--bun` here: react-doctor spawns its rule engine over Node IPC
 // and calls `child.channel.unref()`, which Bun's ChildProcess lacks. Forcing
 // the Bun runtime makes every target fail before any rule executes.
@@ -31,7 +32,9 @@ export function createReactDoctorCommand(target, extraArgs = []) {
       "Core's React Doctor audit is offline; remote modes are unavailable.",
     );
   }
+
   const normalizedArgs = normalizeReactDoctorArgs(extraArgs);
+
   return {
     command: reactDoctorRunner,
     args: [
@@ -62,10 +65,12 @@ function normalizeReactDoctorArgs(args) {
 
     if (arg === "--fail-on") {
       normalizedArgs.push("--blocking");
+
       if (index + 1 < args.length) {
         index += 1;
         normalizedArgs.push(args[index]);
       }
+
       continue;
     }
 
@@ -111,9 +116,11 @@ export function runReactDoctorTargets({
       "Source-rewriting audit flags require the disposable snapshot runner: scripts/react-doctor-audit.mjs.",
     );
   }
+
   for (const target of targets) {
     const command = createReactDoctorCommand(target, extraArgs);
     const spawnCommand = createSpawnCommand(command);
+
     const result = spawn(spawnCommand.command, spawnCommand.args, {
       cwd,
       stdio: "inherit",
@@ -132,6 +139,7 @@ export function runReactDoctorTargets({
 }
 
 const scriptPath = fileURLToPath(import.meta.url);
+
 const isDirectExecution =
   process.argv[1] && path.resolve(process.argv[1]) === scriptPath;
 

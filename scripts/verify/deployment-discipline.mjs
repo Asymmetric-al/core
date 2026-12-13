@@ -51,6 +51,7 @@ function readLocalVercelConfig(project) {
 
 function listEnabledBranches(config) {
   const setting = config?.git?.deploymentEnabled;
+
   if (!setting || typeof setting !== "object") return [];
 
   return Object.entries(setting)
@@ -103,6 +104,7 @@ export function validateLocalVercelConfig({ project, config }) {
 
 function contextNames(protection) {
   const checks = protection?.required_status_checks?.checks;
+
   if (Array.isArray(checks) && checks.length > 0) {
     return checks
       .map((item) => item.context)
@@ -110,6 +112,7 @@ function contextNames(protection) {
   }
 
   const contexts = protection?.required_status_checks?.contexts;
+
   return Array.isArray(contexts) ? contexts : [];
 }
 
@@ -119,6 +122,7 @@ function deploymentEnvironmentNames({ protection, branchRule }) {
   }
 
   const environments = protection?.required_deployments?.environments;
+
   if (Array.isArray(environments)) {
     return environments
       .map((environment) => environment?.name)
@@ -138,14 +142,17 @@ export function validateGitHubBranchProtection({
 }) {
   const checks = [];
   const contexts = contextNames(protection);
+
   const requiredDeploymentEnvironments = deploymentEnvironmentNames({
     protection,
     branchRule,
   });
+
   const forcePushesAllowed =
     typeof branchRule?.allowsForcePushes === "boolean"
       ? branchRule.allowsForcePushes
       : protection?.allow_force_pushes?.enabled;
+
   const requiresDeployments =
     typeof branchRule?.requiresDeployments === "boolean"
       ? branchRule.requiresDeployments
@@ -172,6 +179,7 @@ export function validateGitHubBranchProtection({
       contexts.join(", ") || "<none>",
     );
   }
+
   for (const context of forbiddenContexts) {
     requireCheck(
       checks,
@@ -183,6 +191,7 @@ export function validateGitHubBranchProtection({
 
   const reviewCount =
     protection?.required_pull_request_reviews?.required_approving_review_count;
+
   requireCheck(
     checks,
     (reviewCount ?? null) === requiredApprovingReviewCount,
@@ -276,7 +285,9 @@ function readDefaultBranch(repo) {
     "--json",
     "defaultBranchRef",
   ]);
+
   const parsed = parseJson(output);
+
   return parsed?.defaultBranchRef?.name ?? "";
 }
 
@@ -285,11 +296,13 @@ function readGitHubProtection(repo, branch) {
     "api",
     `repos/${repo}/branches/${branch}/protection`,
   ]);
+
   return parseJson(output);
 }
 
 function readGitHubBranchProtectionRule(repo, branch) {
   const [owner, name] = repo.split("/");
+
   const output = run("gh", [
     "api",
     "graphql",
@@ -300,6 +313,7 @@ function readGitHubBranchProtectionRule(repo, branch) {
     "-f",
     "query=query($owner:String!, $name:String!) { repository(owner:$owner, name:$name) { branchProtectionRules(first: 50) { nodes { pattern allowsForcePushes requiresDeployments requiredDeploymentEnvironments } } } }",
   ]);
+
   const parsed = parseJson(output);
   const rules = parsed?.data?.repository?.branchProtectionRules?.nodes ?? [];
 
@@ -314,6 +328,7 @@ function readVercelProject(project, scope) {
     scope,
     "--raw",
   ]);
+
   return parseJson(output);
 }
 
@@ -326,6 +341,7 @@ function parseArgs(argv) {
 
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
+
     if (arg === "--repo") {
       args.repo = argv.at(index + 1) ?? args.repo;
       index += 1;
@@ -358,8 +374,10 @@ Options:
 
 async function main() {
   const args = parseArgs(process.argv.slice(2));
+
   if (args.help) {
     printHelp();
+
     return;
   }
 

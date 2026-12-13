@@ -12,8 +12,11 @@ import { noDirectOwnApiCall } from "../../../tooling/eslint-config/own-api.mjs";
  */
 
 RuleTester.afterAll = afterAll;
+
 RuleTester.describe = describe;
+
 RuleTester.it = it;
+
 RuleTester.itOnly = it.only;
 
 const ruleTester = new RuleTester({

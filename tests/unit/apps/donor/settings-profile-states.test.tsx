@@ -40,6 +40,7 @@ vi.mock("@asym/database/hooks", () => ({
             },
             donor: { doNotEmail: false, givingPreferences: {} },
           };
+
     return {
       isLoading: fixture.isLoading,
       // Like TanStack Query: pending while nothing has loaded or failed.
@@ -55,9 +56,11 @@ vi.mock("@asym/database/hooks", () => ({
     mutateAsync: fixture.mutateAsync,
   }),
 }));
+
 vi.mock("@asym/lib/view-transitions", () => ({
   useWithinViewTransitionRouteLayer: () => false,
 }));
+
 vi.mock("@asym/lib/hooks/use-mobile", () => ({
   useMediaQuery: () => false,
   useIsDesktop: () => false,
@@ -75,6 +78,7 @@ afterEach(() => {
 
 const textbox = (name: string) =>
   screen.getByRole<HTMLInputElement>("textbox", { name });
+
 const emailPanel = () =>
   screen.getByRole("tabpanel", { name: "Email & privacy" });
 
@@ -187,9 +191,11 @@ it("shows each settings tab loading, not a blank form or a failure, while a firs
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
+
   const promise = new Promise<T>((settle) => {
     resolve = settle;
   });
+
   return { promise, resolve };
 }
 
@@ -199,6 +205,7 @@ function failToLoad({ cached = false } = {}) {
   const view = render(<DonorSettingsPage />);
   const retry = screen.getByRole("button", { name: "Try again" });
   act(() => retry.focus());
+
   return { view, retry };
 }
 
@@ -259,9 +266,11 @@ it("shows the retry as busy in the other tab too, so switching tabs does not ref
 
   // Both tabs show the same settings, so they share one retry.
   fireEvent.click(screen.getByRole("tab", { name: "Email & privacy" }));
+
   const emailRetry = within(emailPanel()).getByRole("button", {
     name: "Trying again…",
   });
+
   expect(emailRetry.getAttribute("aria-disabled")).toBe("true");
   act(() => emailRetry.focus());
   fireEvent.click(emailRetry);
@@ -286,9 +295,11 @@ it("keeps focus in the email tab while its Try again runs, then in the tab once 
   expect(fixture.refetch).toHaveBeenCalledTimes(1);
 
   view.rerender(<DonorSettingsPage />);
+
   const busy = within(emailPanel()).getByRole("button", {
     name: "Trying again…",
   });
+
   expect(busy).toBe(retry);
   expect(busy.getAttribute("aria-disabled")).toBe("true");
   expect(document.activeElement).toBe(busy);

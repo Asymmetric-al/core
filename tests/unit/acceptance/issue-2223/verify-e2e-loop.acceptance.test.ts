@@ -21,13 +21,17 @@ import {
 
 const line = (ok: unknown, failed: unknown[] = []) =>
   json({ ok, failed, artifacts: { reportPath: "/r/results.json" } });
+
 const PASS: Step = { exit: 0, stdout: `${line(true)}\n` };
+
 const FAIL: Step = {
   exit: 1,
   stdout: `${line(false, [{ test: "t", message: "m", file: "f", line: 1 }])}\n`,
 };
+
 const loop = (steps: Step[], args?: string[], e2e?: Step[]) =>
   run(LOOP, { loop: steps, e2e }, { args });
+
 const VERIFY = ["run", "verify:e2e"];
 
 describe("#2223 criterion 8: attempt count is validated before any spawn", () => {
@@ -64,6 +68,7 @@ describe("#2223 criterion 8: attempt count is validated before any spawn", () =>
       const r = loop([FAIL], args ? [...args] : undefined);
       expect(r.status, r.stderr).toBe(1);
       expect(r.calls.loop).toEqual(Array.from({ length: n }, () => VERIFY));
+
       for (let k = 1; k <= n; k++)
         expect(r.stderr).toContain(`Attempt ${k}/${n}\n`);
       expect(r.stderr).toContain(`Reached max attempts (${n}) without a pass`);
@@ -166,12 +171,15 @@ describe("#2223 criterion 6: loop interface unchanged", () => {
       tracePath: `/t${n}.zip`,
       videoPath: `/v${n}.webm`,
     });
+
     const r = loop(
       [{ exit: 1, stdout: line(false, [1, 2, 3, 4].map(f)) }],
       ["1"],
     );
+
     expect(r.status).toBe(1);
     expect(r.stderr).toContain("Failures:\n");
+
     for (const n of [1, 2, 3])
       expect(r.stderr).toContain(
         `t${n}: m${n} | trace: /t${n}.zip | video: /v${n}.webm`,
@@ -187,16 +195,19 @@ describe("#2223 criterion 6: loop interface unchanged", () => {
         ),
       ]),
     );
+
     const r = loop([{ wrapper: true }], ["2"], [{ report: failing, exit: 1 }]);
     expect(
       [r.status, r.calls.loop.length, r.calls.e2e.length],
       r.stderr,
     ).toEqual([1, 2, 2]);
+
     const ok = loop(
       [{ wrapper: true }],
       ["2"],
       [{ report: json(PASSING()), exit: 0 }],
     );
+
     expect([ok.status, ok.calls.e2e.length], ok.stderr).toEqual([0, 1]);
   });
 });

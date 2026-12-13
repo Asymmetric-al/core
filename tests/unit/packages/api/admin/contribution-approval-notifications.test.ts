@@ -85,6 +85,7 @@ function pendingRequest(
 
 function stubState(): StubState {
   const request = pendingRequest();
+
   return {
     request,
     requests: [request],
@@ -127,18 +128,21 @@ class QueryBuilder {
   insert(payload: unknown) {
     this.operation = "insert";
     this.payload = payload;
+
     return this;
   }
 
   upsert(payload: unknown) {
     this.operation = "upsert";
     this.payload = payload;
+
     return this;
   }
 
   update(payload: unknown) {
     this.operation = "update";
     this.payload = payload;
+
     return this;
   }
 
@@ -146,9 +150,11 @@ class QueryBuilder {
     if (column === "status" && typeof value === "string") {
       this.statusFilter = value;
     }
+
     if (column === "id" && typeof value === "string") {
       this.idFilter = value;
     }
+
     return this;
   }
 
@@ -163,6 +169,7 @@ class QueryBuilder {
   /** The preferences read is paged to the end (round 2 on WP2a, R2). */
   range(from: number, to: number) {
     this.bounds = [from, to];
+
     return this;
   }
 
@@ -172,11 +179,13 @@ class QueryBuilder {
 
   single() {
     this.maybeSingleResult = true;
+
     return this;
   }
 
   maybeSingle() {
     this.maybeSingleResult = true;
+
     return this;
   }
 
@@ -192,17 +201,21 @@ class QueryBuilder {
           !Array.isArray(this.payload)
             ? (this.payload as Record<string, unknown>)
             : {};
+
         const targetRequest =
           this.state.requests.find((row) => row.id === this.idFilter) ??
           this.state.request;
+
         const targetRequestId =
           typeof targetRequest.id === "string" ? targetRequest.id : "";
+
         if (this.state.failingRequestUpdateIds.has(targetRequestId)) {
           return {
             data: null,
             error: { message: `failed to update ${targetRequestId}` },
           };
         }
+
         if (
           "approval_task_id" in payload &&
           this.state.statusBeforeApprovalTaskUpdate
@@ -210,6 +223,7 @@ class QueryBuilder {
           targetRequest.status = this.state.statusBeforeApprovalTaskUpdate;
           this.state.statusBeforeApprovalTaskUpdate = null;
         }
+
         if (
           ("last_reminder_at" in payload || "escalated_at" in payload) &&
           this.state.statusBeforeSlaUpdateIds.has(targetRequestId)
@@ -218,21 +232,25 @@ class QueryBuilder {
             this.state.statusBeforeSlaUpdateIds.get(targetRequestId);
           this.state.statusBeforeSlaUpdateIds.delete(targetRequestId);
         }
+
         if (
           this.statusFilter !== null &&
           targetRequest.status !== this.statusFilter
         ) {
           return { data: [], error: null };
         }
+
         if (
           "approval_task_id" in payload &&
           this.state.lostApprovalTaskUpdateTo
         ) {
           targetRequest.approval_task_id = this.state.lostApprovalTaskUpdateTo;
+
           return { data: [], error: null };
         }
 
         Object.assign(targetRequest, this.payload);
+
         return {
           data: [
             {
@@ -248,6 +266,7 @@ class QueryBuilder {
         const row =
           this.state.requests.find((request) => request.id === this.idFilter) ??
           this.state.request;
+
         return { data: { ...row }, error: null };
       }
 
@@ -259,6 +278,7 @@ class QueryBuilder {
         this.statusFilter === "pending"
           ? this.state.requests.filter((row) => row.status === "pending")
           : this.state.requests;
+
       return { data: rows.map((row) => ({ ...row })), error: null };
     }
 
@@ -266,6 +286,7 @@ class QueryBuilder {
       if (this.state.failingSettingsRead) {
         return { data: null, error: { message: "settings read failed" } };
       }
+
       return { data: this.state.approvalSettings, error: null };
     }
 
@@ -281,7 +302,9 @@ class QueryBuilder {
       if (this.maybeSingleResult) {
         return { data: this.state.preferences[0] ?? null, error: null };
       }
+
       const rows = this.state.preferences;
+
       return {
         data: this.bounds
           ? rows.slice(this.bounds[0], this.bounds[1] + 1)
@@ -295,12 +318,14 @@ class QueryBuilder {
         const rows = (
           Array.isArray(this.payload) ? this.payload : [this.payload]
         ) as Array<Record<string, unknown>>;
+
         const inserted: Array<Record<string, unknown>> = [];
 
         for (const row of rows) {
           const existing = this.state.approvalNotifications.some(
             (notification) => notification.dedupe_key === row.dedupe_key,
           );
+
           if (existing) {
             continue;
           }
@@ -309,6 +334,7 @@ class QueryBuilder {
             id: `notification-${this.state.approvalNotifications.length + 1}`,
             ...row,
           };
+
           this.state.approvalNotifications.push(stored);
           inserted.push({ id: stored.id, dedupe_key: stored.dedupe_key });
         }
@@ -321,6 +347,7 @@ class QueryBuilder {
       if (this.operation === "upsert") {
         this.state.queues.push(this.payload as Record<string, unknown>);
       }
+
       return { data: { id: "queue-1" }, error: null };
     }
 
@@ -330,15 +357,18 @@ class QueryBuilder {
           id: "task-1",
           ...(this.payload as Record<string, unknown>),
         });
+
         return { data: { id: "task-1" }, error: null };
       }
 
       if (this.operation === "update") {
         const task = this.state.tasks.find((row) => row.id === this.idFilter);
+
         if (task) {
           Object.assign(task, this.payload);
         }
       }
+
       return { data: null, error: null };
     }
 
@@ -350,6 +380,7 @@ class QueryBuilder {
             : [this.payload]) as Array<Record<string, unknown>>),
         );
       }
+
       return { data: null, error: null };
     }
 
@@ -357,6 +388,7 @@ class QueryBuilder {
       if (this.operation === "insert") {
         this.state.taskEvents.push(this.payload as Record<string, unknown>);
       }
+
       return { data: null, error: null };
     }
 
@@ -367,6 +399,7 @@ class QueryBuilder {
           ...(this.payload as Record<string, unknown>),
         });
       }
+
       return { data: { id: "audit-1" }, error: null };
     }
 
@@ -391,6 +424,7 @@ function resolveApprovalSlaNotificationsRpc(
     typeof params.p_correction_request_id === "string"
       ? params.p_correction_request_id
       : REQUEST_ID;
+
   const targetRequest =
     state.requests.find((row) => row.id === requestId) ?? state.request;
 
@@ -423,12 +457,14 @@ function resolveApprovalSlaNotificationsRpc(
   const notifications = Array.isArray(params.p_notifications)
     ? (params.p_notifications as Array<Record<string, unknown>>)
     : [];
+
   let notificationsCreated = 0;
 
   for (const notification of notifications) {
     const existing = state.approvalNotifications.some(
       (stored) => stored.dedupe_key === notification.dedupe_key,
     );
+
     if (existing) {
       continue;
     }
@@ -449,9 +485,11 @@ function resolveApprovalSlaNotificationsRpc(
   if (params.p_sla_field === "last_reminder_at") {
     targetRequest.last_reminder_at = params.p_sla_timestamp;
   }
+
   if (params.p_sla_field === "escalated_at") {
     targetRequest.escalated_at = params.p_sla_timestamp;
   }
+
   targetRequest.updated_at = params.p_sla_timestamp;
 
   return {
@@ -473,6 +511,7 @@ function createStub(state: StubState): AdminSupabaseClient {
           params,
         );
       }
+
       // AL-2675 (WP2a sweep; NR-68): approvers and email recipients are
       // members of the tenant, read through tenant_member_profiles. The
       // stub's approvers are live tenant administrators there, the holders of
@@ -482,6 +521,7 @@ function createStub(state: StubState): AdminSupabaseClient {
         if (params.p_after_membership_id)
           return Promise.resolve({ data: [], error: null });
         const ids = params.p_profile_ids as string[] | null;
+
         return Promise.resolve({
           data: state.approvers
             .map((row) => String(row.id))
@@ -490,6 +530,7 @@ function createStub(state: StubState): AdminSupabaseClient {
           error: null,
         });
       }
+
       if (name === "ensure_contribution_approval_sla_notifications") {
         return Promise.resolve(
           resolveApprovalSlaNotificationsRpc(state, params),
@@ -531,6 +572,7 @@ describe("admin/contribution-operations/approval-notifications", () => {
       ],
       existingTaskId: null,
     });
+
     expect(fresh.createTask).toBe(true);
 
     const replay = planApprovalNotifications({
@@ -544,6 +586,7 @@ describe("admin/contribution-operations/approval-notifications", () => {
       ],
       existingTaskId: "task-1",
     });
+
     expect(replay.createTask).toBe(false);
   });
 
@@ -591,6 +634,7 @@ describe("admin/contribution-operations/approval-notifications", () => {
     });
 
     const byRecipient = new Map<string, string[]>();
+
     for (const notification of plan.notifications) {
       const channels = byRecipient.get(notification.recipientProfileId) ?? [];
       channels.push(notification.channel);
@@ -627,6 +671,7 @@ describe("admin/contribution-operations/approval-notifications", () => {
 
   it("produces stable dedupe keys so retried deliveries are idempotent", () => {
     const settings = resolveApprovalNotificationSettings(null);
+
     const planA = planApprovalNotifications({
       requestId: "request-1",
       settings,
@@ -638,6 +683,7 @@ describe("admin/contribution-operations/approval-notifications", () => {
       ],
       existingTaskId: null,
     });
+
     const planB = planApprovalNotifications({
       requestId: "request-1",
       settings,
@@ -696,6 +742,7 @@ describe("admin/contribution-operations/approval-notifications", () => {
       lastReminderAt: "2026-06-03T00:00:00.000Z",
       now: "2026-06-04T01:00:00.000Z",
     });
+
     expect(escalated.escalationDue).toBe(true);
     expect(
       evaluatePendingApprovalSla({
@@ -1159,6 +1206,7 @@ describe("admin/contribution-operations/approval-notifications", () => {
       policy: { reminderHours: 24, escalationHours: 72 },
       now: "2026-06-02T01:00:00.000Z",
     });
+
     const lastReminderAt = state.request.last_reminder_at;
 
     const secondOutcome = await processCorrectionApprovalSla({
@@ -1239,10 +1287,12 @@ describe("admin/contribution-operations/approval-notifications", () => {
 
   it("continues processing later SLA rows when one request update fails", async () => {
     const state = stubState();
+
     const secondRequest = pendingRequest({
       id: "request-2",
       donation_id: "donation-2",
     });
+
     state.requests.push(secondRequest);
     state.failingRequestUpdateIds.add(REQUEST_ID);
     state.approvalSettings = {
@@ -1303,11 +1353,13 @@ describe("approval notification email delivery (#262)", () => {
         email_enabled: true,
       },
     ];
+
     return state;
   }
 
   it("sends approval-request emails through the tenant sender keyed by the dedupe key", async () => {
     const state = emailEnabledState();
+
     const sendEmail = vi
       .fn()
       .mockResolvedValue({ success: true, messageId: "email-1" });
@@ -1354,6 +1406,7 @@ describe("approval notification email delivery (#262)", () => {
   it("AL-2681 P3: an approver whose address is suppressed gets no call; the record reads suppressed and the workflow goes on", async () => {
     const state = emailEnabledState();
     const sendEmail = vi.fn();
+
     const evaluateConsent = vi.fn().mockResolvedValue({
       ...allowedConsent,
       allowed: false,
@@ -1391,9 +1444,11 @@ describe("approval notification email delivery (#262)", () => {
 
   it("does not resend approval emails on a pure workflow replay", async () => {
     const state = emailEnabledState();
+
     const sendEmail = vi
       .fn()
       .mockResolvedValue({ success: true, messageId: "email-1" });
+
     const dependencies = {
       sendEmail,
       resolveSendingSettings: vi.fn().mockResolvedValue(emailSendingSettings),
@@ -1480,6 +1535,7 @@ describe("approval notification email delivery (#262)", () => {
     state.preferences = [
       { profile_id: "requester-1", in_app_enabled: true, email_enabled: true },
     ];
+
     const sendEmail = vi
       .fn()
       .mockResolvedValue({ success: true, messageId: "email-1" });
@@ -1535,6 +1591,7 @@ describe("approval notification email delivery (#262)", () => {
         dedupe_key: `correction-request/${REQUEST_ID}/outcome/approved/email/requester`,
       },
     ];
+
     const sendEmail = vi
       .fn()
       .mockResolvedValue({ success: true, messageId: "email-1" });
@@ -1575,6 +1632,7 @@ describe("approval notification email delivery (#262)", () => {
         last_name: null,
       },
     ];
+
     // sendEmail resolves { success: false } for provider/validation failures
     // instead of throwing; the delivery counters must reflect that honestly.
     const sendEmail = vi
@@ -1668,6 +1726,7 @@ describe("approval notification email delivery (#262)", () => {
     state.preferences = [
       { profile_id: "requester-1", in_app_enabled: true, email_enabled: true },
     ];
+
     const sendEmail = vi
       .fn()
       .mockResolvedValue({ success: true, messageId: "email-1" });
@@ -1731,6 +1790,7 @@ describe("approval notification email delivery (#262)", () => {
       donationId: "donation-1",
       actionType: "amount_correction",
     });
+
     expect(requested.subject).toBe(
       "Correction approval needed: amount correction",
     );
@@ -1743,6 +1803,7 @@ describe("approval notification email delivery (#262)", () => {
       decision: "rejected",
       decisionReason: "Amount did not match the deposit.",
     });
+
     expect(outcome.subject).toMatch(/rejected/);
     expect(outcome.text).toContain("Amount did not match the deposit.");
   });

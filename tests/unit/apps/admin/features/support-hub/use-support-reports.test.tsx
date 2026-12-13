@@ -36,18 +36,22 @@ const state = vi.hoisted(() => ({
     refetch: vi.fn(),
   },
 }));
+
 vi.mock(
   "../../../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js",
   () => ({ useQuery: () => state.query }),
 );
+
 vi.mock(
   "../../../../../../apps/admin/features/support-hub/hooks/use-support-agents",
   () => ({ useSupportTeams: () => state.teams }),
 );
+
 vi.mock(
   "../../../../../../apps/admin/features/support-hub/hooks/use-support-labels",
   () => ({ useSupportLabels: () => state.labels }),
 );
+
 vi.mock(
   "../../../../../../apps/admin/features/support-hub/hooks/use-support-inbox-settings",
   () => ({ useSupportBusinessHours: () => state.hours }),
@@ -60,18 +64,21 @@ const request: SupportReportRequest = {
   groupBy: "day",
   businessHoursOnly: false,
 };
+
 beforeEach(() => {
   Object.assign(state.teams, {
     isReady: true,
     isLoading: false,
     isError: false,
   });
+
   for (const source of [state.query, state.labels, state.hours]) {
     source.isLoading = false;
     source.isError = false;
     source.refetch.mockClear();
   }
 });
+
 afterEach(cleanup);
 
 it("keeps an unselected team report unavailable instead of presenting All as the team", () => {
@@ -83,9 +90,11 @@ it("keeps an unselected team report unavailable instead of presenting All as the
 it("gates a team scope on the teams lookup and retries that failed dependency", async () => {
   state.teams.isError = true;
   state.teams.isReady = false;
+
   const { result } = renderHook(() =>
     useSupportReport({ ...request, scope: { kind: "team", id: "care" } }),
   );
+
   expect(result.current.isError).toBe(true);
   await result.current.refetch();
   expect(state.teams.refetch).toHaveBeenCalledOnce();

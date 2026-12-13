@@ -61,6 +61,7 @@ const rows = Array.from({ length: 8 }, (_, i) => ({
   id: String(i),
   name: `Ada ${i}`,
 }));
+
 const columns = [{ accessorKey: "name", header: "Name" }];
 
 function Harness({
@@ -82,13 +83,16 @@ function Harness({
 }) {
   const [pending, setPending] = useState(false);
   const [loading, setLoading] = useState(false);
+
   const [pagination, setPagination] = useState<PaginationState>({
     pageIndex: 0,
     pageSize: 4,
   });
+
   const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([
     { id: "name", value: "Ada" },
   ]);
+
   const table = useTable({
     features: dataTableFeatures,
     columns,
@@ -97,6 +101,7 @@ function Harness({
     onPaginationChange: (updater) => {
       onAction();
       setPagination(updater);
+
       if (transition) {
         if (delayPending) setTimeout(() => setPending(true), 0);
         else setPending(true);
@@ -105,6 +110,7 @@ function Harness({
     onColumnFiltersChange: (updater) => {
       onAction();
       setColumnFilters(updater);
+
       if (transition) {
         if (delayPending) setTimeout(() => setPending(true), 0);
         else setPending(true);
@@ -112,6 +118,7 @@ function Harness({
     },
     autoResetPageIndex: false,
   });
+
   return (
     <>
       <button onClick={() => setPending(true)}>Unrelated URL transition</button>
@@ -157,6 +164,7 @@ function Harness({
             isLoading={loading}
             onRefresh={() => {
               onAction();
+
               if (transition) {
                 if (delayedRefresh) setTimeout(() => setLoading(true), 0);
                 else setLoading(true);
@@ -180,11 +188,13 @@ beforeEach(() => {
   );
   Element.prototype.scrollIntoView ??= () => {};
 });
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
+
 function click(name: string) {
   fireEvent.click(screen.getByRole("button", { name, exact: true }));
 }
@@ -211,25 +221,33 @@ describe("table chrome pending focus ownership", () => {
           onAction={onAction}
         />,
       );
+
       if (layout === "mobile search") click("Open search");
+
       const inputs = screen.getAllByRole("textbox", {
         name: "Search partners",
       });
+
       const target =
         layout === "mobile trigger"
           ? screen.getByRole("button", { name: "Open search" })
           : layout === "desktop search"
             ? inputs[0]
             : inputs[1];
+
       vi.spyOn(target, "offsetWidth", "get").mockReturnValue(200);
+
       const controls = screen.getAllByRole("button", {
         name: action,
         exact: true,
       });
+
       const control =
         layout === "mobile search" ? controls.at(-1)! : controls[0];
+
       control.focus();
       fireEvent.click(control);
+
       if (transition) {
         await act(async () => {
           await vi.advanceTimersByTimeAsync(0);
@@ -244,6 +262,7 @@ describe("table chrome pending focus ownership", () => {
           await vi.advanceTimersByTimeAsync(1);
         });
       }
+
       expect(control.isConnected).toBe(false);
       expect(document.activeElement).toBe(target);
       expect(
@@ -283,6 +302,7 @@ describe("table chrome pending focus ownership", () => {
     expect(document.activeElement).toBe(next);
     expect(next.hasAttribute("disabled")).toBe(false);
     expect(next.getAttribute("aria-disabled")).toBe("true");
+
     for (const name of [
       "Go to first page",
       "Go to previous page",
@@ -296,6 +316,7 @@ describe("table chrome pending focus ownership", () => {
     click("Finish");
     expect(next.hasAttribute("disabled")).toBe(true);
     click("Unrelated URL transition");
+
     for (const button of within(screen.getByTestId("chrome")).getAllByRole(
       "button",
     ))
@@ -310,6 +331,7 @@ describe("table chrome pending focus ownership", () => {
       await vi.advanceTimersByTimeAsync(1);
     });
     click("Unrelated URL transition");
+
     for (const button of within(screen.getByTestId("chrome")).getAllByRole(
       "button",
     ))

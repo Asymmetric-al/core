@@ -20,9 +20,11 @@ const supabase = vi.hoisted(() => ({
 vi.mock("@supabase/ssr", () => ({
   createServerClient: supabase.createServerClient,
 }));
+
 vi.mock("@asym/database/supabase/config", () => ({
   getSupabasePublicConfig: supabase.getSupabasePublicConfig,
 }));
+
 vi.mock("@asym/auth/resolve-user-role", () => ({
   resolveUserRoleFromDatabase: supabase.resolveUserRole,
 }));
@@ -63,6 +65,7 @@ function request(path: string, method: string) {
 
 async function visit(app: App, path: string, method = "GET") {
   const { proxy } = await PROXIES[app]();
+
   return proxy(request(path, method));
 }
 
@@ -78,6 +81,7 @@ beforeEach(() => {
   supabase.getUser.mockResolvedValue({ data: { user: null } });
   supabase.resolveUserRole.mockResolvedValue(null);
 });
+
 afterEach(() => {
   vi.clearAllMocks();
 });
@@ -122,6 +126,7 @@ describe("the donor proxy beside its recovery routes", () => {
         "/donor-dashboard/forgot-password",
         method,
       );
+
       expect(response.headers.get("x-middleware-rewrite")).toBe(
         "https://app.asymmetric.al/help/not-found",
       );
@@ -137,6 +142,7 @@ describe("the donor proxy beside its recovery routes", () => {
       "/donor-dashboard/forgot-password",
       "POST",
     );
+
     expect(response.status).toBe(404);
     expect(response.headers.get("cache-control")).toBe("no-store");
     expect(await response.text()).toBe("");

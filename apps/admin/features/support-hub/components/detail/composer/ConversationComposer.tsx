@@ -50,6 +50,7 @@ interface ConversationComposerProps {
 
 function createSuggestionContext<Context>(initialContext: Context) {
   let currentContext = initialContext;
+
   return {
     read: () => currentContext,
     update: (nextContext: Context) => {
@@ -70,25 +71,33 @@ export function ConversationComposer({
     agent,
     initialMode,
   });
+
   const containerRef = useComposerHotkeys({
     onPrimaryAction: composer.send,
     disabled: composer.isPending,
   });
+
   const editorRef = React.useRef<SupportEditorHandle>(null);
   const holdFocusRef = React.useRef(false);
   // A send makes the editor read-only, which drops focus to the page: focus in
   // the composer waits here (or on the busy button), then returns to the editor.
   React.useLayoutEffect(() => {
     const region = containerRef.current;
+
     if (!region) return;
     const focused = document.activeElement;
+
     if (composer.isPending) {
       holdFocusRef.current = region.contains(focused);
+
       if (holdFocusRef.current && focused?.getAttribute("aria-busy") !== "true")
         region.focus({ preventScroll: true });
+
       return;
     }
+
     if (!holdFocusRef.current) return;
+
     if (focused && focused !== document.body && !region.contains(focused))
       holdFocusRef.current = false;
     else region.focus({ preventScroll: true });
@@ -103,6 +112,7 @@ export function ConversationComposer({
   // click, or showing the composer again, lets the new editor take focus.
   const [editorTakesFocus, setEditorTakesFocus] = React.useState(true);
   const [wasActive, setWasActive] = React.useState(active);
+
   if (active !== wasActive) {
     setWasActive(active);
     setEditorTakesFocus(true);
@@ -110,6 +120,7 @@ export function ConversationComposer({
 
   const { data: cannedResponses } = useSupportCannedResponses();
   const { data: agents } = useSupportAgents();
+
   const mergeContext = React.useMemo(
     () => buildMergeVariableContext(conversation, composer.agent),
     [conversation, composer.agent],
@@ -123,6 +134,7 @@ export function ConversationComposer({
       mergeContext,
     }),
   );
+
   React.useLayoutEffect(() => {
     suggestionContext.update({
       mode: composer.mode,
@@ -131,6 +143,7 @@ export function ConversationComposer({
       mergeContext,
     });
   }, [composer.mode, agents, cannedResponses, mergeContext, suggestionContext]);
+
   const extraExtensions = React.useMemo<Extensions>(
     () => [
       CannedResponseSuggestionExtension.configure({
@@ -260,6 +273,7 @@ function ComposerMacros({
   disabled: boolean;
 }) {
   const { editor } = useEditorContext();
+
   return (
     <MacroLauncher
       compact
@@ -267,12 +281,14 @@ function ComposerMacros({
       disabled={disabled || !editor}
       onCannedResponseInsert={({ html, text }) => {
         if (!editor?.isEditable) return;
+
         const content =
           html ||
           text.split("\n").map((line) => ({
             type: "paragraph",
             content: line ? [{ type: "text", text: line }] : [],
           }));
+
         editor.chain().focus().insertContent(content).run();
       }}
     />

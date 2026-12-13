@@ -48,13 +48,16 @@ export function useSupportMessages(
   const data = React.useMemo<SupportMessage[]>(() => {
     if (!conversationId) return [];
     const rows = query.data ?? [];
+
     const filtered = options.excludePrivate
       ? rows.filter((row) => !row.isPrivate)
       : rows;
+
     return Array.from(filtered).sort((left, right) => {
       if (left.postedAt === right.postedAt) {
         return left.id.localeCompare(right.id);
       }
+
       return left.postedAt < right.postedAt ? -1 : 1;
     });
   }, [conversationId, options.excludePrivate, query.data]);

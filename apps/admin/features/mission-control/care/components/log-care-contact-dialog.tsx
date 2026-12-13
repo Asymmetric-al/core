@@ -43,6 +43,7 @@ export function LogCareContactDialog({
   const fieldId = useId();
   const log = useLogCareActivity();
   const parsed = logCareActivityFormSchema.safeParse({ type, content });
+
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <Button size="sm" onClick={() => setOpen(true)}>
@@ -63,8 +64,10 @@ export function LogCareContactDialog({
           className="flex flex-col gap-4"
           onSubmit={async (event) => {
             event.preventDefault();
+
             if (!parsed.success || log.isPending) return;
             setError(null);
+
             try {
               await log.mutateAsync({
                 personnelId: personnel.id,

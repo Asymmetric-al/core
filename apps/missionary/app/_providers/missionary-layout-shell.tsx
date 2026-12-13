@@ -41,6 +41,7 @@ export function MissionaryLayoutShell({
   workspace: ReactNode;
 }) {
   const pathname = useRoutePathname();
+
   // Boneyard capture skips the app chrome so viewport width matches in-app
   // task surfaces more closely.
   if (pathname === "/boneyard" || pathname.startsWith("/boneyard/")) {
@@ -50,6 +51,7 @@ export function MissionaryLayoutShell({
       </div>
     );
   }
+
   // Account screens (and their sub-routes) own their full-page frame and main
   // landmark. This is a presentation boundary only; public access and
   // workspace search stay separate.
@@ -60,6 +62,7 @@ export function MissionaryLayoutShell({
   ) {
     return children;
   }
+
   return workspace;
 }
 
@@ -70,6 +73,7 @@ export function MissionaryWorkspaceChrome({
   children: ReactNode;
 }) {
   const pathname = useRoutePathname();
+
   return (
     <AppShell
       role="missionary"

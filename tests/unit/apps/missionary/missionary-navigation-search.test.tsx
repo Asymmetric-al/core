@@ -9,14 +9,17 @@ import { LAYOUT_PREFIX, shellFromLayout } from "./layout-shell";
 import type { ReactElement, ReactNode } from "react";
 
 const navigation = vi.hoisted(() => ({ pathname: "/", push: vi.fn() }));
+
 vi.mock("next/navigation", () => ({
   usePathname: () => navigation.pathname,
   useRouter: () => ({ push: navigation.push }),
 }));
+
 vi.mock("@asym/database/hooks", () => ({
   useMissionaryPortalSnapshot: () => ({ data: undefined }),
   usePendingFollowRequestCount: () => ({ data: undefined }),
 }));
+
 // The shell as app/layout.tsx composes it, its workspace gate resolved once
 // for a workspace page (council round 1, A24; ./layout-shell.tsx).
 vi.mock("next/headers", () => ({
@@ -25,6 +28,7 @@ vi.mock("next/headers", () => ({
       "x-asym-pathname": "/00000000-0000-0000-0000-000000000001/tasks",
     }),
 }));
+
 vi.mock("@asym/auth/context", () => ({
   getAuthContext: async () => ({
     isAuthenticated: true,
@@ -34,6 +38,7 @@ vi.mock("@asym/auth/context", () => ({
   }),
   hasAnyContextRole: () => true,
 }));
+
 vi.mock("@asym/auth/tenant-server", () => ({
   readDocumentScope: async () => ({
     userId: "00000000-0000-4000-8000-0000000e2e40",
@@ -45,10 +50,13 @@ vi.mock("@asym/auth/tenant-server", () => ({
     throw new Error("the workspace gate redirected");
   },
 }));
+
 vi.mock("@asym/ui/fonts", () => ({ fontVariables: "" }));
+
 vi.mock("@asym/database/supabase/config", () => ({
   getSupabasePublicConfig: () => ({ url: "https://example.supabase.co" }),
 }));
+
 vi.mock("@asym/auth/client-session", () => ({
   signOutClientSession: vi.fn(),
   // The sidebar identity subscribes to client auth state; stay "loading".
@@ -56,6 +64,7 @@ vi.mock("@asym/auth/client-session", () => ({
 }));
 
 let layoutShell: (children: ReactNode) => ReactElement;
+
 beforeAll(async () => {
   layoutShell = await shellFromLayout();
 });
@@ -69,6 +78,7 @@ const scrollDescriptor = Object.getOwnPropertyDescriptor(
   HTMLElement.prototype,
   "scrollIntoView",
 );
+
 beforeEach(() => {
   setPlatform("other");
   navigation.pathname = LAYOUT_PREFIX;
@@ -93,9 +103,11 @@ beforeEach(() => {
     })),
   );
 });
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+
   if (scrollDescriptor)
     Object.defineProperty(
       HTMLElement.prototype,
@@ -111,12 +123,15 @@ it("mounts one missionary palette with the existing sidebar destinations", async
       <h1>Workspace</h1>
     </Shell>,
   );
+
   fireEvent.click(
     view.getByRole("button", { name: "Search missionary pages" }),
   );
+
   const search = await view.findByRole("combobox", {
     name: "Search missionary navigation",
   });
+
   expect(view.getAllByRole("dialog")).toHaveLength(1);
   expect(view.getAllByRole("option").map((item) => item.textContent)).toEqual([
     "Home",
@@ -153,21 +168,25 @@ it.each([
   "/login/recovery",
 ])("keeps public %s free of workspace search and its shortcut", (pathname) => {
   navigation.pathname = pathname;
+
   const view = render(
     <Shell>
       <h1>Sign in</h1>
     </Shell>,
   );
+
   expect(view.getByRole("heading", { name: "Sign in" })).toBeTruthy();
   expect(
     view.queryByRole("button", { name: "Search missionary pages" }),
   ).toBeNull();
+
   const shortcut = new KeyboardEvent("keydown", {
     key: "k",
     ctrlKey: true,
     bubbles: true,
     cancelable: true,
   });
+
   fireEvent(document.body, shortcut);
   expect(shortcut.defaultPrevented).toBe(false);
   expect(view.queryByRole("dialog")).toBeNull();
@@ -180,6 +199,7 @@ it("releases an open workspace palette and its shortcut when returning to login"
       <h1>Current page</h1>
     </Shell>
   );
+
   const view = render(content);
   fireEvent.click(
     view.getByRole("button", { name: "Search missionary pages" }),
@@ -193,12 +213,14 @@ it("releases an open workspace palette and its shortcut when returning to login"
     </Shell>,
   );
   await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
+
   const shortcut = new KeyboardEvent("keydown", {
     key: "k",
     ctrlKey: true,
     bubbles: true,
     cancelable: true,
   });
+
   fireEvent(document.body, shortcut);
   expect(shortcut.defaultPrevented).toBe(false);
   expect(view.queryByRole("dialog")).toBeNull();

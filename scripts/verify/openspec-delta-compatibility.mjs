@@ -10,6 +10,7 @@ import { verifyContractReferences } from "../lib/openspec-contracts.mjs";
 const scriptPath = fileURLToPath(import.meta.url);
 const defaultRepoRoot = path.resolve(path.dirname(scriptPath), "../..");
 const require = createRequire(import.meta.url);
+
 // Use the repository-pinned merger, not a second Markdown parser. These
 // internal read-only helpers must be rechecked when the OpenSpec pin changes.
 const mergerUrl = pathToFileURL(
@@ -25,12 +26,15 @@ export async function verifyOpenSpecDeltaCompatibility(
   const { findSpecUpdates, buildUpdatedSpec } = await import(mergerUrl);
   const changesRoot = path.join(repoRoot, "openspec/changes");
   const specsRoot = path.join(repoRoot, "openspec/specs");
+
   const changes = (await readdir(changesRoot, { withFileTypes: true }))
     .filter((entry) => entry.isDirectory() && entry.name !== "archive")
     .sort((a, b) => a.name.localeCompare(b.name));
+
   const failures = [];
   let checked = 0;
   let legacyArchives = [];
+
   try {
     legacyArchives = JSON.parse(
       await readFile(
@@ -44,14 +48,17 @@ export async function verifyOpenSpecDeltaCompatibility(
 
   async function verifyTree(directory) {
     let entries;
+
     try {
       entries = await readdir(directory, { withFileTypes: true });
     } catch (error) {
       if (error.code === "ENOENT") return;
       throw error;
     }
+
     for (const entry of entries) {
       const file = path.join(directory, entry.name);
+
       if (entry.isDirectory()) await verifyTree(file);
       else if (entry.name === "spec.md") {
         const capability = path
@@ -61,14 +68,17 @@ export async function verifyOpenSpecDeltaCompatibility(
           .slice(0, -`${path.sep}spec.md`.length)
           .split(path.sep)
           .join("/");
+
         try {
           const relative = path
             .relative(repoRoot, file)
             .split(path.sep)
             .join("/");
+
           const archivedChange = relative.match(
             /^openspec\/changes\/archive\/([^/]+)\//,
           )?.[1];
+
           await verifyContractReferences(
             repoRoot,
             capability,
@@ -89,6 +99,7 @@ export async function verifyOpenSpecDeltaCompatibility(
       }
     }
   }
+
   await verifyTree(specsRoot);
   await verifyTree(changesRoot);
 
@@ -97,15 +108,19 @@ export async function verifyOpenSpecDeltaCompatibility(
       path.join(changesRoot, change.name),
       specsRoot,
     );
+
     for (const update of updates) {
       checked += 1;
+
       try {
         // Build each delta against today's base independently. Never apply,
         // write, archive, or treat a successful build as implementation proof.
         const result = await buildUpdatedSpec(update, change.name, {
           silent: true,
         });
+
         await verifyContractReferences(repoRoot, update.id, result.rebuilt);
+
         for (const warning of result.warnings ?? []) {
           failures.push({
             change: change.name,
@@ -122,23 +137,28 @@ export async function verifyOpenSpecDeltaCompatibility(
       }
     }
   }
+
   return { checked, failures };
 }
 
 async function main() {
   const result = await verifyOpenSpecDeltaCompatibility();
+
   if (result.failures.length > 0) {
     for (const failure of result.failures) {
       console.error(
         `${failure.change}/${failure.capability}: ${failure.message}`,
       );
     }
+
     console.error(
       `OpenSpec delta compatibility: ${result.failures.length} failed of ${result.checked}.`,
     );
     process.exitCode = 1;
+
     return;
   }
+
   console.log(
     `OpenSpec delta compatibility: ${result.checked} checked; no files written.`,
   );

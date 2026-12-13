@@ -60,6 +60,7 @@ afterEach(() => {
 
 const UNKNOWN_CHANGE =
   "The change may have been made, but its answer couldn’t be read. What is stored is being read again: check it before you try again.";
+
 const AT = "2026-01-01T00:00:00.000Z";
 
 const unnamedAgent = {
@@ -168,7 +169,9 @@ function answerWith(
             : {},
       }),
   );
+
   vi.stubGlobal("fetch", fetchMock);
+
   return fetchMock;
 }
 
@@ -177,10 +180,12 @@ describe("Support Hub reads", () => {
     "keeps a read refused with HTTP %s as that refusal",
     async (status) => {
       answerWith(status, { error: "Unable to load" });
+
       const error = await supportApiGet(
         "/api/admin/support/conversations",
         supportConversationsAnswer,
       ).catch((failure: unknown) => failure);
+
       expect(error).toBeInstanceOf(SupportApiError);
       expect(error).toMatchObject({ status, message: "Unable to load" });
       expect(isSupportNotFoundError(error)).toBe(status === 404);
@@ -189,26 +194,32 @@ describe("Support Hub reads", () => {
 
   it("keeps the stored rows the database allows, with empty names, slugs and texts, so no screen goes blank", async () => {
     answerWith(200, { conversations: [storedConversation] });
+
     const { conversations } = await supportApiGet(
       "/api/admin/support/conversations",
       supportConversationsAnswer,
     );
+
     expect(conversations).toEqual([
       { ...storedConversation, subject: "(no subject)" },
     ]);
 
     answerWith(200, { messages: [storedMessage] });
+
     const { messages } = await supportApiGet(
       "/api/admin/support/conversations/conversation-1/messages",
       supportMessagesAnswer,
     );
+
     expect(messages).toEqual([storedMessage]);
 
     answerWith(200, { agents: [unnamedAgent] });
+
     const { agents } = await supportApiGet(
       "/api/admin/support/agents",
       supportAgentsAnswer,
     );
+
     expect(agents).toEqual([unnamedAgent]);
   });
 
@@ -218,10 +229,12 @@ describe("Support Hub reads", () => {
     ["no answer", undefined],
   ])("refuses %s as unreadable, never as data", async (_, body) => {
     answerWith(200, body);
+
     const error = await supportApiGet(
       "/api/admin/support/conversations",
       supportConversationsAnswer,
     ).catch((failure: unknown) => failure);
+
     expect(error).toBeInstanceOf(SupportApiError);
     expect(isSupportNotFoundError(error)).toBe(false);
   });
@@ -237,18 +250,22 @@ describe("Support Hub reads", () => {
           }),
       ),
     );
+
     const page = await supportApiGet(
       "/api/admin/support/conversations/conversation-1",
       supportConversationsAnswer,
     ).catch((failure: unknown) => failure);
+
     expect(page).toBeInstanceOf(SupportApiError);
     expect(isSupportNotFoundError(page)).toBe(false);
 
     answerWith(404, { error: "Not found" });
+
     const route = await supportApiGet(
       "/api/admin/support/conversations/conversation-1",
       supportConversationsAnswer,
     ).catch((failure: unknown) => failure);
+
     expect(isSupportNotFoundError(route)).toBe(true);
   });
 
@@ -264,6 +281,7 @@ describe("Support Hub reads", () => {
       createdAt: AT,
       updatedAt: AT,
     };
+
     expect(
       supportBusinessHoursListAnswer.safeParse({
         businessHours: [businessHours],
@@ -333,10 +351,12 @@ describe("Support Hub reads", () => {
         throw new TypeError("Failed to fetch");
       }),
     );
+
     const error = await supportApiGet(
       "/api/admin/support/conversations",
       supportConversationsAnswer,
     ).catch((failure: unknown) => failure);
+
     expect(error).toBeInstanceOf(SupportApiError);
   });
 });
@@ -448,6 +468,7 @@ describe("Support Hub writes", () => {
     },
     memberships: membershipsForRole("staff", "tenant-1"),
   };
+
   const routeRequest = () =>
     new Request(
       "https://admin.example.test/api/admin/support/conversations/conversation-1/assign",
@@ -463,32 +484,42 @@ describe("Support Hub writes", () => {
       userId: null,
       tenantId: null,
     });
+
     const unsigned = await withSupportHubAccess(routeRequest(), async () =>
       Response.json({ conversation: storedConversation }),
     );
+
     expect(unsigned.status).toBe(401);
     expect(unsigned.headers.get(ROUTE_REFUSAL_HEADER)).toBe("1");
 
     getAuthContextMock.mockResolvedValue(staffCaller);
+
     const closed = await withSupportHubAccess(routeRequest(), async () =>
       Response.json({ error: "This conversation is closed." }, { status: 409 }),
     );
+
     expect(closed.headers.get(ROUTE_REFUSAL_HEADER)).toBe("1");
+
     const done = await withSupportHubAccess(routeRequest(), async () =>
       Response.json({ conversation: storedConversation }),
     );
+
     expect(done.headers.get(ROUTE_REFUSAL_HEADER)).toBeNull();
+
     const failed = await withSupportHubAccess(routeRequest(), async () =>
       Response.json({ error: "Database unavailable." }, { status: 500 }),
     );
+
     expect(failed.headers.get(ROUTE_REFUSAL_HEADER)).toBeNull();
   });
 
   it("takes a refusal the Support Hub route answers through its access wrapper as a refusal in its words", async () => {
     getAuthContextMock.mockResolvedValue(staffCaller);
+
     const answered = await withSupportHubAccess(routeRequest(), async () =>
       Response.json({ error: "This conversation is closed." }, { status: 409 }),
     );
+
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => answered),
@@ -530,6 +561,7 @@ describe("Support Hub writes", () => {
                 "/api/admin/support/labels/label-1",
                 "DELETE",
               );
+
       vi.stubGlobal(
         "fetch",
         vi.fn(async () =>
@@ -551,6 +583,7 @@ describe("Support Hub writes", () => {
   it("takes only 204 as a finished delete, and any other success as unknown", async () => {
     const remove = () =>
       supportApiWriteNoContent("/api/admin/support/labels/label-1", "DELETE");
+
     answerWith(204, undefined);
     await expect(remove()).resolves.toBeUndefined();
     answerWith(200, { ok: true });

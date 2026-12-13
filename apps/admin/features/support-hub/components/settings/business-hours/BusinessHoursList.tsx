@@ -39,6 +39,7 @@ export function BusinessHoursList() {
   const editingHours = editor.record;
 
   const rows = query.data;
+
   const listState = {
     isLoading: query.isLoading,
     isError: query.isError,
@@ -46,6 +47,7 @@ export function BusinessHoursList() {
   };
 
   const confirm = useConfirm();
+
   const handleDelete = async (row: SupportBusinessHours) => {
     await confirm({
       title: `Delete ${row.name}?`,

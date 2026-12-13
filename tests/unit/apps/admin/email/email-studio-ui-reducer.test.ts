@@ -29,10 +29,12 @@ describe("emailStudioUiReducer", () => {
       type: "editor_ready",
       config: STUDIO_CONFIG,
     });
+
     const saving = emailStudioUiReducer(ready, {
       type: "set_show_save_dialog",
       open: true,
     });
+
     const next = emailStudioUiReducer(saving, { type: "editor_unmounted" });
 
     expect(next.isEditorReady).toBe(false);
@@ -56,6 +58,7 @@ describe("emailStudioUiReducer", () => {
       type: "set_show_save_dialog",
       open: true,
     });
+
     const closed = emailStudioUiReducer(open, {
       type: "set_show_save_dialog",
       open: false,

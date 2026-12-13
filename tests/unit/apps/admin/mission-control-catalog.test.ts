@@ -8,19 +8,23 @@ import { describe, expect, it } from "vitest";
 describe("Mission Control supported destinations", () => {
   it("only offers module and shortcut links backed by actual pages", () => {
     const appRoot = resolve("apps/admin/app/(app)");
+
     for (const tile of tiles) {
       if (tile.unavailableReason) continue;
+
       for (const href of [
         tile.route,
         ...tile.quickActions.map((action) => action.href),
       ]) {
         const pathname = href.split("?")[0]!.replace(/^\//, "");
+
         // Web Studio is Payload's admin, served by its catch-all route.
         const page = pathname.startsWith("web-studio")
           ? resolve(
               "apps/admin/app/(payload)/web-studio/[[...segments]]/page.tsx",
             )
           : resolve(appRoot, pathname, "page.tsx");
+
         expect(existsSync(page), href).toBe(true);
       }
     }
@@ -64,6 +68,7 @@ describe("Home promises only what each module can do today", () => {
         .flatMap((tile) => tile.quickActions.map((action) => action.href)),
       ...WORKFLOWS.map((workflow) => workflow.route),
     ];
+
     for (const href of NOT_CONNECTED) {
       expect(destinations, href).not.toContain(href);
     }

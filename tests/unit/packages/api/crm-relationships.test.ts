@@ -65,11 +65,13 @@ const REPORT = {
 
 function pageClient(answer: { data: unknown; error: unknown }) {
   const calls: [string, Record<string, unknown>][] = [];
+
   return {
     calls,
     supabase: {
       rpc: async (fn: string, args: Record<string, unknown>) => {
         calls.push([fn, args]);
+
         return answer;
       },
       from: () => {
@@ -82,6 +84,7 @@ function pageClient(answer: { data: unknown; error: unknown }) {
 describe("CRM relationships through crm_relationships_page", () => {
   it("passes the actor's tenant, the search, the domains, the sort and the page, and returns the page, its total and the report with the source notes", async () => {
     const row = { id: "person:d-1", displayName: "Jordan Lee" };
+
     const { calls, supabase } = pageClient({
       data: { totalCount: 2, rows: [row], report: REPORT },
       error: null,

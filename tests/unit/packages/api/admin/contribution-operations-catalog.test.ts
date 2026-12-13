@@ -159,6 +159,7 @@ describe("contributionActionTitle", () => {
     };
 
     expect(CONTRIBUTION_ACTION_TYPES).toHaveLength(11);
+
     for (const actionType of CONTRIBUTION_ACTION_TYPES) {
       expect(contributionActionTitle(actionType)).toBe(
         expectedTitles[actionType],

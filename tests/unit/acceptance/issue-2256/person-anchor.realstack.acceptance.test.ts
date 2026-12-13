@@ -16,8 +16,10 @@ import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
 const POINTER = "see docs/security/identity-person-anchor.md and #2267";
+
 const RETIRED =
   "D-18, AL-2678 (WP5 part 1, plan lines 988 and 1011): the empty persons scaffold of #2256 is dropped and public.parties with donors.party_id and missionaries.party_id takes its place, so each assertion on persons now proves its absence and the same property of the Party that replaces it";
+
 const NOT_A_TENANT_READER = new Set([
   "donor_party_for_insert true",
   "donor_annual_activity true",
@@ -37,11 +39,13 @@ const NOT_A_TENANT_READER = new Set([
 
 function profilesTenantIdReads(source: string): string[] {
   const names = new Set(["profiles"]);
+
   for (const match of source.matchAll(
     /(?<![\w$])"?profiles"?\s+(?:AS\s+)?"?(\w+)/gi,
   )) {
     names.add(match[1]!.toLowerCase());
   }
+
   return [...names]
     .filter((name) =>
       new RegExp(`(?<![\\w$])"?${name}"?\\s*\\.\\s*"?tenant_id\\b`, "i").test(
@@ -93,12 +97,15 @@ describe.skipIf(!ADMIN_URL)("#2256 person anchor on the real stack", () => {
   const [A, B, PA, PB, MA] = [id(), id(), id(), id(), id()];
   const [DA1, DA2, DB] = [id(), id(), id()];
   const USERS = ["staffA", "staffA_off", "staffB", "u"] as const;
+
   const U = Object.fromEntries(USERS.map((k) => [k, id()])) as Record<
     (typeof USERS)[number],
     string
   >;
+
   const rows = async (sql: string, p: unknown[] = []) =>
     (await db.query(sql, p)).rows;
+
   const one = async (sql: string, p: unknown[] = []) =>
     Object.values((await rows(sql, p))[0] ?? {})[0];
 
@@ -110,6 +117,7 @@ describe.skipIf(!ADMIN_URL)("#2256 person anchor on the real stack", () => {
     tenant = "",
   ) {
     await db.query("SAVEPOINT s");
+
     try {
       if (role) {
         const sessionId = await fixtureSessionId(db, role, sub);
@@ -123,19 +131,25 @@ describe.skipIf(!ADMIN_URL)("#2256 person anchor on the real stack", () => {
           ],
         );
       }
+
       const r = await db.query(sql, p);
+
       return { rows: r.rows, code: undefined as unknown, constraint: "" };
     } catch (e) {
       const err = e as { code?: string; constraint?: string };
+
       return { rows: [], code: err.code, constraint: err.constraint ?? "" };
     } finally {
       await db.query("ROLLBACK TO SAVEPOINT s");
     }
   }
+
   const fails = async (sql: string, p: unknown[] = []) =>
     (await run(sql, p)).code;
+
   const as = (who: keyof typeof U, sql: string, p: unknown[] = []) =>
     run(sql, p, "authenticated", U[who], who === "staffB" ? B : A);
+
   const partyIds = async (who: keyof typeof U) =>
     (
       await as(
@@ -175,9 +189,11 @@ describe.skipIf(!ADMIN_URL)("#2256 person anchor on the real stack", () => {
       [DA1, DA2, A, DB, B],
     );
   }
+
   const tx = (name: string, fn: () => Promise<void>) =>
     it(name, async () => {
       await db.query("BEGIN");
+
       try {
         await fixture();
         await fn();
@@ -277,9 +293,11 @@ describe.skipIf(!ADMIN_URL)("#2256 person anchor on the real stack", () => {
       await db.query(
         "GRANT ALL ON TABLE public.parties TO anon, authenticated, PUBLIC",
       );
+
       const widened = (await rows(UNADMITTED_TABLE_GRANTS_SQL)).filter(
         (r) => r.relation === "parties",
       );
+
       expect(new Set(widened.map((r) => r.grantee))).toEqual(
         new Set(["PUBLIC", "anon", "authenticated"]),
       );
@@ -362,31 +380,38 @@ describe.skipIf(!ADMIN_URL)("#2256 person anchor on the real stack", () => {
            WHERE table_schema = 'public' AND table_name = 'profiles' AND column_name = 'tenant_id'`,
         ),
       ).toBe("uuid YES 1");
+
       const pols = (
         await rows(
           "SELECT schemaname, tablename, policyname, qual, with_check FROM pg_policies",
         )
       ).filter((p) => {
         const expr = `${p.qual ?? ""} ${p.with_check ?? ""}`;
+
         if (p.tablename === "profiles" && /\btenant_id\b/.test(expr))
           return true;
+
         if (/\bprofiles\.tenant_id\b/.test(expr)) return true;
+
         return [...expr.matchAll(/\bprofiles\s+(?:AS\s+)?(\w+)/gi)].some((m) =>
           new RegExp(`\\b${m[1]}\\.tenant_id\\b`).test(expr),
         );
       });
+
       expect(
         pols
           .map((p) => `${p.schemaname}.${p.tablename} ${p.policyname}`)
           .sort(),
         `policy readers of profiles.tenant_id changed; ${POINTER}`,
       ).toEqual(READER_POLICIES.filter(() => false));
+
       const fns = await rows(
         `SELECT CASE WHEN p.proname = 'tenant_member_directory'
           THEN p.proname || '(' || oidvectortypes(p.proargtypes) || ')'
           ELSE p.proname END AS proname, p.prosecdef FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
        WHERE n.nspname IN ('public', 'authz', 'private') AND p.prosrc ~* '\\mprofiles\\M' AND p.prosrc ~ '\\mtenant_id\\M'`,
       );
+
       expect(
         fns
           .map((f) => `${f.proname} ${f.prosecdef}`)
@@ -407,58 +432,79 @@ describe.skipIf(!ADMIN_URL)("#2256 person anchor on the real stack", () => {
           "SELECT to_regprocedure('public.donors_fill_party_after_insert_temp()')",
         ),
       ).toBeNull();
+
       const annualActivitySrc = await one(
         "SELECT prosrc FROM pg_proc WHERE oid = 'public.donor_annual_activity(integer)'::regprocedure",
       );
+
       expect(profilesTenantIdReads(String(annualActivitySrc))).toEqual([]);
+
       const directorySrc = await one(
         "SELECT prosrc FROM pg_proc WHERE oid = 'public.member_care_directory_rows(uuid,uuid,integer)'::regprocedure",
       );
+
       expect(String(directorySrc)).toMatch(/\bm\.tenant_id\b/);
       expect(profilesTenantIdReads(String(directorySrc))).toEqual([]);
+
       const withheldNamesSrc = await one(
         "SELECT prosrc FROM pg_proc WHERE oid = 'private.withheld_folded_names_for_parties(uuid,uuid[])'::regprocedure",
       );
+
       expect(profilesTenantIdReads(String(withheldNamesSrc))).toEqual([]);
+
       const newUserSrc = String(
         await one(
           "SELECT prosrc FROM pg_proc WHERE oid = 'public.handle_new_user()'::regprocedure",
         ),
       );
+
       expect(newUserSrc).toMatch(/\bINSERT INTO public\.profiles\b/);
       expect(newUserSrc).not.toMatch(/\b(tenant_id|role)\b/);
       expect(profilesTenantIdReads(newUserSrc)).toEqual([]);
+
       const withdrawReleasesSrc = await one(
         "SELECT prosrc FROM pg_proc WHERE oid = 'private.withdraw_site_releases_for_parties(uuid,uuid[],boolean)'::regprocedure",
       );
+
       expect(profilesTenantIdReads(String(withdrawReleasesSrc))).toEqual([]);
+
       const setDonorAvatarSrc = await one(
         "SELECT prosrc FROM pg_proc WHERE oid = 'public.set_donor_avatar(uuid,uuid)'::regprocedure",
       );
+
       expect(profilesTenantIdReads(String(setDonorAvatarSrc))).toEqual([]);
+
       const attachBackfilledDonorAvatarSrc = await one(
         "SELECT prosrc FROM pg_proc WHERE oid = 'public.attach_backfilled_donor_avatar(uuid,uuid,uuid,uuid,text)'::regprocedure",
       );
+
       expect(
         profilesTenantIdReads(String(attachBackfilledDonorAvatarSrc)),
       ).toEqual([]);
+
       const supportMemberNamesSrc = await one(
         "SELECT prosrc FROM pg_proc WHERE oid = 'public.support_member_names(uuid,uuid[])'::regprocedure",
       );
+
       expect(String(supportMemberNamesSrc)).toMatch(/\bm\.tenant_id\b/);
       expect(profilesTenantIdReads(String(supportMemberNamesSrc))).toEqual([]);
+
       const mailSource = await one(
         "SELECT prosrc FROM pg_proc WHERE oid='private.require_mail_source(uuid,uuid,jsonb)'::regprocedure",
       );
+
       expect(profilesTenantIdReads(String(mailSource))).toEqual([]);
+
       const deriveRunSummaryTenantSrc = await one(
         "SELECT prosrc FROM pg_proc WHERE oid='private.derive_eve_run_summary_tenant()'::regprocedure",
       );
+
       expect(String(deriveRunSummaryTenantSrc)).toMatch(/\bm\.tenant_id\b/);
       expect(profilesTenantIdReads(String(deriveRunSummaryTenantSrc))).toEqual(
         [],
       );
       await db.query("SAVEPOINT t26_drop_profiles_tenant_id");
+
       try {
         await db.query(
           "ALTER TABLE public.profiles DROP COLUMN tenant_id CASCADE",
@@ -480,32 +526,44 @@ describe.skipIf(!ADMIN_URL)("#2256 person anchor on the real stack", () => {
         await db.query("ROLLBACK TO SAVEPOINT t26_drop_profiles_tenant_id");
         await db.query("RELEASE SAVEPOINT t26_drop_profiles_tenant_id");
       }
+
       const adminDirSrc = await one(
         "SELECT prosrc FROM pg_proc WHERE oid='public.admin_missionary_directory_rows(integer,integer)'::regprocedure",
       );
+
       expect(profilesTenantIdReads(String(adminDirSrc))).toEqual([]);
+
       const commentAuthorsSrc = await one(
         "SELECT prosrc FROM pg_proc WHERE oid='public.admin_comment_authors(uuid[])'::regprocedure",
       );
+
       expect(String(commentAuthorsSrc)).toMatch(/\bm\.tenant_id\b/);
       expect(profilesTenantIdReads(String(commentAuthorsSrc))).toEqual([]);
+
       const careDirSrc = await one(
         "SELECT prosrc FROM pg_proc WHERE oid='public.member_care_directory_rows(uuid,uuid,integer)'::regprocedure",
       );
+
       expect(profilesTenantIdReads(String(careDirSrc))).toEqual([]);
+
       const donorOwnDonationsSrc = await one(
         "SELECT prosrc FROM pg_proc WHERE oid = 'public.donor_own_donations(integer,integer)'::regprocedure",
       );
+
       expect(profilesTenantIdReads(String(donorOwnDonationsSrc))).toEqual([]);
+
       const updateDonorPortalProfileSrc = await one(
         "SELECT prosrc FROM pg_proc WHERE oid = 'public.update_donor_portal_profile(uuid,jsonb,jsonb)'::regprocedure",
       );
+
       expect(
         profilesTenantIdReads(String(updateDonorPortalProfileSrc)),
       ).toEqual([]);
+
       const updateOwnProfileSrc = await one(
         "SELECT prosrc FROM pg_proc WHERE oid = 'public.update_own_profile(uuid,jsonb,jsonb)'::regprocedure",
       );
+
       expect(profilesTenantIdReads(String(updateOwnProfileSrc))).toEqual([]);
     },
   );
@@ -518,6 +576,7 @@ describe.skipIf(!ADMIN_URL)("#2256 person anchor on the real stack", () => {
           "INSERT INTO public.donor_merge_candidates (tenant_id, existing_donor_id, incoming_donor_id, confidence) VALUES ($1, $2, $3, 'possible') RETURNING status",
           [t, e, i],
         );
+
       expect((await pair(A, DA1, DA2)).rows).toEqual([{ status: "open" }]);
       expect(await pair(A, DA1, DB)).toMatchObject({
         code: "23503",
@@ -566,6 +625,7 @@ describe.skipIf(!ADMIN_URL)("#2256 person anchor on the real stack", () => {
     const exceptionTables = JSON.parse(read(EXCEPTIONS)).entries.map(
       (e: { table: string }) => e.table,
     );
+
     expect(exceptionTables).not.toContain("parties");
     expect(exceptionTables).not.toContain("persons");
     expect(

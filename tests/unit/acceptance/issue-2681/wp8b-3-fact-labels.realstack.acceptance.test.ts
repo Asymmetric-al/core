@@ -62,11 +62,13 @@ describe.skipIf(!ADMIN_URL)(
       const w = await worker(db, fx.A, "standard");
       const own = await workerFund(fx.A, w);
       const general = await orgFund(adminA, fx.A, "General Fund");
+
       return { fx, adminA, financeA, w, own, general };
     }
 
     async function workerFund(side: Side, missionaryId: string) {
       await role(db, null);
+
       return (
         await db.query(
           `INSERT INTO public.funds (tenant_id, legal_entity_id, name, missionary_id, public_visibility)
@@ -84,6 +86,7 @@ describe.skipIf(!ADMIN_URL)(
            VALUES ($1, $2, 'Unpublished worker', NULL, 'standard', 'manual', true)`,
         [party, side.tenant],
       );
+
       return (
         await db.query(
           `INSERT INTO public.missionaries (tenant_id, legal_entity_id, party_id)
@@ -118,6 +121,7 @@ describe.skipIf(!ADMIN_URL)(
     async function paidGift(side: Side, options: GiftOptions) {
       const intake = await giftIntake(db, side, options);
       await pay(db, intake);
+
       return (await giftOf(db, intake.donationId))!.id as string;
     }
 
@@ -129,6 +133,7 @@ describe.skipIf(!ADMIN_URL)(
       await role(db, "service_role");
       const answer = await attempt(db, sql, params);
       await role(db, null);
+
       return answer;
     }
 
@@ -137,12 +142,14 @@ describe.skipIf(!ADMIN_URL)(
 
     async function approve(finance: Staff, giftId: string) {
       await role(db, null);
+
       const rev = (
         await db.query(
           "SELECT updated_at::text AS updated_at FROM public.staged_gifts WHERE id = $1",
           [giftId],
         )
       ).rows[0].updated_at as string;
+
       return asCaller(
         db,
         finance,
@@ -153,6 +160,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function factLines(giftId: string) {
       await role(db, null);
+
       const rows = (
         await db.query(
           `SELECT f.lines_snapshot
@@ -162,7 +170,9 @@ describe.skipIf(!ADMIN_URL)(
           [giftId],
         )
       ).rows as Row[];
+
       expect(rows).toHaveLength(1);
+
       return rows[0]!.lines_snapshot as Array<Record<string, unknown>>;
     }
 
@@ -261,6 +271,7 @@ describe.skipIf(!ADMIN_URL)(
     it("one helper: approval and the worker both build their facts lines with private.receipt_fact_lines, which only tenant_guard may execute and which refuses another organization", () =>
       inTx(db, async () => {
         await role(db, null);
+
         const defs = (
           await db.query(
             `SELECT p.oid::regprocedure::text AS fn, pg_get_functiondef(p.oid) AS def
@@ -270,7 +281,9 @@ describe.skipIf(!ADMIN_URL)(
               ORDER BY 1`,
           )
         ).rows as Array<{ fn: string; def: string }>;
+
         expect(defs).toHaveLength(2);
+
         for (const { fn, def } of defs) {
           expect({
             fn,

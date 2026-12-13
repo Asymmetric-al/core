@@ -17,6 +17,7 @@ import { QueryProvider } from "../../../../../packages/database/providers/query-
 import type { EveAdminMemoryAdminView } from "../../../../../packages/api/src/eve/admin-memory/types";
 
 const timestamp = "2026-11-01T12:00:00.000Z";
+
 type View = EveAdminMemoryAdminView & { requestId: string };
 
 function createView(
@@ -54,6 +55,7 @@ function ok(body: unknown) {
 function receipt(init: RequestInit, view: View) {
   if (init.method === "DELETE") return { ...view, mutation: { deleted: true } };
   const body = JSON.parse(String(init.body)) as { action?: string };
+
   return body.action === "set_auto_save"
     ? { ...view, mutation: { stored: true } }
     : { ...view, mutation: { stored: true, entry: view.entries[0] } };
@@ -64,7 +66,9 @@ function stubFetch(onMutation: () => View = () => createView({}, 2)) {
     async (_input: RequestInfo | URL, init?: RequestInit) =>
       init?.method ? ok(receipt(init, onMutation())) : ok(createView()),
   );
+
   vi.stubGlobal("fetch", fetchMock);
+
   return fetchMock;
 }
 
@@ -94,9 +98,11 @@ describe("Eve memory entry inline edit focus", () => {
   it("moves focus into the editor and back to the entry's Edit button on cancel", async () => {
     stubFetch();
     renderPanel();
+
     const edit = await screen.findByRole("button", {
       name: "Edit: Project convention",
     });
+
     edit.focus();
     fireEvent.click(edit);
 
@@ -115,6 +121,7 @@ describe("Eve memory entry inline edit focus", () => {
     const fetchMock = stubFetch(() =>
       createView({ title: "Renamed convention" }, 2),
     );
+
     renderPanel();
     fireEvent.click(
       await screen.findByRole("button", { name: "Edit: Project convention" }),
@@ -134,9 +141,11 @@ describe("Eve memory entry inline edit focus", () => {
   it("keeps focus on the deleted entry after the delete confirmation closes", async () => {
     stubFetch(() => createView({ isDeleted: true }, 2));
     renderPanel();
+
     const remove = await screen.findByRole("button", {
       name: "Delete: Project convention",
     });
+
     remove.focus();
     fireEvent.click(remove);
     fireEvent.click(
@@ -154,6 +163,7 @@ describe("Eve memory entry inline edit focus", () => {
 
   it("keeps focus on the Delete button while the delete is pending and after it fails", async () => {
     let resolveDelete: (value: unknown) => void = () => {};
+
     vi.stubGlobal(
       "fetch",
       vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) =>
@@ -165,9 +175,11 @@ describe("Eve memory entry inline edit focus", () => {
       ),
     );
     renderPanel();
+
     const remove = await screen.findByRole("button", {
       name: "Delete: Project convention",
     });
+
     remove.focus();
     fireEvent.click(remove);
     fireEvent.click(
@@ -248,13 +260,17 @@ describe("Eve memory forms", () => {
     await waitFor(() => expect(document.activeElement).toBe(title));
     expect(title.getAttribute("aria-invalid")).toBe("true");
     expect(content.getAttribute("aria-invalid")).toBe("true");
+
     const titleError = document.getElementById(
       title.getAttribute("aria-describedby") ?? "",
     );
+
     expect(titleError?.textContent).toBe("Enter a title.");
+
     const contentError = document.getElementById(
       content.getAttribute("aria-describedby") ?? "",
     );
+
     expect(contentError?.textContent).toBe("Enter the advisory context.");
     expect(mutationBodies(fetchMock)).toHaveLength(0);
 
@@ -293,10 +309,12 @@ describe("Eve memory forms", () => {
     fireEvent.click(
       await screen.findByRole("button", { name: "Edit: Project convention" }),
     );
+
     // updateEveAdminMemorySchema: title up to 120 characters, content up to 4,000.
     const title = (await screen.findByDisplayValue(
       "Project convention",
     )) as HTMLInputElement;
+
     expect(title.maxLength).toBe(120);
     const editor = title.closest("form");
     const content = editor?.querySelector("textarea");

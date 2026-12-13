@@ -32,6 +32,7 @@ export function MacroLauncher({
   disabled = false,
 }: MacroLauncherProps) {
   const [open, setOpen] = React.useState(false);
+
   return (
     <Popover open={open && !disabled} onOpenChange={setOpen}>
       <PopoverTrigger

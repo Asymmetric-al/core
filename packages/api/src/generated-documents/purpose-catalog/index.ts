@@ -1,4 +1,5 @@
 export { DOCUMENT_PURPOSE_CATALOG } from "./catalog";
+
 export {
   DocumentPurposeContractError,
   UnknownDocumentPurposeError,
@@ -7,6 +8,7 @@ export {
   isDocumentPurposeId,
   listDocumentPurposeContracts,
 } from "./lookup";
+
 export {
   DOCUMENT_PURPOSE_SERIALIZER_VERSION,
   buildDocumentPurposeCatalogManifest,
@@ -14,18 +16,22 @@ export {
   digestDocumentPurposeValue,
   getDocumentPurposeCatalogDigest,
 } from "./serialization";
+
 export {
   createFailClosedQualificationPort,
   createStaticQualificationPort,
   resolvePurposeAvailability,
   type ResolvePurposeAvailabilityInput,
 } from "./availability";
+
 export {
   admitDocumentPurpose,
   type DocumentPurposeAdmissionResult,
 } from "./admission";
+
 export {
   validateDocumentPurposeCatalog,
   validateDocumentPurposeContractShape,
 } from "./validation";
+
 export * from "./types";

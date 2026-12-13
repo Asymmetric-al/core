@@ -117,6 +117,7 @@ function cellIsOneOf(
   filterValue: unknown,
 ) {
   const value = row.getValue(columnId);
+
   return Array.isArray(filterValue) && typeof value === "string"
     ? filterValue.includes(normalizeCrmVocabulary(value))
     : true;
@@ -128,7 +129,9 @@ function cellTagsIncludeAny(
   filterValue: unknown,
 ) {
   const tags = row.getValue(columnId);
+
   if (!Array.isArray(filterValue) || filterValue.length === 0) return true;
+
   return Array.isArray(tags) && tags.some((tag) => filterValue.includes(tag));
 }
 
@@ -162,6 +165,7 @@ function TextCell({
 
 function DateCell({ value }: { value: string | null | undefined }) {
   const formatted = formatCrmDate(value);
+
   return formatted ? (
     <span className="text-sm whitespace-nowrap text-muted-foreground tabular-nums">
       {formatted}
@@ -246,6 +250,7 @@ export function CrmRecordSubline({
   stacked?: boolean;
 }) {
   if (!subline && !recordType && !owner) return null;
+
   if (stacked) {
     return (
       <span className="flex min-w-0 flex-col gap-0.5 text-xs text-muted-foreground">
@@ -274,6 +279,7 @@ export function CrmRecordSubline({
       </span>
     );
   }
+
   return (
     <span className="flex min-w-0 items-center text-xs text-muted-foreground">
       <CrmRecordSublineMeta recordType={recordType} owner={owner} />
@@ -307,14 +313,18 @@ export function CrmRecordIdentity({
   showOwner?: boolean;
 }) {
   const name = record.displayName || "Unnamed record";
+
   // An organization's record is usually named after it; skip the repeat.
   const subline =
     record.primaryOrganization && record.primaryOrganization !== name
       ? record.primaryOrganization
       : record.title;
+
   const recordType =
     showType && record.recordType ? toCrmLabel(record.recordType) : null;
+
   const owner = showOwner ? crmRecordOwner(record).label : null;
+
   return (
     <DataGridRowPrimary onClick={() => onOpen(record)}>
       <SharedNamedViewTransition
@@ -353,6 +363,7 @@ export function CrmRecordActions({
   onViewRecord: (row: CrmGridRow) => void;
 }) {
   const email = record.email;
+
   return (
     <div className="flex justify-end">
       <DropdownMenu>
@@ -445,6 +456,7 @@ export function getCrmColumns({
       header: ({ column }) => <DataGridColumnHeader column={column} />,
       cell: ({ row }) => {
         const owner = crmRecordOwner(row.original);
+
         return (
           <TextCell value={owner.label} wrap={owner.status === "unavailable"} />
         );
@@ -533,8 +545,10 @@ export function getCrmColumns({
       header: ({ column }) => <DataGridColumnHeader column={column} />,
       cell: ({ row }) => {
         const tags = row.original.tags ?? [];
+
         if (tags.length === 0) return <CrmEmptyValue />;
         const [first, ...rest] = tags;
+
         return (
           <div
             className="flex min-w-0 items-center gap-1"

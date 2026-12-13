@@ -45,6 +45,7 @@ export const MergeTagExtension = EmailNode.create({
 
   renderHTML({ HTMLAttributes }) {
     const key = normalizeKey(HTMLAttributes["data-merge-tag"]);
+
     return [
       "span",
       mergeAttributes(HTMLAttributes, {

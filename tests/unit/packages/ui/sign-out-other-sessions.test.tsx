@@ -11,8 +11,11 @@ import {
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => ({ ownApiFetch: vi.fn() }));
+
 vi.mock("@asym/database/own-api", () => ({ ownApiFetch: api.ownApiFetch }));
+
 const scope = vi.hoisted(() => ({ kind: "unscoped" as string }));
+
 vi.mock("@asym/database/document-scope", () => ({
   readDocumentScopeForSend: () => ({ kind: scope.kind }),
 }));
@@ -77,15 +80,18 @@ describe("SignOutOtherSessions", () => {
       }),
     );
     render(<SignOutOtherSessions />);
+
     const button = screen.getByRole("button", {
       name: "Sign out other devices",
     });
+
     button.focus();
     fireEvent.click(button);
 
     const pending = await screen.findByRole("button", {
       name: "Signing out…",
     });
+
     expect(pending).toBe(button);
     expect(document.activeElement).toBe(button);
     expect(button.hasAttribute("disabled")).toBe(false);

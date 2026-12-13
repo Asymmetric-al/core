@@ -51,6 +51,7 @@ vi.mock("@asym/lib/hooks", () => ({
     refresh: vi.fn(),
   }),
 }));
+
 // The board stands in as a plain list of the tasks the filters let through.
 vi.mock("@asym/missionary/components/task-kanban-board", () => ({
   TaskKanbanBoard: ({
@@ -61,6 +62,7 @@ vi.mock("@asym/missionary/components/task-kanban-board", () => ({
     </output>
   ),
 }));
+
 vi.mock("@asym/env", () => ({
   clientEnv: { NEXT_PUBLIC_VIEW_TRANSITIONS_ENABLED: false },
 }));
@@ -77,6 +79,7 @@ beforeEach(() => {
     created_at: "2026-10-05T00:00:00Z",
     updated_at: "2026-10-05T00:00:00Z",
   };
+
   hooks.tasks = [
     base,
     {
@@ -97,6 +100,7 @@ beforeEach(() => {
     },
   ];
 });
+
 afterEach(cleanup);
 
 function shownTaskIds() {
@@ -108,6 +112,7 @@ async function refineGroup(name: string) {
   if (!screen.queryByRole("menu")) {
     fireEvent.click(screen.getByRole("button", { name: "Refine" }));
   }
+
   return screen.findByRole("group", { name });
 }
 

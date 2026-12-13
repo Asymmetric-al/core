@@ -36,12 +36,14 @@ type Row = Record<string, unknown>;
 function jsonAt(row: Row, column: string): unknown {
   const [head, ...path] = column.split(/->>?/);
   let value: unknown = row[head!];
+
   for (const key of path) {
     value =
       value && typeof value === "object"
         ? (value as Record<string, unknown>)[key]
         : undefined;
   }
+
   return value;
 }
 
@@ -52,6 +54,7 @@ function containsAll(haystack: unknown, needle: unknown): boolean {
       needle.every((want) => haystack.some((have) => containsAll(have, want)))
     );
   }
+
   if (needle && typeof needle === "object") {
     return (
       !!haystack &&
@@ -61,6 +64,7 @@ function containsAll(haystack: unknown, needle: unknown): boolean {
       )
     );
   }
+
   return haystack === needle;
 }
 
@@ -79,27 +83,32 @@ class FakeQuery implements PromiseLike<{
 
   select(_columns?: string, options?: { count?: string; head?: boolean }) {
     this.headOnly = Boolean(options?.head);
+
     return this;
   }
 
   eq(column: string, value: unknown) {
     this.filters.push((row) => jsonAt(row, column) === value);
+
     return this;
   }
 
   contains(column: string, value: unknown) {
     const needle = typeof value === "string" ? JSON.parse(value) : value;
     this.filters.push((row) => containsAll(jsonAt(row, column), needle));
+
     return this;
   }
 
   neq(column: string, value: unknown) {
     this.filters.push((row) => row[column] !== value);
+
     return this;
   }
 
   is(column: string, value: unknown) {
     this.filters.push((row) => (row[column] ?? null) === value);
+
     return this;
   }
 
@@ -107,26 +116,31 @@ class FakeQuery implements PromiseLike<{
     if (op === "is" && value === null) {
       this.filters.push((row) => row[column] != null);
     }
+
     return this;
   }
 
   in(column: string, values: unknown[]) {
     this.filters.push((row) => values.includes(row[column]));
+
     return this;
   }
 
   gte(column: string, value: string) {
     this.filters.push((row) => String(row[column] ?? "") >= value);
+
     return this;
   }
 
   lte(column: string, value: string) {
     this.filters.push((row) => String(row[column] ?? "") <= value);
+
     return this;
   }
 
   gt(column: string, value: string) {
     this.filters.push((row) => String(row[column] ?? "") > value);
+
     return this;
   }
 
@@ -136,16 +150,19 @@ class FakeQuery implements PromiseLike<{
 
   order(column: string, options?: { ascending?: boolean }) {
     this.orders.push({ column, ascending: options?.ascending ?? true });
+
     return this;
   }
 
   limit(count: number) {
     this.limitCount = count;
+
     return this;
   }
 
   range(from: number, to: number) {
     this.rangeWindow = { from, to };
+
     return this;
   }
 
@@ -153,29 +170,36 @@ class FakeQuery implements PromiseLike<{
     let result = this.rows.filter((row) =>
       this.filters.every((filter) => filter(row)),
     );
+
     if (this.orders.length > 0) {
       result = [...result].sort((left, right) => {
         for (const { column, ascending } of this.orders) {
           const compared = String(left[column] ?? "").localeCompare(
             String(right[column] ?? ""),
           );
+
           if (compared !== 0) return ascending ? compared : -compared;
         }
+
         return 0;
       });
     }
+
     return result;
   }
 
   private resolved() {
     const all = this.matched();
     let sliced = all;
+
     if (this.rangeWindow) {
       sliced = sliced.slice(this.rangeWindow.from, this.rangeWindow.to + 1);
     }
+
     if (this.limitCount !== null) {
       sliced = sliced.slice(0, this.limitCount);
     }
+
     return {
       data: this.headOnly ? ([] as Row[]) : sliced,
       count: all.length,
@@ -185,6 +209,7 @@ class FakeQuery implements PromiseLike<{
 
   single() {
     const [first] = this.resolved().data;
+
     return Promise.resolve(
       first
         ? { data: first, error: null }
@@ -221,24 +246,29 @@ function createFakeClient(
   rpcHandlers: Record<string, (args: Row) => Row[] | unknown> = {},
 ) {
   const rpcCalls: Array<{ fn: string; args: Row }> = [];
+
   const client = {
     rpc(fn: string, args: Row = {}) {
       rpcCalls.push({ fn, args });
+
       if (
         fn === "missionary_own_workspace_record" ||
         fn === "missionary_workspace_record"
       ) {
         return new FakeQuery(tables.missionaries ?? []).eq("tenant_id", TENANT);
       }
+
       if (fn === "missionary_own_partners") {
         return new FakeQuery(tables.donors ?? []).eq("tenant_id", TENANT);
       }
+
       if (fn === "missionary_own_legacy_gifts") {
         return new FakeQuery(tables.donations ?? [])
           .eq("tenant_id", TENANT)
           .eq("missionary_id", WORKER_1)
           .neq("intake_format", "line_based");
       }
+
       if (
         fn === "missionary_own_tasks" ||
         fn === "missionary_workspace_tasks"
@@ -248,24 +278,31 @@ function createFakeClient(
           TENANT,
         );
       }
+
       if (fn === "missionary_own_donor_activities") {
         const rows = (rpcHandlers.missionary_workspace_activities?.(args) ??
           []) as Row[];
+
         return new FakeQuery(rows);
       }
+
       if (fn === "missionary_posted_effective_lines") {
         const rows = (rpcHandlers.posted_gift_effective_lines_for_tenant?.({
           ...args,
           p_tenant_id: TENANT,
           p_missionary_id: WORKER_1,
         }) ?? []) as Row[];
+
         return new FakeQuery(rows);
       }
+
       if (fn === "donor_own_gift_page" || fn === "donor_portal_gift_page") {
         const lines = (rpcHandlers.line_based_gift_lines?.(args) ??
           []) as Row[];
+
         const tenantFilter = args.p_tenant_id ?? TENANT;
         const donorFilter = args.p_donor_id ?? DONOR;
+
         const donations = (tables.donations ?? [])
           .filter(
             (d) => d.tenant_id === tenantFilter && d.donor_id === donorFilter,
@@ -277,48 +314,61 @@ function createFakeClient(
               (g) => g.donation_id === d.id,
             ),
           }));
+
         const posted = (rpcHandlers.posted_gift_effective_lines_for_tenant?.({
           ...args,
           p_tenant_id: tenantFilter,
           p_donor_id: donorFilter,
         }) ?? []) as Row[];
+
         return new FakeQuery(fixtureGiftPage(donations, posted, args));
       }
+
       if (fn === "donor_own_lifetime") {
         const payload = rpcHandlers.donor_portal_login_lifetime?.(args) ?? [
           { given_cents: 0, gift_count: 0 },
         ];
+
         return new FakeQuery(payload as Row[]);
       }
+
       if (fn === "donor_own_refund_entry_count") {
         return Promise.resolve({ data: 0, error: null });
       }
+
       if (fn === "donor_own_pledges") {
         return Promise.resolve({ data: [], error: null });
       }
+
       if (fn === "donor_own_avatar_state") {
         return Promise.resolve({
           data: [{ state: "none", asset_id: null }],
           error: null,
         });
       }
+
       if (fn === "donor_own_receipt_file_states") {
         return Promise.resolve({ data: [], error: null });
       }
+
       const handler = rpcHandlers[fn];
       const payload = handler ? handler(args) : [];
+
       if (Array.isArray(payload)) {
         return new FakeQuery(payload as Row[]);
       }
+
       return Promise.resolve({ data: payload, error: null });
     },
     from(table: string) {
       if (table === "field_policies" && !tables.field_policies) {
         return new FakeQuery(MANIFEST_FIELD_POLICIES);
       }
+
       return new FakeQuery(tables[table] ?? []);
     },
   };
+
   return { client: client as never, rpcCalls };
 }
 
@@ -494,14 +544,20 @@ const MIXED_DONATIONS: Row[] = [
 function filterPostedLines(lines: Row[], args: Row): Row[] {
   return lines.filter((line) => {
     if (args.p_tenant_id && line.tenant_id !== args.p_tenant_id) return false;
+
     if (args.p_donor_id && line.donor_id !== args.p_donor_id) return false;
+
     if (args.p_fund_id && line.fund_id !== args.p_fund_id) return false;
+
     if (args.p_missionary_id && line.missionary_id !== args.p_missionary_id)
       return false;
+
     if (args.p_date_from && String(line.gift_date) < String(args.p_date_from))
       return false;
+
     if (args.p_date_to && String(line.gift_date) > String(args.p_date_to))
       return false;
+
     return true;
   });
 }
@@ -763,6 +819,7 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
         recorded_outside_asym: false,
       },
     ];
+
     const { client: staffReader, rpcCalls } = createFakeClient(
       { donations: [] },
       {
@@ -822,10 +879,12 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
         ],
       },
     );
+
     const loaded = await loadPostedEffectiveLinesForTenant(tenantReader, {
       tenantId: TENANT,
       missionaryId: WORKER_1,
     });
+
     expect(loaded[0]?.is_anonymous).toBe(true);
   });
 
@@ -856,6 +915,7 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
         recorded_outside_asym: false,
       },
     ];
+
     const { client: staffReader } = createFakeClient(
       {
         donations: [],
@@ -898,6 +958,7 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
   it("Mission Control dashboard stats counts each posted gift once alongside legacy gifts and excludes unposted line-based gifts", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-11-20T12:00:00.000Z"));
+
     try {
       const { client } = createFakeClient(
         {
@@ -919,6 +980,7 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
             filterPostedLines(POSTED_LINES_TENANT, args),
         },
       );
+
       getAdminClientMock.mockImplementation(() => {
         throw new Error(
           "getAdminClient must not be called by getDashboardStats",
@@ -1168,6 +1230,7 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
     const anonDonorId = "donor-r4-anon";
     const splitPostedGiftId = "pg-r4-split";
     const anonPostedGiftId = "pg-r4-anon";
+
     const postedLines = [
       {
         tenant_id: TENANT,
@@ -1215,6 +1278,7 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
         posted_at: "2026-12-02T10:00:00.000Z",
       },
     ];
+
     const donorRows = [
       {
         id: DONOR,
@@ -1247,6 +1311,7 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
         donor_is_restricted_party: false,
       },
     ];
+
     const { client } = createFakeClient(
       {
         profiles: [
@@ -1294,9 +1359,11 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
 
     expect(snapshot.support.giftCount).toBe(3);
     const namedRel = snapshot.donorRelationships.find((d) => d.id === DONOR);
+
     const anonRel = snapshot.donorRelationships.find(
       (d) => d.id === anonDonorId,
     );
+
     expect(namedRel?.giftCount).toBe(2);
     expect(namedRel?.lastGiftAt).toBe("2026-12-01");
     expect(anonRel?.giftCount).toBe(0);
@@ -1308,6 +1375,7 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
       profileId,
       assignmentId: "assign-1",
     });
+
     const namedPartner = partnerPage.donors.find((d) => d.id === DONOR);
     const anonPartner = partnerPage.donors.find((d) => d.id === anonDonorId);
     expect(namedPartner?.last_gift_date).toBe("2026-12-01");
@@ -1319,6 +1387,7 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
     const postedGiftId = "pg-r7-fee";
     const profileId = "prof-r7";
     const workerProfileId = "prof-r7-worker";
+
     const donationRow: Row = {
       id: giftId,
       tenant_id: TENANT,
@@ -1346,6 +1415,7 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
       fund: null,
       missionary: null,
     };
+
     const giftLines: Row[] = [
       {
         donation_id: giftId,
@@ -1421,6 +1491,7 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
       profileId,
       tenantId: TENANT,
     });
+
     expect(donorBefore.donations).toHaveLength(1);
     expect(donorBefore.donations[0]).toMatchObject({
       id: giftId,
@@ -1503,6 +1574,7 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
       profileId,
       tenantId: TENANT,
     });
+
     expect(donorAfter.donations).toHaveLength(1);
     expect(donorAfter.donations[0]).toMatchObject({
       id: giftId,
@@ -1520,6 +1592,7 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
       tenantId: TENANT,
       assignmentId: "assign-r7",
     });
+
     expect(missionaryAfter.recentGifts).toHaveLength(1);
     expect(missionaryAfter.recentGifts[0]?.amountCents).toBe(10000);
 
@@ -1529,6 +1602,7 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
       "2026-11-01T00:00:00.000Z",
       { tenantId: TENANT },
     );
+
     expect(metricsAfter.error).toBeNull();
     expect((metricsAfter.data ?? []).map((row) => row.amount)).toEqual([10000]);
   });

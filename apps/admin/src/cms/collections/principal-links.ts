@@ -44,10 +44,12 @@ export const PrincipalLinks: CollectionConfig = {
     afterMe: [
       ({ req, response }) => {
         const res = response as { user?: unknown } | null | undefined;
+
         if (res?.user && typeof res.user === "object") {
           (res.user as Record<string, unknown>).canPublish =
             canPublishWebStudio(readCmsActor(req));
         }
+
         return response;
       },
     ],

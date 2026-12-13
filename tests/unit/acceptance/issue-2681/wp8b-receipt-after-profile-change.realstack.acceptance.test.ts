@@ -37,6 +37,7 @@ vi.mock(import("@asym/auth/context"), async (importOriginal) => ({
   ...(await importOriginal()),
   getAuthContext: h.getAuthContext,
 }));
+
 vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: h.getAdminClient,
 }));
@@ -48,6 +49,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 
 const sha = (bytes: Uint8Array) =>
   createHash("sha256").update(bytes).digest("hex");
+
 const text = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
 
 const BEFORE = {
@@ -61,6 +63,7 @@ const BEFORE = {
     country: "US",
   },
 };
+
 const AFTER = {
   name: "Ada Afterward",
   address: {
@@ -75,6 +78,7 @@ const AFTER = {
 function memoryBucket(url: string) {
   const objects = new Map<string, Uint8Array<ArrayBuffer>>();
   const metadata = new Map<string, Record<string, string>>();
+
   const storage = {
     from: (bucket: string) => ({
       upload: async (
@@ -83,10 +87,12 @@ function memoryBucket(url: string) {
         options: { metadata?: Record<string, string> } = {},
       ) => {
         const path = bucket + "/" + key;
+
         if (objects.has(path))
           return { data: null, error: { statusCode: "409" } };
         const db = new pg.Client({ connectionString: url });
         await db.connect();
+
         try {
           await db.query(
             "INSERT INTO storage.objects (bucket_id, name, metadata) VALUES ($1, $2, jsonb_build_object('size', $3::bigint))",
@@ -95,12 +101,15 @@ function memoryBucket(url: string) {
         } finally {
           await db.end();
         }
+
         objects.set(path, new Uint8Array(bytes));
         metadata.set(path, options.metadata ?? {});
+
         return { data: { path: key }, error: null };
       },
       info: async (key: string) => {
         const path = bucket + "/" + key;
+
         return objects.has(path)
           ? { data: { metadata: metadata.get(path) }, error: null }
           : { data: null, error: { statusCode: "404" } };
@@ -108,9 +117,11 @@ function memoryBucket(url: string) {
       download: (key: string) => {
         const bytes = objects.get(bucket + "/" + key);
         const data = bytes ? new Blob([bytes]) : null;
+
         const answer = data
           ? { data, error: null }
           : { data: null, error: { statusCode: "404" } };
+
         return Object.assign(Promise.resolve(answer), {
           asStream: async () =>
             data
@@ -120,6 +131,7 @@ function memoryBucket(url: string) {
       },
     }),
   };
+
   return { storage, objects };
 }
 
@@ -167,13 +179,16 @@ describe.skipIf(!ADMIN_URL)(
         ],
         assignmentDenial: null,
       });
+
       const response = await GET_DONOR_RECEIPT_FILE(
         new NextRequest(
           `https://donor.example.test/api/donor/receipt-files/${postedGiftId}`,
         ),
         { params: Promise.resolve({ postedGiftId }) },
       );
+
       const bytes = new Uint8Array(await response.arrayBuffer());
+
       return {
         status: response.status,
         etag: response.headers.get("etag"),
@@ -184,6 +199,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function receiptRows() {
       await role(db, null);
+
       return {
         facts: (
           await db.query(
@@ -212,19 +228,23 @@ describe.skipIf(!ADMIN_URL)(
       );
       const finance = await staff(db, side, "finance");
       users.push(finance.user);
+
       const intake = await giftIntake(db, side, {
         lines: [{ amount: 2500 }],
         contact,
       });
+
       await pay(db, intake);
       const staged = (await giftOf(db, intake.donationId))!;
       await role(db, null);
+
       const revision = (
         await db.query(
           "SELECT updated_at::text AS rev FROM public.staged_gifts WHERE id=$1",
           [staged.id],
         )
       ).rows[0].rev;
+
       const approved = await asCaller(
         db,
         finance,
@@ -237,8 +257,10 @@ describe.skipIf(!ADMIN_URL)(
           "Approve frozen receipt",
         ],
       );
+
       expect(approved.message).toBeUndefined();
       await role(db, null);
+
       const posted = (
         await db.query(
           `SELECT g.id AS posted, r.id AS file, d.id AS donor, d.party_id AS party
@@ -250,7 +272,9 @@ describe.skipIf(!ADMIN_URL)(
           [side.tenant, staged.id],
         )
       ).rows;
+
       expect(posted).toHaveLength(1);
+
       return posted[0] as {
         posted: string;
         file: string;
@@ -261,6 +285,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function otherFile() {
       await role(db, null);
+
       return (
         await db.query(
           "SELECT status, attempts, claim_token FROM public.gift_receipt_files WHERE id = $1",
@@ -272,15 +297,18 @@ describe.skipIf(!ADMIN_URL)(
     beforeAll(async () => {
       await db.connect();
       await db.query("BEGIN");
+
       try {
         fx = await seedTwoTenants(db);
         const A = fx.A;
+
         const mine = await postedReceipt(A, {
           email: `frozen-${randomUUID()}@example.test`,
           first: BEFORE.first,
           last: BEFORE.last,
           address: BEFORE.address,
         });
+
         postedGiftId = mine.posted;
         fileId = mine.file;
         donorId = mine.donor;
@@ -303,12 +331,14 @@ describe.skipIf(!ADMIN_URL)(
            VALUES ($1, $2, $3, 'account_claim')`,
           [A.tenant, user, partyId],
         );
+
         const assignment = (
           await db.query(
             "INSERT INTO authz.memberships (user_id, tenant_id, role, is_active) VALUES ($1, $2, 'donor', true) RETURNING id",
             [user, A.tenant],
           )
         ).rows[0].id as string;
+
         donorLogin = { user, assignment, tenant: A.tenant };
 
         await db.query(
@@ -344,29 +374,37 @@ describe.skipIf(!ADMIN_URL)(
       ]);
       const claimed: string[] = [];
       const service = adminClient();
+
       const client: ReceiptFileJobClient = {
         storage: service.storage as unknown as ReceiptFileJobClient["storage"],
         rpc: async (fn, args) => {
           const answer = await service.rpc(fn, args);
+
           if (fn === "gift_receipt_file_claim") {
             const rows = (answer.data as { rows?: Array<{ id: string }> })
               ?.rows;
+
             claimed.push(...(rows ?? []).map((row) => row.id));
           }
+
           return answer as Awaited<ReturnType<ReceiptFileJobClient["rpc"]>>;
         },
       };
+
       const holder = new pg.Client({ connectionString: ADMIN_URL });
       await holder.connect();
       let job: Awaited<ReturnType<typeof runReceiptFileJob>>;
+
       try {
         await holder.query("BEGIN");
+
         const held = (
           await holder.query(
             "SELECT id FROM public.gift_receipt_files WHERE status <> 'ready' AND id <> $1 FOR KEY SHARE",
             [fileId],
           )
         ).rows.map((row: { id: string }) => row.id);
+
         expect(held).toContain(otherFileId);
         job = await runReceiptFileJob({
           client,
@@ -377,6 +415,7 @@ describe.skipIf(!ADMIN_URL)(
         await holder.query("ROLLBACK").catch(() => undefined);
         await holder.end();
       }
+
       expect(claimed).toEqual([fileId]);
       expect(await otherFile()).toEqual([
         { status: "pending", attempts: 0, claim_token: null },
@@ -420,6 +459,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(text(first.bytes)).toContain(BEFORE.address.line1);
 
       await db.query("BEGIN");
+
       try {
         const changed = await asCaller(
           db,
@@ -431,6 +471,7 @@ describe.skipIf(!ADMIN_URL)(
             { name: AFTER.name, address: AFTER.address },
           ],
         );
+
         expect(changed.message).toBeUndefined();
         expect(changed.ok).toBe(true);
         await role(db, "service_role");
@@ -448,6 +489,7 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("ROLLBACK");
         throw error;
       }
+
       await role(db, null);
       expect(
         (

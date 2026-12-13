@@ -42,6 +42,7 @@ describe.skipIf(!ADMIN_URL)(
     const swap = migrationBody(
       "supabase/migrations/20270157020000_wp8_outbox_donation_cascade.sql",
     );
+
     const validate = migrationBody(
       "supabase/migrations/20270157020100_validate_wp8_outbox_donation_cascade.sql",
     );
@@ -61,6 +62,7 @@ describe.skipIf(!ADMIN_URL)(
       async (table, holder) => {
         const busy = new pg.Client({ connectionString: ADMIN_URL });
         await busy.connect();
+
         try {
           await inTx(busy, async () => {
             await busy.query(holder);
@@ -131,12 +133,14 @@ describe.skipIf(!ADMIN_URL)(
             "GRANT SELECT, DELETE ON public.donations TO service_role",
           ]);
           const keys = await donationKeys();
+
           for (const key of order === "first" ? keys.reverse() : keys) {
             await db.query(
               `ALTER TABLE public.donation_saga_outbox
                DROP CONSTRAINT ${key.name}, ADD CONSTRAINT ${key.name} ${key.definition}`,
             );
           }
+
           const { A, B } = await seedTwoTenants(db);
           const gift = await legacySagaGift(db, A.tenant);
           const retained = await legacySagaGift(db, A.tenant);
@@ -154,26 +158,32 @@ describe.skipIf(!ADMIN_URL)(
             [A.tenant, retained.donation_id],
           );
           await role(db, "service_role");
+
           const deleted = await db.query(
             "DELETE FROM public.donations WHERE id = $1 RETURNING id",
             [gift.donation_id],
           );
+
           expect(deleted.rows).toEqual([{ id: gift.donation_id }]);
+
           const restricted = await attempt(
             db,
             "DELETE FROM public.donations WHERE id = $1",
             [retained.donation_id],
           );
+
           expect(restricted).toMatchObject({
             code: "23503",
             constraint: "gift_receipt_records_donation_id_fkey",
           });
           await role(db, null);
           expect((await history(B.tenant)).rows).toEqual(before.rows);
+
           const remaining = await db.query(
             "SELECT id, donation_id, provider_account_ref, livemode FROM public.donation_saga_outbox WHERE tenant_id = $1",
             [A.tenant],
           );
+
           expect(remaining.rows).toEqual([
             {
               id: retained.outbox_id,
@@ -192,17 +202,21 @@ describe.skipIf(!ADMIN_URL)(
         const intake = await guardIntake(db, A);
         const before = await history(A.tenant);
         expect(before.rows).toHaveLength(2);
+
         const direct = await attempt(
           db,
           "DELETE FROM public.donation_saga_outbox WHERE id = $1",
           [intake.operationId],
         );
+
         expect(refusal(direct)).toBe("23514 provider_request_sealed");
+
         const mixed = await attempt(
           db,
           "DELETE FROM public.donations WHERE id IN ($1, $2)",
           [gift.donation_id, intake.donationId],
         );
+
         expect(refusal(mixed)).toBe("23514 donation_line_intake_sealed");
         expect((await history(A.tenant)).rows).toEqual(before.rows);
       }));

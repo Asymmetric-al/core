@@ -57,6 +57,7 @@ function makeMessage(
     createdAt: overrides.postedAt,
     updatedAt: overrides.postedAt,
   };
+
   return { ...base, ...overrides };
 }
 
@@ -170,6 +171,7 @@ describe("mergeTimeline", () => {
     const entries = mergeTimeline(rows, {
       nowIso: "2026-04-15T12:00:00.000Z",
     });
+
     expect(entries.map((entry) => entry.kind)).toEqual([
       "email",
       "note",

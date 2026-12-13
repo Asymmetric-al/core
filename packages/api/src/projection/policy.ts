@@ -12,12 +12,15 @@ const processors = new Set([
   "stripe_payment_method_id",
   "stripe_refund_ids",
 ]);
+
 const restricted = new Set(["internal", "care", "security"]);
+
 export const reservedReceipts = new Set([
   "receipts",
   "gift_receipt_records",
   "contribution_receipt_snapshots",
 ]);
+
 const policyKeys = [
   "recordType",
   "fieldKey",
@@ -32,11 +35,14 @@ const policyKeys = [
 function policySnapshot(value: unknown): FieldPolicyRow | undefined {
   if (!dataObject(value)) return undefined;
   const copy: Record<string, unknown> = {};
+
   for (const key of policyKeys) {
     const descriptor = Object.getOwnPropertyDescriptor(value, key);
+
     if (!descriptor || !("value" in descriptor)) return undefined;
     copy[key] = descriptor.value;
   }
+
   if (
     !isSensitivityCategory(copy.sensitivityCategory) ||
     [copy.visible, copy.editable, copy.exportable].some(
@@ -44,6 +50,7 @@ function policySnapshot(value: unknown): FieldPolicyRow | undefined {
     )
   )
     return undefined;
+
   return copy as FieldPolicyRow;
 }
 
@@ -67,6 +74,7 @@ export function admits(
   if (!fieldKey(key)) return false;
   const first = policySnapshot(policies.get(key));
   const second = policySnapshot(policies.get(key));
+
   if (
     !first ||
     !second ||
@@ -74,6 +82,7 @@ export function admits(
   )
     return false;
   const { binding, ceiling } = auth;
+
   if (
     first.recordType !== binding.recordType ||
     first.surface !== binding.surface ||
@@ -81,15 +90,19 @@ export function admits(
     first.tenantId !== null
   )
     return false;
+
   const exporting =
     binding.operation === "bulk_export" || binding.surface === "export";
+
   if (
     (exporting || binding.surface !== "mission_control") &&
     restricted.has(first.sensitivityCategory)
   )
     return false;
+
   if (processors.has(key)) {
     const finance = ceiling.finance;
+
     if (
       exporting ||
       binding.surface !== "mission_control" ||
@@ -101,6 +114,7 @@ export function admits(
     )
       return false;
   }
+
   return exporting
     ? first.exportable && ceiling.exportableFields.includes(key)
     : first.visible && ceiling.readableFields.includes(key);

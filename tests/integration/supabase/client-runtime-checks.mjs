@@ -7,12 +7,14 @@ const execFileAsync = promisify(execFile);
 function assertLocalDockerEndpoint(endpoint) {
   assert.equal(typeof endpoint, "string", "Docker endpoint unavailable");
   const url = new URL(endpoint);
+
   const unix =
     url.protocol === "unix:" &&
     !url.host &&
     url.pathname.startsWith("/") &&
     !url.search &&
     !url.hash;
+
   const pipe = /^npipe:\/\/\/\/\.\/pipe\/[A-Za-z0-9._-]+$/.test(endpoint);
   assert.ok(unix || pipe, "A local Docker socket is required");
 }
@@ -20,16 +22,20 @@ function assertLocalDockerEndpoint(endpoint) {
 async function inspectLocalSupabaseContainers(projectId) {
   const options = { encoding: "utf8", timeout: 4_000, maxBuffer: 1024 * 1024 };
   let endpoint = process.env.DOCKER_HOST;
+
   if (!endpoint) {
     const result = await execFileAsync(
       "docker",
       ["context", "inspect", "--format", "{{json .Endpoints.docker.Host}}"],
       options,
     );
+
     endpoint = JSON.parse(result.stdout);
   }
+
   assertLocalDockerEndpoint(endpoint);
   const env = { ...process.env };
+
   for (const key of [
     "DOCKER_HOST",
     "DOCKER_CONTEXT",
@@ -38,6 +44,7 @@ async function inspectLocalSupabaseContainers(projectId) {
   ])
     delete env[key];
   const command = ["--host", endpoint];
+
   const result = await execFileAsync(
     "docker",
     [
@@ -50,22 +57,28 @@ async function inspectLocalSupabaseContainers(projectId) {
     ],
     { ...options, env },
   );
+
   const ids = result.stdout.trim().split(/\s+/).filter(Boolean);
   assert.ok(
     ids.length <= 32 && ids.every((id) => /^[a-f0-9]{64}$/.test(id)),
     "Invalid local container discovery",
   );
+
   if (!ids.length) return { endpoint, containers: [] };
+
   // Project only public ownership/binding fields. Never inspect Env or mounts.
   const format =
     '{"id":{{json .Id}},"name":{{json .Name}},"running":{{json .State.Running}},"labels":{"com.supabase.cli.project":{{json (index .Config.Labels "com.supabase.cli.project")}}},"ports":{{json .NetworkSettings.Ports}}}';
+
   const inspected = await execFileAsync(
     "docker",
     [...command, "inspect", "--type", "container", "--format", format, ...ids],
     { ...options, env },
   );
+
   const containers = inspected.stdout.trim().split(/\r?\n/).map(JSON.parse);
   assert.equal(containers.length, ids.length, "Incomplete local inspection");
+
   return { endpoint, containers };
 }
 
@@ -83,8 +96,10 @@ export async function verifyLocalFixtureTarget(
   const { endpoint, containers } = await inspect(input.projectId);
   assertLocalDockerEndpoint(endpoint);
   assert.ok(Array.isArray(containers), "Malformed local inspection");
+
   const bindings =
     url.hostname === "127.0.0.1" ? ["127.0.0.1", "0.0.0.0"] : ["::1", "::"];
+
   const matching = containers.filter(
     (container) =>
       container?.running === true &&
@@ -97,7 +112,9 @@ export async function verifyLocalFixtureTarget(
           binding.HostPort === url.port && bindings.includes(binding.HostIp),
       ),
   );
+
   assert.equal(matching.length, 1, "API target is not the owned local gateway");
+
   if (requireDatabase) {
     const databases = containers.filter(
       (container) =>
@@ -106,11 +123,13 @@ export async function verifyLocalFixtureTarget(
         container.labels?.["com.supabase.cli.project"] === input.projectId &&
         /^[a-f0-9]{64}$/.test(container.id),
     );
+
     assert.equal(
       databases.length,
       1,
       "Expected exactly one owned local database",
     );
+
     return {
       url,
       containerId: matching[0].id,
@@ -118,12 +137,14 @@ export async function verifyLocalFixtureTarget(
       databaseId: databases[0].id,
     };
   }
+
   return { url, containerId: matching[0].id };
 }
 
 export async function createTrackedFixtureUser(authAdmin, users, input) {
   const entry = { ...input, creationAcknowledged: false };
   users.push(entry);
+
   const result = await authAdmin.createUser({
     id: input.id,
     email: input.email,
@@ -134,15 +155,19 @@ export async function createTrackedFixtureUser(authAdmin, users, input) {
       sdk_qualification_run: input.runId,
     },
   });
+
   if (!result.error && result.data?.user) {
     entry.creationAcknowledged = true;
     const returnedId = result.data.user.id;
+
     if (returnedId !== input.id && /^[a-f0-9-]{36}$/.test(returnedId)) {
       // Retain a server-returned identity for guarded cleanup before failing.
       users.push({ ...entry, id: returnedId });
     }
+
     assert.equal(returnedId, input.id, "Fixture user identity changed");
   }
+
   return result;
 }
 
@@ -151,20 +176,25 @@ export function fixtureAuthUserCleanupOperations(authAdmin, users) {
     result.error?.status === 404 &&
     result.error?.code === "user_not_found" &&
     result.data?.user === null;
+
   return users.flatMap((user, index) => {
     let ownership = "unverified";
+
     return [
       {
         label: `verify-auth-user-${index + 1}`,
         run: async () => {
           const result = await authAdmin.getUserById(user.id);
+
           if (missing(result)) {
             // A timed-out create can still be in flight. Absence alone must
             // never turn an ambiguous write into a successful cleanup claim.
             assert.ok(user.creationAcknowledged, "Fixture creation unresolved");
             ownership = "absent";
+
             return;
           }
+
           assert.equal(result.error, null, "Fixture identity lookup failed");
           const actual = result.data?.user;
           assert.ok(
@@ -185,6 +215,7 @@ export function fixtureAuthUserCleanupOperations(authAdmin, users) {
             "unverified",
             "Fixture identity unverified",
           );
+
           if (ownership === "absent") return;
           const result = await authAdmin.deleteUser(user.id);
           assert.ok(
@@ -216,6 +247,7 @@ export async function createTrackedFixtureRows(admin, journal, table, rows) {
     let entry = journal.find(
       (candidate) => candidate.table === table && candidate.row.id === row.id,
     );
+
     if (!entry) {
       entry = {
         table,
@@ -225,14 +257,19 @@ export async function createTrackedFixtureRows(admin, journal, table, rows) {
       };
       journal.push(entry);
     }
+
     entry.creationAttempted = true;
+
     return entry;
   });
+
   const result = await admin
     .from(table)
     .insert(entries.map((entry) => entry.row));
+
   if (!result.error)
     for (const entry of entries) entry.creationAcknowledged = true;
+
   return result;
 }
 
@@ -241,13 +278,16 @@ export function fixtureTableCleanupOperations(admin, journal, table) {
     tenants: ["id", "name", "slug"],
     funds: ["id", "name", "tenant_id"],
   }[table];
+
   assert.ok(columns, "Unsupported fixture table");
+
   return journal
     .filter(
       (entry) => entry.table === table && entry.creationAttempted === true,
     )
     .flatMap((entry, index) => {
       let ownership = "unverified";
+
       return [
         {
           label: `verify-${table}-${index + 1}`,
@@ -257,7 +297,9 @@ export function fixtureTableCleanupOperations(admin, journal, table) {
               .select(columns.join(","))
               .eq("id", entry.row.id)
               .maybeSingle();
+
             assert.equal(result.error, null, "Fixture table lookup failed");
+
             if (result.data === null) {
               // A client timeout does not prove that the server write ended.
               // No absent row can resolve an unacknowledged creation.
@@ -266,8 +308,10 @@ export function fixtureTableCleanupOperations(admin, journal, table) {
                 "Fixture table creation unresolved",
               );
               ownership = "absent";
+
               return;
             }
+
             assert.ok(
               columns.every(
                 (column) =>
@@ -287,11 +331,14 @@ export function fixtureTableCleanupOperations(admin, journal, table) {
               "unverified",
               "Fixture table identity unverified",
             );
+
             if (ownership === "absent") return;
+
             const result = await admin
               .from(table)
               .delete()
               .eq("id", entry.row.id);
+
             assert.equal(result.error, null, "Fixture cleanup request failed");
           },
         },
@@ -303,11 +350,13 @@ export function fixtureTableCleanupOperations(admin, journal, table) {
               "unverified",
               "Fixture table identity unverified",
             );
+
             const result = await admin
               .from(table)
               .select("id")
               .eq("id", entry.row.id)
               .maybeSingle();
+
             assert.equal(result.error, null, "Fixture absence lookup failed");
             assert.equal(result.data, null, "Fixture table row remains");
           },
@@ -321,9 +370,11 @@ export async function runFixtureCleanup(
   { timeoutMs = 16_000 } = {},
 ) {
   const failures = [];
+
   for (const { label, run } of operations) {
     let timer;
     let expired = false;
+
     try {
       await Promise.race([
         Promise.resolve().then(run),
@@ -341,6 +392,7 @@ export async function runFixtureCleanup(
       clearTimeout(timer);
     }
   }
+
   return failures;
 }
 
@@ -352,6 +404,7 @@ export function isDeniedSelfRoleUpdate(result, persistedRole) {
     : result.status === 200 &&
       Array.isArray(result.data) &&
       result.data.length === 0;
+
   return denied && persistedRole === "donor";
 }
 
@@ -364,7 +417,9 @@ const DOCKER_CLIENT_SETTINGS = [
 
 export function withoutDockerClientSettings(env = process.env) {
   const copy = { ...env };
+
   for (const key of DOCKER_CLIENT_SETTINGS) delete copy[key];
+
   return copy;
 }
 

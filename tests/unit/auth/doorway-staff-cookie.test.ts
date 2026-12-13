@@ -6,6 +6,7 @@ const h = vi.hoisted(() => ({
   getUser: vi.fn(),
   signOut: vi.fn(),
 }));
+
 vi.mock("@asym/database/supabase/config", () => ({
   getSupabasePublicConfig: () => ({
     url: "http://local-db.example",
@@ -13,6 +14,7 @@ vi.mock("@asym/database/supabase/config", () => ({
     keyType: "anon",
   }),
 }));
+
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({
     rpc: h.rpc,
@@ -84,9 +86,11 @@ describe.each(proxies)(
     describe.each(steps)("at %s", (_step, step) => {
       it("ends a staff session past its limits and hands the doorway no session", async () => {
         staffSession({ state: "expired" });
+
         const response = await proxy(
           press(origin, step, `${SESSION}; ${DOORWAY}`),
         );
+
         expect(h.rpc).toHaveBeenCalledWith("check_staff_session", {
           p_tenant_id: null,
           p_touch: false,
@@ -111,9 +115,11 @@ describe.each(proxies)(
           user_id: "00000000-0000-4000-8000-0000000000c1",
           session_id: "s1",
         });
+
         const response = await proxy(
           press(origin, step, `${SESSION}; ${DOORWAY}`),
         );
+
         expect(h.signOut).not.toHaveBeenCalled();
         expect(response.headers.get("x-middleware-next")).toBe("1");
         expect(response.headers.get("x-middleware-request-cookie")).toContain(

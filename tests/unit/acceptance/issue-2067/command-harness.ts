@@ -93,6 +93,7 @@ export const COMMAND_SCRIPT_PATH = path.join(
 /** Spec rev 2 §2 / Resolved decision 1. */
 export const PROOFS_DIR_REL = "docs/ops/document-cutover/proofs";
 export const PROOFS_DIR = path.join(REPO_ROOT, PROOFS_DIR_REL);
+
 /** Addendum (Samson, 2026-10-20 7:03 PM PT). */
 export const ALLOWLIST_REL = "docs/ops/document-cutover/allowlist.json";
 export const ALLOWLIST_PATH = path.join(REPO_ROOT, ALLOWLIST_REL);
@@ -123,11 +124,14 @@ export interface CommandResult {
 }
 
 export const LOCAL_TARGET_URL = "http://127.0.0.1:54321";
+
 /** The replaced read key (rev 2 Resolved decision 5); obviously fake value. */
 export const FAKE_READ_KEY = ["acceptance", "2067", "fake", "read", "key"].join(
   "-",
 );
+
 export { FAKE_SERVICE_ROLE_KEY } from "./fake-supabase";
+
 export { READER_ROLE } from "./fake-postgres";
 
 /** Obviously fake, built at runtime; never a real credential. */
@@ -145,12 +149,15 @@ export function fakeDatabaseUrl(
   projectRef?: string,
 ): string {
   const login = projectRef ? `${user}.${projectRef}` : user;
+
   const host = projectRef
     ? "aws-0-us-east-1.pooler.supabase.com:6543"
     : "127.0.0.1:54322";
+
   // #2169 round 3 ruling 1: a non-loopback reader URL must carry a TLS
   // sslmode (require, verify-ca or verify-full); loopback may omit it.
   const tls = projectRef ? "?sslmode=require" : "";
+
   return `postgresql://${login}:${FAKE_DB_PASSWORD}@${host}/postgres${tls}`;
 }
 
@@ -176,6 +183,7 @@ export const LOCAL_TARGET_ENV: Record<string, string> = {
 
 export function hostedTargetEnv(projectRef: string): Record<string, string> {
   const url = `https://${projectRef}.supabase.co`;
+
   return {
     SUPABASE_URL: url,
     NEXT_PUBLIC_SUPABASE_URL: url,
@@ -202,6 +210,7 @@ function captureConsole() {
    * the supabase-js Node version warning printed on import).
    */
   const consoleCalls: string[] = [];
+
   const format = (args: unknown[]) =>
     args
       .map((arg) =>
@@ -212,6 +221,7 @@ function captureConsole() {
             : JSON.stringify(arg),
       )
       .join(" ");
+
   const spies = [
     vi.spyOn(console, "log").mockImplementation((...args) => {
       stdout.push(format(args));
@@ -229,13 +239,16 @@ function captureConsole() {
     }),
     vi.spyOn(process.stdout, "write").mockImplementation((chunk) => {
       stdout.push(String(chunk));
+
       return true;
     }),
     vi.spyOn(process.stderr, "write").mockImplementation((chunk) => {
       stderr.push(String(chunk));
+
       return true;
     }),
   ];
+
   return {
     stdout,
     stderr,
@@ -260,6 +273,7 @@ export async function loadCommand(): Promise<LoadedCommand> {
   const capture = captureConsole();
   let module: Record<string, unknown>;
   let ranOnImport = false;
+
   try {
     module =
       (await import("../../../../scripts/document-cutover/assess-document-cutover")) as Record<
@@ -276,12 +290,14 @@ export async function loadCommand(): Promise<LoadedCommand> {
 
   const adapter = module.runDocumentCutoverCommand;
   const main = module.main;
+
   const entry =
     typeof adapter === "function"
       ? { fn: adapter, name: "runDocumentCutoverCommand" as const }
       : typeof main === "function"
         ? { fn: main, name: "main" as const }
         : undefined;
+
   if (!entry) {
     throw new Error(
       "#2066 minimal test seam missing (dependency of #2067): scripts/document-cutover/assess-document-cutover.ts " +
@@ -297,6 +313,7 @@ export async function loadCommand(): Promise<LoadedCommand> {
     exportName: entry.name,
     ranOnImport,
   };
+
   return cachedCommand;
 }
 
@@ -309,6 +326,7 @@ function diffEnv(
   after: Record<string, string | undefined>,
 ): string[] {
   const keys = new Set([...Object.keys(before), ...Object.keys(after)]);
+
   return [...keys].filter((key) => before[key] !== after[key]).sort();
 }
 
@@ -325,24 +343,29 @@ export async function runCommand(deps: CommandDeps): Promise<CommandResult> {
       delete process.env[key];
     }
   }
+
   for (const [key, value] of Object.entries(deps.env)) {
     if (value === undefined) delete process.env[key];
     else process.env[key] = value;
   }
+
   process.argv = [process.execPath, COMMAND_SCRIPT_PATH, ...deps.argv];
 
   const envBefore = envSnapshot();
   const capture = captureConsole();
   let exitCode: number;
   let envAfter: Record<string, string | undefined>;
+
   try {
     exitCode = await command.run({ ...deps, env: { ...deps.env } });
   } finally {
     envAfter = envSnapshot();
     capture.restore();
+
     for (const key of Object.keys(process.env)) {
       if (!(key in savedEnv)) delete process.env[key];
     }
+
     Object.assign(process.env, savedEnv);
     process.argv = savedArgv;
     process.exitCode = savedExitCode;
@@ -361,6 +384,7 @@ export function checkoutSchemaVersion(): string {
   const versions = readdirSync(path.join(REPO_ROOT, "supabase", "migrations"))
     .filter((name) => /^\d{14}_.*\.sql$/.test(name))
     .sort();
+
   return versions.at(-1)?.slice(0, 14) ?? "unknown";
 }
 
@@ -413,18 +437,23 @@ export function readAllowlist(
       `#2067: committed allowlist missing at ${ALLOWLIST_REL} (spec addendum).`,
     );
   }
+
   return parseAllowlistText(readFileSync(filePath, "utf8"));
 }
 
 /** Strict parse of allowlist JSON text (see `readAllowlist()`). */
 export function parseAllowlistText(text: string): ParsedAllowlist {
   const json: unknown = JSON.parse(text);
+
   if (!isPlainObject(json)) throw schemaError("top level is not an object");
   const topKeys = sortedKeys(json);
+
   if (topKeys.join(",") !== "nonProductionProjects,owners") {
     throw schemaError(`top-level keys are [${topKeys.join(", ")}]`);
   }
+
   if (!Array.isArray(json.owners)) throw schemaError("owners is not an array");
+
   if (!Array.isArray(json.nonProductionProjects)) {
     throw schemaError("nonProductionProjects is not an array");
   }
@@ -434,22 +463,29 @@ export function parseAllowlistText(text: string): ParsedAllowlist {
       if (!isPlainObject(entry)) {
         throw schemaError(`owners[${index}] is not an object`);
       }
+
       const keys = sortedKeys(entry);
+
       if (keys.join(",") !== "id,role") {
         throw schemaError(`owners[${index}] keys are [${keys.join(", ")}]`);
       }
+
       const { id, role } = entry;
+
       if (typeof id !== "string" || !id.trim()) {
         throw schemaError(`owners[${index}].id is not a non-empty string`);
       }
+
       if (typeof role !== "string" || !role.trim()) {
         throw schemaError(`owners[${index}].role is not a non-empty string`);
       }
+
       return { id, role };
     },
   );
 
   const seen = new Set<string>();
+
   const nonProductionProjects: string[] = json.nonProductionProjects.map(
     (entry: unknown, index: number) => {
       if (typeof entry !== "string" || !entry.trim()) {
@@ -457,12 +493,15 @@ export function parseAllowlistText(text: string): ParsedAllowlist {
           `nonProductionProjects[${index}] is not a non-empty string`,
         );
       }
+
       if (seen.has(entry)) {
         throw schemaError(
           `nonProductionProjects[${index}] duplicates "${entry}"`,
         );
       }
+
       seen.add(entry);
+
       return entry;
     },
   );
@@ -472,11 +511,13 @@ export function parseAllowlistText(text: string): ParsedAllowlist {
 
 export function allowlistedOwner(): AllowlistOwner {
   const owner = readAllowlist().owners[0];
+
   if (!owner) {
     throw new Error(
       `#2067: ${ALLOWLIST_REL} lists no owner (owners is empty).`,
     );
   }
+
   return owner;
 }
 
@@ -521,6 +562,7 @@ const createdProofFiles = new Set<string>();
 
 export function listProofFiles(): string[] {
   if (!existsSync(PROOFS_DIR)) return [];
+
   return readdirSync(PROOFS_DIR)
     .filter((name) => name.endsWith(".json"))
     .sort();
@@ -549,15 +591,19 @@ export function markedStatement(marker: string): string {
  */
 export function newProofFiles(before: string[], marker: string): string[] {
   const known = new Set(before);
+
   const created = listProofFiles().filter((name) => {
     if (known.has(name)) return false;
+
     try {
       return readFileSync(path.join(PROOFS_DIR, name), "utf8").includes(marker);
     } catch {
       return false;
     }
   });
+
   for (const name of created) createdProofFiles.add(name);
+
   return created;
 }
 
@@ -565,6 +611,7 @@ export function cleanupProofFiles(): void {
   for (const name of createdProofFiles) {
     rmSync(path.join(PROOFS_DIR, name), { force: true });
   }
+
   createdProofFiles.clear();
 }
 
@@ -584,6 +631,7 @@ export function collectKeys(
       collectKeys(child, keys);
     }
   }
+
   return keys;
 }
 
@@ -601,6 +649,7 @@ export async function expectedDigest(
 ): Promise<string> {
   const body = { ...proof };
   delete body.digest;
+
   return digestCanonicalValue(body);
 }
 
@@ -634,19 +683,25 @@ export interface CodeownersRule {
 
 export function parseCodeowners(text: string): CodeownersRule[] {
   const rules: CodeownersRule[] = [];
+
   for (const raw of text.split("\n")) {
     const line = raw.replace(/(^|\s)#.*$/, "").trim();
+
     if (!line) continue;
     const [pattern, ...owners] = line.split(/\s+/);
+
     if (pattern) rules.push({ pattern, owners });
   }
+
   return rules;
 }
 
 function globToRegExp(glob: string): string {
   let out = "";
+
   for (let i = 0; i < glob.length; i += 1) {
     const char = glob[i] ?? "";
+
     if (char === "*") {
       if (glob[i + 1] === "*") {
         out += ".*";
@@ -660,6 +715,7 @@ function globToRegExp(glob: string): string {
       out += char.replace(/[.+^${}()|[\]\\]/g, "\\$&");
     }
   }
+
   return out;
 }
 
@@ -669,12 +725,15 @@ export function codeownersPatternMatches(
 ): boolean {
   let p = pattern;
   const anchored = p.startsWith("/") || p.slice(0, -1).includes("/");
+
   if (p.startsWith("/")) p = p.slice(1);
   const dirOnly = p.endsWith("/");
+
   if (dirOnly) p = p.slice(0, -1);
   const body = globToRegExp(p);
   const prefix = anchored ? "^" : "^(?:.*/)?";
   const suffix = "(?:/.*)?$";
+
   return new RegExp(`${prefix}${body}${suffix}`).test(filePath);
 }
 
@@ -683,9 +742,11 @@ export function effectiveOwners(
   filePath: string,
 ): string[] | undefined {
   let owners: string[] | undefined;
+
   for (const rule of rules) {
     if (codeownersPatternMatches(rule.pattern, filePath)) owners = rule.owners;
   }
+
   return owners;
 }
 
@@ -719,18 +780,23 @@ export async function mintCleanProof(): Promise<MintedProof> {
   cleanTarget();
   const marker = proofRunMarker();
   const before = listProofFiles();
+
   const result = await runCommand({
     argv: decisionArgs("go", allowlistedOwner(), markedStatement(marker)),
     env: LOCAL_TARGET_ENV,
   });
+
   const created = newProofFiles(before, marker);
   const name = created[0];
+
   if (result.exitCode !== 0 || created.length !== 1 || !name) {
     throw new Error(
       `#2067: could not record a clean proof through the command (exit ${result.exitCode}, new files ${created.length}).\nstdout:\n${result.stdout}\nstderr:\n${result.stderr}`,
     );
   }
+
   const absPath = path.join(PROOFS_DIR, name);
+
   return {
     name,
     relPath: `${PROOFS_DIR_REL}/${name}`,

@@ -11,15 +11,18 @@ vi.mock("@asym/database/hooks", () => ({
   }),
   useDonorPortalSnapshot: () => ({ data: undefined }),
 }));
+
 vi.mock("@asym/lib/view-transitions", () => ({
   useWithinViewTransitionRouteLayer: () => true,
 }));
+
 vi.mock("next/dynamic", () => ({
   default: () =>
     function MonthlyGivingChartStub() {
       return <svg data-testid="monthly-giving-chart" />;
     },
 }));
+
 vi.mock("next/link", () => ({
   default: ({
     children,

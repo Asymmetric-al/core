@@ -19,7 +19,9 @@ import { membershipsForRole } from "../../../fixtures/auth-memberships";
 import type * as AuthContext from "@asym/auth/context";
 
 type Row = Record<string, unknown>;
+
 type Write = { table: string; op: string; values: unknown };
+
 const CUSTODY_ASSET_D = "88888888-8888-4888-8888-888888888888";
 const CUSTODY_URL_D = `/api/media/${CUSTODY_ASSET_D}`;
 
@@ -41,33 +43,47 @@ function fakeAdmin() {
       const filters: ((r: Row) => boolean)[] = [];
       let write: Omit<Write, "table"> | null = null;
       let mode: "many" | "single" | "maybe" = "many";
+
       const hit = () =>
         (m.tables[table] ?? []).filter((r) => filters.every((f) => f(r)));
+
       const run = () => {
         if (write) {
           m.writes.push({ table, ...write });
           const rows = write.op === "update" ? hit() : [];
+
           for (const r of rows) Object.assign(r, write.values);
+
           return { data: rows.map((r) => ({ ...r })), error: null };
         }
+
         const rows = hit().map((r) => ({ ...r }));
+
         if (mode === "many") return { data: rows, error: null };
+
         if (rows.length === 1 || (mode === "maybe" && rows.length === 0))
           return { data: rows[0] ?? null, error: null };
+
         return { data: null, error: { code: "PGRST116", message: "no row" } };
       };
+
       const q: Row = {};
+
       const chain =
         (fn: (...a: never[]) => unknown = () => undefined) =>
         (...a: never[]) => {
           fn(...a);
+
           return q;
         };
+
       const where = (test: (a: unknown, b: unknown) => boolean) =>
         chain(((k: string, v: unknown) =>
           filters.push((r) => test(r[k] ?? null, v))) as never);
+
       const op = (name: string) =>
         chain(((values: unknown) => (write = { op: name, values })) as never);
+
       for (const name of "select order limit range gte gt lt lte not or filter".split(
         " ",
       ))
@@ -90,11 +106,13 @@ function fakeAdmin() {
         then: (ok: (v: unknown) => unknown, fail: (e: unknown) => unknown) =>
           Promise.resolve().then(run).then(ok, fail),
       });
+
       return q;
     },
     rpc(name: string, args: Row = {}) {
       if (name === "donor_own_gift_page" || name === "donor_portal_gift_page")
         return Promise.resolve({ data: [], error: null });
+
       if (
         name === "donor_own_lifetime" ||
         name === "donor_portal_lifetime" ||
@@ -104,41 +122,53 @@ function fakeAdmin() {
           data: [{ given_cents: 0, gift_count: 0 }],
           error: null,
         });
+
       if (name === "donor_own_refund_entry_count")
         return Promise.resolve({ data: 0, error: null });
+
       if (name === "donor_own_pledges")
         return Promise.resolve({ data: [], error: null });
+
       if (name === "donor_own_receipt_file_states")
         return Promise.resolve({ data: [], error: null });
+
       if (name === "donor_own_avatar_state")
         return Promise.resolve({
           data: [{ ...m.donorAvatarState }],
           error: null,
         });
+
       if (
         name === "admit_donor_avatar_finalize" ||
         name === "resolve_signed_in_media_access" ||
         name === "set_donor_avatar"
       )
         return m.sessionRpc(name, args);
+
       if (name === "update_donor_portal_profile") {
         const pPatch = (args.p_profile_patch ?? {}) as Row;
         const dPatch = (args.p_donor_patch ?? {}) as Row;
+
         const profileRow = m.tables.profiles!.find(
           (r) => r.id === m.auth.profileId,
         );
+
         const donorRow = m.tables.donors!.find(
           (r) => r.profile_id === m.auth.profileId,
         );
+
         if (Object.keys(pPatch).length > 0 && profileRow) {
           m.writes.push({ table: "profiles", op: "update", values: pPatch });
           Object.assign(profileRow, pPatch);
         }
+
         const { avatar_asset_id: avatarAssetId, ...donorFields } = dPatch;
+
         if (Object.keys(donorFields).length > 0 && donorRow) {
           m.writes.push({ table: "donors", op: "update", values: donorFields });
           Object.assign(donorRow, donorFields);
         }
+
         const saved = {
           data: {
             tenant_id: args.p_tenant_id,
@@ -147,7 +177,9 @@ function fakeAdmin() {
           },
           error: null,
         };
+
         if (!("avatar_asset_id" in dPatch)) return Promise.resolve(saved);
+
         return Promise.resolve(
           m.sessionRpc("set_donor_avatar", {
             p_tenant_id: args.p_tenant_id,
@@ -157,17 +189,21 @@ function fakeAdmin() {
           avatar?.error ? { data: null, error: avatar.error } : saved,
         );
       }
+
       if (name === "update_own_profile") {
         const pPatch = (args.p_profile_patch ?? {}) as Row;
         const mPatch = (args.p_missionary_patch ?? {}) as Row;
+
         const profileRow = m.tables.profiles!.find(
           (r) => r.id === m.auth.profileId,
         );
+
         const missionaryRow = m.tables.missionaries!.find(
           (r) =>
             r.profile_id === m.auth.profileId &&
             r.tenant_id === args.p_tenant_id,
         );
+
         if (Object.keys(mPatch).length > 0 && missionaryRow) {
           m.writes.push({
             table: "missionaries",
@@ -176,10 +212,12 @@ function fakeAdmin() {
           });
           Object.assign(missionaryRow, mPatch);
         }
+
         if (Object.keys(pPatch).length > 0 && profileRow) {
           m.writes.push({ table: "profiles", op: "update", values: pPatch });
           Object.assign(profileRow, pPatch);
         }
+
         return Promise.resolve({
           data: {
             profile: profileRow ? { ...profileRow } : null,
@@ -188,10 +226,12 @@ function fakeAdmin() {
           error: null,
         });
       }
+
       if (name === "missionary_own_workspace_record") {
         const assignment = m.auth.assignment as
           | { assignmentId?: string }
           | undefined;
+
         return {
           select: () => ({
             maybeSingle: async () => {
@@ -201,11 +241,13 @@ function fakeAdmin() {
                   candidate.profile_id === PROFILE.M &&
                   candidate.tenant_id === m.auth.tenantId,
               );
+
               return { data: record ? { ...record } : null, error: null };
             },
           }),
         };
       }
+
       if (name === "posted_gift_effective_lines_for_tenant")
         return {
           range: () => Promise.resolve({ data: [], error: null }),
@@ -222,23 +264,28 @@ vi.mock(
     createRequestSessionClient: async () => fakeAdmin(),
   }),
 );
+
 vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: () => ({ client: fakeAdmin(), error: null }),
 }));
+
 vi.mock("@asym/auth/context", async (importOriginal) => ({
   ...(await importOriginal<typeof AuthContext>()),
   getAuthContext: async () => m.auth,
 }));
+
 vi.mock("@asym/lib/audit/logger", () => ({
   createAuditLogger: () => ({ log: async () => undefined }),
 }));
 
 const ORIGIN = "https://acc2406.supabase.co";
 const P = `${ORIGIN}/storage/v1/object/public/profiles`;
+
 // Fixed ids with hex letters so the case-change cases really differ.
 const T = "aaaaaaaa-0000-4000-8000-00000000000a";
 const T2 = "bbbbbbbb-0000-4000-8000-00000000000b";
 const X = "eeeeeeee-0000-4000-8000-00000000000e";
+
 const A = {
   M: {
     assignmentId: "40000000-0000-4000-8000-000000000001",
@@ -265,16 +312,21 @@ const A = {
     role: "super_admin",
   },
 } as const;
+
 type Actor = keyof typeof A;
+
 const PROFILE = Object.fromEntries(
   Object.keys(A).map((k, i) => [k, `10000000-0000-4000-8000-00000000000${i}`]),
 ) as Record<Actor, string>;
+
 const F = "0b0e6c3e-7d1a-4b55-9b52-6a3f1d2c4e5f.webp";
 const UM = A.M.userId;
 const UD = A.D.userId;
 const PARTY_D = "50000000-0000-4000-8000-000000000001";
+
 const own = (purpose: string, actor: Actor = "M", file = F) =>
   `${P}/${purpose}/${A[actor].tenantId}/${A[actor].userId}/${file}`;
+
 const STORED = {
   external:
     "https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=400",
@@ -291,6 +343,7 @@ function seed() {
       if (name === "resolve_signed_in_media_access") {
         return { data: true, error: null };
       }
+
       if (name !== "set_donor_avatar") return { data: null, error: null };
       const assetId = args.p_asset_id as string | null;
       m.donorAvatarState = assetId
@@ -299,13 +352,16 @@ function seed() {
       const nextUrl = assetId ? `/api/media/${assetId}` : null;
       const profileRow = m.tables.profiles!.find((r) => r.id === PROFILE.D);
       const donorRow = m.tables.donors!.find((r) => r.profile_id === PROFILE.D);
+
       if (profileRow) profileRow.avatar_url = nextUrl;
+
       if (donorRow) donorRow.avatar_url = nextUrl;
       m.writes.push({
         table: "set_donor_avatar",
         op: "rpc",
         values: { avatar_url: nextUrl },
       });
+
       return { data: { avatar_url: nextUrl }, error: null };
     });
   m.tables = {
@@ -346,8 +402,10 @@ function seed() {
     account_links: [{ tenant_id: T, user_id: UD, party_id: PARTY_D }],
   };
 }
+
 const row = (table: string, profileKey: string, id: string) =>
   m.tables[table]!.find((r) => r[profileKey] === id)!;
+
 const wrote = (column: string) =>
   m.writes.some(
     (w) =>
@@ -376,11 +434,14 @@ async function send(route: "profile" | "donor", actor: Actor, body: Row) {
     profileId: PROFILE[actor],
     role: A[actor].role,
   };
+
   const mod =
     route === "profile"
       ? await import("../../../../packages/api/src/profile")
       : await import("../../../../packages/api/src/donor-portal");
+
   const path = route === "profile" ? "/api/profile" : "/api/donor/portal";
+
   const res = await mod.PATCH(
     new NextRequest(`https://app.example.test${path}`, {
       method: "PATCH",
@@ -391,6 +452,7 @@ async function send(route: "profile" | "donor", actor: Actor, body: Row) {
       },
     }),
   );
+
   return { status: res.status, body: (await res.json()) as Row };
 }
 
@@ -399,6 +461,7 @@ beforeEach(() => {
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", ORIGIN);
   seed();
 });
+
 afterEach(() => {
   vi.unstubAllEnvs();
 });
@@ -407,6 +470,7 @@ async function accepted(route: "profile" | "donor", actor: Actor, body: Row) {
   const r = await send(route, actor, body);
   expect(r.status, JSON.stringify(r.body)).toBe(200);
 }
+
 async function rejected(
   route: "profile" | "donor",
   actor: Actor,
@@ -464,21 +528,25 @@ describe("#2406 PATCH /api/profile", () => {
     const profile = row("profiles", "id", PROFILE.SA);
     profile.tenant_id = null;
     profile.avatar_url = null;
+
     const response = await send("profile", "SA", {
       avatarUrl: own("avatars", "SA"),
     });
+
     expect(response.status, JSON.stringify(response.body)).toBe(200);
     expect(profile.avatar_url).toBe(own("avatars", "SA"));
   });
   it("#2406 criterion 11 (addendum 1, validator-only): isOwnProfileImageUrl accepts avatars/<DEMO_TENANT_ID>/U/ for a tenant-less super_admin resolved to DEMO", async () => {
     const { isOwnProfileImageUrl } =
       await import("../../../../packages/api/src/profile/image-url");
+
     const expected = {
       purpose: "avatars",
       tenantId: DEMO,
       userId: A.SA.userId,
       origin: ORIGIN,
     } as const;
+
     expect(isOwnProfileImageUrl(own("avatars", "SA"), expected)).toBe(true);
     expect(
       isOwnProfileImageUrl(own("avatars", "SA"), { ...expected, tenantId: T }),
@@ -493,18 +561,22 @@ describe("#2406 PATCH /api/profile", () => {
   it("#2406 criterion 11: donor profile PATCH refuses legacy public profiles URLs and accepts canonical custody paths", async () => {
     const route = "packages/api/src/upload/image.ts";
     expect(existsSync(route)).toBe(true);
+
     const { buildProfileImageKey } = (await import(
       /* @vite-ignore */ `../../../../${route}`
     )) as { buildProfileImageKey: (i: Row) => string };
+
     const key = buildProfileImageKey({
       purpose: "avatars",
       tenantId: T,
       userId: UD,
       type: "image/webp",
     });
+
     const url = createClient(ORIGIN, "anon-key")
       .storage.from("profiles")
       .getPublicUrl(key).data.publicUrl;
+
     await rejected("profile", "D", { avatarUrl: url });
     await accepted("profile", "D", { avatarUrl: CUSTODY_URL_D });
     expect(row("profiles", "id", PROFILE.D).avatar_url).toBe(CUSTODY_URL_D);
@@ -515,8 +587,10 @@ describe("#2406 PATCH /api/profile", () => {
   });
 
   const mine = (purpose = "avatars") => `${purpose}/${T}/${UD}`;
+
   const host = (h: string) =>
     `${h}/storage/v1/object/public/profiles/${mine()}/${F}`;
+
   const BAD: [string, Actor, "avatarUrl" | "coverUrl", string][] = [
     [
       "another user's folder (M11)",
@@ -678,6 +752,7 @@ describe("#2406 PATCH /api/profile", () => {
       `https://evil.example.com/storage/v1/object/public/profiles/${mine("covers")}/${F}`,
     ],
   ];
+
   it.each(BAD)(
     "#2406 criterion 13: %s returns 400 { error }",
     (_l, actor, field, value) => rejected("profile", actor, { [field]: value }),

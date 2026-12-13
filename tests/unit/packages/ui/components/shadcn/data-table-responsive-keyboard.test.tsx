@@ -43,6 +43,7 @@ function renderTable(
   props: Partial<DataTableResponsiveProps<Gift, unknown>> = {},
 ) {
   const { config, ...rest } = props;
+
   return render(
     <DataTableResponsive
       columns={columns}
@@ -175,6 +176,7 @@ describe("DataTableResponsive row keyboard", () => {
   it("leaves Space on a button inside a row to the button", () => {
     renderTable({ config: { enableRowSelection: true } });
     const [first] = bodyRows();
+
     const button = screen.getByRole("button", {
       name: "Resend to Ada Lovelace",
     });
@@ -200,6 +202,7 @@ describe("DataTableResponsive row keyboard", () => {
   it("toggles a row's own selection checkbox once with Space", () => {
     renderTable({ config: { enableRowSelection: true } });
     const [first] = bodyRows();
+
     const checkbox = within(first!).getByRole("checkbox", {
       name: "Select row",
     });

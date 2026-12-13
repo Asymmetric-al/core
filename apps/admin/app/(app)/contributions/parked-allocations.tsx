@@ -1,4 +1,5 @@
 "use client";
+
 import { useDocumentScope } from "@asym/database/document-scope";
 import { ownApiFetch } from "@asym/database/own-api";
 import { Button } from "@asym/ui/components/shadcn/button";
@@ -11,12 +12,14 @@ import { useId } from "react";
 import type { ParkedProviderWorkItem } from "@asym/database/types";
 
 type Kind = "fund" | "missionary";
+
 export type AllocationDraft = {
   key: string;
   kind: Kind;
   target: string;
   amount: string;
 };
+
 export const newAllocation = (key: string): AllocationDraft => ({
   key,
   kind: "fund",
@@ -26,19 +29,24 @@ export const newAllocation = (key: string): AllocationDraft => ({
 
 async function directory(kind: Kind, offset: number, signal: AbortSignal) {
   const name = kind === "fund" ? "funds" : "missionaries";
+
   const result = await ownApiFetch(
     `/api/admin/${name}?limit=100&offset=${offset}`,
     { signal },
   );
+
   if (!result.ok) throw new Error("Could not load allocation destinations.");
+
   if (kind === "fund") {
     const data: { funds: { id: string; name: string | null }[] } =
       await result.json();
+
     return data.funds.map((row) => ({
       value: row.id,
       label: row.name || row.id,
     }));
   }
+
   const data: {
     missionaries: {
       id: string;
@@ -48,6 +56,7 @@ async function directory(kind: Kind, offset: number, signal: AbortSignal) {
       } | null;
     }[];
   } = await result.json();
+
   return data.missionaries.map((row) => ({
     value: row.id,
     label: row.profile?.full_name || row.profile?.display_name || row.id,
@@ -62,7 +71,9 @@ async function eligiblePage(
 ) {
   const page = await directory(kind, offset, signal);
   const next = page.length === 100 ? offset + 100 : undefined;
+
   if (!page.length || !decision.evidenceEventId) return { items: [], next };
+
   const query = new URLSearchParams({
     kind: decision.kind,
     id: decision.id,
@@ -71,13 +82,16 @@ async function eligiblePage(
     target: kind,
     candidates: page.map((row) => row.value).join(","),
   });
+
   const response = await ownApiFetch(
     `/api/admin/contribution-operations/parked?${query}`,
     { signal },
   );
+
   if (!response.ok) throw new Error("Could not load allocation destinations.");
   const ids: string[] = await response.json();
   const allowed = new Set(ids);
+
   return { items: page.filter((row) => allowed.has(row.value)), next };
 }
 
@@ -98,6 +112,7 @@ function AllocationRow({
 }) {
   const scope = useDocumentScope(),
     id = useId();
+
   const options = useInfiniteQuery({
     queryKey: [
       "parked-allocation-destinations",
@@ -115,6 +130,7 @@ function AllocationRow({
       eligiblePage(decision, line.kind, pageParam, signal),
     getNextPageParam: (last) => last.next,
   });
+
   return (
     <fieldset className="grid gap-2 rounded-md border p-3">
       <legend>Allocation {index + 1}</legend>

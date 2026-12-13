@@ -32,6 +32,7 @@ describe("inboundEmailEnvelopeSchema", () => {
       ...VALID_ENVELOPE,
       resendEmailId: "",
     });
+
     expect(result.success).toBe(false);
   });
 });
@@ -39,6 +40,7 @@ describe("inboundEmailEnvelopeSchema", () => {
 describe("routeInboundToSupportHub", () => {
   const rpcMock = vi.fn();
   const maybeSingleMock = vi.fn();
+
   const workerClient = {
     from: vi.fn(() => ({
       select: vi.fn(() => ({
@@ -73,6 +75,7 @@ describe("routeInboundToSupportHub", () => {
       () => workerClient as never,
       () => routeInboundToSupportHub(VALID_ENVELOPE),
     );
+
     expect(result.status).toBe("routed");
     expect(result.conversationId).toBe("conv-inbound-1");
     expect(result.messageId).toBe("msg-inbound-1");
@@ -102,6 +105,7 @@ describe("routeInboundToSupportHub", () => {
       bodyHtml: null,
       receivedAt: "",
     });
+
     expect(result.status).toBe("skipped");
   });
 });

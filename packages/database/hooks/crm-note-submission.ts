@@ -16,16 +16,21 @@ function canonicalizeValue(value: unknown): unknown {
       item === undefined ? null : canonicalizeValue(item),
     );
   }
+
   if (value !== null && typeof value === "object") {
     const sorted: Record<string, unknown> = {};
+
     for (const key of Object.keys(value as Record<string, unknown>).sort()) {
       const entry = (value as Record<string, unknown>)[key];
+
       if (entry !== undefined) {
         sorted[key] = canonicalizeValue(entry);
       }
     }
+
     return sorted;
   }
+
   return value;
 }
 
@@ -80,17 +85,21 @@ export function useCrmNoteSubmission<Input extends object>(
     ...options,
     mutationFn: (input) => {
       const payload = canonicalPayload(input);
+
       const submission =
         pending.current?.payload === payload
           ? pending.current
           : { key: crypto.randomUUID(), payload };
+
       pending.current = submission;
+
       return postCrmNote(input, submission.key);
     },
     onSuccess: (...args) => {
       if (pending.current?.payload === canonicalPayload(args[1])) {
         pending.current = null;
       }
+
       return options.onSuccess?.(...args);
     },
   });

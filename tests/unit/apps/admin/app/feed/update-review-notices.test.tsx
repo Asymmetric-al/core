@@ -61,6 +61,7 @@ describe("an unconfirmed decision (WP7 1c, items 19, 20, 21 and 22)", () => {
     fireEvent.click(
       within(dialog).getByRole("button", { name: "Don’t approve" }),
     );
+
     return dialog;
   }
 
@@ -311,6 +312,7 @@ describe("an unconfirmed decision (WP7 1c, items 19, 20, 21 and 22)", () => {
     const gate = Promise.withResolvers<void>();
     const { faults, queue, sent } = stubServer();
     faults.push({ wait: gate.promise, then: "dropped" }, "fail");
+
     const save = async () => {
       fireEvent.click(
         await screen.findByRole("button", {
@@ -325,8 +327,10 @@ describe("an unconfirmed decision (WP7 1c, items 19, 20, 21 and 22)", () => {
       fireEvent.click(
         within(dialog).getByRole("button", { name: "Save policy" }),
       );
+
       return dialog;
     };
+
     mount();
     await save();
     await waitFor(() => expect(sent).toHaveLength(1));
@@ -393,6 +397,7 @@ it.each([
     faults.push("dropped");
     mount();
     await screen.findByText("Waiting update");
+
     if (allPosts)
       fireEvent.click(screen.getByRole("tab", { name: "All posts" }));
     fireEvent.click(await screen.findByRole("button", { name: trigger }));
@@ -401,9 +406,11 @@ it.each([
       target: { value: "Field review" },
     });
     const release = Promise.withResolvers<void>();
+
     const reload = vi
       .spyOn(getQueryClient(), "invalidateQueries")
       .mockReturnValueOnce(release.promise);
+
     try {
       fireEvent.click(within(dialog).getByRole("button", { name: submit }));
       await waitFor(() => expect(reload).toHaveBeenCalled());
@@ -413,6 +420,7 @@ it.each([
       release.resolve();
       reload.mockRestore();
     }
+
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect((await screen.findByRole("alert")).textContent).toContain(
       "Not confirmed",
@@ -437,20 +445,24 @@ describe("an unconfirmed decision holds its item until a read shows it (note 7)"
       do_not_publish: false,
     },
   };
+
   const down = () => Response.json({ error: "Down" }, { status: 500 });
 
   async function heldNotice(text: string) {
     const alert = (await screen.findByText(text)).closest(
       "[role='alert']",
     ) as HTMLElement;
+
     expect(await within(alert).findByText(READ_FAILED_TOO)).toBeTruthy();
     expect(within(alert).queryByRole("button", { name: "Dismiss" })).toBeNull();
+
     return alert;
   }
 
   function leaveAndReturn(view: { unmount: () => void }) {
     view.unmount();
     getQueryClient().clear();
+
     return mount();
   }
 
@@ -510,8 +522,10 @@ describe("an unconfirmed decision holds its item until a read shows it (note 7)"
         name: "Approve waiting revision for River",
       }),
     );
+
     const text =
       "Couldn’t confirm your decision on River. Check its status before trying again.";
+
     await heldNotice(text);
     leaveAndReturn(view);
     fireEvent.click(await screen.findByRole("tab", { name: "Profiles" }));
@@ -525,11 +539,13 @@ describe("an unconfirmed decision holds its item until a read shows it (note 7)"
   it("keeps a publication policy whose change was lost unavailable while the policies cannot be read, across leaving the page", async () => {
     identity.capabilities = ["updates.review", "safety.restrict_publication"];
     const policies = { fail: true };
+
     const { faults } = stubServer({
       profiles: () => Response.json({ revisions: [RIVER], hasMore: false }),
       policies: () =>
         policies.fail ? down() : Response.json({ policies: [] }),
     });
+
     faults.push("lost");
     const view = mount();
     fireEvent.click(await screen.findByRole("tab", { name: "Profiles" }));
@@ -546,13 +562,17 @@ describe("an unconfirmed decision holds its item until a read shows it (note 7)"
       within(dialog).getByRole("button", { name: "Save policy" }),
     );
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
     const text =
       "Couldn’t confirm whether your change to River’s publication policy went through. Check the policy before you try again.";
+
     await heldNotice(text);
+
     const trigger = () =>
       screen.getByRole("button", {
         name: "Profile publication policy for River",
       });
+
     expect(unavailable(trigger())).toBe(true);
     leaveAndReturn(view);
     fireEvent.click(await screen.findByRole("tab", { name: "Profiles" }));

@@ -21,6 +21,7 @@ async function cleanProof(): Promise<DocumentCutoverEnvironmentProof> {
   const assessment = await assessDocumentCutoverEnvironment(
     buildAssessmentInput(new DocumentEnvironmentFixture()),
   );
+
   return recordDocumentCutoverApproval({
     assessment,
     owner: { ownerId: "owner-blake", ownerRole: "platform_owner" },
@@ -147,6 +148,7 @@ describe("verifyDocumentCutoverEnvironmentProof", () => {
       detectorQuery: proof.evidence[0].detectorQuery,
       failure: undefined,
     };
+
     proof.evidence[0] = {
       ...forgedEvidenceBody,
       evidenceDigest: await digestCanonicalValue(forgedEvidenceBody),
@@ -193,6 +195,7 @@ describe("clean-proof coverage and freshness verification", () => {
     const expired = await verifyDocumentCutoverEnvironmentProof(proof, {
       now: () => new Date(Date.parse(proof.recordedAt) + 25 * 60 * 60 * 1000),
     });
+
     expect(expired.valid).toBe(false);
     expect(expired.failures.map((failure) => failure.code)).toContain(
       "proof_stale",
@@ -201,6 +204,7 @@ describe("clean-proof coverage and freshness verification", () => {
     const futureDated = await verifyDocumentCutoverEnvironmentProof(proof, {
       now: () => new Date(Date.parse(proof.recordedAt) - 60 * 1000),
     });
+
     expect(futureDated.valid).toBe(false);
     expect(futureDated.failures.map((failure) => failure.code)).toContain(
       "proof_stale",
@@ -219,9 +223,11 @@ describe("clean-proof coverage and freshness verification", () => {
 
   it("keeps a fresh clean proof valid within the bounded window", async () => {
     const proof = await cleanProof();
+
     const result = await verifyDocumentCutoverEnvironmentProof(proof, {
       now: () => new Date(Date.parse(proof.recordedAt) + 60 * 1000),
     });
+
     expect(result).toEqual({ valid: true, failures: [] });
   });
 
@@ -261,6 +267,7 @@ describe("clean-proof coverage and freshness verification", () => {
 
   it("rejects a digest-consistent clean proof that hides reliance behind negative counts", async () => {
     const proof = structuredClone(await cleanProof());
+
     const forgedEvidenceBody = {
       surfaceKind: proof.evidence[0].surfaceKind,
       surfaceId: proof.evidence[0].surfaceId,
@@ -273,6 +280,7 @@ describe("clean-proof coverage and freshness verification", () => {
       detectorQuery: proof.evidence[0].detectorQuery,
       failure: undefined,
     };
+
     proof.evidence[0] = {
       ...forgedEvidenceBody,
       evidenceDigest: await digestCanonicalValue(forgedEvidenceBody),
@@ -292,6 +300,7 @@ async function resealed(
   proof: Record<string, unknown>,
 ): Promise<DocumentCutoverEnvironmentProof> {
   const { digest: _old, ...body } = proof;
+
   return {
     ...body,
     digest: await digestCanonicalValue(body),
@@ -320,6 +329,7 @@ describe("#2067 legacy attestation and target environment", () => {
       await cleanProof(),
       { currentTarget: CLEAN_ENVIRONMENT },
     );
+
     expect(result).toEqual({ valid: true, failures: [] });
   });
 
@@ -330,6 +340,7 @@ describe("#2067 legacy attestation and target environment", () => {
         await cleanProof(),
         { currentTarget: { ...CLEAN_ENVIRONMENT, [field]: "other-target" } },
       );
+
       expect(result.valid).toBe(false);
       expect(result.failures.map((failure) => failure.code)).toEqual([
         "environment_mismatch",
@@ -343,9 +354,11 @@ describe("canonicalization hardening", () => {
     const withDate = await digestCanonicalValue({
       at: new Date("2026-07-22T00:00:00.000Z"),
     });
+
     const withString = await digestCanonicalValue({
       at: "2026-07-22T00:00:00.000Z",
     });
+
     expect(withDate).toBe(withString);
   });
 

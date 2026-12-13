@@ -34,6 +34,7 @@ describe("pinWorkspacePackages", () => {
       ssr: { noExternal: true },
       optimizeDeps: { noDiscovery: true, include: [] },
     });
+
     try {
       for (const [source, relativePath] of [
         [
@@ -51,6 +52,7 @@ describe("pinWorkspacePackages", () => {
             source,
             path.join(repoRoot, "entry.js"),
           );
+
         expect(resolved?.id).toBe(path.join(repoRoot, relativePath));
       }
     } finally {
@@ -89,6 +91,7 @@ describe("workspace package export boundaries", () => {
       "export const value = 'private';",
     );
     const require = createRequire(path.join(dir, "package.json"));
+
     const server = await createViteServer({
       configFile: false,
       root,
@@ -97,6 +100,7 @@ describe("workspace package export boundaries", () => {
       ssr: { noExternal: true },
       optimizeDeps: { noDiscovery: true, include: [] },
     });
+
     try {
       expect(require.resolve("@asym/fixture/public")).toBe(
         path.join(dir, "public.js"),
@@ -104,11 +108,13 @@ describe("workspace package export boundaries", () => {
       expect(() => require.resolve("@asym/fixture/private")).toThrow(
         /not defined by "exports"/,
       );
+
       const resolve = (source: string) =>
         server.environments.ssr.pluginContainer.resolveId(
           source,
           path.join(root, "entry.js"),
         );
+
       expect((await resolve("@asym/fixture/public"))?.id).toBe(
         path.join(dir, "public.js"),
       );
@@ -188,6 +194,7 @@ it.each(exportCases)(
       path.join(dir, "package.json"),
       JSON.stringify({ name: "@asym/fixture", type: "module", exports }),
     );
+
     for (const file of [
       "types.d.ts",
       "require.js",
@@ -201,6 +208,7 @@ it.each(exportCases)(
       mkdirSync(path.dirname(target), { recursive: true });
       writeFileSync(target, "export const value = 'fixture';");
     }
+
     const server = await createViteServer({
       configFile: false,
       root,
@@ -209,12 +217,15 @@ it.each(exportCases)(
       ssr: { noExternal: true },
       optimizeDeps: { noDiscovery: true, include: [] },
     });
+
     try {
       const source = `@asym/fixture${subpath ? `/${subpath}` : ""}`;
+
       const resolved = server.environments.ssr.pluginContainer.resolveId(
         source,
         path.join(root, "entry.js"),
       );
+
       // Node self-reference requires exports. The no-exports legacy case is
       // covered by the Vite path assertion instead.
       const nodeResolve = () =>
@@ -228,11 +239,13 @@ it.each(exportCases)(
           ],
           { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
         ).trim();
+
       if (expected === null) {
         await expect(resolved).rejects.toThrow();
         expect(nodeResolve).toThrow();
       } else {
         expect((await resolved)?.id).toBe(path.join(dir, expected));
+
         if (exports !== undefined)
           expect(fileURLToPath(nodeResolve())).toBe(path.join(dir, expected));
       }

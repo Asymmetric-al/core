@@ -16,9 +16,13 @@ function isJsonValue(value: unknown): value is EveSharedContextValue {
   ) {
     return true;
   }
+
   if (typeof value === "number") return Number.isFinite(value);
+
   if (Array.isArray(value)) return value.every(isJsonValue);
+
   if (typeof value !== "object") return false;
+
   return Object.values(value).every(isJsonValue);
 }
 
@@ -61,6 +65,7 @@ export const eveSharedContextWriteSchema = z
   .strict()
   .superRefine((value, context) => {
     const hasRelationship = value.relationship !== "independent";
+
     if (hasRelationship && value.relatedClaimIds.length === 0) {
       context.addIssue({
         code: "custom",
@@ -68,6 +73,7 @@ export const eveSharedContextWriteSchema = z
         path: ["relatedClaimIds"],
       });
     }
+
     if (!hasRelationship && value.relatedClaimIds.length > 0) {
       context.addIssue({
         code: "custom",

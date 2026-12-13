@@ -50,6 +50,7 @@ import { ADMIN_URL, IN_MIGRATE_JOB, asRole, type Outcome } from "./harness";
 
 const DEMO = "00000000-0000-0000-0000-000000000001";
 const SECOND = "00000000-0000-0000-0000-000000000002";
+
 /** supabase/seed.sql: the demo owner and the second organization's administrator. */
 const OWNER = "11111111-1111-1111-1111-111111111111";
 const MORGAN = "33333333-3333-3333-3333-333333333333";
@@ -119,12 +120,14 @@ const read = {
 
 const SERVED_POST =
   "review_state = 'approved' and status = 'published' and not worker_withheld";
+
 const FOLLOWED_MINISTRY = `ministry_assignment_id in (select f.ministry_assignment_id from public.follows f
    where f.tenant_id = $1 and f.status = 'approved'
      and f.donor_id in (select d.id from public.donors d
                          where d.tenant_id = $1
                            and d.party_id in (select al.party_id from public.account_links al
                                                where al.tenant_id = $1 and al.user_id = $2)))`;
+
 const POSTS_BY_CLASS: Record<Role, string> = {
   staff: `tenant_id = $1 and (${SERVED_POST} or (status in ('published', 'hidden', 'flagged')
      and 'updates.review' = any(authz.assignment_capabilities(
@@ -134,6 +137,7 @@ const POSTS_BY_CLASS: Record<Role, string> = {
   missionary: `tenant_id = $1 and (author_user_id = $2 or (${SERVED_POST} and visibility = 'public'))`,
   donor: `tenant_id = $1 and ${SERVED_POST} and (visibility = 'public' or ${FOLLOWED_MINISTRY})`,
 };
+
 const posts = (role: Role): Read => ({
   sql: "select id from public.posts order by id",
   rule: `select id from public.posts where ${POSTS_BY_CLASS[role]}`,
@@ -146,6 +150,7 @@ const wholeTenant = (table: string): Read => ({
   rule: `select id from public.${table} where tenant_id = $1`,
   tenant: true,
 });
+
 /**
  * A tenant table whose rows the class reads where they name `column`'s own
  * record, by the rule the policy applies: the row in the request's tenant and
@@ -263,6 +268,7 @@ describe.skipIf(!ADMIN_URL)(
     beforeAll(async () => {
       await db.connect();
       await db.query("begin");
+
       const { rows: found } = await db.query<{
         id: string;
         user_id: string;
@@ -274,6 +280,7 @@ describe.skipIf(!ADMIN_URL)(
           where user_id = any($1::uuid[]) and is_active`,
         [[OWNER, MORGAN]],
       );
+
       for (const row of found)
         rows.set(`${row.user_id}:${row.tenant_id}:${row.role}`, row.id);
       // The second organization's fixture rows, as its owner would add them.
@@ -320,6 +327,7 @@ describe.skipIf(!ADMIN_URL)(
         id,
         `seed row ${role} of ${user} in ${tenant}: apply supabase/seed.sql`,
       ).toBeDefined();
+
       return id!;
     }
 
@@ -333,6 +341,7 @@ describe.skipIf(!ADMIN_URL)(
         `select owned.* from (${r.rule}) owned, (select $1::uuid, $2::uuid) typed`,
         [tenant, user],
       );
+
       return lines(owned).sort();
     }
 
@@ -350,17 +359,22 @@ describe.skipIf(!ADMIN_URL)(
         headers ? { sub, headers } : { sub },
         r.sql,
       );
+
       if (r.refused) {
         const [{ granted }] = (await db.query(r.rule)).rows as [
           { granted: boolean },
         ];
+
         expect(granted, `${label}: ${r.sql}`).toBe(false);
         expect(outcome.code, `${label}: ${r.sql}`).toBe("42501");
+
         return [];
       }
+
       expect(outcome.code, `${label}: ${r.sql}: ${outcome.message}`).toBeNull();
       const want = await expected(r, resolvesTo, user);
       expect(lines(outcome.rows).sort(), `${label}: ${r.sql}`).toEqual(want);
+
       return want;
     }
 
@@ -370,13 +384,18 @@ describe.skipIf(!ADMIN_URL)(
           "x-asym-tenant": tenant,
           "x-asym-assignment": row(user, tenant, role),
         };
+
         let readable = 0;
         let tenantRowsRead = 0;
+
         for (const r of READS[role]) {
           const got = await pin(r, sub, user, headers, tenant, "headers");
+
           if (got.length > 0) readable += 1;
+
           if (r.tenant && got.length > 0) tenantRowsRead += 1;
         }
+
         // The surface reads something, and something of its tenant: the
         // rules are not checked against empty sets.
         expect(readable).toBeGreaterThan(2);
@@ -400,6 +419,7 @@ describe.skipIf(!ADMIN_URL)(
               )
             ).rows,
           );
+
         expect(await gifts("MORGAN", MORGAN, SECOND)).toEqual([SECOND_GIFT]);
         const demo = await gifts("OWNER", OWNER, DEMO);
         expect(demo.length).toBeGreaterThan(0);
@@ -411,6 +431,7 @@ describe.skipIf(!ADMIN_URL)(
       it.each(SURFACES)("%s", async (_label, sub, user, tenant, role) => {
         const other = tenant === DEMO ? SECOND : DEMO;
         const own = row(user, tenant, role);
+
         // With the tenant alone the request resolves to the caller's one live
         // row there, if they hold exactly one: the owner computes it as
         // authz.request_assignment() does.
@@ -422,6 +443,7 @@ describe.skipIf(!ADMIN_URL)(
             where user_id = $2 and tenant_id = $1 and is_active and revoked_at is null`,
           [tenant, user],
         );
+
         const variants: [
           string,
           Record<string, string> | undefined,
@@ -436,13 +458,16 @@ describe.skipIf(!ADMIN_URL)(
           ],
           ["another organization's id alone", { "x-asym-tenant": other }, null],
         ];
+
         // The demo owner holds three live rows in the demo organization, so
         // the tenant alone selects none of them; the second organization's
         // administrator holds one, which the tenant alone selects.
         expect(alone!.tenant).toBe(sub === "OWNER" ? null : tenant);
+
         for (const [label, headers, resolvesTo] of variants) {
           for (const r of READS[role]) {
             const got = await pin(r, sub, user, headers, resolvesTo, label);
+
             if (r.tenant && resolvesTo === null)
               expect(got, `${label}: ${r.sql}`).toEqual([]);
           }
@@ -453,6 +478,7 @@ describe.skipIf(!ADMIN_URL)(
     describe("the member directory as the second release leaves it", () => {
       const directory = (tenant: string) =>
         `select membership_id from public.tenant_member_directory('${tenant}') order by 1`;
+
       const members = async (tenant: string) =>
         lines(
           (
@@ -476,6 +502,7 @@ describe.skipIf(!ADMIN_URL)(
           },
           directory(DEMO),
         );
+
         expect(outcome.code, outcome.message).toBeNull();
         const want = await members(DEMO);
         expect(want.length).toBeGreaterThan(1);
@@ -488,6 +515,7 @@ describe.skipIf(!ADMIN_URL)(
           { sub: "OWNER", headers: { "x-asym-tenant": DEMO } },
           directory(DEMO),
         );
+
         expect(outcome.code).toBe("42501");
         expect(outcome.message).toBe(
           "Forbidden: the member directory requires a live staff membership in this tenant.",
@@ -501,6 +529,7 @@ describe.skipIf(!ADMIN_URL)(
           { sub: "MORGAN", headers: { "x-asym-tenant": SECOND } },
           directory(SECOND),
         );
+
         expect(served.code, served.message).toBeNull();
         expect(lines(served.rows)).toEqual(await members(SECOND));
 
@@ -509,6 +538,7 @@ describe.skipIf(!ADMIN_URL)(
           { sub: "MORGAN" },
           directory(SECOND),
         );
+
         expect(refused.code).toBe("42501");
         expect(refused.message).toBe(
           "Forbidden: the member directory requires a live staff membership in this tenant.",
@@ -520,6 +550,7 @@ describe.skipIf(!ADMIN_URL)(
     describe("a forged assignment header on a session-client read selects nothing", () => {
       const directory = (tenant: string) =>
         `select membership_id from public.tenant_member_directory('${tenant}')`;
+
       const resolve = (tenant: string) =>
         `select public.resolve_command_assignment('${tenant}') as assignment`;
 
@@ -536,12 +567,14 @@ describe.skipIf(!ADMIN_URL)(
             "x-asym-tenant": DEMO,
             "x-asym-assignment": forged(),
           };
+
           for (const sql of [directory(DEMO), resolve(DEMO)]) {
             const outcome = await as(
               "authenticated",
               { sub: "OWNER", headers },
               sql,
             );
+
             expect(outcome.code, sql).toBe("42501");
             expect(outcome.rows).toEqual([]);
           }
@@ -553,18 +586,21 @@ describe.skipIf(!ADMIN_URL)(
           "x-asym-tenant": DEMO,
           "x-asym-assignment": row(MORGAN, SECOND, "staff"),
         };
+
         for (const sql of [directory(DEMO), resolve(DEMO)]) {
           const outcome = await as(
             "authenticated",
             { sub: "MORGAN", headers },
             sql,
           );
+
           expect(outcome.code, sql).toBe("42501");
         }
       });
 
       it("admits the caller's own live row", async () => {
         const own = row(OWNER, DEMO, "staff");
+
         const outcome = await as(
           "authenticated",
           {
@@ -573,6 +609,7 @@ describe.skipIf(!ADMIN_URL)(
           },
           resolve(DEMO),
         );
+
         expect(outcome.code, outcome.message).toBeNull();
         expect(JSON.stringify(outcome.rows)).toContain(own);
       });

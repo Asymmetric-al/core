@@ -17,6 +17,7 @@ import { claimedCallsOnly } from "../../../../apps/admin/src/cms/web-studio-api-
 
 const routeHandlers = vi.hoisted(() => {
   const served = () => vi.fn(async () => new Response("served"));
+
   return {
     GET: served(),
     POST: served(),
@@ -28,6 +29,7 @@ const routeHandlers = vi.hoisted(() => {
 });
 
 vi.mock("@payload-config", () => ({ default: {} }));
+
 vi.mock(
   "../../../../apps/admin/node_modules/@payloadcms/next/dist/exports/routes.js",
   () => ({
@@ -50,6 +52,7 @@ const ORIGIN = "http://localhost:25411";
 const USER = "00000000-0000-4000-8000-0000000000c1";
 const TA = "00000000-0000-0000-0000-000000000001";
 const TB = "00000000-0000-0000-0000-000000000002";
+
 const ROW = {
   id: "00000000-0000-4000-8000-000000000a01",
   user_id: USER,
@@ -72,6 +75,7 @@ const ROOT: readonly Endpoint[] = [
   { method: "POST", path: "/web-studio/withdraw" },
   { method: "GET", path: "/web-studio/heads" },
 ];
+
 const COLLECTION: readonly Endpoint[] = [
   { method: "POST", path: "/:id/duplicate" },
   { method: "GET", path: "/count" },
@@ -90,6 +94,7 @@ const COLLECTION: readonly Endpoint[] = [
   { method: "PATCH", path: "/" },
   { method: "PATCH", path: "/:id" },
 ];
+
 const AUTH_COLLECTION: readonly Endpoint[] = [
   { method: "POST", path: "/:id/api-key/reveal" },
   { method: "POST", path: "/forgot-password" },
@@ -103,6 +108,7 @@ const AUTH_COLLECTION: readonly Endpoint[] = [
   { method: "POST", path: "/unlock" },
   { method: "POST", path: "/verify/:id" },
 ];
+
 const PREFERENCES: readonly Endpoint[] = [
   { method: "GET", path: "/:key" },
   { method: "DELETE", path: "/:key" },
@@ -115,6 +121,7 @@ const payloadRoot = realpathSync(
 
 function payloadEndpoints(file: string): string[] {
   const text = readFileSync(path.join(payloadRoot, "dist", file), "utf8");
+
   return [...text.matchAll(/method: '([a-z]+)',\s+path: '([^']+)'/g)].map(
     ([, method, pathname]) => `${method!.toUpperCase()} ${pathname}`,
   );
@@ -128,6 +135,7 @@ describe("the endpoints under Web Studio's REST route, derived from the pinned P
     const pinned = JSON.parse(
       readFileSync(path.join(payloadRoot, "package.json"), "utf8"),
     ) as { version: string };
+
     expect(pinned.version).toBe("4.0.0-beta.9");
     expect(
       payloadEndpoints("collections/endpoints/index.js").toSorted(),
@@ -145,28 +153,36 @@ describe("the endpoints under Web Studio's REST route, derived from the pinned P
       path.join(process.cwd(), "apps/admin/payload.config.ts"),
       "utf8",
     );
+
     expect(config).toMatch(
       /endpoints: \[\s*webStudioCreateFromTemplateEndpoint,\s*webStudioMediaRegisterEndpoint,\s*webStudioMediaRemoveEndpoint,\s*webStudioPublishEndpoint,\s*webStudioWithdrawEndpoint,\s*webStudioHeadsEndpoint,\s*\]/,
     );
+
     const media = readFileSync(
       path.join(process.cwd(), "apps/admin/src/cms/media-endpoints.ts"),
       "utf8",
     );
+
     expect(media).toContain('path: "/web-studio/media/register"');
     expect(media).toContain('path: "/web-studio/media/remove"');
+
     const publish = readFileSync(
       path.join(process.cwd(), "apps/admin/src/cms/publish-endpoints.ts"),
       "utf8",
     );
+
     expect(publish).toContain('path: "/web-studio/publish"');
     expect(publish).toContain('path: "/web-studio/withdraw"');
     expect(publish).toContain('path: "/web-studio/heads"');
     expect(config).not.toMatch(/\bglobals:/);
+
     const collections = readFileSync(
       path.join(process.cwd(), "apps/admin/src/cms/collections/media.ts"),
       "utf8",
     );
+
     expect(collections).not.toMatch(/\bupload:/);
+
     const template = readFileSync(
       path.join(
         process.cwd(),
@@ -174,6 +190,7 @@ describe("the endpoints under Web Studio's REST route, derived from the pinned P
       ),
       "utf8",
     );
+
     expect(template).toContain('path: "/web-studio/create-from-template"');
   });
 });
@@ -234,6 +251,7 @@ beforeEach(async () => {
   vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
   signedIn = true;
   readFails = false;
+
   for (const handler of Object.values(routeHandlers)) handler.mockClear();
   cookie = `${WEB_STUDIO_TENANT_COOKIE}=${await signWebStudioSelection({ tenantId: TA, assignmentId: ROW.id }, SECRET)}`;
 });
@@ -252,6 +270,7 @@ const supabaseClient = {
   },
   rpc: async (fn: string) => {
     if (fn !== "current_user_assignments") throw new Error(fn);
+
     return readFails
       ? { data: null, error: { code: "57014", message: "statement timeout" } }
       : { data: [ROW], error: null };
@@ -293,6 +312,7 @@ function requestFor(
 
 function gated() {
   const handler = vi.fn(async () => new Response("served"));
+
   return { handler, gate: claimedCallsOnly(handler, resolveCaller()) };
 }
 
@@ -305,9 +325,11 @@ async function expectRefusal(
   expect(response.status, label).toBe(status);
   expect(response.headers.get(WEB_STUDIO_REFUSAL_HEADER), label).toBe(refusal);
   expect(response.headers.get("cache-control"), label).toBe("no-store");
+
   const body = (await response.json()) as {
     errors: Array<{ message: string }>;
   };
+
   expect(body.errors[0]!.message, label).toBe(
     WEB_STUDIO_REFUSAL_MESSAGES[refusal],
   );
@@ -413,12 +435,15 @@ describe("on: no Web Studio REST handler runs for a call the claim check refuses
 
   it("passes every call to the handler with the switch off (guard)", async () => {
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", undefined);
+
     for (const [label, method, url] of REQUESTS) {
       const { handler, gate } = gated();
+
       const response = await gate(
         new Request(`${ORIGIN}/admin/web-studio/api${url}`, { method }),
         {},
       );
+
       expect(await response.text(), label).toBe("served");
       expect(handler, label).toHaveBeenCalledOnce();
     }
@@ -449,7 +474,9 @@ describe("Web Studio's REST route gates all six of its exports", () => {
         }),
         { params: Promise.resolve({ slug: ["access"] }) },
       );
+
       await expectRefusal(response, "no_session", 401, method);
+
       for (const [name, handler] of Object.entries(routeHandlers)) {
         expect(
           handler,
@@ -463,6 +490,7 @@ describe("Web Studio's REST route gates all six of its exports", () => {
     "off: %s reaches Payload's handler (guard)",
     async (method) => {
       vi.stubEnv("CORE_SERVE_UNDER_PATHS", undefined);
+
       const response = await route[method](
         new Request(`${ORIGIN}/admin/web-studio/api/access`, {
           method,
@@ -470,6 +498,7 @@ describe("Web Studio's REST route gates all six of its exports", () => {
         }),
         { params: Promise.resolve({ slug: ["access"] }) },
       );
+
       expect(await response.text()).toBe("served");
       expect(routeHandlers[method]).toHaveBeenCalledOnce();
     },

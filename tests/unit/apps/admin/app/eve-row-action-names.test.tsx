@@ -266,6 +266,7 @@ describe("Eve per-row action names", () => {
 
   it("names model policy version actions for their version", async () => {
     const policy = createDefaultEveModelPolicy();
+
     const active = {
       createdAt: timestamp,
       createdByProfileId: "profile-1",
@@ -277,6 +278,7 @@ describe("Eve per-row action names", () => {
       status: "active",
       version: 2,
     };
+
     const evaluated = {
       ...active,
       id: "policy-3",
@@ -285,6 +287,7 @@ describe("Eve per-row action names", () => {
       status: "evaluated",
       version: 3,
     };
+
     stubJson({
       activePolicy: active,
       budgetOverrides: [],

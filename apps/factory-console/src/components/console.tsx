@@ -75,6 +75,7 @@ export function Console(props: ConsoleProps) {
         },
       }),
   );
+
   return (
     <QueryClientProvider client={client}>
       <Workspace {...props} />
@@ -93,6 +94,7 @@ const TABS = [
   ["health", "Health & capacity"],
   ["performance", "Performance"],
 ] as const;
+
 type Tab = (typeof TABS)[number][0];
 
 const connectionDescriptions = {
@@ -111,11 +113,13 @@ function useClock() {
     const tick = () => setNow(Date.now());
     const first = setTimeout(tick, 0);
     const clock = setInterval(tick, 1000);
+
     return () => {
       clearTimeout(first);
       clearInterval(clock);
     };
   }, []);
+
   return now;
 }
 
@@ -131,6 +135,7 @@ function ThemeSwitch() {
     () => true,
     () => false,
   );
+
   return mounted ? (
     <ThemeToggle />
   ) : (
@@ -140,6 +145,7 @@ function ThemeSwitch() {
 
 function subscribeHash(update: () => void) {
   window.addEventListener("hashchange", update);
+
   return () => window.removeEventListener("hashchange", update);
 }
 
@@ -149,11 +155,14 @@ function Workspace({ scope, identity, fixtureLabel }: ConsoleProps) {
     () => window.location.hash.slice(1),
     () => "",
   );
+
   const tab: Tab = TABS.some(([id]) => id === hash)
     ? (hash as Tab)
     : "overview";
+
   const [paused, setPaused] = useState(false);
   const [offset, setOffset] = useState(0);
+
   // The last successful observation (and the page it was read at), recorded
   // when a read succeeds, so a failed read of a new page shows history instead
   // of blanking the Console. It never authorizes a control.
@@ -161,6 +170,7 @@ function Workspace({ scope, identity, fixtureLabel }: ConsoleProps) {
     snapshot: Observed;
     offset: number;
   } | null>(null);
+
   const [issue, setIssue] = useState<number | null>(null);
   const [run, setRun] = useState<string | null>(null);
   const [report, setReport] = useState<string | null>(null);
@@ -176,12 +186,14 @@ function Workspace({ scope, identity, fixtureLabel }: ConsoleProps) {
     queryKey: keys.snapshot(scope, offset),
     queryFn: async (): Promise<Observed> => {
       const current = await api<Snapshot>(`snapshot?offset=${offset}`);
+
       if (consoleScope(current.identity) !== scope)
         throw new Error(
           "Console identity changed. Reload the page before acting.",
         );
       const observed = { ...current, receivedAt: Date.now() };
       setLastGood({ snapshot: observed, offset });
+
       return observed;
     },
     refetchInterval: paused ? false : 10_000,
@@ -189,6 +201,7 @@ function Workspace({ scope, identity, fixtureLabel }: ConsoleProps) {
     refetchOnReconnect: !paused,
     placeholderData: (previous) => previous,
   });
+
   const fallback = !query.data && query.isError ? lastGood : null;
   const snapshot: Observed | null = query.data ?? fallback?.snapshot ?? null;
   const shownOffset = fallback ? fallback.offset : offset;
@@ -196,6 +209,7 @@ function Workspace({ scope, identity, fixtureLabel }: ConsoleProps) {
   // arrived, so clock skew between the browser and the VM cannot matter.
   const age = snapshot && now ? now - snapshot.receivedAt : 0;
   const stale = Boolean(snapshot) && age > STALE_AFTER_MS;
+
   const connection = query.isPending
     ? "Connecting"
     : query.isError
@@ -205,6 +219,7 @@ function Workspace({ scope, identity, fixtureLabel }: ConsoleProps) {
         : paused
           ? "Paused"
           : "Live";
+
   const authorityReason = !snapshot
     ? "No current observation has been read yet."
     : query.isError
@@ -214,6 +229,7 @@ function Workspace({ scope, identity, fixtureLabel }: ConsoleProps) {
         : snapshot.factory.state === "unavailable"
           ? "Factory state is unavailable, so no control can be confirmed."
           : null;
+
   const connectionDescription =
     snapshot?.factory.state === "unavailable" &&
     (connection === "Live" || connection === "Paused")

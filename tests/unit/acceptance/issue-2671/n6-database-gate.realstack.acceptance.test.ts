@@ -40,6 +40,7 @@ async function singlyGuardedCommandNames(db: pg.Client): Promise<string[]> {
     await db.query(`select proname from pg_proc where pronamespace='tenant_guard'::regnamespace
         group by proname having count(*)=1 and bool_and(prosrc ~* 'BEGIN[[:space:]]+v_ctx[[:space:]]*:=[[:space:]]*tenant_guard[.]begin_human_command[(][^;]+;[[:space:]]*PERFORM[[:space:]]+private[.]require_fresh_staff_proof[(]')
         order by proname`);
+
   return res.rows.map((row) => row.proname);
 }
 
@@ -53,6 +54,7 @@ async function callAs(
   sql: string,
 ): Promise<Answer> {
   await db.query("savepoint n6_gate_caller");
+
   try {
     await db.query(
       `select set_config('request.jwt.claims', $1, true),
@@ -61,9 +63,11 @@ async function callAs(
       [JSON.stringify({ ...claims, role }), JSON.stringify(headers)],
     );
     await db.query(`set local role ${role}`);
+
     return { rows: (await db.query(sql)).rows };
   } catch (error) {
     const e = error as { code?: string; hint?: string };
+
     return { rows: [], code: e.code, hint: e.hint };
   } finally {
     await db.query("rollback to savepoint n6_gate_caller");
@@ -75,11 +79,14 @@ describe.skipIf(!ADMIN_URL)("staff authority in the migrated database", () => {
     expect(isLoopbackDatabaseUrl(ADMIN_URL)).toBe(true);
     const db = new pg.Client({ connectionString: ADMIN_URL });
     await db.connect();
+
     try {
       const schema = await db.query(
         "select has_schema_privilege('tenant_guard', 'tenant_guard', 'CREATE') as can_create",
       );
+
       expect(schema.rows).toEqual([{ can_create: false }]);
+
       const owners = await db.query(
         `select proname, pg_get_userbyid(proowner) as owner, prosecdef
            from pg_proc
@@ -87,6 +94,7 @@ describe.skipIf(!ADMIN_URL)("staff authority in the migrated database", () => {
           order by proname`,
         [GUARDED_COMMANDS],
       );
+
       expect(owners.rows).toEqual(
         GUARDED_COMMANDS.map((proname) => ({
           proname,
@@ -120,9 +128,11 @@ describe.skipIf(!ADMIN_URL)("staff authority in the migrated database", () => {
       const id = fixtureIds();
       await db.connect();
       await db.query("begin");
+
       try {
         await db.query(fixtureSql(id));
         const session = await createProviderSession(db, id.UADM!, id.TA!);
+
         const ask = () =>
           callAs(
             db,
@@ -141,6 +151,7 @@ describe.skipIf(!ADMIN_URL)("staff authority in the migrated database", () => {
           [session],
         );
         const aged = await ask();
+
         if (role === "tenant_guard") {
           expect(aged, entry).toMatchObject({
             code: "42501",
@@ -161,6 +172,7 @@ describe.skipIf(!ADMIN_URL)("staff authority in the migrated database", () => {
     expect(isLoopbackDatabaseUrl(ADMIN_URL)).toBe(true);
     const db = new pg.Client({ connectionString: ADMIN_URL });
     await db.connect();
+
     try {
       expect(await singlyGuardedCommandNames(db)).toEqual(GUARDED_COMMANDS);
     } finally {
@@ -172,6 +184,7 @@ describe.skipIf(!ADMIN_URL)("staff authority in the migrated database", () => {
     expect(isLoopbackDatabaseUrl(ADMIN_URL)).toBe(true);
     const db = new pg.Client({ connectionString: ADMIN_URL });
     await db.connect();
+
     try {
       await db.query("BEGIN");
       await db.query(
@@ -186,6 +199,7 @@ describe.skipIf(!ADMIN_URL)("staff authority in the migrated database", () => {
 
   it("expires staff access to the directory, invitations and Storage while preserving donor folders", () => {
     expect(isLoopbackDatabaseUrl(ADMIN_URL)).toBe(true);
+
     const result = spawnPsql({
       databaseUrl: ADMIN_URL,
       args: [
@@ -196,11 +210,13 @@ describe.skipIf(!ADMIN_URL)("staff authority in the migrated database", () => {
         "tests/integration/supabase/staff-membership-reads.sql",
       ],
     });
+
     expect(result.status, result.stderr?.toString()).toBe(0);
   });
 
   it("enforces lifetime, idle time, provider sign-out and organization/session-bound proof", () => {
     expect(isLoopbackDatabaseUrl(ADMIN_URL)).toBe(true);
+
     const result = spawnPsql({
       databaseUrl: ADMIN_URL,
       args: [
@@ -211,6 +227,7 @@ describe.skipIf(!ADMIN_URL)("staff authority in the migrated database", () => {
         "tests/integration/supabase/staff-database-gate.sql",
       ],
     });
+
     expect(result.status, result.stderr?.toString()).toBe(0);
   });
 });

@@ -24,9 +24,11 @@ import {
  * (`E2E_SUPABASE_STUB_URL` set) through the Supabase stub.
  */
 const { demo: DEMO, second: SECOND, foreign: FOREIGN } = TENANTS;
+
 // A first visit compiles the route in `next dev`, which takes more than the
 // default five seconds on a loaded machine.
 const expect = baseExpect.configure({ timeout: 90_000 });
+
 // And the case limit covers such a wait: Playwright's 30-second default
 // would end a case before one first compile could finish (council round 2,
 // AR12). Mission Control's surface has 180 seconds for the same reason
@@ -65,6 +67,7 @@ test("a deep link to an organization the missionary does not belong to is refuse
     const raw = await page.request.get(tenantPath(tenant, "/settings"), {
       maxRedirects: 0,
     });
+
     expect(raw.status()).toBe(307);
     expect(new URL(raw.headers()["location"]!, baseURL()).pathname).toBe(
       "/no-access",
@@ -167,6 +170,7 @@ test("navigation between workspace pages stays soft, with the sidebar's links pr
     .getByRole("navigation", { name: "Missionary workspace" })
     .getByRole("link", { name: /^Tasks/ })
     .first();
+
   await expect(tasks).toHaveAttribute("href", `/${DEMO}/tasks`);
   await tasks.click();
   await page.waitForURL(`**/${DEMO}/tasks`);
@@ -198,6 +202,7 @@ test("sign-in, the callback's landing and the recovery steps keep the browser's 
   const signIn = await page.request.get(tenantPath(DEMO, "/tasks?view=week"), {
     maxRedirects: 0,
   });
+
   expect(signIn.status()).toBe(307);
   expect(signIn.headers()["location"]).toBe(
     `/login?next=${encodeURIComponent(`/${DEMO}/tasks?view=week`)}`,
@@ -219,6 +224,7 @@ test("sign-in, the callback's landing and the recovery steps keep the browser's 
     const prefixed = await page.request.get(`/${DEMO}${path}`, {
       maxRedirects: 0,
     });
+
     expect(prefixed.status(), path).toBe(307);
     expect(prefixed.headers()["location"], path).toBe(path);
   }
@@ -298,9 +304,11 @@ test.describe("production build", () => {
       literalPort,
       async (literal) => {
         await signInAs(page, "missionary", "missionary", literal);
+
         const refused = await page.request.get(`${literal}${home}`, {
           maxRedirects: 0,
         });
+
         expect(refused.status()).toBe(500);
         expect(await refused.text()).toMatch(/rewrite left the server/);
       },
@@ -318,11 +326,13 @@ test.describe("production build", () => {
       path.join(process.cwd(), "apps/missionary/.next/server/app/tasks.html"),
       "utf8",
     );
+
     // The one shell holds no tenant at all (A15).
     expect(tenantFreeShellProblems(shell)).toEqual([]);
     // It paints the route's own skeleton, chosen by the route path, inside
     // the workspace's chrome (council round 2, AR11).
     expect(shell).toContain('data-route-skeleton="/tasks"');
+
     for (const tenant of [DEMO, SECOND]) {
       await signInAs(page, "missionary", "twoTenantMissionary", baseURL());
       const response = await page.request.get(tenantPath(tenant, "/tasks"));

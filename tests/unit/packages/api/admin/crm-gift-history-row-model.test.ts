@@ -54,10 +54,12 @@ describe("admin/crm/gift-history-row-model", () => {
 
   it("reuses shared issue filters for the CRM gift history issue views", () => {
     const cleanGift = giftRow({ id: "clean" });
+
     const pendingCorrection = giftRow({
       id: "pending-correction",
       correctionState: "pending",
     });
+
     const failedCrmPost = giftRow({
       id: "failed-crm-post",
       crmPostStatus: "failed",

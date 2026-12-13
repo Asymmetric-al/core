@@ -9,6 +9,7 @@ import {
 } from "../../../../packages/ui/node_modules/@tanstack/react-query/build/modern/index.js";
 
 const ownApi = vi.hoisted(() => ({ ownApiFetch: vi.fn() }));
+
 vi.mock("@asym/database/own-api", () => ownApi);
 
 afterEach(cleanup);
@@ -19,12 +20,14 @@ const author = {
   last_name: "",
   avatar_url: null,
 };
+
 const DATED = {
   id: "c1",
   content: "Dated comment",
   created_at: "2020-11-01T10:00:00.000Z",
   user: author,
 };
+
 const UNDATED = {
   id: "c2",
   parent_id: DATED.id,
@@ -41,7 +44,9 @@ beforeEach(() => {
 
 function rowText(content: string): string {
   const row = screen.getByText(content).parentElement;
+
   if (!row) throw new Error(`no comment row for ${content}`);
+
   return row.textContent ?? "";
 }
 
@@ -59,6 +64,7 @@ describe("a comment with no creation time (post_comments.created_at is nullable;
   it("keeps the reply link and no author identifier in the shared HTTP transport", async () => {
     const { httpEngagementTransport } =
       await import("../../../../packages/ui/components/ministry-update/engagement-transport");
+
     const comments = await httpEngagementTransport.listComments("update-1");
     expect(comments[1]).toEqual(UNDATED);
   });
@@ -66,8 +72,10 @@ describe("a comment with no creation time (post_comments.created_at is nullable;
   it("the Ministry Update comments dialog (@asym/ui), reading the comments route through its own-API transport, shows it with no time", async () => {
     const { CommentsDialog } =
       await import("../../../../packages/ui/components/ministry-update/comments-dialog");
+
     const { httpEngagementTransport } =
       await import("../../../../packages/ui/components/ministry-update/engagement-transport");
+
     render(
       <QueryClientProvider
         client={
@@ -90,6 +98,7 @@ describe("a comment with no creation time (post_comments.created_at is nullable;
   it("the missionary workspace's comments dialog shows it with no time", async () => {
     const { CommentsDialog } =
       await import("../../../../apps/missionary/features/feed/components/comments-dialog");
+
     render(
       <QueryClientProvider
         client={

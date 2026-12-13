@@ -31,11 +31,13 @@ afterEach(cleanup);
 describe("Eve operations workspace tabs", () => {
   it("keeps the full panel index first and shows one group of panels at a time", () => {
     render(<EveOperationsWorkspace panels={PANELS} />);
+
     // The index still names every governance surface (spec: operations
     // first, every surface reachable without chat).
     const index = screen.getByRole("navigation", {
       name: "Eve operations panels",
     });
+
     expect(index.querySelectorAll("a[href^='#eve-']").length).toBe(16);
     expect(screen.getByText("Active runs panel")).toBeTruthy();
     expect(screen.queryByText("Budgets panel")).toBeNull();
@@ -49,14 +51,18 @@ describe("Eve operations workspace tabs", () => {
         statusRow={<section aria-label="Eve status">Status summary</section>}
       />,
     );
+
     const index = screen.getByRole("navigation", {
       name: "Eve operations panels",
     });
+
     const status = screen.getByRole("region", { name: "Eve status" });
+
     const tabs = screen.getByRole("tablist", {
       name: "Eve operations",
       hidden: true,
     });
+
     expect(
       index.compareDocumentPosition(status) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
@@ -87,6 +93,7 @@ describe("Eve operations workspace tabs", () => {
         <EveOperationsWorkspace panels={PANELS} />
       </StrictMode>,
     );
+
     const settleFrames = async () => {
       await act(async () => {
         await new Promise<void>((resolve) =>
@@ -94,6 +101,7 @@ describe("Eve operations workspace tabs", () => {
         );
       });
     };
+
     fireEvent.click(screen.getByRole("link", { name: /^Budgets/ }));
     await settleFrames();
     vi.mocked(Element.prototype.scrollIntoView).mockClear();
@@ -114,12 +122,15 @@ describe("Eve operations workspace tabs", () => {
 
   it("lists each panel under the tab that holds it", () => {
     render(<EveOperationsWorkspace panels={PANELS} />);
+
     const index = screen.getByRole("navigation", {
       name: "Eve operations panels",
     });
+
     const budgets = within(index).getByRole("list", {
       name: "Approvals and budgets",
     });
+
     expect(
       within(budgets).getByRole("link", { name: /^Budgets/ }),
     ).toBeTruthy();

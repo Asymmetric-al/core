@@ -67,19 +67,24 @@ vi.mock("@supabase/ssr", async (importOriginal) => {
   const actual = await importOriginal<{
     createServerClient: (...args: unknown[]) => unknown;
   }>();
+
   const createServerClient = (...args: unknown[]) => {
     const who = signIn.as;
+
     if (!who) return actual.createServerClient(...args);
+
     return {
       auth: {
         getUser: async () => {
           signIn.calls.push("getUser");
+
           return { data: { user: { id: who.userId } }, error: null };
         },
         signOut: async () => ({ error: null }),
       },
       rpc: async (name: string) => {
         signIn.calls.push(name);
+
         return name === "check_staff_session"
           ? {
               data: {
@@ -93,6 +98,7 @@ vi.mock("@supabase/ssr", async (importOriginal) => {
       },
     };
   };
+
   return { ...actual, createServerClient };
 });
 
@@ -101,35 +107,43 @@ vi.mock("../../../../scripts/load-workspace-env.mjs", () => ({
 }));
 
 const ROOT = path.resolve(__dirname, "../../../..");
+
 const BOUNDARY_MESSAGE =
   "No corrected receipt is issued for legacy corrections; corrected receipts are issued only with posted corrections";
 
 function adminRequestResolver() {
   const require = createRequire(path.join(ROOT, "apps/admin/package.json"));
+
   const util = (name: string) =>
     require(`next/dist/shared/lib/router/utils/${name}.js`) as Record<
       string,
       unknown
     >;
+
   const { normalizeAppPath } = util("app-paths") as {
     normalizeAppPath: (route: string) => string;
   };
+
   const { getSortedRoutes } = util("sorted-routes") as {
     getSortedRoutes: (routes: readonly string[]) => string[];
   };
+
   const { getRouteRegex } = util("route-regex") as {
     getRouteRegex: (route: string) => {
       re: RegExp;
       groups: Record<string, unknown>;
     };
   };
+
   const { getRouteMatcher } = util("route-matcher") as {
     getRouteMatcher: (regex: {
       re: RegExp;
       groups: Record<string, unknown>;
     }) => (pathname: string) => false | Record<string, unknown>;
   };
+
   const entries: string[] = [];
+
   const walk = (dir: string, rel: string) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       if (entry.isDirectory()) {
@@ -140,12 +154,15 @@ function adminRequestResolver() {
       }
     }
   };
+
   walk(path.join(ROOT, "apps/admin/app"), "");
   const routes = getSortedRoutes([...new Set(entries.map(normalizeAppPath))]);
+
   const matchers = routes.map((route) => ({
     route,
     match: getRouteMatcher(getRouteRegex(route)),
   }));
+
   return (pathname: string) =>
     matchers.find(({ match }) => match(pathname) !== false)?.route ?? null;
 }
@@ -156,29 +173,38 @@ type AdminAnswer =
 
 async function adminRouter() {
   vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
+
   const exported: unknown = (await import("../../../../apps/admin/next.config"))
     .default;
+
   const nextConfig = (
     typeof exported === "function"
       ? await exported("phase-production-build", { defaultConfig: {} })
       : exported
   ) as NextConfig;
+
   const afterProxy: NextConfig = { ...nextConfig, redirects: async () => [] };
   const { config, proxy } = await import("../../../../apps/admin/proxy");
   const resolve = adminRequestResolver();
+
   return async (url: string, cookie: string): Promise<AdminAnswer> => {
     const headers = { host: new URL(url).host, cookie };
+
     const configured = await unstable_getResponseFromNextConfig({
       url,
       nextConfig,
       headers,
     });
+
     const redirect = getRedirectUrl(configured);
+
     if (redirect) return { status: configured.status, location: redirect };
     let target = new URL(url);
+
     if (unstable_doesMiddlewareMatch({ config, url, headers, nextConfig })) {
       const answer = await proxy(new NextRequest(url, { headers }));
       const rewritten = answer.headers.get("x-middleware-rewrite");
+
       if (rewritten) target = new URL(rewritten, url);
       else if (answer.headers.get("x-middleware-next") !== "1")
         return {
@@ -186,6 +212,7 @@ async function adminRouter() {
           location: answer.headers.get("location"),
         };
     }
+
     const rewrite = getRewrittenUrl(
       await unstable_getResponseFromNextConfig({
         url: target.href,
@@ -193,9 +220,11 @@ async function adminRouter() {
         headers,
       }),
     );
+
     const handler = resolve(
       rewrite ? new URL(rewrite, target).pathname : target.pathname,
     );
+
     return handler ? { handler } : { status: 404 };
   };
 }
@@ -215,13 +244,16 @@ describe("AL-2681 WP8b-3 P8a: retired snapshot route and live TS surface", () =>
     const supabaseUrl = "https://example.supabase.co";
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", supabaseUrl);
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "anon-key");
+
     const policy = sessionCookiePolicy(
       { protocol: "https:", host: new URL(origin).host },
       { url: supabaseUrl, env: {} },
     );
+
     const cookie = `${policy!.name}=signed-in`;
     signIn.as = { userId: randomUUID(), sessionId: randomUUID() };
     signIn.calls.length = 0;
+
     try {
       const send = await adminRouter();
       expect(
@@ -251,6 +283,7 @@ describe("AL-2681 WP8b-3 P8a: retired snapshot route and live TS surface", () =>
       signIn.as = null;
       vi.unstubAllEnvs();
     }
+
     expect(adminRequestResolver()("/web-studio/api/globals/site")).toBe(
       "/web-studio/api/[...slug]",
     );
@@ -287,6 +320,7 @@ describe("AL-2681 WP8b-3 P8a: retired snapshot route and live TS surface", () =>
       path.join(ROOT, "docs/guides/architecture/runtime-map.md"),
       "utf8",
     );
+
     expect(runtimeMap).not.toContain("receipt-snapshots/[snapshotId]/pdf");
 
     expect(
@@ -297,6 +331,7 @@ describe("AL-2681 WP8b-3 P8a: retired snapshot route and live TS surface", () =>
         ),
       ),
     ).toBe(false);
+
     const deliveryModelSource = readFileSync(
       path.join(
         ROOT,
@@ -304,6 +339,7 @@ describe("AL-2681 WP8b-3 P8a: retired snapshot route and live TS surface", () =>
       ),
       "utf8",
     );
+
     expect(deliveryModelSource).not.toContain(
       "resolveInitialReceiptDeliveryValue",
     );
@@ -356,10 +392,13 @@ describe.skipIf(!ADMIN_URL)(
     afterAll(async () => {
       if (db && sides.length > 0) {
         const tenants = sides.map((s) => s.tenant);
+
         try {
           await db.query("BEGIN");
+
           try {
             await db.query("SET LOCAL session_replication_role = replica");
+
             for (const table of [
               "contribution_operation_audit_events",
               "contribution_corrections",
@@ -371,11 +410,13 @@ describe.skipIf(!ADMIN_URL)(
                 [tenants],
               );
             }
+
             await db.query("COMMIT");
           } catch (error) {
             await db.query("ROLLBACK").catch(() => undefined);
             throw error;
           }
+
           await removeMailSides(db, sides);
         } finally {
           await db.end();
@@ -389,6 +430,7 @@ describe.skipIf(!ADMIN_URL)(
       const s = await mailSide(db, label);
       sides.push(s);
       await setReceipt(db, s.gift, "sent");
+
       return s;
     }
 
@@ -397,6 +439,7 @@ describe.skipIf(!ADMIN_URL)(
         `SELECT count(*)::int AS n FROM public.${table} WHERE tenant_id = $1`,
         [tenantId],
       );
+
       return res.rows[0]!.n;
     }
 
@@ -410,6 +453,7 @@ describe.skipIf(!ADMIN_URL)(
           recipientCount: 1,
           retryCount: 0,
         }));
+
       const settingsSpy = vi
         .spyOn(emailSettingsStore, "readTenantEmailSettings")
         .mockResolvedValue({
@@ -419,9 +463,11 @@ describe.skipIf(!ADMIN_URL)(
           default_from_name: "Org",
           reply_to_email: null,
         } as never);
+
       const decryptSpy = vi
         .spyOn(emailCrypto, "decryptResendApiKey")
         .mockReturnValue("re_test_key");
+
       return {
         sendSpy,
         restore: () => {
@@ -443,6 +489,7 @@ describe.skipIf(!ADMIN_URL)(
         const mail = spyMail();
         const client = serviceClient(ADMIN_URL);
         const key = `p8a-replay-${label}-${randomUUID()}`;
+
         try {
           const first = await applyContributionCorrection({
             supabaseAdmin: client as never,
@@ -456,6 +503,7 @@ describe.skipIf(!ADMIN_URL)(
             actorCapabilities: ["contributions.manage_receipts"],
             idempotencyKey: key,
           });
+
           const expectedOutcome = {
             status: "not_required",
             reason: BOUNDARY_MESSAGE,
@@ -464,6 +512,7 @@ describe.skipIf(!ADMIN_URL)(
             requested: null,
             confirmed: null,
           };
+
           expect(first.idempotentReplay).toBe(false);
           expect(first.receiptOutcome).toEqual(expectedOutcome);
 
@@ -479,6 +528,7 @@ describe.skipIf(!ADMIN_URL)(
             actorCapabilities: ["contributions.manage_receipts"],
             idempotencyKey: key,
           });
+
           expect(replayed.idempotentReplay).toBe(true);
           expect(replayed.adjustmentId).toBe(first.adjustmentId);
           expect(replayed.receiptOutcome).toEqual(expectedOutcome);
@@ -496,6 +546,7 @@ describe.skipIf(!ADMIN_URL)(
     it("replays a pre-existing historical adjustment carrying email, pdf, or defer with zero snapshots, zero mail rows, and zero provider calls", async () => {
       const s = await newLegacyGift("HistoricalReplay");
       const key = `p8a-hist-${randomUUID()}`;
+
       const seeded = await db.query<{ adjustment_id: string }>(
         `SELECT adjustment_id FROM public.apply_contribution_adjustment_locked(
            $1::uuid, $2::uuid, 'amount_correction', '{"amountCents":2100}'::jsonb,
@@ -504,9 +555,11 @@ describe.skipIf(!ADMIN_URL)(
          )`,
         [s.tenant, s.donation, key],
       );
+
       const adjustmentId = seeded.rows[0]!.adjustment_id;
       const mail = spyMail();
       const client = serviceClient(ADMIN_URL);
+
       try {
         for (const receiptDelivery of [
           { choice: "email" },
@@ -525,6 +578,7 @@ describe.skipIf(!ADMIN_URL)(
             actorCapabilities: ["contributions.manage_receipts"],
             idempotencyKey: key,
           });
+
           expect(replayed.idempotentReplay).toBe(true);
           expect(replayed.adjustmentId).toBe(adjustmentId);
           expect(replayed.receiptOutcome).toEqual({
@@ -536,6 +590,7 @@ describe.skipIf(!ADMIN_URL)(
             confirmed: null,
           });
         }
+
         expect(
           await countRows("contribution_receipt_snapshots", s.tenant),
         ).toBe(0);
@@ -558,13 +613,16 @@ describe.skipIf(!ADMIN_URL)(
       const mail = spyMail();
       const base = serviceClient(ADMIN_URL);
       const queriedTables: string[] = [];
+
       const tracked = {
         ...base,
         from(table: string) {
           queriedTables.push(table);
+
           return base.from(table);
         },
       };
+
       const deps = {
         ...createContributionActionDependencies(tracked as never),
         sendCorrectionNotification: async () => ({
@@ -572,6 +630,7 @@ describe.skipIf(!ADMIN_URL)(
           taskIds: [],
         }),
       };
+
       try {
         const approved = await decideContributionCorrectionRequest({
           supabaseAdmin: tracked as never,
@@ -587,6 +646,7 @@ describe.skipIf(!ADMIN_URL)(
           ],
           dependencies: deps,
         });
+
         expect(approved.request.status).toBe("approved");
         expect(approved.result?.receiptOutcome).toEqual({
           status: "not_required",
@@ -598,6 +658,7 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         queriedTables.length = 0;
+
         const replayed = await decideContributionCorrectionRequest({
           supabaseAdmin: tracked as never,
           tenantId: s.tenant,
@@ -612,6 +673,7 @@ describe.skipIf(!ADMIN_URL)(
           ],
           dependencies: deps,
         });
+
         expect(replayed.idempotentReplay).toBe(true);
         expect(queriedTables).not.toContain("contribution_receipt_snapshots");
         expect(
@@ -659,13 +721,16 @@ describe.skipIf(!ADMIN_URL)(
 
       const base = serviceClient(ADMIN_URL);
       const queriedTables: string[] = [];
+
       const tracked = {
         ...base,
         from(table: string) {
           queriedTables.push(table);
+
           return base.from(table);
         },
       };
+
       const getDetail = contributionOperationsRoute.GET as unknown as (
         ctx: Partial<PlatformOperationContext>,
       ) => Promise<Response>;
@@ -679,6 +744,7 @@ describe.skipIf(!ADMIN_URL)(
           isTenantAdmin: false,
         },
       ];
+
       const commsMembership = [
         {
           tenantId: s.tenant,
@@ -704,10 +770,13 @@ describe.skipIf(!ADMIN_URL)(
           params: Promise.resolve({ contributionId: s.donation }),
         },
       });
+
       expect(financeResponse.status).toBe(200);
+
       const financeBody = (await financeResponse.json()) as {
         contribution: Record<string, unknown>;
       };
+
       expect(financeBody.contribution.receiptFileVisible).toBe(true);
       expect(financeBody.contribution.receiptDelivery).toBeNull();
       expect("legacyReceipt" in financeBody.contribution).toBe(false);
@@ -732,10 +801,13 @@ describe.skipIf(!ADMIN_URL)(
           params: Promise.resolve({ contributionId: s.donation }),
         },
       });
+
       expect(commsResponse.status).toBe(200);
+
       const commsBody = (await commsResponse.json()) as {
         contribution: Record<string, unknown>;
       };
+
       expect(commsBody.contribution.receiptFileVisible).toBe(false);
       expect(commsBody.contribution.receiptDelivery).toBeNull();
       expect("legacyReceipt" in commsBody.contribution).toBe(false);
@@ -746,6 +818,7 @@ describe.skipIf(!ADMIN_URL)(
          VALUES ($1, 'contributions.custom_pdf_only')`,
         [s.tenant],
       );
+
       const restrictedPolicyResponse = await getDetail({
         supabaseAdmin: tracked as never,
         auth: {
@@ -761,10 +834,13 @@ describe.skipIf(!ADMIN_URL)(
           params: Promise.resolve({ contributionId: s.donation }),
         },
       });
+
       expect(restrictedPolicyResponse.status).toBe(200);
+
       const restrictedPolicyBody = (await restrictedPolicyResponse.json()) as {
         contribution: Record<string, unknown>;
       };
+
       expect(restrictedPolicyBody.contribution.receiptFileVisible).toBe(false);
     });
 
@@ -781,18 +857,22 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       const client = serviceClient(ADMIN_URL);
+
       const before = await givingReceipts.rebuildStagedGiftReceipt({
         supabaseAdmin: client as never,
         tenantId: s.tenant,
         stagedGiftId: s.gift,
       });
+
       expect(before.withheld).toBeNull();
       const pendingSubmission = before.submission!;
       const requestedAt = new Date(Date.now() - 12 * 60_000).toISOString();
+
       const originalContent = pendingSubmission.content(
         new Date(requestedAt),
         requestedAt,
       );
+
       expect(originalContent.text).toContain("$250.00");
 
       const opened = await client.rpc("mail_delivery_open_anchored", {
@@ -829,6 +909,7 @@ describe.skipIf(!ADMIN_URL)(
           refusal_message: null,
         },
       });
+
       expect(opened.error).toBeNull();
 
       const corrected = await applyContributionCorrection({
@@ -843,6 +924,7 @@ describe.skipIf(!ADMIN_URL)(
         actorCapabilities: ["contributions.manage_receipts"],
         idempotencyKey: `p8a-pending-refuse-${randomUUID()}`,
       });
+
       expect(corrected.receiptOutcome).toEqual({
         status: "not_required",
         reason: BOUNDARY_MESSAGE,
@@ -854,11 +936,13 @@ describe.skipIf(!ADMIN_URL)(
 
       const sink = provider();
       const deps = mailDeps(ADMIN_URL, sink.send);
+
       const after = await givingReceipts.rebuildStagedGiftReceipt({
         supabaseAdmin: client as never,
         tenantId: s.tenant,
         stagedGiftId: s.gift,
       });
+
       expect(after.withheld).toBeNull();
 
       await expect(
@@ -879,11 +963,13 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       await holdMailPart(db);
+
       try {
         const part = await runMailPart({
           supabaseAdmin: client,
           deps,
         });
+
         expect(part.called).toBe(0);
         expect(part.sent).toBe(0);
       } finally {

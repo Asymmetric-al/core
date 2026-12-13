@@ -22,6 +22,7 @@ import {
 } from "../../../../packages/ui/node_modules/@tanstack/react-query/build/modern/index.js";
 
 const router = vi.hoisted(() => ({ replace: vi.fn(), refresh: vi.fn() }));
+
 vi.mock("next/navigation", () => ({
   useRouter: () => router,
 }));
@@ -42,6 +43,7 @@ function renderLogin(
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
+
   return render(
     <QueryClientProvider client={client}>
       <LoginScreen appId={appId} nextPath="/web-studio" demoOnly={demoOnly} />
@@ -67,6 +69,7 @@ beforeEach(() => {
     vi.fn(async () => Response.json({ ok: true, roles: {} })),
   );
 });
+
 afterEach(() => {
   unregister?.();
   unregister = null;
@@ -79,6 +82,7 @@ describe("a change of person or organization runs the session-change cleanups wh
     "sets the shared-origin mark when a second person signs in on %s",
     async (app) => {
       vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
+
       try {
         document.cookie = "asym_clipboard_reset=; Path=/; Max-Age=0";
         renderLogin(false, app);

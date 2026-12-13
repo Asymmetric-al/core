@@ -26,6 +26,7 @@ import {
 
 async function moneyOnly(client: pg.Client, tenant: string) {
   const rows = await moneyRows(client, tenant);
+
   return {
     intakes: rows.intakes,
     gifts: rows.gifts,
@@ -87,13 +88,16 @@ describe.skipIf(!ADMIN_URL)(
       );
       await role(db, "service_role");
       await db.query(`SAVEPOINT ${label}`);
+
       try {
         const r = (await db.query(sql, params)).rows[0].r as Outcome;
         await db.query(`RELEASE SAVEPOINT ${label}`);
+
         return r;
       } catch (e) {
         await db.query(`ROLLBACK TO SAVEPOINT ${label}`);
         const err = e as { code?: string; message?: string };
+
         return { refusal: `${err.code} ${err.message}` } as Outcome;
       } finally {
         await role(db, null);
@@ -125,6 +129,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function comparisonCases(tenant: string) {
       await role(db, null);
+
       return (
         await db.query(
           `SELECT kind, provenance, event_id, payment_object_id, donation_id, provider_account_ref,
@@ -139,6 +144,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function comparisonTasks(tenant: string) {
       await role(db, null);
+
       return (
         await db.query(
           `SELECT t.id, t.status,
@@ -153,6 +159,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function cursorOf(accountRow: string) {
       await role(db, null);
+
       return (
         await db.query(
           "SELECT payments_cursor, payments_compared_at FROM public.payment_provider_accounts WHERE id = $1",
@@ -171,6 +178,7 @@ describe.skipIf(!ADMIN_URL)(
     ) {
       const intake = await giftIntake(db, side, { status });
       await recordReference(db, intake.donationId, pi);
+
       return intake;
     }
 
@@ -182,19 +190,23 @@ describe.skipIf(!ADMIN_URL)(
         const unrecorded = payment();
         const missingInCore = payment({ paid_at: now() - 7200 });
         const differs = payment({ amount_received: 9999 });
+
         const missingAtProvider = payment({
           status: "requires_payment_method",
           amount_received: 0,
         });
+
         const agrees = payment();
         const tooYoung = payment({ created: now() - 60, paid_at: now() - 60 });
         const pending = await intakeWith(w.A, "pending", missingInCore.id);
         const mismatched = await intakeWith(w.A, "pending", differs.id);
+
         const paidInCore = await intakeWith(
           w.A,
           "completed",
           missingAtProvider.id,
         );
+
         await intakeWith(w.A, "completed", agrees.id);
         await intakeWith(w.A, "pending", tooYoung.id);
         const before = digest(await moneyOnly(db, w.A.tenant));
@@ -210,6 +222,7 @@ describe.skipIf(!ADMIN_URL)(
             tooYoung,
           ]),
         );
+
         expect(first).toMatchObject({
           outcome: "compared",
           compared: 6,
@@ -231,6 +244,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const cases = await comparisonCases(w.A.tenant);
         expect(cases).toHaveLength(4);
+
         for (const c of cases) {
           expect(c).toMatchObject({
             provenance: "reconciliation",
@@ -240,9 +254,11 @@ describe.skipIf(!ADMIN_URL)(
           });
           expect((c.provider_object as Payment).id).toBe(c.payment_object_id);
         }
+
         const byPi = Object.fromEntries(
           cases.map((c) => [c.payment_object_id, c.donation_id]),
         );
+
         expect(byPi[unrecorded.id]).toBeNull();
         expect(byPi[missingInCore.id]).toBe(pending.donationId);
         expect(byPi[differs.id]).toBe(mismatched.donationId);
@@ -257,6 +273,7 @@ describe.skipIf(!ADMIN_URL)(
           accountRow,
           page([unrecorded, missingInCore, differs, missingAtProvider, agrees]),
         );
+
         expect(second).toMatchObject({ outcome: "compared", opened: [] });
         expect(await comparisonCases(w.A.tenant)).toHaveLength(4);
         expect(await comparisonTasks(w.A.tenant)).toHaveLength(4);
@@ -298,6 +315,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function windowOf(accountRow: string) {
       await role(db, null);
+
       return (
         await db.query(
           `SELECT payments_cursor,
@@ -312,10 +330,12 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     const DAY = 24 * 60 * 60;
+
     const bounded = (body: ReturnType<typeof page>, createdGte: unknown) => ({
       ...body,
       created_gte: createdGte,
     });
+
     const reading = (account: string) => ({
       id: account,
       livemode: false,
@@ -329,6 +349,7 @@ describe.skipIf(!ADMIN_URL)(
         await role(db, null);
         const accountRow = await accountRowOf(db, w.A.tenant);
         const bound = now() - 30 * DAY;
+
         const [first, second, last] = [1, 2, 3].map(() =>
           payment({ status: "canceled", amount_received: 0 }),
         );
@@ -385,6 +406,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         await db.query("SAVEPOINT window_alone");
+
         const alone = await db
           .query(
             "UPDATE public.payment_provider_accounts SET payments_window_from = now() WHERE id = $1",
@@ -394,6 +416,7 @@ describe.skipIf(!ADMIN_URL)(
             () => "updated",
             (e: { code?: string }) => e.code,
           );
+
         await db.query("ROLLBACK TO SAVEPOINT window_alone");
         expect(alone).toBe("23514");
       }));
@@ -404,6 +427,7 @@ describe.skipIf(!ADMIN_URL)(
         await role(db, null);
         const accountRow = await accountRowOf(db, w.A.tenant);
         const bound = now() - 30 * DAY;
+
         const [a, b, c, d] = [1, 2, 3, 4].map(() =>
           payment({ status: "canceled", amount_received: 0 }),
         );
@@ -458,6 +482,7 @@ describe.skipIf(!ADMIN_URL)(
         await role(db, null);
         const accountRow = await accountRowOf(db, w.A.tenant);
         const bound = now() - 30 * DAY;
+
         const [a, b, c] = [1, 2, 3].map(() =>
           payment({ status: "canceled", amount_received: 0 }),
         );
@@ -504,18 +529,24 @@ describe.skipIf(!ADMIN_URL)(
       twoSessions(db, ADMIN_URL, async (s1, s2, fx) => {
         const accountRow = await accountRowOf(db, fx.A.tenant);
         const bound = now() - 30 * DAY;
+
         const [first, second] = [1, 2].map(() =>
           payment({ status: "canceled", amount_received: 0 }),
         );
+
         const sql =
           "SELECT public.compare_provider_payments($1, $2::jsonb) AS r";
+
         const body = (p: Payment) =>
           JSON.stringify(continuing(page([p], false, p.id), bound, null));
+
         const pid2 = await pidOf(s2);
         await s1.query("BEGIN");
         await s1.query("SET LOCAL ROLE service_role");
+
         const taken = (await s1.query(sql, [accountRow, body(first!)])).rows[0]
           .r as Outcome;
+
         await s2.query("BEGIN");
         await s2.query("SET LOCAL ROLE service_role");
         const late = launch(s2, sql, [accountRow, body(second!)]);
@@ -542,6 +573,7 @@ describe.skipIf(!ADMIN_URL)(
         const w = await rest2aWorld(db);
         await role(db, null);
         const accountRow = await accountRowOf(db, w.A.tenant);
+
         const listed = async () =>
           (
             await db.query(
@@ -549,6 +581,7 @@ describe.skipIf(!ADMIN_URL)(
               [accountRow],
             )
           ).rows[0].n as number;
+
         expect(await listed()).toBe(1);
         await db.query(
           "UPDATE public.payment_account_bindings SET status = 'disconnected', disconnected_at = now() WHERE id = $1",
@@ -586,12 +619,14 @@ describe.skipIf(!ADMIN_URL)(
           outcome: "unknown_anchor",
         });
         await role(db, null);
+
         const can = (
           await db.query(
             `SELECT r, has_function_privilege(r, 'public.compare_provider_payments(uuid,jsonb)', 'EXECUTE') AS can
                FROM unnest(ARRAY['anon', 'authenticated', 'service_role']) AS r ORDER BY r`,
           )
         ).rows.map((r) => r.can);
+
         expect(can).toEqual([false, false, true]);
       }));
 
@@ -621,6 +656,7 @@ describe.skipIf(!ADMIN_URL)(
 
       async function driftTasks(tenant: string) {
         await role(db, null);
+
         return (
           await db.query(
             `SELECT id, status FROM public.mission_control_tasks
@@ -643,12 +679,14 @@ describe.skipIf(!ADMIN_URL)(
             binding_status: "active",
           });
           await role(db, null);
+
           const account = (
             await db.query(
               "SELECT reconciled_at FROM public.payment_provider_accounts WHERE id = $1",
               [accountRow],
             )
           ).rows[0];
+
           expect(account.reconciled_at).not.toBeNull();
           expect(await reconcile(accountRow, lost)).toMatchObject({
             outcome: "already_flagged",
@@ -665,12 +703,14 @@ describe.skipIf(!ADMIN_URL)(
           expect(await driftTasks(w.A.tenant)).toEqual([
             { id: first.task_id, status: "in_progress" },
           ]);
+
           const binding = (
             await db.query(
               "SELECT status FROM public.payment_account_bindings WHERE id = $1",
               [w.A.binding],
             )
           ).rows[0].status;
+
           expect(binding).toBe("active");
           expect(
             await reconcile(accountRow, readingOf(w.A.account)),
@@ -681,6 +721,7 @@ describe.skipIf(!ADMIN_URL)(
         inTx(db, async () => {
           const w = await rest2aWorld(db);
           await role(db, null);
+
           for (const side of [w.A, w.B]) {
             const accountRow = await accountRowOf(db, side.tenant);
             expect(
@@ -701,18 +742,23 @@ describe.skipIf(!ADMIN_URL)(
             "UPDATE public.payment_account_bindings SET status = 'restricted', restricted_at = now() WHERE id = $1",
             [fx.A.binding],
           );
+
           const lost = JSON.stringify({
             id: fx.A.account,
             livemode: false,
             access_lost: true,
           });
+
           const sql =
             "SELECT public.reconcile_payment_account($1, $2::jsonb) AS r";
+
           const pid2 = await pidOf(s2);
           await s1.query("BEGIN");
           await s1.query("SET LOCAL ROLE service_role");
+
           const first = (await s1.query(sql, [accountRow, lost])).rows[0]
             .r as Outcome;
+
           await s2.query("BEGIN");
           await s2.query("SET LOCAL ROLE service_role");
           const second = launch(s2, sql, [accountRow, lost]);
@@ -729,6 +775,7 @@ describe.skipIf(!ADMIN_URL)(
             outcome: "already_flagged",
             task_id: first.task_id,
           });
+
           const observed = (
             await db.query(
               `SELECT l.metadata ->> 'observed' AS observed
@@ -737,7 +784,9 @@ describe.skipIf(!ADMIN_URL)(
               [first.task_id],
             )
           ).rows.map((r) => r.observed);
+
           expect(observed).toEqual(["disconnected"]);
+
           const tasks = (
             await db.query(
               `SELECT count(*)::int AS n FROM public.mission_control_tasks
@@ -745,6 +794,7 @@ describe.skipIf(!ADMIN_URL)(
               [fx.A.tenant],
             )
           ).rows[0].n;
+
           expect(tasks).toBe(1);
         }));
     });
@@ -753,19 +803,23 @@ describe.skipIf(!ADMIN_URL)(
         const w = await rest2aWorld(db);
         await role(db, null);
         const accountRow = await accountRowOf(db, w.A.tenant);
+
         const loaded = {
           ...payment(),
           client_secret: "pi_x_secret_y",
           shipping: { name: "Gail Guest", address: { line1: "1 Main St" } },
           metadata: { asym_gift: "x" },
         };
+
         expect(
           await compare(accountRow, page([loaded as never])),
         ).toMatchObject({
           outcome: "compared",
         });
+
         const stored = (await comparisonCases(w.A.tenant))[0]!
           .provider_object as Record<string, unknown>;
+
         expect(Object.keys(stored).sort()).toEqual(
           [
             "amount",
@@ -799,6 +853,7 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         const w = await rest2aWorld(db);
         await role(db, null);
+
         for (const [account, livemode, object] of [
           [null, false, '{"id":"pi_x"}'],
           ["acct_alpha1", null, '{"id":"pi_x"}'],
@@ -807,6 +862,7 @@ describe.skipIf(!ADMIN_URL)(
           await db.query("SAVEPOINT a5");
           await role(db, "tenant_guard");
           await db.query("SELECT tenant_guard.enter($1::uuid)", [w.A.tenant]);
+
           const refused = await db
             .query(
               `INSERT INTO public.payment_event_cases
@@ -818,6 +874,7 @@ describe.skipIf(!ADMIN_URL)(
               () => "inserted",
               (e: { code?: string }) => e.code,
             );
+
           await db.query("ROLLBACK TO SAVEPOINT a5");
           await role(db, null);
           expect(refused).toBe("23514");
@@ -829,13 +886,16 @@ describe.skipIf(!ADMIN_URL)(
         const w = await rest2aWorld(db);
         await role(db, null);
         const accountRow = await accountRowOf(db, w.A.tenant);
+
         const txStart = Number(
           (await db.query("SELECT extract(epoch FROM now()) AS t")).rows[0].t,
         );
+
         const listed = payment({
           status: "requires_payment_method",
           amount_received: 0,
         });
+
         await intakeWith(w.A, "pending", listed.id);
         await work(
           db,
@@ -882,10 +942,12 @@ describe.skipIf(!ADMIN_URL)(
         await intakeWith(w.A, "pending", paidJustNow.id);
         await intakeWith(w.A, "pending", paidLongAgo.id);
         await intakeWith(w.A, "pending", noTime.id);
+
         const result = await compare(
           accountRow,
           page([paidJustNow, paidLongAgo, noTime], true, null, now()),
         );
+
         expect(
           (result.opened as Array<{ kind: string; payment_object_id: string }>)
             .map((o) => `${o.payment_object_id}:${o.kind}`)
@@ -898,6 +960,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         const before = await comparisonCases(w.A.tenant);
+
         const malformed = await compare(
           accountRow,
           page([
@@ -907,6 +970,7 @@ describe.skipIf(!ADMIN_URL)(
             } as unknown as Payment,
           ]),
         );
+
         expect(malformed).toMatchObject({
           refusal: expect.stringMatching(/^22023 comparison_page_malformed/),
         });
@@ -919,10 +983,12 @@ describe.skipIf(!ADMIN_URL)(
         const accountRow = await accountRowOf(db, w.A.tenant);
         const untimed = payment({ created: now() - 7200, paid_at: null });
         await intakeWith(w.A, "pending", untimed.id);
+
         const first = await compare(
           accountRow,
           page([untimed], true, null, now()),
         );
+
         expect(
           (
             first.opened as Array<{ kind: string; payment_object_id: string }>
@@ -939,10 +1005,12 @@ describe.skipIf(!ADMIN_URL)(
 
         for (const broken of [{ amount: null }, { created: null }]) {
           const before = await comparisonCases(w.A.tenant);
+
           const refused = await compare(
             accountRow,
             page([{ ...payment(), ...broken } as unknown as Payment]),
           );
+
           expect(refused, JSON.stringify(broken)).toMatchObject({
             refusal: expect.stringMatching(/^22023 comparison_page_malformed/),
           });

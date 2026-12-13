@@ -92,6 +92,7 @@ function isTenantEmailSettingsStorageMissing(error: {
 function settingsError(error: { code?: string; message?: string }): Error {
   if (isTenantEmailSettingsStorageMissing(error))
     return new TenantEmailSettingsStorageUnavailableError();
+
   return commandHttpError(error, {
     fallback: "The Resend connection could not be saved.",
   });
@@ -148,9 +149,12 @@ export async function upsertTenantEmailSettings(
       },
     },
   );
+
   if (error) throw settingsError(error);
+
   if (!data || typeof data !== "object")
     throw new ApiHttpError(500, "The Resend connection could not be saved.");
+
   return data as TenantEmailSettingsRow;
 }
 
@@ -161,6 +165,8 @@ export async function disconnectTenantEmailSettings(
   const { data, error } = await client.rpc("disconnect_tenant_email_settings", {
     p_tenant_id: tenantId,
   });
+
   if (error) throw settingsError(error);
+
   return (data as TenantEmailSettingsRow | null) ?? null;
 }

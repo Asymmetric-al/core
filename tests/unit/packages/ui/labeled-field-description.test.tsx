@@ -24,9 +24,11 @@ it("lets a field description hold paragraphs and describe the control", () => {
     </LabeledField>,
   );
   const textbox = screen.getByRole("textbox", { name: "About you" });
+
   const description = document.getElementById(
     textbox.getAttribute("aria-describedby") ?? "",
   );
+
   expect(description?.tagName).toBe("DIV");
   expect(description?.querySelectorAll("p")).toHaveLength(2);
   expect(description?.getAttribute("data-slot")).toBe("field-description");

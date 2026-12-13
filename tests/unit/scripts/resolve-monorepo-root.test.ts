@@ -29,15 +29,18 @@ function fixture() {
     workspaces: ["apps/*", "packages/*"],
   });
   write(root, "turbo.json", { tasks: {} });
+
   for (const directory of ["apps/admin", "packages/ui"]) {
     write(root, `${directory}/package.json`, { name: directory });
     write(root, `${directory}/turbo.json`, { extends: ["//"] });
   }
+
   return root;
 }
 
 afterEach(() => {
   vi.restoreAllMocks();
+
   for (const root of temporaryRoots.splice(0))
     rmSync(root, { recursive: true, force: true });
 });
@@ -102,6 +105,7 @@ describe("monorepo root resolution with package Turbo configurations", () => {
     "packages/missionary",
   ])("resolves Core's actual root from %s", (directory) => {
     vi.spyOn(process, "cwd").mockReturnValue(path.join(actualRoot, directory));
+
     for (const app of ["admin", "donor", "missionary"]) {
       expect(
         resolveMonorepoRoot(

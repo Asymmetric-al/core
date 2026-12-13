@@ -136,6 +136,7 @@ function PortaledDrawer({ onSave }: { onSave: () => void }) {
 function PeopleGrid({ drawer = false }: { drawer?: boolean }) {
   const [people, setPeople] = useState(PEOPLE);
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
+
   const table = useGridTable({
     features: dataGridFeatures,
     data: people,
@@ -146,6 +147,7 @@ function PeopleGrid({ drawer = false }: { drawer?: boolean }) {
     state: { rowSelection },
     onRowSelectionChange: setRowSelection,
   });
+
   return (
     <DataGridPanel
       table={table}
@@ -257,9 +259,11 @@ describe("DataGridSelectionBar", () => {
 
   it("returns focus to the row control it came from when Clear selection removes the bar", () => {
     render(<PeopleGrid />);
+
     const checkbox = screen.getByRole("checkbox", {
       name: "Select Avery Lopez",
     });
+
     fireEvent.click(checkbox);
     focus(checkbox);
     const clear = screen.getByRole("button", { name: "Clear selection" });
@@ -288,9 +292,11 @@ describe("DataGridSelectionBar", () => {
 
   it("falls back to the grid's first row when the row it came from is gone", async () => {
     render(<PeopleGrid />);
+
     const checkbox = screen.getByRole("checkbox", {
       name: "Select Avery Lopez",
     });
+
     fireEvent.click(checkbox);
     focus(checkbox);
     const remove = screen.getByRole("button", { name: "Delete" });
@@ -354,6 +360,7 @@ describe("DataGridSelectionBar", () => {
     expect(title.selectionStart).toBe(title.selectionEnd);
 
     focus(save);
+
     for (const key of ["Home", "End", "ArrowRight", "ArrowLeft"]) {
       let notPrevented = false;
       await act(async () => {
@@ -366,9 +373,11 @@ describe("DataGridSelectionBar", () => {
 
   it("returns focus to the grid when the bar goes away while focus is in portaled content", () => {
     render(<PeopleGrid drawer />);
+
     const checkbox = screen.getByRole("checkbox", {
       name: "Select Avery Lopez",
     });
+
     fireEvent.click(checkbox);
     focus(checkbox);
     const save = screen.getByRole("button", { name: "Save" });
@@ -382,9 +391,11 @@ describe("DataGridSelectionBar", () => {
 
   it("leaves focus alone when the bar goes away while focus is elsewhere", () => {
     render(<PeopleGrid />);
+
     const checkbox = screen.getByRole("checkbox", {
       name: "Select Avery Lopez",
     });
+
     fireEvent.click(checkbox);
     focus(checkbox);
     focus(screen.getByRole("button", { name: "Clear selection" }));
@@ -405,6 +416,7 @@ const RECORDS: RecordRow[] = [
   { id: "one", name: "First record" },
   { id: "two", name: "Second record" },
 ];
+
 const RECORD_COLUMNS = [{ accessorKey: "name", header: "Name" }];
 
 /** A real table with both rows selected; every bulk action clears it. */
@@ -423,7 +435,9 @@ function TableBar({
     initialState: { rowSelection: { one: true, two: true } },
     enableRowSelection: true,
   });
+
   const clear = () => table.toggleAllPageRowsSelected(false);
+
   return (
     <>
       <button type="button">Row control</button>

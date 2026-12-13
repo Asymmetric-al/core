@@ -25,6 +25,7 @@ function section(doc: string, heading: string): string {
   const level = /^#+ /u.exec(heading)![0];
   const rest = lines.slice(start + 1);
   const end = rest.findIndex((l) => /^#+ /u.test(l) && l.startsWith(level));
+
   return rest.slice(0, end === -1 ? undefined : end).join("\n");
 }
 
@@ -78,6 +79,7 @@ describe("issue #2277 criterion 12: label docs", () => {
       read("docs/ai/rules/general.md"),
       "### Label taxonomy (required for every issue)",
     );
+
     expect(taxonomy).toMatch(/^\s*- .*`release-blocker`/mu);
   });
 
@@ -92,8 +94,10 @@ describe("issue #2277 criterion 12: label docs", () => {
 
   it("repo-groundtruth.md release-controls bullet names release-blocker", () => {
     const doc = read("docs/ai/repo-groundtruth.md");
+
     const bullet =
       /^- Release controls:[^\n]*(?:\n(?![ \t]*(?:-|$))[^\n]*)*/mu.exec(doc);
+
     expect(bullet, "- Release controls: bullet").not.toBeNull();
     // The label itself, not just the `release-blockers.mjs` file name.
     expect(bullet![0]).toMatch(/release-blocker(?!s)/u);
@@ -103,25 +107,31 @@ describe("issue #2277 criterion 12: label docs", () => {
 // --- Opt-in diff checks --------------------------------------------------
 
 const BASE_ENV = process.env.ACCEPTANCE_2277_BASE?.trim() ?? "";
+
 const SCOPE_ENABLED =
   process.env.ACCEPTANCE_2277_SCOPE?.trim() === "1" || BASE_ENV !== "";
 
 function git(...args: string[]) {
   const r = spawnSync("git", args, { cwd: REPO_ROOT, encoding: "utf8" });
+
   return { status: r.status ?? 1, stdout: r.stdout ?? "" };
 }
 
 function changedFiles() {
   let base = BASE_ENV;
+
   if (!base) {
     const mb = git("merge-base", "HEAD", "origin/develop");
     base = mb.status === 0 ? mb.stdout.trim() : SPEC_BASE_SHA;
   }
+
   expect(git("cat-file", "-e", `${base}^{commit}`).status, base).toBe(0);
+
   const files = [
     ...git("diff", "--name-only", "--no-renames", base).stdout.split("\n"),
     ...git("ls-files", "--others", "--exclude-standard").stdout.split("\n"),
   ].filter(Boolean);
+
   return { base, files: [...new Set(files)] };
 }
 
@@ -131,6 +141,7 @@ const ALLOWED = (
   "tests/unit/scripts/release-blockers.test.ts docs/ops/production-release.md " +
   "docs/ai/rules/general.md docs/agents/triage-labels.md docs/ai/repo-groundtruth.md"
 ).split(" ");
+
 const PINNED = (
   "package.json docs/ci.md tooling/shadscan/findings.json " +
   "scripts/git/pre-push-guard.mjs .husky/pre-push " +
@@ -143,11 +154,13 @@ describe("issue #2277 criteria 9, 10, 13: diff against the merge base", () => {
     "criterion 13: only §6 files change (opt-in: ACCEPTANCE_2277_SCOPE=1 or ACCEPTANCE_2277_BASE=<ref>)",
     () => {
       const { base, files } = changedFiles();
+
       const outside = files.filter(
         (f) =>
           !ALLOWED.includes(f) &&
           !f.startsWith("tests/unit/acceptance/issue-2277/"),
       );
+
       expect(outside, `outside §6 vs ${base}`).toEqual([]);
     },
   );
@@ -156,11 +169,13 @@ describe("issue #2277 criteria 9, 10, 13: diff against the merge base", () => {
     "criterion 10: pinned files and .github/workflows/** are byte-identical (opt-in)",
     () => {
       const { base, files } = changedFiles();
+
       for (const pinned of PINNED) {
         expect(existsSync(`${REPO_ROOT}/${pinned}`), pinned).toBe(true);
         const r = git("diff", "--quiet", base, "--", pinned);
         expect(r.status, `${pinned} changed vs ${base}`).toBe(0);
       }
+
       expect(files.filter((f) => f.startsWith(".github/workflows/"))).toEqual(
         [],
       );
@@ -172,6 +187,7 @@ describe("issue #2277 criteria 9, 10, 13: diff against the merge base", () => {
     () => {
       const tokenRe =
         /\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{36}\b|\bgithub_pat_[A-Za-z0-9_]{22,}\b/u;
+
       for (const file of changedFiles().files) {
         if (!existsSync(`${REPO_ROOT}/${file}`)) continue;
         expect(read(file), file).not.toMatch(tokenRe);

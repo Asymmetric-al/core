@@ -17,6 +17,7 @@ export function deriveGiftHistoryRows({
 }): CrmGiftHistoryRow[] {
   const filtered = gifts.filter((gift) => {
     const shared = gift.shared;
+
     const paymentMatches =
       filtersSort.paymentStatus === "all" ||
       matchesSharedContributionFilter(
@@ -64,6 +65,7 @@ function matchesIssueFilter(
       );
     default: {
       const exhaustiveIssue: never = issue;
+
       return exhaustiveIssue;
     }
   }
@@ -80,6 +82,7 @@ function getSortValue(
       return new Date(gift.giftDate ?? 0).getTime();
     default: {
       const exhaustiveSortField: never = sortField;
+
       return exhaustiveSortField;
     }
   }

@@ -12,6 +12,7 @@ function makeRepoRoot() {
   const repoRoot = fs.mkdtempSync(path.join(os.tmpdir(), "sync-root-env-"));
   tmpRoots.push(repoRoot);
   fs.writeFileSync(path.join(repoRoot, ".env.local"), "EXAMPLE=1\n");
+
   return repoRoot;
 }
 
@@ -22,6 +23,7 @@ function expectLinkedToRootEnv(dest: string, source: string) {
     expect(path.resolve(path.dirname(dest), fs.readlinkSync(dest))).toBe(
       source,
     );
+
     return;
   }
 
@@ -118,10 +120,13 @@ describe("linkRootEnvToApps", () => {
       const repoRoot = makeRepoRoot();
       const source = path.join(repoRoot, ".env.local");
       const dest = path.join(repoRoot, "apps", "donor", ".env.local");
+
       const symlinkError = new Error(
         "symlink not permitted",
       ) as NodeJS.ErrnoException;
+
       symlinkError.code = "EPERM";
+
       const symlinkSync = vi.spyOn(fs, "symlinkSync").mockImplementation(() => {
         throw symlinkError;
       });

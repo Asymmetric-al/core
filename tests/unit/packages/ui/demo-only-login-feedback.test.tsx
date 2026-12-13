@@ -9,9 +9,11 @@ afterEach(cleanup);
 
 it("announces demo access progress without changing the button name", () => {
   const onDemoLogin = vi.fn();
+
   const view = render(
     <DemoOnlyLoginCard title="Try Core" onDemoLogin={onDemoLogin} />,
   );
+
   expect(screen.getByRole("status").textContent).toBe("");
   view.rerender(
     <DemoOnlyLoginCard title="Try Core" onDemoLogin={onDemoLogin} isLoading />,

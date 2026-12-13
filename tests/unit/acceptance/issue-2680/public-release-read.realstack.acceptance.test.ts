@@ -34,6 +34,7 @@ describe.skipIf(!ADMIN_URL)(
       await db.connect();
       await db.query("begin");
       seeded = await seedAdmission(db, id);
+
       for (const [key, release] of Object.entries(seeded.releases)) {
         const marker = randomUUID();
         bodies[release] = { path: key, marker };
@@ -45,6 +46,7 @@ describe.skipIf(!ADMIN_URL)(
         );
         await db.query("release savepoint mark");
       }
+
       await db.query("set local session_replication_role = origin");
     });
 
@@ -59,8 +61,10 @@ describe.skipIf(!ADMIN_URL)(
       role?: string,
     ): Promise<T[]> {
       await db.query("savepoint read");
+
       try {
         if (role) await db.query(`set local role ${role}`);
+
         return (await db.query<T>(sql, params)).rows;
       } finally {
         await db.query("rollback to savepoint read");
@@ -91,6 +95,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("reads the same body to authenticated and service_role", async () => {
       const release = seeded.releases["/about-us"]!;
+
       for (const role of ["authenticated", "service_role"])
         expect(
           await body(id.hosts.a, "/about-us", release, role),
@@ -180,12 +185,14 @@ describe.skipIf(!ADMIN_URL)(
 
     it("reads a republished page's new release and nothing for its old one", async () => {
       await db.query("savepoint republish");
+
       try {
         const old = seeded.releases["/a-only"]!;
         await db.query(
           "delete from public.site_release_heads where tenant_id = $1 and site_id = $2 and path = '/a-only'",
           [id.TA, id.sites.a],
         );
+
         const fresh = await insertRelease(db, id, {
           tenant: id.TA,
           site: id.sites.a,
@@ -193,6 +200,7 @@ describe.skipIf(!ADMIN_URL)(
           kind: "page",
           body: { marker: "fresh" },
         });
+
         expect(await body(id.hosts.a, "/a-only", old)).toEqual([]);
         expect(await body(id.hosts.a, "/a-only", fresh)).toEqual([
           { body: { marker: "fresh" } },
@@ -204,6 +212,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("reads a body exactly when admission answers that release, over every name, path and release", async () => {
       const hosts = [...Object.values(id.hosts), null];
+
       const paths = [
         ...new Set(
           Object.keys(seeded.releases).map((key) => key.split(" ").pop()!),
@@ -211,12 +220,14 @@ describe.skipIf(!ADMIN_URL)(
         "/nothing-here",
         null,
       ];
+
       const releases = [
         ...Object.values(seeded.releases),
         seeded.navigationRelease,
         randomUUID(),
         null,
       ];
+
       const rows = await read<{
         host: string | null;
         path: string | null;
@@ -234,6 +245,7 @@ describe.skipIf(!ADMIN_URL)(
         [hosts, paths, releases],
         "anon",
       );
+
       expect(rows.filter((row) => row.reads !== row.admits)).toEqual([]);
       expect(
         rows
@@ -259,6 +271,7 @@ describe.skipIf(!ADMIN_URL)(
         ["its path", "path = '/elsewhere'"],
       ])("refuses an update of %s, even by the owner", async (_label, set) => {
         await db.query("savepoint immutable");
+
         try {
           await expect(
             db.query(`update public.site_releases set ${set} where id = $1`, [
@@ -272,11 +285,13 @@ describe.skipIf(!ADMIN_URL)(
 
       it("still lets a release be deleted, as an organization's removal does", async () => {
         await db.query("savepoint remove");
+
         try {
           const { rowCount } = await db.query(
             "delete from public.site_releases where id = $1",
             [seeded.releases["/withdrawn"]],
           );
+
           expect(rowCount).toBe(1);
         } finally {
           await db.query("rollback to savepoint remove");
@@ -289,6 +304,7 @@ describe.skipIf(!ADMIN_URL)(
              from pg_trigger t
             where t.tgrelid = 'public.site_releases'::regclass and not t.tgisinternal`,
         );
+
         expect(triggers).toEqual([
           {
             tgname: "site_releases_immutable",
@@ -296,6 +312,7 @@ describe.skipIf(!ADMIN_URL)(
             def: "CREATE TRIGGER site_releases_immutable BEFORE UPDATE ON public.site_releases FOR EACH ROW EXECUTE FUNCTION private.refuse_site_release_change()",
           },
         ]);
+
         const updaters = await read(
           `select r as role from unnest(array['anon','authenticated','service_role','tenant_guard']) r
             where has_table_privilege(r, 'public.site_releases', 'UPDATE')
@@ -303,6 +320,7 @@ describe.skipIf(!ADMIN_URL)(
                            where a.attrelid = 'public.site_releases'::regclass and a.attnum > 0
                              and has_column_privilege(r, a.attrelid, a.attnum, 'UPDATE'))`,
         );
+
         expect(updaters).toEqual([]);
       });
     });
@@ -318,6 +336,7 @@ describe.skipIf(!ADMIN_URL)(
             where p.oid = $1::regprocedure`,
           [READ],
         );
+
         expect(rows).toEqual([
           {
             owner: "postgres",
@@ -339,6 +358,7 @@ describe.skipIf(!ADMIN_URL)(
               and a.privilege_type = 'EXECUTE' and a.grantee <> p.proowner`,
           [READ],
         );
+
         expect(rows[0]!.grantees).toEqual([
           "anon",
           "authenticated",
@@ -351,6 +371,7 @@ describe.skipIf(!ADMIN_URL)(
           `select r as role from unnest(array['anon','authenticated','service_role','tenant_guard']) r
             where has_function_privilege(r, 'private.refuse_site_release_change()', 'EXECUTE')`,
         );
+
         expect(rows).toEqual([]);
       });
 
@@ -363,6 +384,7 @@ describe.skipIf(!ADMIN_URL)(
                 and has_column_privilege('anon', a.attrelid, a.attnum, 'SELECT')`,
             [table],
           );
+
           expect(rows).toEqual([]);
         },
       );

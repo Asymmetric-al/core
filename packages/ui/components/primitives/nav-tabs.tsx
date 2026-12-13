@@ -58,6 +58,7 @@ function NavTabsLink({
       className: mergeBaseUIClassName(NAV_TABS_LINK_CLASS, className),
     },
   });
+
   return <li className="flex">{link}</li>;
 }
 

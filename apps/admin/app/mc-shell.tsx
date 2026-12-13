@@ -118,10 +118,13 @@ function profileMenuItems(
   const administration = getNavItemsByRole(role, capabilities).find(
     (item) => item.id === "admin",
   );
+
   if (!administration) return [ACCOUNT_MENU_ITEM, ABOUT_MENU_ITEM];
+
   const staffDirectory = administration.items?.find(
     (item) => item.id === "admin-teams",
   );
+
   return [
     ACCOUNT_MENU_ITEM,
     { label: "Administration", href: "/settings", icon: Shield },
@@ -144,6 +147,7 @@ function NavIcon({ item, active }: { item: NavItem; active: boolean }) {
 
 function useCloseMobileSidebar() {
   const { isMobile, setOpenMobile } = useSidebar();
+
   return () => {
     if (isMobile) setOpenMobile(false);
   };
@@ -256,6 +260,7 @@ function NavEntry({
         <SidebarMenuSub aria-label={`${item.title} pages`}>
           {subItems.map((sub) => {
             const subActive = current?.sub?.id === sub.id;
+
             return (
               <SidebarMenuSubItem key={sub.id}>
                 <SidebarMenuSubButton
@@ -352,12 +357,15 @@ const UNLISTED_PAGES: Array<{ href: string; title: string }> = [
 function HeaderBreadcrumbs() {
   const pathname = usePathname();
   const current = findNavDestination(pathname);
+
   if (!current) {
     const page = UNLISTED_PAGES.find(
       (entry) =>
         pathname === entry.href || pathname.startsWith(`${entry.href}/`),
     );
+
     if (!page) return null;
+
     return (
       <div className="min-w-0">
         <Breadcrumb>
@@ -473,6 +481,7 @@ function AppHeader() {
 
 function ApplicationShell({ children }: { children: ReactNode }) {
   const { fullscreen } = useShellNavigation();
+
   return (
     <SidebarProvider>
       <a
@@ -511,6 +520,7 @@ export function MCShell({
   initialState?: MCBootstrapState | null;
 }) {
   const pathname = usePathname();
+
   const isPayloadAdmin =
     pathname === "/web-studio" || pathname.startsWith("/web-studio/");
 

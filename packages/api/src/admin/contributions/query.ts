@@ -18,7 +18,9 @@ const SUPPORTED_RECEIPT_STATUSES = [
 ] as const;
 
 export type ContributionSortField = (typeof SUPPORTED_SORT_FIELDS)[number];
+
 export type ContributionSortDirection = "asc" | "desc";
+
 export type ContributionReceiptStatus =
   (typeof SUPPORTED_RECEIPT_STATUSES)[number];
 
@@ -77,6 +79,7 @@ function getNormalizedValues(searchParams: URLSearchParams, key: string) {
 
 function parseLimit(value: string | null) {
   const parsed = Number.parseInt(value || "", 10);
+
   if (!Number.isFinite(parsed) || parsed <= 0) {
     return DEFAULT_LIMIT;
   }
@@ -90,6 +93,7 @@ function parseNumber(value: string | null) {
   }
 
   const parsed = Number(value);
+
   return Number.isFinite(parsed) ? parsed : null;
 }
 
@@ -116,6 +120,7 @@ function parseSort(
 
 function decodeBase64Url(value: string) {
   const normalized = value.replace(/-/g, "+").replace(/_/g, "/");
+
   const padded = normalized.padEnd(
     normalized.length + ((4 - (normalized.length % 4)) % 4),
     "=",
@@ -147,6 +152,7 @@ export function decodeContributionCursor(
     const parsed = JSON.parse(
       decodeBase64Url(value),
     ) as Partial<ContributionCursor>;
+
     if (
       !parsed ||
       typeof parsed.id !== "string" ||

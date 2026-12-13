@@ -27,7 +27,9 @@ vi.mock("@sentry/nextjs", () => ({
       startBuffering: () => undefined,
       stop: async () => undefined,
     };
+
     sdk.replays.push(replay);
+
     return replay;
   },
   addIntegration: (integration: { name: string }) => {
@@ -69,6 +71,7 @@ async function initOptions(app: keyof typeof APPS, basePath = "") {
   vi.stubEnv("CORE_APP_BASE_PATH", basePath);
   await APPS[app]();
   expect(sdk.inits).toHaveLength(1);
+
   return sdk.inits[0]!;
 }
 

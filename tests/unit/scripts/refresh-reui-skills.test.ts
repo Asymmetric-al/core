@@ -21,6 +21,7 @@ const roots: string[] = [];
 const scriptName = "refresh-reui-skills.mjs";
 const begin = "<!-- BEGIN:core-reui-overlay -->";
 const end = "<!-- END:core-reui-overlay -->";
+
 const originalSkill = `---
 name: reui
 description: Core-specific routing description.
@@ -34,6 +35,7 @@ ${end}
 
 # Old upstream skill
 `;
+
 const originalRule = `# Old workflow
 
 ${begin}
@@ -65,9 +67,11 @@ async function fixture() {
   const root = await mkdtemp(
     path.join(await realpath(os.tmpdir()), "reui-refresh-test-"),
   );
+
   roots.push(root);
   await mkdir(path.join(root, "scripts"));
   const source = path.join(process.cwd(), "scripts", scriptName);
+
   if (existsSync(source))
     await cp(source, path.join(root, "scripts", scriptName));
   const canonical = path.join(root, "docs/ai/skills/reui");
@@ -115,6 +119,7 @@ Retain the manual review instructions.\n`,
   const payload = JSON.stringify(bundle());
   const bundlePath = path.join(root, "bundle.json");
   await writeFile(bundlePath, payload);
+
   return {
     root,
     canonical,
@@ -135,6 +140,7 @@ function run(root: string, args: string[], extraEnv: NodeJS.ProcessEnv = {}) {
       env: { ...process.env, ...extraEnv },
     },
   );
+
   return { status: result.status, output: result.stdout + result.stderr };
 }
 
@@ -150,11 +156,13 @@ describe("ReUI skill refresh staging", () => {
     const aliasTemp = path.join(f.root, "alias-temp");
     await mkdir(physicalTemp);
     await symlink(physicalTemp, aliasTemp, "junction");
+
     const result = run(f.root, [`--bundle=${f.bundlePath}`], {
       TMPDIR: aliasTemp,
       TEMP: aliasTemp,
       TMP: aliasTemp,
     });
+
     expect(result.status, result.output).toBe(0);
     const stagedDirectories = await readdir(physicalTemp);
     expect(stagedDirectories).toHaveLength(1);
@@ -168,14 +176,18 @@ describe("ReUI skill refresh staging", () => {
   it("stages reviewed display-only OpenAI metadata without changing its bytes", async () => {
     const f = await fixture();
     const payload = bundle();
+
     const metadata =
       'interface:\n  display_name: "ReUI"\n  short_description: "ReUI component guidance."\n  default_prompt: "Use ReUI for this UI."\n';
+
     payload.files.push({ path: "agents/openai.yaml", content: metadata });
     await writeFile(f.bundlePath, JSON.stringify(payload));
+
     const result = run(f.root, [
       "--bundle=" + f.bundlePath,
       "--output=" + f.output,
     ]);
+
     expect(result.status).toBe(0);
     expect(
       await readFile(path.join(f.output, "agents/openai.yaml"), "utf8"),
@@ -188,6 +200,7 @@ describe("ReUI skill refresh staging", () => {
   it("keeps multilingual display text, combining marks, valid surrogate pairs and language joiners", async () => {
     const f = await fixture();
     const payload = bundle();
+
     const metadata =
       "interface:\n" +
       "  display_name: " +
@@ -199,12 +212,15 @@ describe("ReUI skill refresh staging", () => {
       "  default_prompt: " +
       JSON.stringify("हिन्दी क्\u200dष 👩\u200d💻 🚀") +
       "\n";
+
     payload.files.push({ path: "agents/openai.yaml", content: metadata });
     await writeFile(f.bundlePath, JSON.stringify(payload));
+
     const result = run(f.root, [
       "--bundle=" + f.bundlePath,
       "--output=" + f.output,
     ]);
+
     expect(result.status, result.output).toBe(0);
     expect(
       await readFile(path.join(f.output, "agents/openai.yaml"), "utf8"),
@@ -232,6 +248,7 @@ describe("ReUI skill refresh staging", () => {
       for (const escaped of [false, true]) {
         const f = await fixture();
         const payload = bundle();
+
         const token = escaped
           ? JSON.stringify("Unsafe" + unsafe + "value").replace(
               /[\u007f-\uffff]/g,
@@ -239,6 +256,7 @@ describe("ReUI skill refresh staging", () => {
                 "\\u" + character.charCodeAt(0).toString(16).padStart(4, "0"),
             )
           : '"Unsafe' + unsafe + 'value"';
+
         payload.files.push({
           path: "agents/openai.yaml",
           content:
@@ -247,10 +265,12 @@ describe("ReUI skill refresh staging", () => {
             "\n",
         });
         await writeFile(f.bundlePath, JSON.stringify(payload));
+
         const result = run(f.root, [
           "--bundle=" + f.bundlePath,
           "--output=" + f.output,
         ]);
+
         expect(result.status, result.output).not.toBe(0);
         expect(result.output).toContain("invalid display value");
         expect(existsSync(f.output)).toBe(false);
@@ -285,10 +305,12 @@ describe("ReUI skill refresh staging", () => {
       const payload = bundle();
       payload.files.push({ path: filePath, content });
       await writeFile(f.bundlePath, JSON.stringify(payload));
+
       const result = run(f.root, [
         "--bundle=" + f.bundlePath,
         "--output=" + f.output,
       ]);
+
       expect(result.status).not.toBe(0);
       expect(existsSync(f.output)).toBe(false);
       expect(await readFile(path.join(f.canonical, "SKILL.md"), "utf8")).toBe(
@@ -299,10 +321,12 @@ describe("ReUI skill refresh staging", () => {
 
   it("stages a complete fresh bundle with Core overlays and provenance without changing canonical skills or MCP", async () => {
     const f = await fixture();
+
     const result = run(f.root, [
       `--bundle=${f.bundlePath}`,
       `--output=${f.output}`,
     ]);
+
     expect(result.status, result.output).toBe(0);
     expect(result.output).toContain(f.output);
     const stagedSkill = await readFile(path.join(f.output, "SKILL.md"), "utf8");
@@ -315,10 +339,12 @@ describe("ReUI skill refresh staging", () => {
     );
     expect(stagedSkill).toContain("# Fresh upstream skill");
     expect(stagedSkill).not.toContain("Old upstream");
+
     const stagedRule = await readFile(
       path.join(f.output, "rules/workflow.md"),
       "utf8",
     );
+
     expect(stagedRule).toContain(
       `${begin}\nUse the shared UI package.\n${end}`,
     );
@@ -329,12 +355,14 @@ describe("ReUI skill refresh staging", () => {
     expect(
       await readFile(path.join(f.output, "references/docs.md"), "utf8"),
     ).toBe("Core documentation map.\n");
+
     const manifest = JSON.parse(
       await readFile(
         path.join(f.output, "references/upstream-manifest.json"),
         "utf8",
       ),
     );
+
     expect(manifest.version).toBe("abcdef1234");
     expect(manifest.bundleSha256).toBe(
       createHash("sha256").update(f.payload).digest("hex"),
@@ -350,10 +378,12 @@ describe("ReUI skill refresh staging", () => {
       bytes: 22,
     });
     expect(manifest.reviewedAt).toBeUndefined();
+
     const upstream = await readFile(
       path.join(f.output, "references/upstream.md"),
       "utf8",
     );
+
     expect(upstream).toContain("upstream_version: abcdef1234");
     expect(upstream).toContain("Retain the manual review instructions.");
     expect(await readFile(path.join(f.canonical, "SKILL.md"), "utf8")).toBe(
@@ -391,10 +421,12 @@ describe("ReUI skill refresh staging", () => {
       const payload = bundle();
       payload.files.push({ path: filePath, content: "unsafe" });
       await writeFile(f.bundlePath, JSON.stringify(payload));
+
       const result = run(f.root, [
         `--bundle=${f.bundlePath}`,
         `--output=${f.output}`,
       ]);
+
       expect(result.status, result.output).not.toBe(0);
       expect(result.output).toContain("unsafe file path");
       expect(existsSync(f.output)).toBe(false);
@@ -411,15 +443,18 @@ describe("ReUI skill refresh staging", () => {
     ".cursor/skills",
   ])("refuses to create a review stage inside %s", async (protectedTree) => {
     const f = await fixture();
+
     const protectedOutput = path.join(
       f.root,
       protectedTree,
       "reui/review-stage",
     );
+
     const result = run(f.root, [
       `--bundle=${f.bundlePath}`,
       `--output=${protectedOutput}`,
     ]);
+
     expect(result.status, result.output).not.toBe(0);
     expect(result.output).toContain("protected skill tree");
     expect(existsSync(protectedOutput)).toBe(false);
@@ -430,10 +465,12 @@ describe("ReUI skill refresh staging", () => {
     const aliasedTree = path.join(f.root, ".AGENTS/skills");
     await mkdir(aliasedTree, { recursive: true });
     const protectedOutput = path.join(aliasedTree, "review-stage");
+
     const result = run(f.root, [
       `--bundle=${f.bundlePath}`,
       `--output=${protectedOutput}`,
     ]);
+
     expect(result.status, result.output).not.toBe(0);
     expect(result.output).toContain("protected skill tree");
     expect(existsSync(protectedOutput)).toBe(false);
@@ -457,10 +494,12 @@ describe("ReUI skill refresh staging", () => {
       "junction",
     );
     const protectedOutput = path.join(physicalTree, "review-stage");
+
     const result = run(f.root, [
       `--bundle=${f.bundlePath}`,
       `--output=${protectedOutput}`,
     ]);
+
     expect(result.status, result.output).not.toBe(0);
     expect(result.output).toContain("protected skill tree");
     expect(existsSync(protectedOutput)).toBe(false);
@@ -479,10 +518,12 @@ describe("ReUI skill refresh staging", () => {
       await writeFile(f.bundlePath, JSON.stringify(payload));
       await mkdir(f.output);
       await writeFile(path.join(f.output, "keep.txt"), "Existing user file.\n");
+
       const result = run(f.root, [
         `--bundle=${f.bundlePath}`,
         `--output=${f.output}`,
       ]);
+
       expect(result.status, result.output).not.toBe(0);
       expect(result.output).toContain("duplicate file paths");
       expect(await readdir(f.output)).toEqual(["keep.txt"]);
@@ -500,10 +541,12 @@ describe("ReUI skill refresh staging", () => {
       content: "Ambiguous folder.\n",
     });
     await writeFile(f.bundlePath, JSON.stringify(payload));
+
     const result = run(f.root, [
       `--bundle=${f.bundlePath}`,
       `--output=${f.output}`,
     ]);
+
     expect(result.status, result.output).not.toBe(0);
     expect(result.output).toContain("case aliases");
     expect(existsSync(f.output)).toBe(false);
@@ -522,10 +565,12 @@ describe("ReUI skill refresh staging", () => {
         content: "Ambiguous local reference.\n",
       });
       await writeFile(f.bundlePath, JSON.stringify(payload));
+
       const result = run(f.root, [
         `--bundle=${f.bundlePath}`,
         `--output=${f.output}`,
       ]);
+
       expect(result.status, result.output).not.toBe(0);
       expect(existsSync(f.output)).toBe(false);
       expect(
@@ -538,10 +583,12 @@ describe("ReUI skill refresh staging", () => {
     const f = await fixture();
     await mkdir(f.output);
     await writeFile(path.join(f.output, "keep.txt"), "Existing user file.\n");
+
     const result = run(f.root, [
       `--bundle=${f.bundlePath}`,
       `--output=${f.output}`,
     ]);
+
     expect(result.status, result.output).not.toBe(0);
     expect(await readdir(f.output)).toEqual(["keep.txt"]);
     expect(await readFile(path.join(f.output, "keep.txt"), "utf8")).toBe(
@@ -557,16 +604,19 @@ describe("ReUI skill refresh staging", () => {
     const f = await fixture();
     const payload = bundle();
     payload.files.push({ path: filePath, content: "collision" });
+
     if (filePath.startsWith("rules.md/"))
       payload.files.push({
         path: "rules.md",
         content: "a file cannot also be a directory",
       });
     await writeFile(f.bundlePath, JSON.stringify(payload));
+
     const result = run(f.root, [
       `--bundle=${f.bundlePath}`,
       `--output=${f.output}`,
     ]);
+
     expect(result.status, result.output).not.toBe(0);
     expect(result.output).toContain(message);
     expect(existsSync(f.output)).toBe(false);
@@ -590,10 +640,12 @@ describe("ReUI skill refresh staging", () => {
         ],
       }),
     );
+
     const result = run(f.root, [
       `--bundle=${f.bundlePath}`,
       `--output=${f.output}`,
     ]);
+
     expect(result.status, result.output).not.toBe(0);
     expect(result.output).toContain("regular text files");
     expect(existsSync(f.output)).toBe(false);
@@ -606,10 +658,12 @@ describe("ReUI skill refresh staging", () => {
       (file) => file.path !== "rules/workflow.md",
     );
     await writeFile(f.bundlePath, JSON.stringify(payload));
+
     const result = run(f.root, [
       `--bundle=${f.bundlePath}`,
       `--output=${f.output}`,
     ]);
+
     expect(result.status, result.output).not.toBe(0);
     expect(result.output).toContain("Core overlay was removed");
     expect(existsSync(f.output)).toBe(false);
@@ -624,17 +678,21 @@ describe("ReUI skill refresh staging", () => {
       path.join(f.canonical, "rules/obsolete.md"),
       "Old upstream reference.\n",
     );
+
     const manifestFile = path.join(
       f.canonical,
       "references/upstream-manifest.json",
     );
+
     const previous = JSON.parse(await readFile(manifestFile, "utf8"));
     previous.files["rules/obsolete.md"] = {};
     await writeFile(manifestFile, JSON.stringify(previous));
+
     const result = run(f.root, [
       `--bundle=${f.bundlePath}`,
       `--output=${f.output}`,
     ]);
+
     expect(result.status, result.output).toBe(0);
     expect(existsSync(path.join(f.output, "rules/obsolete.md"))).toBe(false);
     expect(
@@ -648,10 +706,12 @@ describe("ReUI skill refresh staging", () => {
       path.join(f.canonical, "rules/workflow.md"),
       originalRule.replace(end, ""),
     );
+
     const result = run(f.root, [
       `--bundle=${f.bundlePath}`,
       `--output=${f.output}`,
     ]);
+
     expect(result.status, result.output).not.toBe(0);
     expect(result.output).toContain("markers are malformed");
     expect(existsSync(f.output)).toBe(false);
@@ -664,6 +724,7 @@ describe("ReUI skill refresh staging", () => {
       const linked = path.join(f.root, "linked-target");
       await mkdir(linked);
       await writeFile(path.join(linked, "keep.txt"), "Keep target content.\n");
+
       if (location === "canonical-directory") {
         await rm(path.join(f.canonical, "rules"), { recursive: true });
         await symlink(linked, path.join(f.canonical, "rules"), "junction");
@@ -678,10 +739,12 @@ describe("ReUI skill refresh staging", () => {
         await symlink(linked, path.join(f.root, "linked-output"), "junction");
         f.output = path.join(f.root, "linked-output/stage");
       }
+
       const result = run(f.root, [
         `--bundle=${f.bundlePath}`,
         `--output=${f.output}`,
       ]);
+
       expect(result.status, result.output).not.toBe(0);
       expect(result.output).toContain("symlink");
       expect(existsSync(f.output)).toBe(false);

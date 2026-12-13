@@ -15,6 +15,7 @@ const state = vi.hoisted(() => ({
 }));
 
 vi.mock("server-only", () => ({}));
+
 vi.mock("@asym/auth/context", () => ({
   getSignedInAssignments: async () => ({
     kind: "signed_in",
@@ -33,6 +34,7 @@ vi.mock("@asym/auth/context", () => ({
     organizationNames: new Map(),
   }),
 }));
+
 vi.mock("next/headers", () => ({
   cookies: async () => ({
     get: (name: string) =>
@@ -42,6 +44,7 @@ vi.mock("next/headers", () => ({
   }),
   headers: async () => state.headers,
 }));
+
 vi.mock("next/navigation", () => ({
   redirect: (target: string) => {
     throw new Error(`NEXT_REDIRECT:${target}`);
@@ -51,8 +54,10 @@ vi.mock("next/navigation", () => ({
 
 async function readSelection() {
   vi.resetModules();
+
   const { readWebStudioSelection } =
     await import("../../../../apps/admin/src/cms/web-studio-access");
+
   return readWebStudioSelection();
 }
 

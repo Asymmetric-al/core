@@ -66,6 +66,7 @@ function input(overrides: Partial<ReceiptFileInput["facts"]> = {}) {
 describe("AL-2681 WP8b P4a: the receipt file's template", () => {
   it("(e) renders exactly the versions it knows and refuses any other", () => {
     expect(receiptFileTemplate(1)).toBeTypeOf("function");
+
     for (const version of [0, 2, 99, -1, 1.5]) {
       expect(receiptFileTemplate(version), String(version)).toBeNull();
     }
@@ -120,6 +121,7 @@ describe("AL-2681 WP8b P4a: the receipt file's template", () => {
     const { html, title } = receiptFileTemplate(1)!(
       input({ facts_version: 2, fact_reason: "correction" }),
     );
+
     expect(title).toBe("Corrected receipt 41");
     expect(html).toContain(
       "Version 2. This receipt replaces any earlier receipt for this gift.",

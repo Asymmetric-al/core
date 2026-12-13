@@ -33,12 +33,15 @@ vi.mock("@asym/auth/client-session", () => ({
       },
       loading: false,
     });
+
     return () => {};
   },
 }));
+
 vi.mock("next/navigation", () => ({
   usePathname: () => "/tasks",
 }));
+
 vi.mock("@asym/database/hooks", () => ({
   useMissionaryPortalSnapshot: () => ({ data: undefined }),
   usePendingFollowRequestCount: () => ({ data: undefined }),
@@ -57,6 +60,7 @@ beforeEach(() => {
     dispatchEvent: () => false,
   }));
 });
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -69,6 +73,7 @@ it("opens the actual missionary mobile sidebar with its named routes and restore
       <AppHeader title="Tasks" />
     </SidebarProvider>,
   );
+
   expect(view.queryByRole("dialog", { name: "Sidebar" })).toBeNull();
   expect(view.queryByRole("link", { name: "Giving page" })).toBeNull();
   const trigger = view.getByRole("button", { name: "Toggle Sidebar" });
@@ -76,6 +81,7 @@ it("opens the actual missionary mobile sidebar with its named routes and restore
   fireEvent.click(trigger);
   const sidebar = await view.findByRole("dialog", { name: "Sidebar" });
   expect(sidebar.getAttribute("data-mobile")).toBe("true");
+
   for (const [name, href] of [
     ["Partners", "/donors"],
     ["Tasks", "/tasks"],
@@ -85,6 +91,7 @@ it("opens the actual missionary mobile sidebar with its named routes and restore
       within(sidebar).getByRole("link", { name }).getAttribute("href"),
     ).toBe(href);
   }
+
   expect(
     within(sidebar)
       .getByRole("link", { name: "Tasks" })
@@ -111,6 +118,7 @@ it("shows the signed-in missionary instead of a placeholder identity", async () 
       <AppHeader title="Tasks" />
     </SidebarProvider>,
   );
+
   fireEvent.click(view.getByRole("button", { name: "Toggle Sidebar" }));
   const sidebar = await view.findByRole("dialog", { name: "Sidebar" });
   expect(
@@ -131,6 +139,7 @@ it("closes the mobile sheet once a destination is chosen", async () => {
       <AppHeader title="Tasks" />
     </SidebarProvider>,
   );
+
   fireEvent.click(view.getByRole("button", { name: "Toggle Sidebar" }));
   const sidebar = await view.findByRole("dialog", { name: "Sidebar" });
   fireEvent.click(within(sidebar).getByRole("link", { name: "Partners" }));
@@ -141,12 +150,14 @@ it("closes the mobile sheet once a destination is chosen", async () => {
 
 it("names the organization the same way the donor app does", async () => {
   const { siteConfig } = await import("@asym/config/site-client");
+
   const view = render(
     <SidebarProvider>
       <AppSidebar role="missionary" />
       <AppHeader title="Tasks" />
     </SidebarProvider>,
   );
+
   fireEvent.click(view.getByRole("button", { name: "Toggle Sidebar" }));
   const sidebar = await view.findByRole("dialog", { name: "Sidebar" });
   expect(within(sidebar).getByText(siteConfig.name)).toBeTruthy();
@@ -155,6 +166,7 @@ it("names the organization the same way the donor app does", async () => {
 it("reads the brand name from the browser-safe site config", async () => {
   const { readFileSync } = await import("node:fs");
   const path = await import("node:path");
+
   const source = readFileSync(
     path.resolve(
       __dirname,
@@ -162,6 +174,7 @@ it("reads the brand name from the browser-safe site config", async () => {
     ),
     "utf8",
   );
+
   // The sidebar runs in the browser; "@asym/config/site" reads server-only
   // settings and crashes there.
   expect(source).toContain('from "@asym/config/site-client"');

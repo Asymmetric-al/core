@@ -32,6 +32,7 @@ import type { ComponentType } from "react";
  */
 
 type CrmRecord = CrmGridRow & { activities: [] };
+
 type DrawerProps = {
   contact: CrmRecord;
   onClose: () => void;
@@ -69,6 +70,7 @@ vi.mock("@asym/database/hooks", () => ({
   useUpdateCrmNamedView: mutation,
   useDeleteCrmNamedView: mutation,
 }));
+
 vi.mock("sonner", () => ({
   toast: { info: vi.fn(), error: vi.fn(), success: vi.fn() },
 }));
@@ -105,10 +107,12 @@ let DetailDrawer: ComponentType<DrawerProps>;
 function deferred() {
   let resolve: () => void = () => undefined;
   let reject: (error: Error) => void = () => undefined;
+
   const promise = new Promise<void>((res, rej) => {
     resolve = res;
     reject = rej;
   });
+
   return { promise, resolve, reject };
 }
 
@@ -123,6 +127,7 @@ async function startSave() {
   note.mutateAsync.mockReturnValue(request.promise);
   const onClose = vi.fn();
   const onOpenGift = vi.fn();
+
   // A new element each time, so a rerender reads the mocked pending state.
   const tree = () => (
     <QueryProvider>
@@ -133,6 +138,7 @@ async function startSave() {
       />
     </QueryProvider>
   );
+
   const view = render(tree());
   const dialog = screen.getByRole("dialog", { name: "Theodore Lindqvist" });
   // Let the sheet place its initial focus before the press.
@@ -143,15 +149,19 @@ async function startSave() {
   fireEvent.change(field, { target: { value: "Called to thank him." } });
   const save = within(dialog).getByRole("button", { name: "Save note" });
   const form = save.closest("form");
+
   if (!form) throw new Error("note form not found");
   save.focus();
   fireEvent.click(save);
   await waitFor(() => expect(note.mutateAsync).toHaveBeenCalled());
+
   const setPending = (isPending: boolean) => {
     note.isPending = isPending;
     view.rerender(tree());
   };
+
   setPending(true);
+
   return { field, form, request, save, setPending };
 }
 

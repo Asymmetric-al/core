@@ -80,6 +80,7 @@ describe("admin/contribution-operations route action-result projection", () => {
         stripe: { paymentIntentId: string | null; chargeId: string | null };
       };
     };
+
     expect(canonical.payment.stripe.paymentIntentId).toBeNull();
     expect(canonical.payment.stripe.chargeId).toBeNull();
     // The provider outcome's raw identifiers (e.g. the live Stripe refund id)
@@ -102,6 +103,7 @@ describe("admin/contribution-operations route action-result projection", () => {
         stripe: { paymentIntentId: string | null; chargeId: string | null };
       };
     };
+
     expect(canonical.payment.stripe.paymentIntentId).toBe("pi_proof");
     expect(canonical.payment.stripe.chargeId).toBe("ch_proof");
     // Provider-authorized viewers keep the raw provider outcome.
@@ -119,6 +121,7 @@ describe("admin/contribution-operations route action-result projection", () => {
       auditEventId: "audit_2",
       taskIds: [],
     };
+
     expect(
       projectContributionActionResultForViewer(result, DONOR_CARE_CAPABILITIES),
     ).toBe(result);
@@ -138,12 +141,15 @@ describe("admin/contribution-operations route action-result projection", () => {
         },
       },
     );
+
     const canonical = projected.canonicalContribution as {
       actionAvailability: Array<{ actionType: string }>;
     };
+
     const actionTypes = canonical.actionAvailability.map(
       (entry) => entry.actionType,
     );
+
     expect(actionTypes).not.toContain("amount_correction");
     expect(actionTypes).not.toContain("fund_correction");
 
@@ -154,9 +160,11 @@ describe("admin/contribution-operations route action-result projection", () => {
       makeResult(),
       DONOR_CARE_CAPABILITIES,
     );
+
     const defaultedCanonical = defaulted.canonicalContribution as {
       actionAvailability: Array<{ actionType: string }>;
     };
+
     expect(
       defaultedCanonical.actionAvailability.map((entry) => entry.actionType),
     ).toContain("amount_correction");

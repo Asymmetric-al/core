@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 const packageJsonPath = fileURLToPath(
   new URL("../../../../packages/ui/package.json", import.meta.url),
 );
+
 const shadcnBarrelPath = fileURLToPath(
   new URL(
     "../../../../packages/ui/components/shadcn/index.ts",

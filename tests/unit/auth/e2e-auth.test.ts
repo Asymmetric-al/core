@@ -22,6 +22,7 @@ describe("e2e auth helpers", () => {
   afterEach(() => {
     process.env.E2E_AUTH_BYPASS = originalBypass;
     process.env.NODE_ENV = originalNodeEnv;
+
     if (originalSecret === undefined) {
       delete process.env.E2E_AUTH_SECRET;
     } else {
@@ -47,12 +48,14 @@ describe("e2e auth helpers", () => {
 
   it("returns null for malformed and unsigned payloads", async () => {
     expect(await parseE2EAuthCookieValue("bad-value")).toBeNull();
+
     const invalidRolePayload = btoa(
       JSON.stringify({ userId: "user", role: "not-a-role" }),
     )
       .replace(/\+/g, "-")
       .replace(/\//g, "_")
       .replace(/=+$/, "");
+
     // Unsigned single-segment token: rejected before role validation.
     expect(await parseE2EAuthCookieValue(invalidRolePayload)).toBeNull();
   });

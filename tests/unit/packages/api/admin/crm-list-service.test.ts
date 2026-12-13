@@ -14,6 +14,7 @@ type Call = { method: string; args: unknown[] };
 function createRecordingSupabase() {
   const calls: Call[] = [];
   const builder: Record<string, unknown> = {};
+
   for (const method of [
     "select",
     "eq",
@@ -28,16 +29,20 @@ function createRecordingSupabase() {
   ]) {
     builder[method] = (...args: unknown[]) => {
       calls.push({ args, method });
+
       return builder;
     };
   }
+
   builder.limit = async () => ({ data: [], error: null });
+
   return {
     calls,
     client: {
       from: () => builder,
       rpc(method: string, args: unknown) {
         calls.push({ method, args: [args] });
+
         return builder;
       },
     },
@@ -48,6 +53,7 @@ function inValues(calls: Call[], column: string): unknown[] {
   const call = calls.find(
     (entry) => entry.method === "in" && entry.args[0] === column,
   );
+
   return (call?.args[1] as unknown[]) ?? [];
 }
 
@@ -127,6 +133,7 @@ describe("CRM records list filters", () => {
         false,
       );
     }
+
     const { calls, client } = createRecordingSupabase();
     const params = parseAdminCrmParams(new URLSearchParams("sort=name"));
     await listAdminCrmRecords(client as never, "tenant-1", {
@@ -211,20 +218,26 @@ describe("CRM records list owner (AL-2678 r3, plan line 997)", () => {
   function listClient(rows: Record<string, unknown>[]) {
     const calls: Call[] = [];
     const builder: Record<string, unknown> = {};
+
     for (const method of ["select", "eq", "order", "in", "not", "is", "or"])
       builder[method] = (...args: unknown[]) => {
         calls.push({ args, method });
+
         return builder;
       };
+
     builder.limit = async () => ({ data: rows, error: null });
+
     return {
       calls,
       client: {
         from: () => builder,
         rpc(method: string, args: Record<string, unknown>) {
           calls.push({ method, args: [args] });
+
           if (method === "crm_donor_posted_summaries")
             return Promise.resolve({ data: [], error: null });
+
           if (method === "crm_missionary_labels")
             return Promise.resolve({
               data: (args.p_ids as string[])
@@ -238,6 +251,7 @@ describe("CRM records list owner (AL-2678 r3, plan line 997)", () => {
                 })),
               error: null,
             });
+
           return builder;
         },
       },
@@ -286,11 +300,13 @@ describe("CRM records list owner (AL-2678 r3, plan line 997)", () => {
         ministry_assignment_id: "assignment-elsewhere",
       },
     ]);
+
     const list = await listAdminCrmRecords(
       client as never,
       "tenant-1",
       parseAdminCrmParams(new URLSearchParams("")),
     );
+
     expect(
       list.rows.map((row) => [
         row.id,
@@ -302,11 +318,13 @@ describe("CRM records list owner (AL-2678 r3, plan line 997)", () => {
       ["donor-q", null, null],
       ["donor-x", null, null],
     ]);
+
     const rpcs = calls.filter((call) =>
       ["crm_missionary_labels", "tenant_member_directory"].includes(
         call.method,
       ),
     );
+
     expect(rpcs).toEqual([
       {
         method: "crm_missionary_labels",
@@ -343,6 +361,7 @@ describe("CRM records list owner (AL-2678 r3, plan line 997)", () => {
   it("A8(c): non-posted sorts (updatedAt, createdAt, filtered name) read indexed donors directly and enrich only page IDs through crm_donor_posted_summaries", async () => {
     const calls: Call[] = [];
     const fromTables: string[] = [];
+
     const pageRows = [
       {
         ...donor,
@@ -357,21 +376,28 @@ describe("CRM records list owner (AL-2678 r3, plan line 997)", () => {
         last_gift_date: null,
       },
     ];
+
     const builder: Record<string, unknown> = {};
+
     for (const method of ["select", "eq", "order", "in", "not", "is", "or"]) {
       builder[method] = (...args: unknown[]) => {
         calls.push({ args, method });
+
         return builder;
       };
     }
+
     builder.limit = async () => ({ data: pageRows, error: null });
+
     const client = {
       from(table: string) {
         fromTables.push(table);
+
         return builder;
       },
       rpc(method: string, args: Record<string, unknown>) {
         calls.push({ method, args: [args] });
+
         if (method === "crm_donor_posted_summaries") {
           return Promise.resolve({
             data: [
@@ -389,6 +415,7 @@ describe("CRM records list owner (AL-2678 r3, plan line 997)", () => {
             error: null,
           });
         }
+
         return builder;
       },
     };
@@ -459,13 +486,16 @@ describe("CRM records list owner (AL-2678 r3, plan line 997)", () => {
 
   it("throws 500 when crm_donor_posted_summaries returns a malformed summary row (#2763)", async () => {
     const builder: Record<string, unknown> = {};
+
     for (const method of ["select", "eq", "order", "in", "not", "is", "or"]) {
       builder[method] = () => builder;
     }
+
     builder.limit = async () => ({
       data: [{ ...donor, id: "donor-a" }],
       error: null,
     });
+
     const client = {
       from: () => builder,
       rpc(method: string) {
@@ -475,6 +505,7 @@ describe("CRM records list owner (AL-2678 r3, plan line 997)", () => {
             error: null,
           });
         }
+
         return builder;
       },
     };

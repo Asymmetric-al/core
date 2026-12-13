@@ -86,23 +86,28 @@ function StatCard({
       </button>
     );
   }
+
   return content;
 }
 
 export function DonorsPageStats() {
   const view = useDonorsPageViewFields();
+
   const {
     all: donorRows,
     hasMore: hasMoreDonors,
     selected: selectedDonor,
   } = view.donors;
+
   const { statusFilter, pledgeFilter, setStatusFilter, setPledgeFilter } =
     view.filters;
+
   const { applyStatFilter } = view.actions;
   const rosterLoading = view.status.isLoading;
   // Each tile is a toggle: pressing it again clears only its own filter.
   const monthlyActive = pledgeFilter === "Active";
   const attentionActive = statusFilter === "Needs Attention";
+
   const {
     activeCount,
     activePledgeCount,
@@ -110,6 +115,7 @@ export function DonorsPageStats() {
     lapsedCount,
     totalGiven,
   } = view.summary;
+
   // With more pages to load, the roster numbers describe the loaded
   // partners only.
   const loaded = hasMoreDonors ? " (loaded so far)" : "";
@@ -117,15 +123,19 @@ export function DonorsPageStats() {
   // and anonymous partners' gifts are counted.
   const portalQuery = useMissionaryPortalSnapshot();
   const support = portalQuery.data?.support;
+
   // Offline, a load with nothing cached waits for the connection: pending
   // and paused, not `isLoading`. It has not answered, so it still loads.
   const portalLoading =
     portalQuery.isLoading || (portalQuery.isPending && portalQuery.isPaused);
+
   const monthlyPartners = support?.monthlyPartnerCount ?? activePledgeCount;
+
   const committedAmount = formatCurrency(
     support?.recurringMonthlyCents,
     support?.recurringCurrency,
   );
+
   return (
     // Below lg an open partner fills the page: the tiles step aside, like the
     // list does, so the partner starts at the top. "Back" brings both back.

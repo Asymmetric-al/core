@@ -33,6 +33,7 @@ function pagedFetch(pages: Array<Record<string, unknown>>) {
   return vi.fn(async (input: RequestInfo | URL) => {
     const url = new URL(String(input), "http://localhost");
     const page = url.searchParams.get("after") === "cursor-2" ? 1 : 0;
+
     return { ok: true, json: async () => pages[page] };
   });
 }
@@ -50,7 +51,9 @@ describe("CRM notes and relationships paging", () => {
       },
       { ...BASE, rows: [{ id: "note-2" }], hasMore: false, nextCursor: null },
     ]);
+
     vi.stubGlobal("fetch", fetchMock);
+
     const { result } = renderHook(() => useAdminCrmNotesGrid(), {
       wrapper: Wrapper,
     });
@@ -72,6 +75,7 @@ describe("CRM notes and relationships paging", () => {
 
   it("appends the next relationships page and keeps the first page's report", async () => {
     const report = { totalRows: 90 };
+
     const fetchMock = pagedFetch([
       {
         ...BASE,
@@ -88,7 +92,9 @@ describe("CRM notes and relationships paging", () => {
         nextCursor: null,
       },
     ]);
+
     vi.stubGlobal("fetch", fetchMock);
+
     const { result } = renderHook(() => useAdminCrmRelationshipsGrid(), {
       wrapper: Wrapper,
     });

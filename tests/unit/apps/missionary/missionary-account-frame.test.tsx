@@ -11,10 +11,12 @@ const navigation = vi.hoisted(() => ({
   replace: vi.fn(),
   refresh: vi.fn(),
 }));
+
 vi.mock("next/navigation", () => ({
   usePathname: () => navigation.pathname,
   useRouter: () => navigation,
 }));
+
 // The shell as app/layout.tsx composes it, its workspace gate resolved once
 // for a workspace page (council round 1, A24; ./layout-shell.tsx).
 vi.mock("next/headers", () => ({
@@ -23,6 +25,7 @@ vi.mock("next/headers", () => ({
       "x-asym-pathname": "/00000000-0000-0000-0000-000000000001/tasks",
     }),
 }));
+
 vi.mock("@asym/auth/context", () => ({
   getAuthContext: async () => ({
     isAuthenticated: true,
@@ -32,6 +35,7 @@ vi.mock("@asym/auth/context", () => ({
   }),
   hasAnyContextRole: () => true,
 }));
+
 vi.mock("@asym/auth/tenant-server", () => ({
   readDocumentScope: async () => ({
     userId: "00000000-0000-4000-8000-0000000e2e40",
@@ -43,15 +47,19 @@ vi.mock("@asym/auth/tenant-server", () => ({
     throw new Error("the workspace gate redirected");
   },
 }));
+
 vi.mock("@asym/ui/fonts", () => ({ fontVariables: "" }));
+
 vi.mock("@asym/database/supabase/config", () => ({
   getSupabasePublicConfig: () => ({ url: "https://example.supabase.co" }),
 }));
+
 vi.mock("@asym/auth/client-session", () => ({
   signOutClientSession: vi.fn(),
   // The sidebar identity subscribes to client auth state; stay "loading".
   subscribeToClientAuthState: () => () => {},
 }));
+
 vi.mock("@asym/database/hooks", () => ({
   useMissionaryPortalSnapshot: () => ({ data: undefined }),
   usePendingFollowRequestCount: () => ({ data: undefined }),
@@ -75,6 +83,7 @@ import { LAYOUT_PREFIX, shellFromLayout } from "./layout-shell";
 import type { ReactElement, ReactNode } from "react";
 
 let layoutShell: (children: ReactNode) => ReactElement;
+
 beforeAll(async () => {
   layoutShell = await shellFromLayout();
 });
@@ -85,10 +94,12 @@ function Shell({ children }: { children: ReactNode }) {
 }
 
 const clients: QueryClient[] = [];
+
 const scrollDescriptor = Object.getOwnPropertyDescriptor(
   HTMLElement.prototype,
   "scrollIntoView",
 );
+
 beforeEach(() => {
   setPlatform("other");
   navigation.pathname = "/login";
@@ -115,10 +126,12 @@ beforeEach(() => {
     value: vi.fn(),
   });
 });
+
 afterEach(() => {
   cleanup();
   clients.splice(0).forEach((client) => client.clear());
   vi.unstubAllGlobals();
+
   if (scrollDescriptor) {
     Object.defineProperty(
       HTMLElement.prototype,
@@ -134,7 +147,9 @@ function compose(children: ReactNode) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
+
   clients.push(client);
+
   return (
     <QueryClientProvider client={client}>
       <Shell>{children}</Shell>
@@ -163,6 +178,7 @@ it("server-renders login loading without any dashboard chrome", () => {
       <LoginLoading />
     </Shell>,
   );
+
   const view = render(<div dangerouslySetInnerHTML={{ __html: markup }} />);
   expectStandalone(view);
   expect(view.getByRole("main").getAttribute("aria-busy")).toBe("true");
@@ -171,11 +187,13 @@ it("server-renders login loading without any dashboard chrome", () => {
 
 it("server-renders registration loading with one full-page content landmark", () => {
   navigation.pathname = "/register";
+
   const markup = renderToString(
     <Shell>
       <RegisterLoading />
     </Shell>,
   );
+
   const view = render(<div dangerouslySetInnerHTML={{ __html: markup }} />);
   expect(view.getAllByRole("main")).toHaveLength(1);
   expect(view.getByRole("main").getAttribute("aria-busy")).toBe("true");
@@ -228,23 +246,27 @@ it.each(accountScreens)(
   "renders %s standalone before hydration and on mount",
   (pathname, content) => {
     navigation.pathname = pathname;
+
     const serverView = render(
       <div
         dangerouslySetInnerHTML={{ __html: renderToString(compose(content)) }}
       />,
     );
+
     expectStandalone(serverView);
     serverView.unmount();
     const view = render(compose(content));
     expectStandalone(view);
     // The account component owns the frame; no padded workspace ancestor remains.
     expect(view.container.firstElementChild).toBe(view.getByRole("main"));
+
     if (pathname === "/register") {
       expect(
         view.getByText(/Self-service registration is not available/),
       ).toBeTruthy();
       expect(view.queryByRole("button", { name: "Create account" })).toBeNull();
     }
+
     if (pathname === "/forgot-password") {
       expect(
         view.getByRole("button", { name: "Send reset link" }),
@@ -265,6 +287,7 @@ it.each([
   "/no-access/anything",
 ])("keeps the account sub-route %s outside the workspace shell", (pathname) => {
   navigation.pathname = pathname;
+
   const view = render(
     compose(
       <main>
@@ -272,6 +295,7 @@ it.each([
       </main>,
     ),
   );
+
   expectStandalone(view);
   expect(view.container.firstElementChild).toBe(view.getByRole("main"));
 });
@@ -332,6 +356,7 @@ it.each(["palette", "sidebar"])(
     view.rerender(compose(<LoginLoading />));
     await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
     expectStandalone(view);
+
     for (const key of ["b", "k"]) {
       const shortcut = new KeyboardEvent("keydown", {
         key,
@@ -339,18 +364,21 @@ it.each(["palette", "sidebar"])(
         bubbles: true,
         cancelable: true,
       });
+
       fireEvent(document.body, shortcut);
       expect(shortcut.defaultPrevented).toBe(false);
     }
 
     navigation.pathname = `${LAYOUT_PREFIX}/tasks`;
     view.rerender(compose(<h1>Tasks</h1>));
+
     const shortcut = new KeyboardEvent("keydown", {
       key: "k",
       ctrlKey: true,
       bubbles: true,
       cancelable: true,
     });
+
     fireEvent(document.body, shortcut);
     expect(shortcut.defaultPrevented).toBe(true);
     await view.findByRole("dialog", { name: "Missionary navigation" });

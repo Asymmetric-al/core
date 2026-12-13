@@ -60,12 +60,15 @@ describe("MetricCard icon", () => {
     const Icon = (props: { className?: string }) => (
       <svg {...props} data-testid="metric-icon" />
     );
+
     render(
       <MetricCard label="Commitments" value="$6,320.00" icon={Icon as never} />,
     );
+
     const card = screen
       .getByText("$6,320.00")
       .closest("[data-slot=metric-card]")!;
+
     // A card-action slot switches CardHeader to a two-column grid.
     expect(card.querySelector("[data-slot=card-action]")).toBeNull();
     expect(screen.getByTestId("metric-icon")).toBeTruthy();
@@ -82,9 +85,11 @@ describe("MetricCard compactOnPhone", () => {
         detail="Waiting for a decision"
       />,
     );
+
     const card = container.querySelector<HTMLElement>(
       '[data-slot="metric-card"]',
     );
+
     expect(card?.dataset.compact).toBe("phone");
     const classes = card?.className.split(" ") ?? [];
     // Smaller phone padding; the sm: layout is the same as the default card.
@@ -98,9 +103,11 @@ describe("MetricCard compactOnPhone", () => {
 
   it("leaves the default card unchanged", () => {
     const { container } = render(<MetricCard label="Rules" value="6" />);
+
     const card = container.querySelector<HTMLElement>(
       '[data-slot="metric-card"]',
     );
+
     expect(card?.dataset.compact).toBeUndefined();
     expect(card?.className.split(" ")).toEqual(
       expect.arrayContaining(["py-3", "gap-1", "sm:py-4", "sm:gap-2"]),
@@ -123,9 +130,11 @@ describe("MetricCard compactUntil", () => {
         detail="3 completed"
       />,
     );
+
     const card = container.querySelector<HTMLElement>(
       '[data-slot="metric-card"]',
     )!;
+
     expect(card.dataset.compact).toBe("until-xl");
     const classes = cardClasses(container);
     expect(classes).toEqual(
@@ -148,6 +157,7 @@ describe("MetricCard compactUntil", () => {
         state="loading"
       />,
     );
+
     const skeleton = container.querySelector('[data-slot="skeleton"]')!;
     expect(skeleton.classList.contains("h-lh")).toBe(true);
   });
@@ -176,9 +186,11 @@ describe("MetricCard state", () => {
         detail="Past the reply target"
       />,
     );
+
     const card = container.querySelector<HTMLElement>(
       '[data-slot="metric-card"]',
     )!;
+
     expect(card.dataset.state).toBe("loading");
     expect(card.querySelector('[data-slot="skeleton"]')).not.toBeNull();
     expect(screen.getByText("Loading")).toBeTruthy();
@@ -200,9 +212,11 @@ describe("MetricCard state", () => {
         unavailableReason="Couldn't load the inbox totals."
       />,
     );
+
     const card = container.querySelector<HTMLElement>(
       '[data-slot="metric-card"]',
     )!;
+
     expect(card.dataset.state).toBe("unavailable");
     expect(container.textContent).not.toContain("0");
     expect(screen.getByText("—").getAttribute("aria-hidden")).toBe("true");
@@ -222,9 +236,11 @@ describe("MetricCard state", () => {
     const { container } = render(
       <MetricCard label="Failed runs" value="2" tone="critical" />,
     );
+
     const card = container.querySelector<HTMLElement>(
       '[data-slot="metric-card"]',
     )!;
+
     expect(card.dataset.state).toBe("ready");
     expect(screen.getByText("2")).toBeTruthy();
     expect(screen.getByText("Needs attention")).toBeTruthy();

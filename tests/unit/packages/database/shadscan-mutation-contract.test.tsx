@@ -15,6 +15,7 @@ import { QueryProvider } from "../../../../packages/database/providers/query-pro
 beforeEach(() => {
   getQueryClient().clear();
 });
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -31,16 +32,20 @@ describe("library mutation pending ownership", () => {
     const fetchMock = vi.fn(() => response.promise);
     vi.stubGlobal("fetch", fetchMock);
     const client = getQueryClient();
+
     const keys = [
       [...ADMIN_CRM_RECORD_DETAIL_QUERY_KEY, "fixture-record"],
       [...ADMIN_CRM_RECORDS_QUERY_KEY, "fixture-list"],
       ["admin", "crm", "notes", "fixture-record"],
     ];
+
     for (const key of keys) client.setQueryData(key, { fixture: true });
+
     const { result } = renderHook(
       () => useCreateLinkedCrmNote("fixture-record"),
       { wrapper: Wrapper },
     );
+
     expect(result.current.isPending).toBe(false);
     act(() =>
       result.current.mutate({
@@ -60,6 +65,7 @@ describe("library mutation pending ownership", () => {
     });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(result.current.isPending).toBe(false);
+
     for (const key of keys)
       expect(client.getQueryState(key)?.isInvalidated).toBe(true);
   });

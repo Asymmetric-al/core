@@ -134,6 +134,7 @@ export function buildNeedsAttentionGroups(
   for (const item of items) {
     const key = `${item.urgency}:${item.issueType}`;
     const existing = groupByKey.get(key);
+
     if (existing) {
       existing.items.push(item);
       existing.count += 1;
@@ -152,6 +153,7 @@ export function buildNeedsAttentionGroups(
   return [...groupByKey.values()].sort((left, right) => {
     const urgencyDelta =
       URGENCY_ORDER[left.urgency] - URGENCY_ORDER[right.urgency];
+
     if (urgencyDelta !== 0) {
       return urgencyDelta;
     }

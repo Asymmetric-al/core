@@ -25,6 +25,7 @@ function item(route: string, overrides: Record<string, unknown> = {}) {
 }
 
 const claimed = { claim: { proceed: true }, "claim-lease": { taken: true } };
+
 const failedNode = (node_id: string) => ({
   node_id,
   state: "failed",
@@ -47,6 +48,7 @@ describe("executor capacity settlement", () => {
         detail: "The executor did not acquire a heavy slot",
         recovery: "Restore capacity, then retry the same route",
       };
+
       const decision = decideRound({
         ledger: {
           ...claimed,
@@ -87,6 +89,7 @@ describe("the route after a failed node (I1)", () => {
       nodes: [failedNode("luke")],
       item: item("initial", { head: NEW_HEAD }),
     });
+
     expect(decision).toMatchObject({
       outcome: "continue",
       route: "review",
@@ -104,6 +107,7 @@ describe("the route after a failed node (I1)", () => {
       nodes: [failedNode("build")],
       item: item("repair", { acceptance: { run: "run-2" } }),
     });
+
     expect(decision).toMatchObject({ outcome: "continue", route: "repair" });
   });
 
@@ -121,6 +125,7 @@ describe("the route after a failed node (I1)", () => {
         nodes: [failedNode("build")],
         item: item(ran, { acceptance: { run: "run-5" } }),
       });
+
       expect(decision).toMatchObject({ outcome: "continue", route: "repair" });
     },
   );
@@ -135,6 +140,7 @@ describe("the route after a failed node (I1)", () => {
       nodes: [failedNode("freeze")],
       item: item("repair", { head: NEW_HEAD }),
     });
+
     expect(decision).toMatchObject({ outcome: "continue", route: "review" });
   });
 
@@ -144,6 +150,7 @@ describe("the route after a failed node (I1)", () => {
       nodes: [failedNode("scope")],
       item: item("initial"),
     });
+
     expect(decision).toMatchObject({ outcome: "continue", route: "initial" });
   });
 
@@ -153,6 +160,7 @@ describe("the route after a failed node (I1)", () => {
       nodes: [failedNode("readiness")],
       item: item("feedback", { head: NEW_HEAD }),
     });
+
     expect(decision).toMatchObject({ outcome: "continue", route: "feedback" });
   });
 
@@ -166,6 +174,7 @@ describe("the route after a failed node (I1)", () => {
       nodes: [failedNode("freeze")],
       item: item("review"),
     });
+
     expect(decision).toMatchObject({ outcome: "continue", route: "review" });
   });
 
@@ -179,6 +188,7 @@ describe("the route after a failed node (I1)", () => {
       nodes: [failedNode("record")],
       item: item("initial"),
     });
+
     expect(decision).toMatchObject({ outcome: "continue", route: "feedback" });
   });
 });
@@ -193,6 +203,7 @@ describe("repair shapes (I2)", () => {
       },
       "after-assess",
     );
+
     expect({ repair, route: repairRoute(repair) }).toEqual({
       repair: {
         acceptance: ["L1 oracle wrong"],
@@ -221,6 +232,7 @@ describe("repair shapes (I2)", () => {
       },
       "readiness",
     );
+
     expect({ repair, route: repairRoute(repair) }).toEqual({
       repair: {
         acceptance: [],
@@ -315,6 +327,7 @@ describe("repair shapes (I2)", () => {
       nodes: [],
       item: item("feedback"),
     });
+
     expect(decision).toMatchObject({
       outcome: "continue",
       route: "review",
@@ -342,6 +355,7 @@ describe("repair shapes (I2)", () => {
       nodes: [],
       item: item("review"),
     });
+
     expect(decision).toMatchObject({
       outcome: "continue",
       route: "oracle",
@@ -365,6 +379,7 @@ describe("repair shapes (I2)", () => {
       },
       "freeze",
     );
+
     expect({
       count: repair?.implementation.length,
       longest: Math.max(
@@ -388,6 +403,7 @@ describe("repair shapes (I2)", () => {
       nodes: [],
       item: item("initial"),
     });
+
     expect(decision).toEqual({
       outcome: "continue",
       route: "repair",
@@ -422,6 +438,7 @@ describe("repair shapes (I2)", () => {
       nodes: [],
       item: item("feedback"),
     });
+
     expect(decision).toMatchObject({
       outcome: "continue",
       route: "review",
@@ -439,6 +456,7 @@ describe("repair shapes (I2)", () => {
       nodes: [],
       item: item("initial"),
     });
+
     expect(decision).toMatchObject({
       outcome: "BLOCKED",
       blocker: { code: "empty-repair" },
@@ -459,6 +477,7 @@ describe("repair shapes (I2)", () => {
       nodes: [],
       item: item("feedback"),
     });
+
     expect(decision).toMatchObject({
       outcome: "continue",
       route: "repair",
@@ -492,6 +511,7 @@ describe("merges (I3)", () => {
         nodes: [],
         item: item("feedback"),
       });
+
       expect(decision).toEqual({
         outcome: "MERGED",
         external,
@@ -520,6 +540,7 @@ describe("parking and stops (I4, lease-control#6)", () => {
       nodes: [],
       item: item("initial"),
     });
+
     expect(decision).toEqual({
       outcome: "parked",
       parked: { areas: ["migrations"], holders: { migrations: 20 } },
@@ -534,6 +555,7 @@ describe("parking and stops (I4, lease-control#6)", () => {
       nodes: [],
       item: item("feedback"),
     });
+
     expect(decision.outcome).toBe("held");
   });
 
@@ -546,6 +568,7 @@ describe("parking and stops (I4, lease-control#6)", () => {
       nodes: [],
       item: item("repair"),
     });
+
     expect(decision.outcome).toBe(outcome);
   });
 
@@ -563,6 +586,7 @@ describe("parking and stops (I4, lease-control#6)", () => {
       nodes: [],
       item: item("repair"),
     });
+
     expect(decision).toMatchObject({
       outcome: "continue",
       route: "repair",

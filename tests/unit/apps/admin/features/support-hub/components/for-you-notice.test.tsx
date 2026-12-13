@@ -19,6 +19,7 @@ vi.mock(
     useSupportConversations: () => ({ data: state.conversations }),
   }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-notification-preferences",
   () => ({
@@ -28,10 +29,12 @@ vi.mock(
     }),
   }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/lib/current-agent",
   () => ({ useCurrentSupportAgentId: () => state.agentId }),
 );
+
 vi.mock("../../../../../../../apps/admin/features/support-hub/lib/now", () => ({
   useSupportNow: () => NOW,
 }));
@@ -101,17 +104,21 @@ describe("ForYouNotice", () => {
       inAppSlaWarnings: false,
     };
     state.conversations = [mine({ unreadCount: 1 })];
+
     const { container } = render(
       <ForYouNotice showMineAction onShowMine={vi.fn()} />,
     );
+
     expect(container.textContent).toBe("");
   });
 
   it("renders nothing when there is nothing for me", () => {
     state.conversations = [mine({})];
+
     const { container } = render(
       <ForYouNotice showMineAction onShowMine={vi.fn()} />,
     );
+
     expect(container.textContent).toBe("");
   });
 

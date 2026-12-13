@@ -18,6 +18,7 @@ it.each([
     ),
     "utf8",
   );
+
   expect(source).toContain(
     `export const metadata: Metadata = { title: ${meta}.title };`,
   );

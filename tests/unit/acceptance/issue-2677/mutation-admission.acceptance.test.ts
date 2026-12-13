@@ -9,6 +9,7 @@ import { proxy as donor } from "../../../../apps/donor/proxy";
 import { proxy as missionary } from "../../../../apps/missionary/proxy";
 
 const origin = "https://app.asymmetric.al";
+
 const request = (
   path: string,
   headers: Record<string, string>,
@@ -24,6 +25,7 @@ it.each(["http://localhost:3030", "http://give.asymmetric.al:3030"])(
         headers: { origin: source, "content-type": "application/json" },
         body: "{}",
       });
+
     expect((await donor(write(host))).headers.get("x-middleware-next")).toBe(
       "1",
     );
@@ -40,6 +42,7 @@ it("admits multipart editor uploads only on the care editor's surface", async ()
       { origin, "content-type": "multipart/form-data; boundary=test" },
       "test",
     );
+
   expect((await admin(write())).headers.get("x-middleware-next")).toBe("1");
   expect((await missionary(write())).status).toBe(415);
 });
@@ -77,16 +80,21 @@ it("gives a write with neither length nor transfer encoding no body on Node's HT
   // parsed as the next request and refused, so no route ever reads an untyped
   // body the header rule above admitted.
   let bodyBytes: Promise<number> | undefined;
+
   const server = createServer((incoming, response) => {
     bodyBytes = (async () => {
       let total = 0;
+
       for await (const chunk of incoming) total += (chunk as Buffer).length;
+
       return total;
     })();
     void bodyBytes.then(() => response.end());
   });
+
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const { port } = server.address() as AddressInfo;
+
   try {
     const reply = await new Promise<string>((resolve, reject) => {
       const socket = connect(port, "127.0.0.1");
@@ -99,6 +107,7 @@ it("gives a write with neither length nor transfer encoding no body on Node's HT
           `Origin: http://127.0.0.1:${port}\r\n\r\n{"smuggled":true}`,
       );
     });
+
     expect(bodyBytes).toBeDefined();
     expect(await bodyBytes).toBe(0);
     expect(reply).toContain("HTTP/1.1 400 Bad Request");
@@ -122,6 +131,7 @@ it.each([
     const refusal = await admin(
       request(path, { origin, "content-type": "application/json" }, "{}"),
     );
+
     expect(refusal.status).toBe(400);
     expect(await refusal.json()).toEqual(body);
   },
@@ -142,6 +152,7 @@ it("returns the Payload error envelope on Studio admission refusals", async () =
         "content-type": "text/plain",
       }),
     );
+
     expect(refusal.status).toBe(status);
     expect(await refusal.json()).toEqual({ errors: [{ message }] });
   }
@@ -158,11 +169,13 @@ describe.each([admin, donor, missionary])(
           new Headers({ "content-length": "0" }),
         ]) {
           framing.set("origin", origin);
+
           const empty = new NextRequest(`${origin}/api/profile`, {
             method,
             headers: framing,
             body: new Blob([]),
           });
+
           expect(empty.body).not.toBeNull();
           expect((await proxy(empty)).headers.get("x-middleware-next")).toBe(
             "1",
@@ -186,9 +199,11 @@ describe.each([admin, donor, missionary])(
             headers: { origin, ...headers },
             body: new Blob(["value"]),
           });
+
         expect((await proxy(write({}))).headers.get("x-middleware-next")).toBe(
           "1",
         );
+
         for (const framing of [
           { "transfer-encoding": "chunked" },
           { "content-length": "5" },
@@ -209,6 +224,7 @@ describe.each([admin, donor, missionary])(
           "test",
         ),
       );
+
       expect(response.status).toBe(403);
       expect(response.headers.has("x-middleware-next")).toBe(false);
     });
@@ -220,6 +236,7 @@ describe.each([admin, donor, missionary])(
           headers: { origin, "content-length": length },
           body: new Blob([new Uint8Array(body)]),
         });
+
       const empty = write("0", new Uint8Array());
       expect(empty.body).not.toBeNull();
       expect((await proxy(empty)).headers.get("x-middleware-next")).toBe("1");
@@ -234,6 +251,7 @@ describe.each([admin, donor, missionary])(
           "--piece--",
         ),
       );
+
       if (proxy === donor)
         expect(response.headers.get("x-middleware-next")).toBe("1");
       else expect(response.status).toBe(415);
@@ -241,6 +259,7 @@ describe.each([admin, donor, missionary])(
 
     it("uses the browser's request authority rather than Next's bind address", async () => {
       const target = "http://127.0.0.1:3030";
+
       const write = (source: string) =>
         new NextRequest(`${target}/api/profile`, {
           method: "POST",
@@ -252,9 +271,11 @@ describe.each([admin, donor, missionary])(
           },
           body: "{}",
         });
+
       expect(
         (await proxy(write(target))).headers.get("x-middleware-next"),
       ).toBe("1");
+
       for (const other of [
         "http://localhost:3030",
         "http://another.example.test",
@@ -280,6 +301,7 @@ describe.each([admin, donor, missionary])(
         const response = await proxy(
           request("/api/profile", { ...headers }, "{}"),
         );
+
         expect(response.status).toBe(status);
         expect(response.headers.has("x-middleware-next")).toBe(false);
       },

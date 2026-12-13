@@ -26,10 +26,12 @@ export function AgentsReport() {
   const { request } = useSupportReportRouteState();
   const series = useSupportReport(request("agent-mix"));
   const data = series.data;
+
   // Unassigned is not an agent: it is counted apart rather than ranked
   // among the people (the export keeps every bucket).
   const unassigned =
     data?.buckets.find((bucket) => bucket.key === UNASSIGNED_KEY)?.value ?? 0;
+
   const agents = data
     ? {
         ...data,
@@ -38,6 +40,7 @@ export function AgentsReport() {
     : data;
 
   const { rootRef, ...reportStatus } = useReportStatus([series]);
+
   if (reportStatus.isError || reportStatus.isLoading)
     return (
       <div ref={rootRef} className="flex flex-col gap-6">
@@ -71,6 +74,7 @@ export function AgentsReport() {
         )}
       </div>
     );
+
   return (
     <div ref={rootRef} className="flex flex-col gap-6">
       {/* The agent mix counts the range's conversations per agent: no

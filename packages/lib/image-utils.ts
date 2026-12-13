@@ -34,9 +34,11 @@ export interface ImageValidationResult {
 
 export function validateImageFile(file: File): ImageValidationResult {
   const extension = "." + file.name.split(".").pop()?.toLowerCase();
+
   const isValidExtension = (ALLOWED_EXTENSIONS as readonly string[]).includes(
     extension,
   );
+
   const isValidMime = (ALLOWED_IMAGE_TYPES as readonly string[]).includes(
     file.type,
   );
@@ -74,6 +76,7 @@ export async function validateImageLoads(
 ): Promise<ImageValidationResult> {
   try {
     await createImage(dataUrl);
+
     return { valid: true };
   } catch {
     return {
@@ -140,6 +143,7 @@ export async function createDownscaledPreview(
     maxDimension / image.width,
     maxDimension / image.height,
   );
+
   const newWidth = Math.round(image.width * scale);
   const newHeight = Math.round(image.height * scale);
 
@@ -148,11 +152,13 @@ export async function createDownscaledPreview(
   canvas.height = newHeight;
 
   const ctx = canvas.getContext("2d");
+
   if (!ctx) {
     return imageSrc;
   }
 
   ctx.drawImage(image, 0, 0, newWidth, newHeight);
+
   return canvas.toDataURL("image/jpeg", 0.92);
 }
 
@@ -216,6 +222,7 @@ export async function getCroppedImg(
       maxOutputDimension / canvas.width,
       maxOutputDimension / canvas.height,
     );
+
     const newWidth = Math.round(canvas.width * scale);
     const newHeight = Math.round(canvas.height * scale);
 
@@ -223,6 +230,7 @@ export async function getCroppedImg(
     tempCanvas.width = newWidth;
     tempCanvas.height = newHeight;
     const tempCtx = tempCanvas.getContext("2d");
+
     if (tempCtx) {
       tempCtx.drawImage(canvas, 0, 0, newWidth, newHeight);
       canvas.width = newWidth;
@@ -257,6 +265,8 @@ export function getErrorMessage(error: ImageValidationError): string {
 
 export function formatFileSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
+
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }

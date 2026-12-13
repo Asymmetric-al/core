@@ -30,6 +30,7 @@ const EXPECTED_AUTHENTICATED_POLICIES: [string, string, string[]][] = [
 
 function readMigrationSql(): string {
   expect(existsSync(MIGRATION_PATH), `${MIGRATION_PATH} must exist`).toBe(true);
+
   return readFileSync(MIGRATION_PATH, "utf8");
 }
 
@@ -48,6 +49,7 @@ function extractCommentBlock(
   const end = sql.indexOf(endMarker);
   expect(start, `missing marker ${startMarker}`).toBeGreaterThanOrEqual(0);
   expect(end, `missing marker ${endMarker}`).toBeGreaterThan(start);
+
   return sql
     .slice(start + startMarker.length, end)
     .split(/\r?\n/)
@@ -71,6 +73,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function withRollback<T>(fn: () => Promise<T>): Promise<T> {
       await db.query("BEGIN");
+
       try {
         return await fn();
       } finally {
@@ -143,9 +146,11 @@ describe.skipIf(!ADMIN_URL)(
 
     async function runMigrationInSavepoint(sql: string) {
       await db.query("SAVEPOINT mp2b_run");
+
       try {
         await db.query(stripOuterTransaction(sql));
         await db.query("RELEASE SAVEPOINT mp2b_run");
+
         return {
           code: null as string | null,
           message: "",
@@ -159,7 +164,9 @@ describe.skipIf(!ADMIN_URL)(
           detail?: string;
           hint?: string;
         };
+
         await db.query("ROLLBACK TO SAVEPOINT mp2b_run");
+
         return {
           code: pgError.code ?? "?",
           message: pgError.message ?? String(error),
@@ -180,6 +187,7 @@ describe.skipIf(!ADMIN_URL)(
            FROM storage.buckets
           ORDER BY id`,
       );
+
       return Object.fromEntries(rows.map((row) => [row.id, row]));
     }
 
@@ -221,6 +229,7 @@ describe.skipIf(!ADMIN_URL)(
             AND tablename = 'objects'
           ORDER BY policyname`,
       );
+
       expect(policies.map((p) => [p.policyname, p.cmd, p.roles])).toEqual(
         EXPECTED_AUTHENTICATED_POLICIES,
       );
@@ -267,6 +276,7 @@ describe.skipIf(!ADMIN_URL)(
             ORDER BY bucket_id`,
           [profileKey, editorKey],
         );
+
         expect(kept).toEqual([
           { bucket_id: "document-uploads", name: editorKey },
           { bucket_id: "profiles", name: profileKey },
@@ -563,14 +573,17 @@ describe.skipIf(!ADMIN_URL)(
         "-- Check begins",
         "-- Check ends",
       );
+
       const { rows: checkRows } = await db.query<{ committed: boolean }>(
         checkSql,
       );
+
       expect(checkRows).toEqual([{ committed: true }]);
 
       const downSql = stripOuterTransaction(
         extractCommentBlock(migrationSql, "-- Down begins", "-- Down ends"),
       );
+
       expect(downSql).toContain("UPDATE storage.buckets");
 
       await withRollback(async () => {

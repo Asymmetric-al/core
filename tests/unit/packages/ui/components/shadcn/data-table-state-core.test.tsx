@@ -198,6 +198,7 @@ describe("useDataTableStateCore updaters", () => {
       result.current.setRowSelection((current) => {
         const next = { ...current };
         delete next["row-1"];
+
         return next;
       });
     });
@@ -233,11 +234,13 @@ describe("useDataTableStateCore updaters", () => {
 describe("useDataTableStateCore controlled state", () => {
   it("a controlled slice takes precedence and setters never write it to internal state", () => {
     const onSortingChange = vi.fn();
+
     const initialProps: UseDataTableStateCoreOptions = {
       initialState: { sorting: [{ id: "name", desc: false }] },
       state: { sorting: [{ id: "age", desc: true }] },
       onSortingChange,
     };
+
     const { result, rerender } = renderStateCore(initialProps);
 
     expect(result.current.sorting).toEqual([{ id: "age", desc: true }]);
@@ -262,6 +265,7 @@ describe("useDataTableStateCore controlled state", () => {
 
   it("functional updaters receive the controlled value as current state", () => {
     const onSortingChange = vi.fn();
+
     const { result } = renderStateCore({
       state: { sorting: [{ id: "age", desc: true }] },
       onSortingChange,

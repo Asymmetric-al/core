@@ -32,6 +32,7 @@ describe("apps/admin/app/(app)/settings/integrations/resend/resend-form-schema",
     });
 
     expect(parsed.success).toBe(false);
+
     if (!parsed.success) {
       expect(parsed.error.flatten().fieldErrors.apiKey).toBeTruthy();
       expect(parsed.error.flatten().fieldErrors.fromEmail).toBeTruthy();

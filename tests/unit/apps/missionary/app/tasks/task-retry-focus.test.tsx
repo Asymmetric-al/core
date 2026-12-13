@@ -35,6 +35,7 @@ vi.mock("@asym/lib/hooks", () => ({
     },
   }),
 }));
+
 vi.mock("@asym/env", () => ({
   clientEnv: { NEXT_PUBLIC_VIEW_TRANSITIONS_ENABLED: false },
 }));
@@ -64,6 +65,7 @@ beforeEach(() => {
   state.loading = false;
   state.refresh.mockReset();
 });
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -93,6 +95,7 @@ function startRetry() {
   expect(button.isConnected).toBe(true);
   expect(document.activeElement).toBe(button);
   expect(button.getAttribute("aria-disabled")).toBe("true");
+
   return { view, button };
 }
 

@@ -27,10 +27,13 @@ export function selectPreflight({ updates, env = process.env }) {
   if (updates.some((update) => targetsBranch(update)))
     return { ok: true, profile: "full", args: [...PREFLIGHT, "--", "--full"] };
   const requested = env[PRE_PUSH_PROFILE_ENV] ?? "";
+
   if (requested === "full")
     return { ok: true, profile: "full", args: [...PREFLIGHT] };
+
   if (requested === "" || requested === "fast")
     return { ok: true, profile: "fast", args: [...PREFLIGHT, "--", "--fast"] };
+
   return {
     ok: false,
     reason: `${PRE_PUSH_PROFILE_ENV} must be unset, "fast" or "full"; got ${JSON.stringify(requested)}`,
@@ -48,16 +51,20 @@ export function runPrePush({
   if (!guardResult.allowed) {
     console.error(`[pre-push-guard] blocked: ${guardResult.reason}`);
     console.error(`[pre-push-guard] ${guardResult.remediation}`);
+
     return 1;
   }
 
   console.log(`[pre-push-guard] allowed: ${guardResult.reason}`);
 
   const selection = selectPreflight({ updates, env });
+
   if (!selection.ok) {
     console.error(`[pre-push] blocked: ${selection.reason}`);
+
     return 1;
   }
+
   console.log(
     `[pre-push] running the ${selection.profile} profile: bun ${selection.args.join(" ")}`,
   );
@@ -73,6 +80,7 @@ export function runPrePush({
     console.error(
       `[pre-push] failed to run ci:preflight: ${result.error.message}`,
     );
+
     return 1;
   }
 
@@ -81,6 +89,7 @@ export function runPrePush({
 
 function runCli() {
   const input = readFileSync(0, "utf8");
+
   return runPrePush({ input });
 }
 

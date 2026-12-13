@@ -30,6 +30,7 @@ describe("AL-2680 publish serializer", () => {
       "apps/admin/src/cms/publish-serializer.ts",
       "utf8",
     );
+
     expect(source).not.toMatch(/isomorphic-dompurify|jsdom|html\/sanitize/);
   });
 
@@ -64,6 +65,7 @@ describe("AL-2680 publish serializer", () => {
       [MEDIA_FEATURE, "Community well"],
       [MEDIA_LEXICAL, "Inline photo"],
     ]);
+
     const sitePagePaths = new Map<string, string>([
       [PAGE_HOME, "/"],
       [PAGE_ABOUT, "/about-us"],
@@ -250,6 +252,7 @@ describe("AL-2680 publish serializer", () => {
       [PAGE_HOME, "/"],
       [PAGE_ABOUT, "/about-us"],
     ]);
+
     const nav = serializeNavigationForPublish(
       {
         label: "Main Menu",
@@ -265,6 +268,7 @@ describe("AL-2680 publish serializer", () => {
       },
       sitePagePaths,
     );
+
     expect(nav.body).toEqual({
       label: "Main Menu",
       items: [
@@ -297,6 +301,7 @@ describe("AL-2680 publish serializer", () => {
       locale: "en",
       reach: "listed",
     });
+
     const d2 = computePublishDigest({
       reach: "listed",
       locale: "en",
@@ -304,6 +309,7 @@ describe("AL-2680 publish serializer", () => {
       pageBody: { blocks: [{ a: 1, b: 2 }], summary: "Hi", title: "About" },
       pageSlug: "about-us",
     });
+
     expect(d1).toMatch(/^[0-9a-f]{64}$/);
     expect(d1).toBe(d2);
   });
@@ -320,6 +326,7 @@ describe("AL-2680 publish serializer", () => {
       [PAGE_HOME, "/"],
       [pageLee, "/meet-the-lees"],
     ]);
+
     const sitePageSubjects = new Map<
       string,
       { missionaryId: string | null; fundId: string | null }
@@ -478,6 +485,7 @@ describe("AL-2680 publish serializer", () => {
         expectedId: fundPath,
       },
     ];
+
     for (const c of checkoutCases) {
       expect(readCheckoutLink(c.params).target).toEqual({
         kind: c.expectedKind,
@@ -552,6 +560,7 @@ describe("AL-2680 publish serializer", () => {
       [pageJane, "/jane-lee-3a1b2c3d"],
       [pageWater, "/clean-water-9b8c7d6e"],
     ]);
+
     const sitePageSubjects = new Map<
       string,
       { missionaryId: string | null; fundId: string | null }
@@ -559,6 +568,7 @@ describe("AL-2680 publish serializer", () => {
       [pageJane, { missionaryId: janeWorker, fundId: null }],
       [pageWater, { missionaryId: null, fundId: waterFund }],
     ]);
+
     const ownHosts = new Set(["org-a.example"]);
 
     expect(
@@ -686,11 +696,13 @@ describe("AL-2680 publish serializer", () => {
     const pageJl = "54444444-4444-4444-8444-444444444444";
     const pageTeam = "56666666-6666-4666-8666-666666666666";
     const pageAsia = "57777777-7777-4777-8777-777777777777";
+
     const sitePagePaths = new Map<string, string>([
       [pageJl, "/jl"],
       [pageTeam, "/team"],
       [pageAsia, "/in-asia/jl"],
     ]);
+
     const sitePageSubjects = new Map<
       string,
       { missionaryId: string | null; fundId: string | null }
@@ -699,6 +711,7 @@ describe("AL-2680 publish serializer", () => {
       [pageTeam, { missionaryId: teamWorker, fundId: null }],
       [pageAsia, { missionaryId: asiaWorker, fundId: null }],
     ]);
+
     const ownHosts = new Set(["org-a.example"]);
 
     const nav = (page: string) =>
@@ -736,6 +749,7 @@ describe("AL-2680 publish serializer", () => {
         },
         { mediaAltById: new Map(), sitePagePaths, sitePageSubjects, ownHosts },
       );
+
     expect(linking("https:/team").referencedPagePaths).toEqual(["/team"]);
     expect(linking("https:/team").referencedWorkerIds).toEqual([teamWorker]);
     expect(linking("https:team").referencedWorkerIds).toEqual([teamWorker]);
@@ -754,6 +768,7 @@ describe("AL-2680 publish serializer", () => {
   it("3b fix round item 1: a link whose host is not in the one plain form is refused naming the link, and an upper-case or backslashed own-site link reads as the worker it names", () => {
     const ownHosts = new Set(["org-a.example"]);
     const sitePagePaths = new Map<string, string>([[PAGE_ABOUT, "/about"]]);
+
     const page = (buttonHref: string) =>
       serializePageForPublish(
         {
@@ -771,6 +786,7 @@ describe("AL-2680 publish serializer", () => {
         },
         { mediaAltById: new Map(), sitePagePaths, ownHosts },
       );
+
     const menu = (href: string) =>
       serializeNavigationForPublish(
         {
@@ -816,6 +832,7 @@ describe("AL-2680 publish serializer", () => {
     "3b fix round item 9: a call-to-action to $href publishes the targets of the shared link table, or is refused when the table says the link cannot be read",
     ({ href, pagePaths, workerIds, fundIds, unreadable }) => {
       const buttonHref = sanitizePublicCmsHref(href);
+
       const publish = () =>
         serializePageForPublish(
           {
@@ -837,6 +854,7 @@ describe("AL-2680 publish serializer", () => {
             ownHosts: new Set(CORE_SHARED_HOSTS),
           },
         );
+
       if (buttonHref === null) {
         const dropped = publish();
         expect({
@@ -845,12 +863,16 @@ describe("AL-2680 publish serializer", () => {
           workerIds: dropped.referencedWorkerIds,
           fundIds: dropped.referencedFundIds,
         }).toEqual({ blocks: [], pagePaths: [], workerIds: [], fundIds: [] });
+
         return;
       }
+
       if (unreadable) {
         expect(publish).toThrow(/an address Web Studio cannot read/);
+
         return;
       }
+
       const serialized = publish();
       expect({
         pagePaths: serialized.referencedPagePaths,
@@ -976,6 +998,7 @@ describe("AL-2680 publish serializer", () => {
       },
       { mediaAltById: new Map(), sitePagePaths: livePaths },
     );
+
     const blocks = inlineDropped.body.blocks as Array<{
       body: {
         root: {
@@ -986,6 +1009,7 @@ describe("AL-2680 publish serializer", () => {
         };
       };
     }>;
+
     const paragraphChildren = blocks[0]!.body.root.children[0]!.children;
     expect(paragraphChildren.map((node) => node.type)).toEqual([
       "text",

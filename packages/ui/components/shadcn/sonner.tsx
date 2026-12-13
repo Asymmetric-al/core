@@ -18,11 +18,13 @@ const getServerSnapshot = () => false;
 
 const Toaster = ({ ...props }: ToasterProps) => {
   const { theme = "system", forcedTheme } = useTheme();
+
   const isMounted = useSyncExternalStore(
     emptySubscribe,
     getClientSnapshot,
     getServerSnapshot,
   );
+
   if (!isMounted) return null;
 
   return createPortal(

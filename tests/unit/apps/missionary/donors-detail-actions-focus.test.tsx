@@ -43,16 +43,20 @@ vi.mock("@asym/database/hooks", () => ({
     loadMore: async () => {},
   }),
 }));
+
 vi.mock("@asym/lib/hooks", () => ({
   useAuth: () => ({ profile: { id: "missionary-1" }, loading: false }),
   useMediaQuery: () => false,
 }));
+
 vi.mock("@asym/database/query-keys", () => ({
   invalidateSupabaseTableQuery: async () => {},
 }));
+
 vi.mock("../../../../apps/missionary/app/donors/donor-mutation-client", () => ({
   insertDonorActivity: mocks.insertActivity,
 }));
+
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 function donor(anonymous = false): Donor {
@@ -84,14 +88,17 @@ function donor(anonymous = false): Donor {
 /** A save the test answers when it wants to. */
 function deferred() {
   let answer!: (value: DonorMutationResult) => void;
+
   const promise = new Promise<DonorMutationResult>((resolve) => {
     answer = resolve;
   });
+
   return { promise, answer };
 }
 
 function Probe() {
   const view = useDonorsPageViewFields();
+
   return (
     <>
       <button type="button" onClick={() => view.donors.selectById("donor-1")}>
@@ -133,6 +140,7 @@ beforeEach(() => {
     })),
   );
 });
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -151,6 +159,7 @@ describe("partner overview Post", () => {
     fireEvent.click(post);
     expect(document.activeElement).toBe(post);
     expect(post.getAttribute("aria-disabled")).toBe("true");
+
     return { save, note, post };
   }
 
@@ -178,6 +187,7 @@ describe("Log call dialog", () => {
     const note = within(dialog).getByLabelText("Activity note");
     await waitFor(() => expect(document.activeElement).toBe(note));
     fireEvent.change(note, { target: { value: "Talked about the trip" } });
+
     return dialog;
   }
 
@@ -242,10 +252,12 @@ describe("anonymous partner actions", () => {
     button.focus();
     expect(document.activeElement).toBe(button);
     const describedBy = button.getAttribute("aria-describedby") ?? "";
+
     const description = describedBy
       .split(" ")
       .map((id) => document.getElementById(id)?.textContent ?? "")
       .join(" ");
+
     expect(description).toMatch(reason);
   }
 

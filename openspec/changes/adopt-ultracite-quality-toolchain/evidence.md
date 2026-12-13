@@ -3006,3 +3006,43 @@ Integrated on `chore/AL-2728-up1-rules` from post-#3225 `develop` (`c3c0126123`,
   - Uncached `bunx turbo run typecheck`: 15/15 tasks passed in 17.8s.
   - Focused suites: all 31 changed non-realstack unit test files (509 tests) plus quality/policy/scope/contract
     suites (8 files, 485 tests) passed.
+
+## E115. M1 readable-spacing and formatting fixed-point pass (task 6.1) [X]
+
+Applied on `chore/AL-2728-m1-spacing` from post-#3228 `develop` (`69202a4f23`):
+
+- **Mechanical commit (`2cd47c36fd7be85d1e30658471a0cc3353c6b42f`):** Removed all 20
+  `anti-slop/require-readable-spacing` entries from `tooling/quality/pending.json` (769 -> 749), ran
+  `CORE_LINT_PARALLEL=1 node tooling/quality/lint.mts --fix && bun run format` to fixed point (converged in
+  1 pass; second pass changed 0 bytes, hash `dadd40e8d42d5fe1a7d8eba56fb4beb99e8719dea74d110932a1413bc5470453`),
+  and refreshed `tooling/shadcn/upstream-review-baseline.json` in the same commit (`--refresh-local` on 67
+  paths + `--refresh-diffs` on 11 upstream paths; `node scripts/verify/shadcn-diff.mjs` passed).
+- **Mechanical purity and parity:** 4,594 formatted source files (+96,149 / -0 lines; +96,260 / -231 across
+  the full mechanical commit including `tooling/quality/pending.json` and `tooling/shadcn/upstream-review-baseline.json`),
+  0 bytes non-whitespace diff across all 4,594 source files, 0 vendored ReUI grid touches, exact Vitest test-name
+  parity (`21,066 == 21,066`). The `--refresh-local` baseline update also re-attested two benign pre-existing proof
+  hashes that had drifted on `develop` before M1 (`tests/unit/packages/ui/base-ui-select-nullability.test.tsx` from
+  `59de1b608e` and `tests/unit/scripts/design-system-health.test.ts` from `1df037f244`).
+- **Follow-up metadata commit:** Added `2cd47c36fd7be85d1e30658471a0cc3353c6b42f` to `.git-blame-ignore-revs`,
+  updated `packages/api/src/storage/media-store.ts` allowlist line `270 -> 294` in
+  `docs/security/service-role-client-allowlist.json`, pruned the 6 bonus clean `import/newline-after-import`
+  pending scopes (`apps/admin`, `packages/api`, `packages/auth`, `packages/missionary`, `packages/ui`,
+  `scripts`; 749 -> 743), added 7 failing/clean seed pairs in `tests/unit/scripts/quality-lint-scopes.test.ts`,
+  refreshed `records/supabase-client-inventory.json`, and updated `tasks.md` (marking 7.3 merged via #3227 at
+  `87f1feb3b4` and noting #3228 at `69202a4f23` under 7.2).
+
+- **Independent replay and review follow-up (`c41219b0c3` and review polish commit):** Independent Opus 5.5 xhigh
+  replay reproduced Commit 1 (`2cd47c36fd`) byte-for-byte across all 25,851 tree entries (differing only in the
+  refreshed shadcn baseline) and confirmed 0 non-whitespace differences and fixed-point convergence on pass 2.
+  Follow-up fixes refreshed `tests/unit/acceptance/issue-2225/performance.acceptance.test.ts` (`HEAD` digest
+  `8b030b53e4...`, pure blank lines only; thresholds and 3 s window unchanged), refreshed
+  `scripts/refresh-overlays/taste-preview-safety.json` and the canonical/mirrored `design-taste-frontend` scripts
+  via `bun run skills:sync`, spaced three single-line clean fixtures in `quality-core-rules.test.ts` and
+  `quality-tk1-scopes.test.ts`, added two-pass convergence in `tooling/quality/fix.mts` with dedicated convergence
+  and single-report tests in `quality-fix.test.ts`, and shortened the new M1 test labels in
+  `quality-lint-scopes.test.ts` so none collide under Vitest truncation, refreshed `design-taste-frontend`
+  `treeHash` (`166cabd8da...`) and `adaptedFileHashes` in `docs/ai/skill-source-audit.json` plus
+  `docs/ai/skills-maintenance-log.md`, added a missing-path pass-1 exit-2 test in `quality-fix.test.ts`, and filtered `pg_trigger` by
+  `tgname = 'authz_memberships_lifecycle'` in `tests/unit/acceptance/issue-2675/membership-core.realstack.acceptance.test.ts`
+  (fixing a pre-existing unordered `rows[0]` trigger read exposed when `20270174010000_al2676_revoke_admin_invitations.sql`
+  added a second non-internal trigger on `authz.memberships`).

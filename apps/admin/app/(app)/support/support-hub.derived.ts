@@ -60,6 +60,7 @@ export function filterSupportTickets(
       const contact = ticket.contactId
         ? contactById.get(ticket.contactId)
         : undefined;
+
       const searchable = [
         ticket.subject,
         ticket.summary,

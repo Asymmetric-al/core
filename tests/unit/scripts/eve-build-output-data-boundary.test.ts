@@ -13,15 +13,18 @@ import { describe, expect, it } from "vitest";
 
 function runScanner(files: Record<string, string>) {
   const root = mkdtempSync(path.join(tmpdir(), "core-eve-data-boundary-"));
+
   try {
     const scanner = path.join(root, "scripts/verify/data-boundary-check.mjs");
     mkdirSync(path.dirname(scanner), { recursive: true });
     copyFileSync("scripts/verify/data-boundary-check.mjs", scanner);
+
     for (const [file, content] of Object.entries(files)) {
       const target = path.join(root, file);
       mkdirSync(path.dirname(target), { recursive: true });
       writeFileSync(target, content);
     }
+
     return spawnSync(process.execPath, [scanner], {
       cwd: root,
       encoding: "utf8",
@@ -44,6 +47,7 @@ describe("Eve generated output data-boundary scope", () => {
         [file]:
           'import { createClient } from "@supabase/supabase-js";\nconst historicalMarker = "TWENTY_API_KEY";',
       });
+
       expect(result.status, result.stderr).toBe(0);
       expect(result.stdout).toContain("Data access boundary check passed");
     },
@@ -60,6 +64,7 @@ describe("Eve generated output data-boundary scope", () => {
       const result = runScanner({
         [file]: 'import { createClient } from "@supabase/supabase-js";',
       });
+
       expect(result.status).toBe(1);
       expect(result.stderr).toContain(file);
       expect(result.stderr).toContain("Raw Supabase client imports detected");
@@ -73,6 +78,7 @@ describe("Eve generated output data-boundary scope", () => {
       "packages/eve-runtime/src/authored.ts":
         'const forbidden = "TWENTY_API_KEY";',
     });
+
     expect(result.status).toBe(1);
     expect(result.stderr).toContain("packages/eve-runtime/src/authored.ts");
     expect(result.stderr).toContain("retired Twenty runtime reference");

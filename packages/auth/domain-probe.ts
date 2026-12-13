@@ -35,9 +35,11 @@ export type VerifiedDomainProbe =
 
 function toBase64Url(bytes: ArrayBuffer): string {
   let binary = "";
+
   for (const byte of new Uint8Array(bytes)) {
     binary += String.fromCharCode(byte);
   }
+
   return btoa(binary)
     .replace(/\+/g, "-")
     .replace(/\//g, "_")
@@ -48,9 +50,11 @@ function fromBase64Url(text: string): Uint8Array<ArrayBuffer> | null {
   if (!/^[A-Za-z0-9_-]{43}$/.test(text)) return null;
   const binary = atob(text.replace(/-/g, "+").replace(/_/g, "/"));
   const bytes = new Uint8Array(new ArrayBuffer(binary.length));
+
   for (let index = 0; index < binary.length; index += 1) {
     bytes[index] = binary.charCodeAt(index);
   }
+
   return bytes;
 }
 
@@ -67,7 +71,9 @@ function hmacKey(secret: string) {
 function normalizeHost(raw: string | null | undefined): string | null {
   if (typeof raw !== "string") return null;
   const trimmed = raw.replace(/^[ \t]+|[ \t]+$/g, "");
+
   if (!trimmed || /[\s\r\n]/.test(trimmed)) return null;
+
   return trimmed.replace(/[A-Z]/g, (c) =>
     String.fromCharCode(c.charCodeAt(0) + 32),
   );
@@ -77,9 +83,11 @@ function randomNonce(): string {
   const bytes = new Uint8Array(16);
   crypto.getRandomValues(bytes);
   let hex = "";
+
   for (const byte of bytes) {
     hex += byte.toString(16).padStart(2, "0");
   }
+
   return hex;
 }
 
@@ -105,21 +113,28 @@ export async function signDomainProbe(input: {
   now?: number;
 }): Promise<SignedDomainProbe> {
   const host = normalizeHost(input.host);
+
   if (!host) {
     throw new Error("Domain probe requires a host.");
   }
+
   if (!Number.isSafeInteger(input.generation) || input.generation <= 0) {
     throw new Error("Domain probe requires a positive generation.");
   }
+
   if (!hasValidStampKey(input.key)) {
     throw new Error("Domain probe key must be at least 32 UTF-8 bytes.");
   }
+
   const nonce = input.nonce ?? randomNonce();
+
   if (!NONCE_PATTERN.test(nonce)) {
     throw new Error("Domain probe nonce is invalid.");
   }
+
   const issuedAt = Math.floor((input.now ?? Date.now()) / 1000);
   const key = await hmacKey(input.key);
+
   const reqSig = await crypto.subtle.sign(
     "HMAC",
     key,
@@ -132,6 +147,7 @@ export async function signDomainProbe(input: {
       nonce,
     ),
   );
+
   const resSig = await crypto.subtle.sign(
     "HMAC",
     key,
@@ -144,6 +160,7 @@ export async function signDomainProbe(input: {
       nonce,
     ),
   );
+
   return {
     header: `${PROBE_VERSION}.${issuedAt}.${input.target}.${input.generation}.${nonce}.${toBase64Url(reqSig)}`,
     nonce,
@@ -160,10 +177,14 @@ export async function verifyDomainProbe(input: {
   now?: number;
 }): Promise<VerifiedDomainProbe> {
   const host = normalizeHost(input.host);
+
   if (!host || !input.header) return { ok: false };
+
   if (!hasValidStampKey(input.keys.key)) return { ok: false };
   const parts = input.header.split(".");
+
   if (parts.length !== 6) return { ok: false };
+
   const [
     version = "",
     issuedStr = "",
@@ -172,22 +193,31 @@ export async function verifyDomainProbe(input: {
     nonce = "",
     sig = "",
   ] = parts;
+
   if (version !== PROBE_VERSION) return { ok: false };
+
   if (headerTarget !== input.target) return { ok: false };
+
   if (!/^\d{1,12}$/.test(issuedStr) || !/^\d{1,18}$/.test(genStr)) {
     return { ok: false };
   }
+
   if (!NONCE_PATTERN.test(nonce)) return { ok: false };
   const issuedAt = Number(issuedStr);
   const generation = Number(genStr);
+
   if (!Number.isSafeInteger(generation) || generation <= 0) {
     return { ok: false };
   }
+
   const age = Math.floor((input.now ?? Date.now()) / 1000) - issuedAt;
+
   if (age < -MAX_CLOCK_SKEW_SECONDS || age > MAX_AGE_SECONDS) {
     return { ok: false };
   }
+
   const sigBytes = fromBase64Url(sig);
+
   if (!sigBytes) return { ok: false };
 
   const reqPayload = buildPayload(
@@ -198,13 +228,17 @@ export async function verifyDomainProbe(input: {
     generation,
     nonce,
   );
+
   const candidates = [input.keys.key];
+
   if (hasValidStampKey(input.keys.previousKey)) {
     candidates.push(input.keys.previousKey);
   }
+
   for (const candidate of candidates) {
     const key = await hmacKey(candidate);
     const valid = await crypto.subtle.verify("HMAC", key, sigBytes, reqPayload);
+
     if (valid) {
       const resSig = await crypto.subtle.sign(
         "HMAC",
@@ -218,6 +252,7 @@ export async function verifyDomainProbe(input: {
           nonce,
         ),
       );
+
       return {
         ok: true,
         digest: toBase64Url(resSig),
@@ -227,6 +262,7 @@ export async function verifyDomainProbe(input: {
       };
     }
   }
+
   return { ok: false };
 }
 
@@ -244,6 +280,7 @@ export async function answerDomainProbe(input: {
       headers: { "cache-control": "no-store" },
     });
   }
+
   const verified = await verifyDomainProbe({
     host: input.host,
     target: input.target,
@@ -251,12 +288,14 @@ export async function answerDomainProbe(input: {
     keys: input.keys,
     now: input.now,
   });
+
   if (!verified.ok) {
     return new NextResponse(null, {
       status: 404,
       headers: { "cache-control": "no-store" },
     });
   }
+
   return NextResponse.json(
     { digest: verified.digest },
     {

@@ -16,6 +16,7 @@ function makeContributionRow(
   overrides: Partial<ContributionGridRow> & Pick<ContributionGridRow, "id">,
 ): ContributionGridRow {
   const amount = overrides.amount ?? 100;
+
   return {
     donorId: "donor-1",
     donorName: "Ada",
@@ -94,6 +95,7 @@ const CONTRIBUTIONS: ContributionGridRow[] = [
 function contributionsFetch() {
   return vi.fn(async (input: RequestInfo | URL) => {
     const url = new URL(String(input), "http://localhost");
+
     if (url.pathname === "/api/admin/contributions/summary") {
       return {
         ok: true,
@@ -109,13 +111,16 @@ function contributionsFetch() {
     }
 
     const statuses = url.searchParams.getAll("status");
+
     const filtered = statuses.length
       ? CONTRIBUTIONS.filter((row) => statuses.includes(row.status))
       : CONTRIBUTIONS;
+
     const rows =
       url.searchParams.get("sort") === "amount"
         ? [...filtered].sort((a, b) => a.amount - b.amount)
         : filtered;
+
     return {
       ok: true,
       json: async () => ({ rows, hasMore: false, nextCursor: null }),
@@ -357,10 +362,12 @@ describe("useAdminContributionsInfiniteGrid", () => {
       receiptSent: false,
       receiptSentAt: null,
     });
+
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: RequestInfo | URL) => {
         const url = new URL(String(input), "http://localhost");
+
         if (url.pathname === "/api/admin/contributions/summary") {
           return {
             ok: true,
@@ -374,6 +381,7 @@ describe("useAdminContributionsInfiniteGrid", () => {
             }),
           };
         }
+
         return {
           ok: true,
           json: async () => ({
@@ -405,18 +413,22 @@ describe("useAdminContributionsInfiniteGrid", () => {
           return "Refunded";
       }
     };
+
     expect(statusLabel(loaded.status)).toBe("Processing");
 
     const knownStatus = makeContributionRow({
       id: "gift-bad",
       donorName: "Bad",
     });
+
     const unknownStatus = { ...knownStatus, status: "unknown_state" };
+
     const page = (row: unknown) => ({
       rows: [row],
       hasMore: false,
       nextCursor: null,
     });
+
     expect(parseAdminContributionsListResponse(page(knownStatus)).rows).toEqual(
       [knownStatus],
     );
@@ -429,6 +441,7 @@ describe("useAdminContributionsInfiniteGrid", () => {
       "fetch",
       vi.fn(async (input: RequestInfo | URL) => {
         const url = new URL(String(input), "http://localhost");
+
         if (url.pathname === "/api/admin/contributions/summary") {
           return {
             ok: true,
@@ -442,6 +455,7 @@ describe("useAdminContributionsInfiniteGrid", () => {
             }),
           };
         }
+
         return {
           ok: true,
           json: async () => page(unknownStatus),
@@ -471,6 +485,7 @@ describe("useAdminContributionsInfiniteGrid", () => {
       nextCursor: null,
       hasMore: false,
     });
+
     expect(parsed.rows).toEqual([validRow]);
 
     expect(() =>

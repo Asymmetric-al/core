@@ -37,6 +37,7 @@ vi.mock(
     }),
   }),
 );
+
 vi.mock("../../../../apps/admin/src/cms-ui/web-studio/routing", () => ({
   Link: ({ href, ...props }: React.ComponentProps<"a">) => (
     <a href={href} {...props} />
@@ -44,6 +45,7 @@ vi.mock("../../../../apps/admin/src/cms-ui/web-studio/routing", () => ({
   useSearchParams: () => new URLSearchParams(fixture.search),
   useRouter: () => ({ push: fixture.push }),
 }));
+
 vi.mock(
   "../../../../apps/admin/src/cms-ui/web-studio/shell/studio-layout",
   () => ({
@@ -76,23 +78,31 @@ function renderFlow(
   const create = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(
     async () => Response.json({ id: "page-9", collectionSlug: "pages" }),
   );
+
   const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
     if (init?.method === "POST") return create(url, init);
+
     if (url.includes("/site-presentations")) {
       return Response.json({ docs: [{ id: SITE }] });
     }
+
     return directory(url);
   });
+
   vi.stubGlobal("fetch", fetchMock);
+
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
+
   const view = render(
     <QueryClientProvider client={client}>
       <StandardPageFromTemplateView />
     </QueryClientProvider>,
   );
+
   const form = () => view.container.querySelector("form")!;
+
   return { create, fetchMock, form, client };
 }
 
@@ -149,8 +159,10 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
 
   it("selects and submits a missionary from a later directory page", async () => {
     fixture.search = "template=missionary-giving&missionaryId=m-201";
+
     const { create, fetchMock, form, client } = renderFlow((url) => {
       const offset = new URLSearchParams(url.split("?")[1]).get("offset");
+
       return Response.json({
         missionaries:
           offset === "200"
@@ -161,6 +173,7 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
               })),
       });
     });
+
     await waitFor(() =>
       expect(
         screen.getByRole("combobox", { name: "Missionary" }).textContent,
@@ -191,6 +204,7 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
 
   it("blocks creation if a later directory page fails", async () => {
     fixture.search = "template=missionary-giving&missionaryId=m-1";
+
     const { create, form, client } = renderFlow((url) =>
       new URLSearchParams(url.split("?")[1]).get("offset") === "200"
         ? Response.json({}, { status: 503 })
@@ -200,6 +214,7 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
             })),
           }),
     );
+
     expect(
       await screen.findByText(
         "The missionary directory didn't load. Try again.",
@@ -241,13 +256,16 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
       fireEvent.submit(form());
     });
     expect(create).not.toHaveBeenCalled();
+
     const errorFor = (control: HTMLElement) => {
       expect(control.getAttribute("aria-invalid")).toBe("true");
       const ids = control.getAttribute("aria-describedby")?.split(" ") ?? [];
+
       return ids
         .map((id) => document.getElementById(id)?.textContent ?? "")
         .join(" ");
     };
+
     expect(errorFor(title)).toContain("Enter a title.");
     expect(errorFor(slug)).toContain("Enter a URL slug.");
     expect(document.activeElement).toBe(title);

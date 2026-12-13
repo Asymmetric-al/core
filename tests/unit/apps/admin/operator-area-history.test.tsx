@@ -37,8 +37,10 @@ const { OperatorAreaClient } =
 const VERIFIED = "Your session is verified with a second factor.";
 const HISTORY_TITLE = "Changes with no organization";
 const HISTORY_EMPTY = "No change has been recorded with no organization.";
+
 const HISTORY_REFUSED =
   "The database refused this history. Sign out and sign in again.";
+
 const HISTORY_FAILED = "The history could not be loaded.";
 
 function historyRow(
@@ -80,6 +82,7 @@ beforeEach(() => {
       disconnect() {}
     },
   );
+
   for (const fn of Object.values(mfa)) fn.mockReset();
   mfa.readPlatformHistory.mockResolvedValue({ kind: "rows", rows: [] });
 });
@@ -116,10 +119,12 @@ describe("AL-2675 WP2c rest: the history with no organization in the operator ar
       ],
     });
     await showAreaWithHistory();
+
     const heading = await screen.findByRole("heading", {
       level: 2,
       name: HISTORY_TITLE,
     });
+
     const list = await screen.findByRole("list", { name: HISTORY_TITLE });
     const items = within(list).getAllByRole("listitem");
     expect(items).toHaveLength(2);
@@ -140,14 +145,17 @@ describe("AL-2675 WP2c rest: the history with no organization in the operator ar
         historyRow("h1", "model_policy.global.update", "2026-11-26T10:00:00Z"),
       ],
     };
+
     const history = Promise.withResolvers<typeof answer>();
     mfa.readPlatformHistory.mockReturnValue(history.promise);
     await showAreaWithHistory();
 
     const signOut = screen.getByRole("button", { name: "Sign out" });
+
     const addAuthenticator = screen.getByRole("button", {
       name: "Add another authenticator",
     });
+
     const panel = screen.getByRole("region", { name: HISTORY_TITLE });
     expect(signOut.compareDocumentPosition(addAuthenticator)).toBe(
       Node.DOCUMENT_POSITION_FOLLOWING,
@@ -223,6 +231,7 @@ describe("AL-2675 WP2c rest: the history with no organization in the operator ar
     await showAreaWithHistory();
     const text = await screen.findByText(summary.trim());
     let node: HTMLElement | null = text;
+
     while (node && node.getAttribute("role") !== "listitem") {
       expect(node.className).not.toMatch(/(^|\s)line-clamp-(?!none)/);
       expect(node.className).not.toMatch(/(^|\s)truncate(\s|$)/);
@@ -261,9 +270,11 @@ describe("AL-2675 WP2c rest: the history with no organization in the operator ar
     mfa.readPlatformHistory.mockResolvedValueOnce({ kind: "failed" });
     cleanup();
     await showAreaWithHistory();
+
     const failedRegion = await screen.findByRole("region", {
       name: HISTORY_TITLE,
     });
+
     await within(failedRegion).findByText(HISTORY_FAILED);
     expect(within(failedRegion).getByRole("status").textContent).toBe("");
 

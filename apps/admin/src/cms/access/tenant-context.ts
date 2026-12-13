@@ -37,6 +37,7 @@ const text = (value: unknown): string | null =>
 export function getTenantContext(req: PayloadRequest): TenantContext {
   const user = (req.user ?? null) as CmsRequestUser | null;
   const userId = text(user?.id);
+
   return {
     isAuthenticated: userId !== null,
     userId,
@@ -49,11 +50,14 @@ export function getTenantContext(req: PayloadRequest): TenantContext {
 
 export function readCmsActor(req: PayloadRequest): CmsActor | null {
   const user = (req.user ?? null) as CmsRequestUser | null;
+
   if (!user || user.collection !== PRINCIPAL_LINKS_SLUG) return null;
   const context = getTenantContext(req);
+
   if (!context.userId || !context.tenantId || !context.assignmentId) {
     return null;
   }
+
   return {
     userId: context.userId,
     tenantId: context.tenantId,
@@ -81,6 +85,7 @@ export function canEditWebStudio(actor: CmsActor | null): actor is CmsActor {
 
 export function readEditingActor(req: PayloadRequest): CmsActor | null {
   const actor = readCmsActor(req);
+
   return canEditWebStudio(actor) ? actor : null;
 }
 
@@ -102,5 +107,6 @@ export function canPublishWebStudio(actor: CmsActor | null): actor is CmsActor {
 
 export function readPublishingActor(req: PayloadRequest): CmsActor | null {
   const actor = readCmsActor(req);
+
   return canPublishWebStudio(actor) ? actor : null;
 }

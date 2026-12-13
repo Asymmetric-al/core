@@ -73,23 +73,28 @@ function guardedModule<T extends Record<string, unknown>>(
   label: string,
 ): T {
   const wrapped: Record<string, unknown> = { ...actual };
+
   for (const name of FS_WRITE_METHODS) {
     const original = actual[name];
+
     if (typeof original !== "function") continue;
     wrapped[name] = (...args: unknown[]) => {
       if (guard.armed) {
         guard.calls.push(`${label}.${name}`);
         throw new Error(`#2066 DC7 forbidden write: ${label}.${name}`);
       }
+
       return (original as (...a: unknown[]) => unknown)(...args);
     };
   }
+
   return { ...wrapped, default: wrapped } as unknown as T;
 }
 
 vi.mock("node:fs", async (importOriginal) =>
   guardedModule(await importOriginal<Record<string, unknown>>(), "fs"),
 );
+
 vi.mock("node:fs/promises", async (importOriginal) =>
   guardedModule(await importOriginal<Record<string, unknown>>(), "fs/promises"),
 );
@@ -103,10 +108,12 @@ vi.mock("node:fs/promises", async (importOriginal) =>
 vi.mock("@supabase/supabase-js", async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>();
   const { readOnlySupabaseClient } = await import("./migrations-read-mock");
+
   return {
     ...actual,
     createClient: (..._args: unknown[]) => {
       guard.clientsCreated += 1;
+
       return readOnlySupabaseClient({
         migrationsVersion: () => guard.migrationsVersion,
         onWrite: (call) => guard.calls.push(`supabase:${call}`),
@@ -127,18 +134,22 @@ vi.mock("@supabase/supabase-js", async (importOriginal) => {
 vi.mock("pg", async () => {
   const { createFakePgModule, createFakePgState } =
     await import("../issue-2067/fake-postgres");
+
   const state = createFakePgState({
     schemaVersion: () => guard.migrationsVersion,
     userCount: () => 0,
     tableRows: () => [],
     mode: () => "happy",
   });
+
   state.onWrite = (sql) => guard.calls.push(`pg:${sql}`);
   const connections = state.connections;
   connections.push = (...items) => {
     guard.pgConnections += items.length;
+
     return Array.prototype.push.apply(connections, items);
   };
+
   return createFakePgModule(state);
 });
 
@@ -157,6 +168,7 @@ afterEach(() => {
 
 async function armed<T>(run: () => Promise<T>): Promise<T> {
   guard.armed = true;
+
   try {
     return await run();
   } finally {

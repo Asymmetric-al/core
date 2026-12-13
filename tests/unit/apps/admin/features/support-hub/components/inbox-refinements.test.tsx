@@ -16,35 +16,44 @@ const mocks = vi.hoisted(() => ({
     layout: "table",
   },
 }));
+
 const initialState = mocks.state;
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/lib/route-state",
   () => ({ useSupportInboxState: () => mocks }),
 );
+
 vi.mock("../../../../../../../apps/admin/features/support-hub/lib/now", () => ({
   useSupportNow: () => "2026-11-11T12:00:00.000Z",
 }));
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/components/toolbar/AssigneeFilter",
   () => ({ AssigneeFilter: () => null }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/components/toolbar/LabelFilter",
   () => ({ LabelFilter: () => null }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/components/toolbar/StatusFilter",
   () => ({ StatusFilter: () => null }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/components/toolbar/LayoutToggle",
   () => ({ LayoutToggle: () => null }),
 );
+
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
   mocks.state = initialState;
 });
+
 describe("Inbox refinements", () => {
   it("keeps the reset action in its slot without exposing it before filtering", () => {
     mocks.state = {
@@ -79,9 +88,11 @@ describe("Inbox refinements", () => {
   });
   it("hands focus to the search box when Reset filters or Clear search removes itself", () => {
     render(<InboxToolbar />);
+
     const search = screen.getByRole("textbox", {
       name: "Search conversations",
     });
+
     const reset = screen.getByRole("button", { name: "Reset filters" });
     reset.focus();
     fireEvent.click(reset);
@@ -98,6 +109,7 @@ describe("Inbox refinements", () => {
     const { container, rerender } = render(
       <RelativeTime value="2026-11-11T09:00:00.000Z" />,
     );
+
     expect(container.querySelector("time")?.textContent).toBe("3h ago");
     expect(container.querySelector("time")?.dateTime).toBe(
       "2026-11-11T09:00:00.000Z",

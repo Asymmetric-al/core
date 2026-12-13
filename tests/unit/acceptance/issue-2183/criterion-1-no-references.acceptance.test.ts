@@ -37,26 +37,33 @@ const ARCHIVE = "openspec/changes/archive/";
 /** The hit's enclosing Markdown headings: the nearest one and its parents. */
 function headingChain(hit: GrepHit): string[] {
   const chain: { level: number; heading: string }[] = [];
+
   for (const section of markdownSections(readRepoFile(hit.file))) {
     if (section.startLine > hit.line) break;
     const level = (/^#+/.exec(section.heading) as RegExpExecArray)[0].length;
+
     while (
       chain.length > 0 &&
       (chain.at(-1) as { level: number }).level >= level
     ) {
       chain.pop();
     }
+
     chain.push({ level, heading: section.heading });
   }
+
   return chain.map((entry) => entry.heading);
 }
 
 function isDatedEvidenceLine(hit: GrepHit): boolean {
   if (!hit.file.endsWith(".md")) return false;
+
   const evidenceHeadings = headingChain(hit).filter((heading) =>
     /evidence/i.test(heading),
   );
+
   if (evidenceHeadings.length === 0) return false;
+
   return (
     DATE_PATTERN.test(hit.text) ||
     evidenceHeadings.some((heading) => DATE_PATTERN.test(heading))

@@ -105,6 +105,7 @@ function mockRequestClient({
     isAuthenticated: session === "donor",
   });
   const requestRpc = vi.fn().mockResolvedValue(rpcResult);
+
   const from = vi.fn((table: string) => {
     throw new Error(`Unexpected table: ${table}`);
   });

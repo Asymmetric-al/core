@@ -14,19 +14,24 @@ const { browserSentry, capturedEnvelopes, spyState } = vi.hoisted(() => {
   const { readFileSync: readSync } = process.getBuiltinModule(
     "node:fs",
   ) as typeof import("node:fs");
+
   const { createRequire: makeReq } = process.getBuiltinModule(
     "node:module",
   ) as typeof import("node:module");
+
   const nodePath = process.getBuiltinModule(
     "node:path",
   ) as typeof import("node:path");
+
   const req = makeReq(nodePath.resolve("packages/lib/package.json"));
   const pkgJson = req.resolve("@sentry/nextjs/package.json");
   const exportsMap = JSON.parse(readSync(pkgJson, "utf8")).exports;
+
   const entry = nodePath.resolve(
     nodePath.dirname(pkgJson),
     exportsMap["."].browser.require,
   );
+
   return {
     browserSentry: req(entry) as typeof SentrySdk,
     capturedEnvelopes: [] as unknown[],
@@ -42,11 +47,13 @@ vi.mock("@sentry/nextjs", () => ({
   ...browserSentry,
   init: (options?: Parameters<typeof browserSentry.init>[0]) => {
     if (!spyState.interceptInitWithSpy) return browserSentry.init(options);
+
     return browserSentry.init({
       ...options,
       transport: () => ({
         send: async (envelope: unknown) => {
           capturedEnvelopes.push(envelope);
+
           return { statusCode: 200 };
         },
         flush: async () => true,
@@ -88,6 +95,7 @@ describe("real Sentry browser HTTP context under Core's collection policy", () =
       transport: () => ({
         send: async (envelope: unknown) => {
           envelopes.push(envelope);
+
           return { statusCode: 200 };
         },
         flush: async () => true,
@@ -96,6 +104,7 @@ describe("real Sentry browser HTTP context under Core's collection policy", () =
 
     Sentry.captureMessage("local browser privacy fixture");
     await Sentry.flush(1_000);
+
     const events = envelopes.flatMap((envelope) => {
       const [, items] = envelope as [
         unknown,
@@ -104,10 +113,12 @@ describe("real Sentry browser HTTP context under Core's collection policy", () =
           { request?: { url?: string; headers?: Record<string, string> } },
         ][],
       ];
+
       return items
         .filter(([header]) => header.type === "event")
         .map(([, payload]) => payload);
     });
+
     expect(events).toHaveLength(1);
     expect(events[0]?.request?.url).toBe(
       `${window.location.origin}/reports?campaign=fall&jwt=[Filtered]&forwarded=[Filtered]`,
@@ -136,6 +147,7 @@ describe("real Sentry browser HTTP context under Core's collection policy", () =
       transport: () => ({
         send: async (envelope: unknown) => {
           envelopes.push(envelope);
+
           return { statusCode: 200 };
         },
         flush: async () => true,
@@ -162,9 +174,11 @@ describe("real Sentry browser HTTP context under Core's collection policy", () =
   it("the donor app's router-transition hook takes a payment's client secret out of the address it reports (AL-2681 closing round Q6(c))", async () => {
     vi.resetModules();
     const sentry = await import("@sentry/nextjs");
+
     const spy = vi
       .spyOn(sentry, "captureRouterTransitionStart")
       .mockImplementation(() => undefined);
+
     const mod = await import("../../../../apps/donor/instrumentation-client");
     const secret = ["pi_3Router", "secret", "Q6c"].join("_");
     mod.onRouterTransitionStart(
@@ -245,6 +259,7 @@ describe("real Sentry browser HTTP context under Core's collection policy", () =
       );
 
       const replayOptions = getInviteSafeReplayOptions();
+
       const scrubbedRecordingEvent = replayOptions.beforeAddRecordingEvent?.({
         type: 5,
         timestamp: Date.now(),
@@ -259,14 +274,17 @@ describe("real Sentry browser HTTP context under Core's collection policy", () =
           },
         },
       });
+
       expect(JSON.stringify(scrubbedRecordingEvent)).not.toContain(
         replayVerifier,
       );
 
       const replay = Sentry.getReplay?.();
+
       if (replay && typeof replay.flush === "function") {
         await replay.flush();
       }
+
       await Sentry.flush(1_000);
 
       expect(capturedEnvelopes.length).toBeGreaterThan(0);

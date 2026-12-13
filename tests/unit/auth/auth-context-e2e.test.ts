@@ -17,6 +17,7 @@ const mockCookieSet = vi.fn();
 const mockSignOut = vi.fn();
 
 vi.mock("next/server", () => ({ connection: () => Promise.resolve() }));
+
 vi.mock("next/headers", () => ({
   cookies: () =>
     Promise.resolve({
@@ -91,6 +92,7 @@ describe("getAuthContext E2E cookie", () => {
     (enabled) => {
       const missing = new AuthSessionMissingError();
       const invalid = new AuthApiError("refused", 403, "bad_jwt");
+
       const answers = [
         [
           "network failure",
@@ -186,11 +188,13 @@ describe("getAuthContext E2E cookie", () => {
       beforeEach(async () => {
         vi.stubEnv("NODE_ENV", "development");
         vi.stubEnv("E2E_AUTH_BYPASS", enabled ? "1" : "0");
+
         const value = await createE2EAuthCookieValue({
           userId: "e2e-donor-user",
           role: "donor",
           tenantId: DEMO_TENANT_ID,
         });
+
         mockCookieGet.mockImplementation((name: string) =>
           name === E2E_AUTH_COOKIE_NAMES.donor ? { name, value } : undefined,
         );
@@ -204,6 +208,7 @@ describe("getAuthContext E2E cookie", () => {
           else
             mockGetUser.mockResolvedValueOnce({ data: { user: null }, error });
           const answer = await getSignedInAssignments();
+
           if (enabled && expected === "absent") {
             expect(answer).toMatchObject({
               kind: "signed_in",
@@ -217,6 +222,7 @@ describe("getAuthContext E2E cookie", () => {
               E2E_AUTH_COOKIE_NAMES.donor,
             );
           }
+
           expect(mockSignOut).not.toHaveBeenCalled();
         },
       );
@@ -228,19 +234,23 @@ describe("getAuthContext E2E cookie", () => {
     beforeEach(async () => {
       vi.stubEnv("VERCEL_ENV", "");
       vi.stubEnv("E2E_AUTH_BYPASS", "0");
+
       const session = {
         access_token: "fixture-access",
         refresh_token: "fixture-refresh",
         expires_at: Math.floor(Date.now() / 1000) + 3600,
       };
+
       mockCookieGetAll.mockReturnValue([
         {
           name: cookieName,
           value: `base64-${Buffer.from(JSON.stringify(session)).toString("base64url")}`,
         },
       ]);
+
       const { createServerClient } =
         await vi.importActual<typeof SupabaseSsr>("@supabase/ssr");
+
       mockCreateServerClient.mockImplementationOnce(createServerClient);
     });
     afterEach(() => {
@@ -268,12 +278,14 @@ describe("getAuthContext E2E cookie", () => {
           { status },
         ),
       );
+
       vi.stubGlobal("fetch", fetchUser);
       await expect(getSignedInAssignments()).resolves.toEqual({ kind });
       expect(fetchUser).toHaveBeenCalledWith(
         "https://example.supabase.co/auth/v1/user",
         expect.objectContaining({ method: "GET" }),
       );
+
       if (kind === "unavailable") expect(mockCookieSet).not.toHaveBeenCalled();
       else
         expect(mockCookieSet).toHaveBeenCalledWith(
@@ -299,19 +311,23 @@ describe("getAuthContext E2E cookie", () => {
     async (delivery) => {
       process.env.E2E_AUTH_BYPASS = "1";
       process.env.NODE_ENV = "development";
+
       const refusal = Object.assign(new Error("refused"), {
         name: "AuthApiError",
         status: 403,
         code: "bad_jwt",
       });
+
       if (delivery === "thrown") mockGetUser.mockRejectedValue(refusal);
       else
         mockGetUser.mockResolvedValue({ data: { user: null }, error: refusal });
+
       const value = await createE2EAuthCookieValue({
         userId: "e2e-donor-user",
         role: "donor",
         tenantId: DEMO_TENANT_ID,
       });
+
       mockCookieGet.mockImplementation((name: string) =>
         name === E2E_AUTH_COOKIE_NAMES.donor ? { name, value } : undefined,
       );
@@ -334,11 +350,13 @@ describe("getAuthContext E2E cookie", () => {
       process.env.E2E_AUTH_BYPASS = "1";
       process.env.NODE_ENV = "development";
       mockGetUser.mockResolvedValue({ data: { user: null }, error });
+
       const cookieValue = await createE2EAuthCookieValue({
         userId: "e2e-donor-user",
         role: "donor",
         tenantId: DEMO_TENANT_ID,
       });
+
       mockCookieGet.mockImplementation((name: string) =>
         name === E2E_AUTH_COOKIE_NAMES.donor
           ? { name, value: cookieValue }

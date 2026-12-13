@@ -23,6 +23,7 @@ export function useSupportMacros(): {
         .macros,
     ...supportApiQueryDefaults,
   });
+
   return {
     data: query.data ?? [],
     isLoading: query.isLoading,

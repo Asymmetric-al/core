@@ -136,8 +136,10 @@ export function SettingsEditorForm<TDraft>({
         formRef.current?.focus({ preventScroll: true });
         parkedRef.current = true;
       }
+
       return;
     }
+
     if (parkedRef.current && document.activeElement === formRef.current)
       saveRef.current?.focus();
     parkedRef.current = false;
@@ -154,6 +156,7 @@ export function SettingsEditorForm<TDraft>({
       }}
       onSubmit={(event) => {
         event.preventDefault();
+
         if (!saveDisabled) onSave();
       }}
       className="flex min-h-0 flex-1 flex-col gap-4 outline-none"

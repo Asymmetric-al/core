@@ -34,6 +34,7 @@ async function fetchCrmNamedViews({
   signal: AbortSignal;
 }) {
   const params = new URLSearchParams({ tableId });
+
   const response = await ownApiFetch(
     `/api/admin/crm/table-preferences/views?${params}`,
     {
@@ -93,6 +94,7 @@ interface CrmNamedViewDeleteInput {
 
 function useInvalidateNamedViews(tableId: string) {
   const queryClient = useQueryClient();
+
   return async () => {
     await Promise.all([
       queryClient.invalidateQueries({
@@ -177,9 +179,11 @@ export function useDeleteCrmNamedView(tableId: string) {
   return useMutation({
     mutationFn: async (input: CrmNamedViewDeleteInput) => {
       const params = new URLSearchParams({ tableId });
+
       if (input.nextDefaultViewId) {
         params.set("nextDefaultViewId", input.nextDefaultViewId);
       }
+
       const response = await ownApiFetch(
         `/api/admin/crm/table-preferences/views/${input.viewId}?${params}`,
         {

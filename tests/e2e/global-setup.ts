@@ -33,6 +33,7 @@ async function prepareAuthState({
     console.warn(
       `[e2e] Set credentials for ${roleLabel} auth state. Using empty storage state at ${path.basename(authFile)}.`,
     );
+
     return;
   }
 
@@ -71,6 +72,7 @@ export default async function globalSetup(_config: FullConfig) {
       writeEmptyStorage(donorAuthFile),
       writeEmptyStorage(adminAuthFile),
     ]);
+
     return;
   }
 
@@ -79,6 +81,7 @@ export default async function globalSetup(_config: FullConfig) {
       writeEmptyStorage(donorAuthFile),
       writeEmptyStorage(adminAuthFile),
     ]);
+
     return;
   }
 

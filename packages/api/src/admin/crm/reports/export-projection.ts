@@ -14,6 +14,7 @@ const surface = "mission_control";
 const purpose = "crm.report.export";
 const operation = "bulk_export";
 const notApplicable = { kind: "not_applicable" } as const;
+
 const allowedMeasures = [
   "label",
   "net_amount_cents",
@@ -30,6 +31,7 @@ export function resolveCrmReportAudience(
   assignment: AuthenticatedContext["assignment"] | null | undefined,
 ): CrmReportAudience {
   if (!assignment) return "identity_restricted";
+
   return assignment.staffRole === "finance" ||
     membershipHasCapability(
       {
@@ -58,17 +60,20 @@ export function serializeAdminCrmReportCsv(
     surface,
     recordType: reportRecordType,
   } as const;
+
   const ceiling = {
     ...context,
     readableFields: allowedMeasures,
     exportableFields: allowedMeasures,
   };
+
   const keys = allowedMeasures.filter(
     (key) =>
       policies.surface === surface &&
       policies.recordType === reportRecordType &&
       admits(policies, key, { binding: context, ceiling }),
   );
+
   if (!keys.length) throw new Error("Missing exportable report policy");
   const audience = resolveCrmReportAudience(assignment);
   // The audit row is readable by every staff member of the tenant, so a donor
@@ -79,6 +84,7 @@ export function serializeAdminCrmReportCsv(
   const groupIds: string[] = [];
   let anonymousGroups = 0;
   const records: Record<string, unknown>[] = [];
+
   for (const {
     row,
     groupId,
@@ -98,6 +104,7 @@ export function serializeAdminCrmReportCsv(
         anonymous,
       }),
     };
+
     const binding = {
       ...current,
       sourceRevision: revision,
@@ -111,6 +118,7 @@ export function serializeAdminCrmReportCsv(
       sourceRef: `${tenant_id}:${groupId}`,
       operation,
     } as const;
+
     const resolved = resolveProjection({
       surface,
       recordType: reportRecordType,
@@ -165,12 +173,14 @@ export function serializeAdminCrmReportCsv(
         predicates: [],
       },
     });
+
     // Policy subtracts fields inside an allowed projection. A refusal here
     // is a group that fails its binding (its revision, tenant or group), so
     // the export fails rather than answer with an incomplete file (fix
     // check G3).
     if (resolved.kind !== "allowed")
       throw new Error("A report group failed its binding");
+
     if (
       report.search &&
       !resolved.projection.label
@@ -178,20 +188,25 @@ export function serializeAdminCrmReportCsv(
         .includes(report.search.toLowerCase())
     )
       continue;
+
     const cells = Object.entries(resolved.projection).filter(
       ([, value]) =>
         value === null ||
         ["string", "number", "boolean"].includes(typeof value),
     );
+
     if (!cells.length) continue;
     records.push(Object.fromEntries(cells));
+
     if (report.slice === "donors" && anonymous) anonymousGroups += 1;
     else groupIds.push(groupId);
   }
+
   const lines = [
     keys,
     ...records.map((record) => keys.map((key) => record[key])),
   ];
+
   return {
     csv:
       CSV_UTF8_BOM +

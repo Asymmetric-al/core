@@ -33,6 +33,7 @@ export function WorkerBadges({
       </span>
     );
   }
+
   return (
     <span className="flex flex-wrap items-center gap-1.5">
       <Badge variant={LEVEL_VARIANTS[worker.securityLevel]}>

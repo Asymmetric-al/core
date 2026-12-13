@@ -19,10 +19,12 @@ export function migrationsRepo(files: Record<string, string>) {
   tempDirs.push(dir);
   mkdirSync(path.join(dir, "supabase", "migrations"), { recursive: true });
   const paths: Record<string, string> = {};
+
   for (const [name, sql] of Object.entries(files)) {
     paths[name] = path.join(dir, "supabase", "migrations", name);
     writeFileSync(paths[name], sql, "utf8");
   }
+
   return { dir, paths };
 }
 
@@ -30,12 +32,14 @@ export function verifyNew(sql: string, earlier: Record<string, string> = {}) {
   const name = "20270301010000_new.sql";
   const { dir, paths } = migrationsRepo({ ...earlier, [name]: sql });
   const errors: string[] = [];
+
   const result = verifyMigrationExpandOnly({
     files: [paths[name]!],
     repoRoot: dir,
     log: () => {},
     error: (line: string) => errors.push(line),
   });
+
   return { result, output: errors.join("\n") };
 }
 

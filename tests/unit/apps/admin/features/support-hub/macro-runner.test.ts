@@ -107,6 +107,7 @@ function buildMockMutations(): MacroMutationBag & {
   const toggleLabel = vi.fn(async () => "ok");
   const snooze = vi.fn(async () => "ok");
   const addPrivateNote = vi.fn(async () => "ok");
+
   return {
     setStatus,
     setPriority,
@@ -150,11 +151,13 @@ afterEach(() => {
 describe("runSupportMacro", () => {
   it("dispatches actions in order and reports outcomes", async () => {
     const mutations = buildMockMutations();
+
     const macro = buildMacro([
       { kind: "set_status", status: "pending" },
       { kind: "add_label", labelId: LABEL.id },
       { kind: "snooze", hours: 24 },
     ]);
+
     const result = await runSupportMacro({
       macro,
       conversation: CONVERSATION,
@@ -162,6 +165,7 @@ describe("runSupportMacro", () => {
       mutations,
       lookup: buildLookup(),
     });
+
     expect(result.outcomes.map((o) => o.action.kind)).toEqual([
       "set_status",
       "add_label",
@@ -182,10 +186,12 @@ describe("runSupportMacro", () => {
   it("logs an activity row per action", async () => {
     const fetchSpy = globalThis.fetch as unknown as ReturnType<typeof vi.fn>;
     const mutations = buildMockMutations();
+
     const macro = buildMacro([
       { kind: "set_status", status: "resolved" },
       { kind: "set_priority", priority: "high" },
     ]);
+
     await runSupportMacro({
       macro,
       conversation: CONVERSATION,
@@ -203,6 +209,7 @@ describe("runSupportMacro", () => {
   it("skips unknown labels gracefully", async () => {
     const mutations = buildMockMutations();
     const macro = buildMacro([{ kind: "add_label", labelId: "unknown-label" }]);
+
     const result = await runSupportMacro({
       macro,
       conversation: CONVERSATION,
@@ -210,6 +217,7 @@ describe("runSupportMacro", () => {
       mutations,
       lookup: buildLookup(),
     });
+
     expect(result.outcomes[0]?.status).toBe("skipped");
     expect(mutations.spies.toggleLabel).not.toHaveBeenCalled();
   });
@@ -226,9 +234,11 @@ describe("runSupportMacro", () => {
       lookup: buildLookup(),
     });
     const after = Date.now();
+
     const args = mutations.spies.snooze.mock.calls[0]?.[0] as {
       snoozedUntil: string;
     };
+
     const target = new Date(args.snoozedUntil).getTime();
     const minTarget = before + 12 * 60 * 60 * 1000;
     const maxTarget = after + 12 * 60 * 60 * 1000;
@@ -238,9 +248,11 @@ describe("runSupportMacro", () => {
 
   it("hands a rendered canned response to onCannedResponseInsert", async () => {
     const mutations = buildMockMutations();
+
     const macro = buildMacro([
       { kind: "send_canned_response", cannedResponseId: CANNED.id },
     ]);
+
     const onInsert = vi.fn();
     await runSupportMacro({
       macro,
@@ -250,19 +262,23 @@ describe("runSupportMacro", () => {
       lookup: buildLookup(),
       onCannedResponseInsert: onInsert,
     });
+
     const call = onInsert.mock.calls[0]?.[0] as {
       text: string;
       html: string;
     };
+
     expect(call.text).toContain("Thank you, Donor Name");
     expect(call.html).toContain("Thank you, Donor Name");
   });
 
   it("fails canned-response actions when no composer insert slot is provided", async () => {
     const mutations = buildMockMutations();
+
     const macro = buildMacro([
       { kind: "send_canned_response", cannedResponseId: CANNED.id },
     ]);
+
     const result = await runSupportMacro({
       macro,
       conversation: CONVERSATION,
@@ -270,6 +286,7 @@ describe("runSupportMacro", () => {
       mutations,
       lookup: buildLookup(),
     });
+
     expect(result.ok).toBe(false);
     expect(result.outcomes[0]).toMatchObject({
       status: "failed",

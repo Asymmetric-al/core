@@ -26,32 +26,40 @@ export const DOC = "docs/security/storage-editor-images.md";
 export const RUNTIME_MAP = "docs/guides/architecture/runtime-map.md";
 export const DIR = "tests/unit/acceptance/issue-2407";
 export const REALSTACK = `${DIR}/editor-images.realstack.acceptance.test.ts`;
+
 /** Editor image bucket (B1); PR (a) adds no bucket. */
 export const BUCKET = "document-uploads";
+
 /** packages/auth/constants.ts DEMO_TENANT_ID (asserted equal in static). */
 export const DEMO = "00000000-0000-0000-0000-000000000001";
 export const LIMIT = 5242880;
 export const TYPES = ["image/gif", "image/jpeg", "image/png", "image/webp"];
+
 /** Stand-in for recorded hosted limits (criterion 11): non-NULL. */
 export const PRIOR = { size: "2097152", types: ["image/png"] };
+
 /** N1, N2, N3 (§2.1); P2, P3, P1 (init_schema.sql:473-505); P4 untouched. */
 export const NEW_POLICIES = [
   "editor images owner folder insert",
   "editor images owner folder update",
   "editor images owner select",
 ];
+
 export const OLD_POLICIES = [
   "Authenticated upload document-uploads",
   "Owner update document-uploads",
   "Public read document-uploads",
 ];
+
 export const DELETE_POLICY = "Owner delete document-uploads";
 
 export const read = (p: string) =>
   existsSync(p) ? readFileSync(p, "utf8") : "";
+
 /** SQL text without comments, so commented-out statements never count. */
 export const code = (s: string) => s.replace(/--[^\n]*|\/\*[\s\S]*?\*\//g, " ");
 export const squash = (s: string) => s.replace(/\s+/g, " ").trim();
+
 /** Realstack case rows "label|role|actor|name" (criterion 3, M1-M4, M2 demo).
  * `name` tokens: {editor:T:A} (purpose:tenant:user via Stack.path), {demo}
  * (DEMO tenant id, usable inside a compound token), {file}, {id:K}. */
@@ -61,12 +69,14 @@ export type Case = [
   actor: string | null,
   name: string,
 ];
+
 export const ALLOW3 = `
 M own folder|authenticated|M|{editor:T:M}/{file}
 A own folder|authenticated|A|{editor:T:A}/{file}
 A RETURNING id|authenticated|A|{editor:T:A}/{file}
 S2 own tenant|authenticated|S2|{editor:T:S2}/{file}
 S into demo|authenticated|S|{editor:{demo}:S}/{file}`;
+
 export const DENY3 = `
 uid segment != A|authenticated|A|{editor:T:X}/{file}
 tenant segment != T|authenticated|A|{editor:T2:A}/{file}
@@ -81,6 +91,7 @@ sub without profile|authenticated|Z|{editor:T:Z}/{file}
 S2 into demo|authenticated|S2|{editor:{demo}:S2}/{file}
 S into tenant T|authenticated|S|{editor:T:S}/{file}
 X into tenant T|authenticated|X|{editor:T:X}/{file}`;
+
 /** Expands case rows. Inner tokens ({demo}, {id:K}) resolve BEFORE the compound
  * {purpose:tenant:user} token, whose segments may then be uuids (reviewer fix
  * on PR #2427: {editor:{demo}:S} used to survive as a braced literal). */
@@ -99,6 +110,7 @@ export const table = (
         string,
         string,
       ];
+
       const resolved = name
         .replaceAll("{demo}", DEMO)
         .replace(/\{id:(\w+)\}/g, (_, k) => s.ids[k]!)
@@ -106,22 +118,29 @@ export const table = (
           s.path(p, t, u),
         )
         .replaceAll("{file}", file());
+
       return [label, role, actor || null, resolved];
     });
+
 export const migrated = () =>
   expect(existsSync(FORWARD), `${FORWARD} missing: #2407a not built`).toBe(
     true,
   );
 
 export type Row = Record<string, unknown>;
+
 export type Result = { code: string | null; rows: Row[]; count: number };
+
 export type Role = "anon" | "authenticated";
+
 /** §4 actors: tenants T/T2; A staff membership in T (profile donor); D profile
  * admin in T; N other staff in T; S super_admin without tenant; S2 super_admin
  * in T; M missionary in T; R donor in T; X staff in T2; Z auth.users only. */
 const ACTORS = "T T2 A D N S S2 M R X Z".split(" ");
+
 const PROFILES =
   "A:T:donor D:T:admin N:T:staff S::super_admin S2:T:super_admin M:T:missionary R:T:donor X:T2:staff";
+
 const PSQL_ARGS = ["-X", "-q", "-v", "ON_ERROR_STOP=1", "-f"];
 
 export class Stack {
@@ -158,6 +177,7 @@ export class Stack {
   psql(file: string) {
     const single = file.endsWith("/20260214090000_foundation_1_schema.sql");
     const { connection, env } = psqlConnection(this.url.toString());
+
     const r = spawnSync(
       process.env.PSQL_BIN?.trim() || "psql",
       [
@@ -168,14 +188,17 @@ export class Stack {
       ],
       { encoding: "utf8", env, timeout: 60_000 },
     );
+
     // Never echo stderr: connection failures may contain credentials.
     return { status: r.status, error: r.error?.name ?? null };
   }
   async open() {
     await this.admin.connect();
+
     try {
       const [{ d }] = (await this.admin.query("select current_database() as d"))
         .rows;
+
       expect(d, "throwaway name must differ from the CI DB").not.toBe(
         this.database,
       );
@@ -183,12 +206,15 @@ export class Stack {
         `CREATE DATABASE ${this.database} TEMPLATE template0`,
       );
       this.created = true;
+
       const files = readdirSync(MIG)
         .filter((f) => /^\d{14}_.+\.sql$/.test(f))
         .sort()
         .map((f) => `${MIG}/${f}`);
+
       for (const file of [BOOTSTRAP, ...files]) {
         if (file === FORWARD) await this.beforeForward();
+
         // Criteria 2 and 10 compare the other buckets and their policies with
         // the pre-#2407 snapshot, and criterion 11 rolls back only this
         // migration, so no later migration may run inside that window. Added
@@ -202,6 +228,7 @@ export class Stack {
           `migration/bootstrap failed: ${file} (${r.error ?? "psql"})`,
         ).toBe(0);
       }
+
       if (!this.connected) await this.beforeForward();
       await this.db.query(
         "insert into public.tenants(id,name,slug) values ('00000000-0000-0000-0000-000000000001','Fixture signup','fixture-signup') on conflict (id) do nothing",
@@ -223,14 +250,17 @@ export class Stack {
     await this.db
       .query(`GRANT USAGE ON SCHEMA storage TO anon, authenticated, service_role;
       GRANT SELECT, INSERT, UPDATE, DELETE ON storage.objects TO anon, authenticated;`);
+
     if (this.hosted)
       await this.db
         .query(`GRANT ALL ON storage.objects, storage.buckets TO anon, authenticated, service_role;
         ALTER DEFAULT PRIVILEGES IN SCHEMA private GRANT ALL ON TABLES TO anon, authenticated;`);
+
     const [cols] = await this.rows(
       `select count(*)::int as n from information_schema.columns where table_schema='storage'
        and table_name='buckets' and column_name in ('file_size_limit','allowed_mime_types')`,
     );
+
     if (cols!.n === 2) {
       await this.db.query(
         "update storage.buckets set file_size_limit=$1, allowed_mime_types=$2 where id=$3",
@@ -238,6 +268,7 @@ export class Stack {
       );
       this.priorApplied = true;
     }
+
     this.pre = {
       policies: await this.policies(),
       buckets: await this.buckets(),
@@ -273,6 +304,7 @@ export class Stack {
       "select file_size_limit::text as size, allowed_mime_types as types from storage.buckets where id=$1",
       [BUCKET],
     );
+
     return {
       size: (r?.size ?? null) as string | null,
       types: r?.types ? [...(r.types as string[])].sort() : null,
@@ -286,20 +318,24 @@ export class Stack {
    * (profiles_id_fkey, the #2364 CI lesson), profiles, memberships, objects. */
   async fixture() {
     const id = this.ids;
+
     const users = ACTORS.filter((k) => !k.startsWith("T")).flatMap((k) => [
       id[k],
       this.profiles[k],
     ]);
+
     await this.db.query(
       `insert into public.tenants(id,name,slug) values ($1::uuid,'acc2407a T',$1::text),($2::uuid,'acc2407a T2',$2::text)`,
       [id.T, id.T2],
     );
+
     for (const sql of [
       "insert into auth.users(id) select unnest($1::uuid[])",
       "delete from public.profiles where id = any($1::uuid[]) or user_id = any($1::uuid[])",
       "delete from authz.memberships where user_id = any($1::uuid[])",
     ])
       await this.db.query(sql, [users]);
+
     for (const [actor, tenant, role] of PROFILES.split(" ").map((p) =>
       p.split(":"),
     ))
@@ -328,6 +364,7 @@ export class Stack {
   }
   async tx(fn: () => Promise<void>) {
     await this.db.query("begin");
+
     try {
       await this.fixture();
       await fn();
@@ -343,6 +380,7 @@ export class Stack {
     params: unknown[] = [],
   ): Promise<Result> {
     await this.db.query("savepoint actor");
+
     try {
       const sub = actor ? (this.ids[actor] ?? actor) : "";
       await this.db.query(`set local role ${role}`);
@@ -353,11 +391,13 @@ export class Stack {
       );
       const r = await this.db.query(sql, params);
       await this.db.query("reset role; release savepoint actor");
+
       return { code: null, rows: r.rows as Row[], count: r.rowCount ?? 0 };
     } catch (error) {
       await this.db.query(
         "rollback to savepoint actor; release savepoint actor",
       );
+
       return {
         code: (error as { code?: string }).code ?? "error",
         rows: [],
@@ -370,16 +410,19 @@ export class Stack {
       "select count(*)::int as n from storage.objects where bucket_id=$1",
       [BUCKET],
     );
+
     return r!.n as number;
   }
   insert(role: Role, actor: string | null, name: string, returning = false) {
     const owner = actor ? (this.ids[actor] ?? actor) : null;
     const sql = `insert into storage.objects(bucket_id,name,owner) values ($3,$1,$2)${returning ? " returning id" : ""}`;
+
     return this.as(role, actor, sql, [name, owner, BUCKET]);
   }
   update(actor: string, name: string, set: { name?: string }) {
     const sql = `update storage.objects set ${set.name ? "name=$2" : "metadata=jsonb_build_object('v',$2::text)"}
        where bucket_id=$3 and name=$1 returning name`;
+
     return this.as("authenticated", actor, sql, [
       name,
       set.name ?? "1",
@@ -397,6 +440,7 @@ export class Stack {
   list(role: Role, actor: string | null) {
     const sql =
       "select name, owner::text as owner from storage.objects where bucket_id=$1 order by name";
+
     return this.as(role, actor, sql, [BUCKET]);
   }
 }

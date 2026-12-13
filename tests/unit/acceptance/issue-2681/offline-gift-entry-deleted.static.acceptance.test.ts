@@ -15,27 +15,34 @@ const OFFLINE_HANDLER = "packages/api/src/admin/contributions/offline-route.ts";
 const Allowlist = z.object({
   entries: z.array(z.object({ file: z.string() })),
 });
+
 const ApiManifest = z.object({ exports: z.record(z.string(), z.unknown()) });
 
 function routePattern(file: string): RegExp | null {
   const isApp = file.startsWith("app/");
+
   const segments = isApp
     ? file.split("/").slice(1, -1)
     : file
         .replace(/^(?:src\/)?pages\//, "")
         .replace(/\.[^.]+$/, "")
         .split("/");
+
   if (!isApp && segments.at(-1) === "index") segments.pop();
   let pattern = "";
+
   for (const segment of segments) {
     if (isApp && segment.startsWith("_")) return null;
+
     if (isApp && (/^\(.*\)$/.test(segment) || segment.startsWith("@")))
       continue;
+
     if (/^\[\[\.\.\..+\]\]$/.test(segment)) pattern += "(?:/[^/]+)*";
     else if (/^\[\.\.\..+\]$/.test(segment)) pattern += "(?:/[^/]+)+";
     else if (/^\[.+\]$/.test(segment)) pattern += "/[^/]+";
     else pattern += `/${segment.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`;
   }
+
   return new RegExp(`^${pattern || "/"}$`);
 }
 
@@ -75,6 +82,7 @@ describe("AL-2681: the staff offline gift entry, whose every save answered 501, 
       "pages/api/admin/contributions/offline/index.js",
       "src/pages/api/admin/[...parts].tsx",
     ];
+
     expect(
       adminRoutesAnswering(OFFLINE_PATH, [
         ...matches,
@@ -88,6 +96,7 @@ describe("AL-2681: the staff offline gift entry, whose every save answered 501, 
     const { exports } = ApiManifest.parse(
       JSON.parse(readFileSync("packages/api/package.json", "utf8")),
     );
+
     expect(Object.keys(exports).filter((key) => /offline/i.test(key))).toEqual(
       [],
     );
@@ -99,9 +108,11 @@ describe("AL-2681: the staff offline gift entry, whose every save answered 501, 
         key.startsWith(`${OFFLINE_HANDLER} `),
       ),
     ).toEqual([]);
+
     const { entries } = Allowlist.parse(
       JSON.parse(readFileSync(ALLOWLIST_PATH, "utf8")),
     );
+
     expect(entries.filter((entry) => entry.file === OFFLINE_HANDLER)).toEqual(
       [],
     );

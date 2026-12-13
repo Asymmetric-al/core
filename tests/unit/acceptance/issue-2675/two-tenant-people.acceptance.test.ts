@@ -28,16 +28,20 @@ import type * as AuthModule from "../../../../packages/auth/context";
 import type { AuthContext } from "../../../../packages/auth/context";
 
 const h = vi.hoisted(() => ({ auth: vi.fn(), client: null as unknown }));
+
 vi.mock("@asym/auth/context", async (importOriginal) => ({
   ...(await importOriginal<typeof AuthModule>()),
   getAuthContext: h.auth,
 }));
+
 vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: () => ({ client: h.client, error: null }),
 }));
+
 vi.mock("@asym/lib/audit/logger", () => ({
   createAuditLogger: vi.fn(() => ({})),
 }));
+
 vi.mock(
   "../../../../packages/api/src/shared/request-session-client",
   async (original) => ({
@@ -68,11 +72,15 @@ const PEOPLE = [
   ["riley", TA, "donor"], // a donor of A and of B
   ["rev", TA, "staff"], // a revoked staff row in A
 ] as const;
+
 const index = (k: string) => PEOPLE.findIndex(([key]) => key === k) + 1;
+
 const profileId = (k: string) =>
   `00000000-0000-4000-8000-${String(index(k)).padStart(12, "0")}`;
+
 const userId = (k: string) =>
   `00000000-0000-4000-9000-${String(index(k)).padStart(12, "0")}`;
+
 const P = Object.fromEntries(PEOPLE.map(([k]) => [k, profileId(k)]));
 
 function data(): FakeServiceData {
@@ -92,6 +100,7 @@ function data(): FakeServiceData {
     is_tenant_admin: admin,
     is_active: live,
   });
+
   return {
     tables: {
       profiles: PEOPLE.map(([k, tenant, role]) => ({
@@ -137,6 +146,7 @@ function data(): FakeServiceData {
 }
 
 let client: ReturnType<typeof fakeServiceClient>;
+
 beforeEach(() => {
   vi.clearAllMocks();
   client = fakeServiceClient(data());
@@ -153,6 +163,7 @@ describe("AL-2675 sweep: each tenant's people come from that tenant's membership
           (a) => a.profileId,
         ),
       );
+
     expect(await approvers(TA)).toEqual(sorted([P.admA, P.both]));
     expect(await approvers(TB)).toEqual(sorted([P.admB, P.both]));
   });
@@ -167,6 +178,7 @@ describe("AL-2675 sweep: each tenant's people come from that tenant's membership
           })
         ).map((r) => r.profileId),
       );
+
     expect(await recipients(TA)).toEqual(sorted([P.admA, P.both]));
     expect(await recipients(TB)).toEqual(sorted([P.admB, P.both]));
   });
@@ -195,20 +207,26 @@ describe("AL-2675 sweep: each tenant's people come from that tenant's membership
         profileId: P.admA,
         isAuthenticated: true,
       } satisfies AuthContext);
+
       const response = await usersGET(
         new NextRequest(
           `https://admin.example.test/api/admin/users?limit=50${role}`,
           { headers: { cookie: "__Host-sb-127-auth-token=session" } },
         ),
       );
+
       expect(response.status).toBe(200);
+
       const body = (await response.json()) as {
         users: { id: string; tenant_id: string; role: string }[];
       };
+
       for (const user of body.users) expect(user.tenant_id).toBe(t);
       lastUsers = body.users;
+
       return sorted(body.users.map((u) => u.id));
     };
+
     let lastUsers: Record<string, unknown>[] = [];
     expect(await list(TA)).toEqual(sorted([P.admA, P.finA, P.both, P.riley]));
     expect(await list(TB)).toEqual(sorted([P.admB, P.both, P.riley]));

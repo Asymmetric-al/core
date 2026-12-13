@@ -32,6 +32,7 @@ describe("WP7 2a: an update image's custody address", () => {
     expect(
       custodyImagePath(`/missionary/api/media/${ID.toUpperCase()}?variant=`),
     ).toBe(`/api/media/${ID}`);
+
     for (const other of [
       "https://images.unsplash.com/photo-1",
       `https://example.test/api/media/${ID}`,

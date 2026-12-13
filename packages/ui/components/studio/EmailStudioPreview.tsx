@@ -54,6 +54,7 @@ export function EmailStudioPreviewDialog({
 
   if (requestedDevice !== previousRequest) {
     setPreviousRequest(requestedDevice);
+
     if (requestedDevice !== null) {
       setDevice(requestedDevice);
     }
@@ -110,6 +111,7 @@ export function EmailStudioPreviewDialog({
               value={[device]}
               onValueChange={(groupValue) => {
                 const next = groupValue[0];
+
                 if (next === "desktop" || next === "mobile") {
                   setDevice(next);
                 }

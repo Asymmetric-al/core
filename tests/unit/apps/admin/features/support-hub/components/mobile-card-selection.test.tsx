@@ -25,13 +25,16 @@ beforeEach(() => {
     },
   );
 });
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/components/table/bulk-actions",
   () => ({ useSupportBulkActions: () => ({ actions: [], overlays: null }) }),
 );
+
 vi.mock("../../../../../../../apps/admin/features/support-hub/lib/now", () => ({
   useSupportNow: () => "2026-04-15T12:00:00.000Z",
 }));
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -71,6 +74,7 @@ const conversation: SupportConversation = {
 
 it("announces selection without replacing the focused card or its stable conversation ID", () => {
   const onSelectConversation = vi.fn();
+
   const view = render(
     <SupportTableView
       conversations={[conversation]}
@@ -78,9 +82,11 @@ it("announces selection without replacing the focused card or its stable convers
       onSelectConversation={onSelectConversation}
     />,
   );
+
   const card = screen.getByRole("button", {
     name: /Fixture contact.*Receipt question/,
   });
+
   // Pressing it again does not close the conversation, so it is not a toggle:
   // the open one is the current item, as on the board.
   expect(card.hasAttribute("aria-pressed")).toBe(false);

@@ -25,12 +25,15 @@ import type * as AuthModule from "../../../../packages/auth/context";
 import type { AuthContext } from "../../../../packages/auth/context";
 
 const s = vi.hoisted(() => ({ auth: null as unknown }));
+
 vi.mock("@asym/auth/context", async (orig) => ({
   ...(await orig<typeof AuthModule>()),
   getAuthContext: async () => s.auth,
 }));
+
 vi.mock("@asym/database/supabase/admin", () => {
   let client: ReturnType<typeof createClient> | undefined;
+
   return {
     getAdminClient: () => {
       client ??= createClient(
@@ -38,10 +41,12 @@ vi.mock("@asym/database/supabase/admin", () => {
         process.env.WP5_IDENTITY_IT_SERVICE_KEY ?? "no-key",
         { auth: { persistSession: false, autoRefreshToken: false } },
       );
+
       return { client, error: null };
     },
   };
 });
+
 vi.mock("next/cache", () => ({
   revalidateTag: vi.fn(),
   cacheLife: vi.fn(),
@@ -59,6 +64,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
   () => {
     const fx = identityKeysFixture();
     const { TA, TB, ids, user, token } = fx;
+
     const publicEnv = {
       url: process.env.NEXT_PUBLIC_SUPABASE_URL,
       key: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
@@ -84,6 +90,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           assignmentId,
         },
       }) as AuthContext;
+
     const reviewer = (): AuthContext =>
       ({
         userId: user.admin,
@@ -122,6 +129,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           ...(init?.headers ?? {}),
         },
       });
+
     const feedIds = async (
       who: "donor" | "giver",
       assignment: string,
@@ -130,8 +138,10 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       const response = await feed(call(who, "/api/posts?limit=100"));
       const json = (await response.json()) as { posts?: { id: string }[] };
       expect(response.status, JSON.stringify(json)).toBe(200);
+
       return (json.posts ?? []).map((post) => post.id);
     };
+
     const follow = (status: "approved" | "pending" | null) =>
       status === null
         ? fx.db!.query(
@@ -152,21 +162,26 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           [post],
         )
       ).rows[0]?.content_version as number;
+
     const seenBy = async (
       who: keyof typeof token | null,
       auth: AuthContext | { isAuthenticated: false },
       post: string,
     ) => {
       s.auth = auth;
+
       const response = await feed(
         who
           ? call(who, "/api/posts?limit=100")
           : new NextRequest("http://localhost/api/posts?limit=100"),
       );
+
       if (response.status !== 200) return response.status;
       const json = (await response.json()) as { posts?: { id: string }[] };
+
       return (json.posts ?? []).some((p) => p.id === post);
     };
+
     const revoke = (live: boolean) =>
       fx.db!.query(
         live
@@ -187,6 +202,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     it("a missionary's partners-only update waits for review, reaches only a following donor once another person approves it, leaves when the follow goes, and leaves every feed when its author withdraws it", async () => {
       await follow("approved");
       s.auth = member(user.missionary, ids.mMissionary!, "missionary");
+
       const created = await submit(
         call("missionary", "/api/posts", {
           method: "POST",
@@ -198,9 +214,11 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           }),
         }),
       );
+
       const createdBody = (await created.json()) as {
         post?: { id: string; review_state: string; author_user_id: string };
       };
+
       expect(created.status, JSON.stringify(createdBody)).toBe(201);
       const post = createdBody.post!;
       expect(post).toMatchObject({
@@ -211,6 +229,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       expect(await feedIds("donor", ids.mDonor!)).not.toContain(post.id);
 
       s.auth = reviewer();
+
       const approved = await review(
         call("admin", `/api/admin/posts/${post.id}/review`, {
           method: "POST",
@@ -221,6 +240,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         }),
         { params: Promise.resolve({ postId: post.id }) },
       );
+
       expect(approved.status, JSON.stringify(await approved.json())).toBe(200);
 
       expect(await feedIds("donor", ids.mDonor!)).toContain(post.id);
@@ -232,12 +252,14 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       expect(await feedIds("donor", ids.mDonor!)).toContain(post.id);
 
       s.auth = member(user.missionary, ids.mMissionary!, "missionary");
+
       const withdrawn = await withdrawOwn(
         call("missionary", `/api/posts/${post.id}/withdraw`, {
           method: "POST",
         }),
         { params: Promise.resolve({ postId: post.id }) },
       );
+
       expect(withdrawn.status, JSON.stringify(await withdrawn.json())).toBe(
         200,
       );
@@ -247,6 +269,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
     it("a donor is refused by the review route (403), and the update stays waiting and out of every feed", async () => {
       s.auth = member(user.missionary, ids.mMissionary!, "missionary");
+
       const created = await submit(
         call("missionary", "/api/posts", {
           method: "POST",
@@ -257,8 +280,10 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           }),
         }),
       );
+
       const { post } = (await created.json()) as { post: { id: string } };
       s.auth = member(user.donor, ids.mDonor!, "donor");
+
       const refused = await review(
         call("donor", `/api/admin/posts/${post.id}/review`, {
           method: "POST",
@@ -269,11 +294,14 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         }),
         { params: Promise.resolve({ postId: post.id }) },
       );
+
       expect(refused.status).toBe(403);
+
       const state = await fx.db!.query(
         "select review_state from public.posts where id = $1",
         [post.id],
       );
+
       expect(state.rows).toEqual([{ review_state: "submitted" }]);
       expect(await feedIds("giver", ids.mGiver!)).not.toContain(post.id);
     });
@@ -281,6 +309,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     it("T5 partners.11: the feed route answers 401 to anon and leaves an approved partners-only update out for a pending follow, staff of another organization and its author once their assignment is revoked", async () => {
       await follow("approved");
       s.auth = member(user.missionary, ids.mMissionary!, "missionary");
+
       const created = await submit(
         call("missionary", "/api/posts", {
           method: "POST",
@@ -291,8 +320,10 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           }),
         }),
       );
+
       const { post } = (await created.json()) as { post: { id: string } };
       s.auth = reviewer();
+
       const approved = await review(
         call("admin", `/api/admin/posts/${post.id}/review`, {
           method: "POST",
@@ -303,6 +334,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         }),
         { params: Promise.resolve({ postId: post.id }) },
       );
+
       expect(approved.status).toBe(200);
       const donor = member(user.donor, ids.mDonor!, "donor");
       expect(await seenBy("donor", donor, post.id)).toBe(true);
@@ -311,6 +343,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       await follow("pending");
       expect(await seenBy("donor", donor, post.id)).toBe(false);
       await follow("approved");
+
       const staffB = {
         userId: user.staffB,
         email: null,
@@ -330,36 +363,43 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         },
         assignmentDenial: null,
       } as AuthContext;
+
       expect(await seenBy("staffB", staffB, post.id)).toBe(false);
       const author = member(user.missionary, ids.mMissionary!, "missionary");
       expect(await seenBy("missionary", author, post.id)).toBe(true);
       await revoke(false);
+
       try {
         expect(await seenBy("missionary", author, post.id)).toBe(false);
       } finally {
         await revoke(true);
       }
+
       await follow(null);
     });
 
     it("R1 (round 3): the comments route gives an approved public update's comments, with the commenters' names, to a member of its organization, and the missing post (404) to a member of another organization under their own scope, a non-follower on a partners-only update, and a donor on a waiting and on a withheld update", async () => {
       await follow("approved");
+
       const nameBefore = (
         await fx.db!.query(
           "select display_name from public.profiles where user_id = $1",
           [user.giver],
         )
       ).rows[0]?.display_name as string | null;
+
       await fx.db!.query(
         "update public.profiles set display_name = 'Gale Giver' where user_id = $1",
         [user.giver],
       );
+
       try {
         const create = async (
           visibility: "public" | "partners",
           approve: boolean,
         ) => {
           s.auth = member(user.missionary, ids.mMissionary!, "missionary");
+
           const created = await submit(
             call("missionary", "/api/posts", {
               method: "POST",
@@ -370,9 +410,12 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
               }),
             }),
           );
+
           const { post } = (await created.json()) as { post: { id: string } };
+
           if (approve) {
             s.auth = reviewer();
+
             const approved = await review(
               call("admin", `/api/admin/posts/${post.id}/review`, {
                 method: "POST",
@@ -383,26 +426,32 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
               }),
               { params: Promise.resolve({ postId: post.id }) },
             );
+
             expect(approved.status).toBe(200);
           }
+
           const comment = (
             await fx.db!.query(
               "insert into public.post_comments (tenant_id, post_id, user_id, content) values ($1, $2, $3, 'R1') returning id::text as id",
               [TA, post.id, user.giver],
             )
           ).rows[0]!.id as string;
+
           return { post: post.id, comment };
         };
+
         const read = async (
           who: keyof typeof token,
           auth: AuthContext,
           post: string,
         ) => {
           s.auth = auth;
+
           const response = await readComments(
             call(who, `/api/posts/${post}/comments`),
             { params: Promise.resolve({ postId: post }) },
           );
+
           return {
             status: response.status,
             body: (await response.json()) as {
@@ -411,9 +460,11 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             },
           };
         };
+
         const missing = { status: 404, body: { error: "Post not found" } };
         const donor = member(user.donor, ids.mDonor!, "donor");
         const giver = member(user.giver, ids.mGiver!, "donor");
+
         const staffB = {
           userId: user.staffB,
           email: null,
@@ -467,6 +518,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           "update public.parties set do_not_publish = true where id = $1",
           [ids.pMissionary],
         );
+
         try {
           expect(
             (
@@ -496,6 +548,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
     it("C1: an edit goes through the lane on the missionary's own token: refused while their assignment is revoked, writing nothing, and once it is live again it lands with an audit row naming the assignment", async () => {
       s.auth = member(user.missionary, ids.mMissionary!, "missionary");
+
       const created = await submit(
         call("missionary", "/api/posts", {
           method: "POST",
@@ -507,8 +560,10 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           }),
         }),
       );
+
       expect(created.status).toBe(201);
       const { post } = (await created.json()) as { post: { id: string } };
+
       const change = () =>
         edit(
           call("missionary", `/api/posts/${post.id}`, {
@@ -524,28 +579,36 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           }),
           { params: Promise.resolve({ postId: post.id }) },
         );
+
       await revoke(false);
+
       try {
         expect((await change()).status).toBe(404);
       } finally {
         await revoke(true);
       }
+
       const before = await fx.db!.query(
         "select title from public.posts where id = $1",
         [post.id],
       );
+
       expect(before.rows).toEqual([{ title: "Before" }]);
       const done = await change();
       expect(done.status, JSON.stringify(await done.clone().json())).toBe(200);
+
       const after = await fx.db!.query(
         "select title from public.posts where id = $1",
         [post.id],
       );
+
       expect(after.rows).toEqual([{ title: "After" }]);
+
       const audits = await fx.db!.query(
         "select details->>'assignment_id' as assignment from public.audit_logs where tenant_id = $1 and resource_id = $2 and action = 'ministry_update.submit'",
         [TA, post.id],
       );
+
       expect(audits.rows).toEqual([
         { assignment: ids.mMissionary },
         { assignment: ids.mMissionary },
@@ -559,27 +622,32 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           [TA, user.missionary, ids.mi],
         )
       ).rows[0]!.id as string;
+
       const comment = (
         await fx.db!.query(
           "insert into public.post_comments (tenant_id, post_id, user_id, content) values ($1, $2, $3, '7a') returning id::text as id",
           [TA, post, user.donor],
         )
       ).rows[0]!.id as string;
+
       const postB = (
         await fx.db!.query(
           "insert into public.posts (tenant_id, title, content, status, visibility) values ($1, '7a in B', 'Body', 'published', 'public') returning id::text as id",
           [TB],
         )
       ).rows[0]!.id as string;
+
       const commentB = (
         await fx.db!.query(
           "insert into public.post_comments (tenant_id, post_id, user_id, content) values ($1, $2, $3, '7a in B') returning id::text as id",
           [TB, postB, user.staffB],
         )
       ).rows[0]!.id as string;
+
       const admin = createClient(url!, service!, {
         auth: { persistSession: false, autoRefreshToken: false },
       });
+
       try {
         const listed = (key: string) =>
           admin
@@ -590,12 +658,14 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             .eq("post.tenant_id", TA)
             .order("created_at", { ascending: false })
             .order("id", { ascending: true });
+
         const one = (key: string) =>
           admin
             .from("post_comments")
             .select(`*, post:posts!${key}(tenant_id)`)
             .eq("id", comment)
             .single();
+
         for (const read of [listed, one]) {
           const before = await read("post_id");
           const after = await read("post_comments_same_tenant_post_fkey");
@@ -603,9 +673,11 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           expect(after.error).toBeNull();
           expect(after.data).toEqual(before.data);
         }
+
         const ids = (
           (await listed("post_comments_same_tenant_post_fkey")).data ?? []
         ).map((row) => (row as { id: string }).id);
+
         expect(ids).toContain(comment);
         expect(ids).not.toContain(commentB);
       } finally {
@@ -629,22 +701,28 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
          returning id, status`,
         [TA, user.missionary, ids.mi],
       );
+
       const id = (status: string) =>
         inserted.rows.find((row) => row.status === status)!.id;
+
       const read = async (path: string) => {
         s.auth = reviewer();
         const response = await moderationFeed(call("admin", path));
+
         const json = (await response.json()) as {
           posts?: { id: string }[];
           stats?: { hidden: number; flagged: number };
         };
+
         expect(response.status, JSON.stringify(json)).toBe(200);
+
         return {
           seen: (status: string) =>
             (json.posts ?? []).some((post) => post.id === id(status)),
           stats: json.stats,
         };
       };
+
       try {
         const all = await read("/api/admin/posts?limit=100");
         expect(["hidden", "flagged", "draft"].map(all.seen)).toEqual([
@@ -652,16 +730,20 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           true,
           false,
         ]);
+
         const stored = await fx.db!.query(
           `select count(*) filter (where status = 'hidden')::int as hidden,
                   count(*) filter (where status = 'flagged')::int as flagged
              from public.posts where tenant_id = $1`,
           [TA],
         );
+
         expect(all.stats).toMatchObject(stored.rows[0]);
+
         const filtered = await read(
           "/api/admin/posts?status=hidden,flagged&limit=100",
         );
+
         expect(["hidden", "flagged", "draft"].map(filtered.seen)).toEqual([
           true,
           true,

@@ -19,9 +19,11 @@ interface StillsManifest {
 
 const repositoryRoot = fileURLToPath(new URL("../../../../", import.meta.url));
 const loginDirectory = path.join(repositoryRoot, "apps/admin/app/(auth)/login");
+
 const manifest = JSON.parse(
   readFileSync(path.join(loginDirectory, "sign-in-stills.json"), "utf8"),
 ) as StillsManifest;
+
 const REGENERATE =
   "Run `bun scripts/ui/render-sign-in-stills.ts` to recapture.";
 
@@ -31,7 +33,9 @@ function sha256(data: string | Buffer) {
 
 function still(file: string) {
   const entry = manifest.stills.find((candidate) => candidate.file === file);
+
   if (!entry) throw new Error(`${file} is missing from the manifest.`);
+
   return entry;
 }
 
@@ -48,6 +52,7 @@ describe("Mission Control sign-in stills", () => {
       path.join(repositoryRoot, "packages/ui/styles/globals.css"),
       "utf8",
     );
+
     const lightMuted = /--muted:\s*([^;]+);/.exec(css)?.[1]?.trim();
 
     expect(manifest.background.token, REGENERATE).toBe(lightMuted);

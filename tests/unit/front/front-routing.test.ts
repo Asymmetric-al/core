@@ -29,6 +29,7 @@ vi.mock("@supabase/supabase-js", () => ({
   createClient: () => ({
     rpc: (fn: string, args: { p_host: string }) => {
       if (fn !== "resolve_verified_host") throw new Error(fn);
+
       const data = ["one.asymmetric.al", "two.asymmetric.al"].includes(
         args.p_host,
       )
@@ -43,14 +44,17 @@ vi.mock("@supabase/supabase-js", () => ({
             },
           ]
         : [];
+
       return { abortSignal: async () => ({ data, error: null }) };
     },
   }),
 }));
 
 const donorModule = await import("../../../apps/donor/proxy");
+
 const adminTunnel =
   await import("../../../apps/admin/app/api/monitoring/route");
+
 const missionaryTunnel =
   await import("../../../apps/missionary/app/api/monitoring/route");
 
@@ -99,6 +103,7 @@ describe("front routing in apps/donor/proxy.ts when switch is ON", () => {
         },
       },
     );
+
     const adminRes = await donorModule.proxy(adminReq);
     expect(adminRes.headers.get("x-middleware-rewrite")).toBe(
       `${ADMIN_ORIGIN}/admin/care/directory?tab=open&page=2`,
@@ -115,12 +120,15 @@ describe("front routing in apps/donor/proxy.ts when switch is ON", () => {
     expect(
       adminRes.headers.get("x-middleware-request-x-vercel-set-bypass-cookie"),
     ).toBeNull();
+
     const stampedOrigin = adminRes.headers.get(
       `x-middleware-request-${FRONT_ORIGIN_HEADER}`,
     );
+
     const stampedHeader = adminRes.headers.get(
       `x-middleware-request-${FRONT_STAMP_HEADER}`,
     );
+
     expect(stampedOrigin).toBe(FRONT_ONE);
     await expect(
       verifyFrontStamp(stampedOrigin, "/admin", stampedHeader, {
@@ -136,16 +144,20 @@ describe("front routing in apps/donor/proxy.ts when switch is ON", () => {
     const missReq = new NextRequest(`${FRONT_TWO}/missionary`, {
       headers: { host: "two.asymmetric.al" },
     });
+
     const missRes = await donorModule.proxy(missReq);
     expect(missRes.headers.get("x-middleware-rewrite")).toBe(
       `${MISSIONARY_ORIGIN}/missionary`,
     );
+
     const missOrigin = missRes.headers.get(
       `x-middleware-request-${FRONT_ORIGIN_HEADER}`,
     );
+
     const missStamp = missRes.headers.get(
       `x-middleware-request-${FRONT_STAMP_HEADER}`,
     );
+
     expect(missOrigin).toBe(FRONT_TWO);
     await expect(
       verifyFrontStamp(missOrigin, "/missionary", missStamp, {
@@ -169,9 +181,11 @@ describe("front routing in apps/donor/proxy.ts when switch is ON", () => {
         },
       }),
     );
+
     const visitor = res.headers.get(
       "x-middleware-request-x-asym-front-visitor",
     );
+
     expect(visitor).toBe("198.51.100.7");
     await expect(
       verifyFrontStamp(
@@ -203,11 +217,13 @@ describe("front routing in apps/donor/proxy.ts when switch is ON", () => {
           },
         }),
       );
+
       expect(res.headers.get("x-middleware-rewrite")).toBe(
         `${FRONT_ONE}/help/not-found`,
       );
       expect(res.status).toBe(200);
       expect(res.headers.get("cache-control")).toBe("no-store");
+
       for (const name of [
         "x-asym-front-origin",
         "x-asym-front-stamp",
@@ -235,6 +251,7 @@ describe("front routing in apps/donor/proxy.ts when switch is ON", () => {
           },
         }),
       );
+
       expect(res.headers.get("x-middleware-rewrite")).toBeNull();
       expect(res.headers.get("x-middleware-next")).toBe("1");
       expect(
@@ -254,11 +271,13 @@ describe("front routing in apps/donor/proxy.ts when switch is ON", () => {
 
   it("returns 404 no-store with no rewrite for an unknown host or incomplete configuration (D-18, N3 PR 1: the front admits a dashboard by the verified-name lookup; FRONT_NAMES is gone: an unknown host is one with no row)", async () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
+
     const unknownHost = await donorModule.proxy(
       new NextRequest("https://unknown.example.test/admin/donors", {
         headers: { host: "unknown.example.test" },
       }),
     );
+
     expect(unknownHost.status).toBe(404);
     expect(unknownHost.headers.get("cache-control")).toBe("no-store");
     expect(unknownHost.headers.get("x-middleware-rewrite")).toBeNull();
@@ -270,11 +289,13 @@ describe("front routing in apps/donor/proxy.ts when switch is ON", () => {
       ["FRONT_STAMP_KEY_MISSIONARY", ""],
     ] as const) {
       vi.stubEnv(envVar, value);
+
       const res = await donorModule.proxy(
         new NextRequest(`${FRONT_ONE}/admin`, {
           headers: { host: "one.asymmetric.al" },
         }),
       );
+
       expect(res.status, envVar).toBe(404);
       expect(res.headers.get("cache-control"), envVar).toBe("no-store");
       expect(res.headers.get("x-middleware-rewrite"), envVar).toBeNull();
@@ -294,11 +315,13 @@ describe("front routing in apps/donor/proxy.ts when switch is ON", () => {
       "http://127.0.0.1.evil.test:25051",
     ]) {
       vi.stubEnv("FRONT_ADMIN_ORIGIN", badUpstream);
+
       const res = await donorModule.proxy(
         new NextRequest(`${FRONT_ONE}/admin/donors`, {
           headers: { host: "one.asymmetric.al" },
         }),
       );
+
       expect(res.status, badUpstream).toBe(404);
       expect(res.headers.get("cache-control"), badUpstream).toBe("no-store");
       expect(res.headers.get("x-middleware-rewrite"), badUpstream).toBeNull();
@@ -311,11 +334,13 @@ describe("front routing in apps/donor/proxy.ts when switch is ON", () => {
       "https://admin.example.test",
     ]) {
       vi.stubEnv("FRONT_ADMIN_ORIGIN", loopbackUpstream);
+
       const res = await donorModule.proxy(
         new NextRequest(`${FRONT_ONE}/admin/donors`, {
           headers: { host: "one.asymmetric.al" },
         }),
       );
+
       expect(res.headers.get("x-middleware-rewrite"), loopbackUpstream).toBe(
         `${loopbackUpstream}/admin/donors`,
       );
@@ -326,6 +351,7 @@ describe("front routing in apps/donor/proxy.ts when switch is ON", () => {
     const errorSpy = vi
       .spyOn(console, "error")
       .mockImplementation(() => undefined);
+
     const secretOrigin = `http://bad-${randomBytes(6).toString("hex")}.vercel.app`;
     const secretKey = `short-${randomBytes(6).toString("hex")}`;
 
@@ -367,9 +393,11 @@ describe("front routing in apps/donor/proxy.ts when switch is OFF", () => {
       "x-asym-front-stamp": "v1.1.forged",
       "x-asym-front-custom": "forged",
     };
+
     const adminPathRes = await donorModule.proxy(
       new NextRequest(`${FRONT_ONE}/admin/donors`, { headers: forged }),
     );
+
     expect(adminPathRes.headers.get("x-middleware-rewrite")).toBeNull();
     expect(adminPathRes.status).toBe(404);
     expect(adminPathRes.headers.get("cache-control")).toBe("no-store");
@@ -377,6 +405,7 @@ describe("front routing in apps/donor/proxy.ts when switch is OFF", () => {
     const publicPathRes = await donorModule.proxy(
       new NextRequest(`${FRONT_ONE}/privacy`, { headers: forged }),
     );
+
     expect(publicPathRes.headers.get("x-middleware-rewrite")).toBeNull();
     expect(publicPathRes.headers.get("x-middleware-next")).toBe("1");
     expect(
@@ -394,6 +423,7 @@ describe("front routing in apps/donor/proxy.ts when switch is OFF", () => {
 describe("the front hands a dashboard's error tunnel to that dashboard, which forwards it (AL-2671 N6 part 3c)", () => {
   const KEY = "0123456789abcdef0123456789abcdef";
   const DSN = `https://${KEY}@o1.ingest.example.test/2`;
+
   const BODY = `${JSON.stringify({ dsn: DSN })}
 {"type":"event"}
 {"message":"routed proof"}`;
@@ -413,10 +443,12 @@ describe("the front hands a dashboard's error tunnel to that dashboard, which fo
         "fetch",
         vi.fn(async (input: unknown) => {
           forwarded.push(String(input));
+
           return new Response("{}", { status: 200 });
         }),
       );
       vi.stubEnv("NEXT_PUBLIC_SENTRY_DSN", DSN);
+
       const routed = await donorModule.proxy(
         new NextRequest(`${FRONT_ONE}/${app}/api/monitoring`, {
           method: "POST",
@@ -428,18 +460,23 @@ describe("the front hands a dashboard's error tunnel to that dashboard, which fo
           body: BODY,
         }),
       );
+
       const target = routed.headers.get("x-middleware-rewrite");
       expect(target).toBe(`${origin}/${app}/api/monitoring`);
       const headers = new Headers();
+
       for (const name of (
         routed.headers.get("x-middleware-override-headers") ?? ""
       ).split(",")) {
         const value = routed.headers.get(`x-middleware-request-${name}`);
+
         if (name && value !== null) headers.set(name, value);
       }
+
       headers.set("host", new URL(target!).host);
       vi.stubEnv("CORE_APP_BASE_PATH", `/${app}`);
       vi.stubEnv("FRONT_STAMP_KEY", key());
+
       const response = await route.POST(
         new NextRequest(target!, {
           method: "POST",
@@ -448,6 +485,7 @@ describe("the front hands a dashboard's error tunnel to that dashboard, which fo
           nextConfig: { basePath: `/${app}` },
         }),
       );
+
       expect(response.status).toBe(200);
       expect(forwarded).toEqual([
         `https://o1.ingest.example.test/api/2/envelope/?sentry_version=7&sentry_key=${KEY}`,

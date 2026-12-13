@@ -30,11 +30,13 @@ export function DonorsPageActivityDialogs() {
   const handleNoteComposerClose = noteComposer.close;
   const handleNoteComposerSave = noteComposer.save;
   const noteFormRef = React.useRef<HTMLFormElement>(null);
+
   const noteSaveRef = useParkedSubmit({
     formRef: noteFormRef,
     disabled: noteComposer.isSaving || !noteComposer.noteInput.trim(),
     pending: noteComposer.isSaving,
   });
+
   return (
     <>
       <Dialog
@@ -42,6 +44,7 @@ export function DonorsPageActivityDialogs() {
         onOpenChange={(open) => {
           if (open) {
             noteComposer.open();
+
             return;
           }
 
@@ -69,9 +72,11 @@ export function DonorsPageActivityDialogs() {
             className="grid gap-4 outline-none"
             onSubmit={(event) => {
               event.preventDefault();
+
               if (noteComposer.isSaving || !noteComposer.noteInput.trim()) {
                 return;
               }
+
               void handleNoteComposerSave();
             }}
           >
@@ -126,6 +131,7 @@ export function DonorsPageActivityDialogs() {
         onOpenChange={(open) => {
           if (open) {
             editDialog.open();
+
             return;
           }
 

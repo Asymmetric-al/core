@@ -59,17 +59,20 @@ const repoRoot = path.resolve(
 /** The image the repository's pinned Supabase CLI runs for its REST service. */
 export const POSTGREST_IMAGE =
   "ghcr.io/asymmetric-al/core-ci-postgrest:v16.4@sha256:d155c6718ed9a9f990d159a2ab7c0a3f16944dbb6d0a0344557421042acfe0df";
+
 /** The migrate job's Postgres service image (.github/workflows/ci-integration.yml). */
 export const POSTGRES_IMAGE =
   "ghcr.io/asymmetric-al/core-ci-postgres:17.11-alpine@sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24";
 
 export function assertLoopbackDatabaseUrl(value) {
   let url;
+
   try {
     url = new URL(value);
   } catch {
     throw new Error("DATABASE_URL is not a valid Postgres URL");
   }
+
   if (url.protocol !== "postgres:" && url.protocol !== "postgresql:")
     throw new Error("DATABASE_URL is not a Postgres URL");
 
@@ -83,14 +86,17 @@ export function assertLoopbackDatabaseUrl(value) {
         key === "password" ||
         key === "sslpassword",
     );
+
   if (rejectedKeys.length > 0)
     throw new Error(
       `Refusing DATABASE_URL: remove the ${rejectedKeys.join(", ")} query parameters and specify the target and credentials in the URL itself`,
     );
+
   if (!isLoopbackDatabaseUrl(url) || !url.username || url.pathname.length < 2)
     throw new Error(
       "Refusing DATABASE_URL: the API contract stack requires a loopback host, login, and database name",
     );
+
   return url;
 }
 
@@ -98,6 +104,7 @@ function runDisposablePsql(url, { action, args, input }) {
   const databaseUrl = url.href;
   const psqlBin = process.env.PSQL_BIN?.trim() || "psql";
   requireDisposableDatabase({ databaseUrl, action, psqlBin });
+
   const result = spawnPsql({
     databaseUrl,
     psqlBin,
@@ -105,7 +112,9 @@ function runDisposablePsql(url, { action, args, input }) {
     args: ["-X", "-w", "-q", "-v", "ON_ERROR_STOP=1", ...args],
     input,
   });
+
   if (result.error) throw result.error;
+
   if (result.status !== 0)
     throw new Error(
       `could not ${action} the API contract database: psql exited ${result.status ?? result.signal}`,
@@ -141,9 +150,11 @@ const recordedEntry = (entry) =>
  */
 export function containerAction({ name, existingId, recorded }) {
   if (!existingId) return "create";
+
   const ours = recorded
     .map(recordedEntry)
     .some((entry) => entry.name === name && entry.id === existingId);
+
   if (ours) return "replace";
   throw new Error(
     `A container or network named ${name} exists, but this stack did not start it (its state file does not record that name with its id). Remove it yourself or set API_CONTRACT_NAME to another prefix.`,
@@ -163,6 +174,7 @@ export function containerAction({ name, existingId, recorded }) {
 export function planRemoval({ prefix, recorded, currentId }) {
   /** @type {{ remove: { name: string, id: string }[], skipped: { name: string, reason: string }[] }} */
   const plan = { remove: [], skipped: [] };
+
   for (const { name, id } of recorded.map(recordedEntry)) {
     if (!name.startsWith(`${prefix}-`)) {
       plan.skipped.push({
@@ -171,6 +183,7 @@ export function planRemoval({ prefix, recorded, currentId }) {
       });
       continue;
     }
+
     if (!id) {
       plan.skipped.push({
         name,
@@ -178,8 +191,11 @@ export function planRemoval({ prefix, recorded, currentId }) {
       });
       continue;
     }
+
     const now = currentId(name);
+
     if (!now) continue;
+
     if (now === id) plan.remove.push({ name, id });
     else
       plan.skipped.push({
@@ -187,6 +203,7 @@ export function planRemoval({ prefix, recorded, currentId }) {
         reason: "now another resource, not the one this stack started",
       });
   }
+
   return plan;
 }
 
@@ -200,6 +217,7 @@ export function defaultStateFile({ name, repoRoot: root, tempDir }) {
     .update(path.resolve(root))
     .digest("hex")
     .slice(0, 12);
+
   return path.join(tempDir, `${name}-${checkout}-api-contract-state.json`);
 }
 
@@ -222,12 +240,17 @@ export function postgrestBinding({ hostNetwork, restPort }) {
 /** Parses a TOML string array such as `["public", "graphql_public"]`. */
 function parseStringArray(raw, key) {
   const match = /^\[(.*)\]$/.exec(raw.trim());
+
   if (!match) throw new Error(`[api] ${key} is not an inline string array`);
   const body = match[1].trim();
+
   if (body === "") return [];
+
   return body.split(",").map((item) => {
     const value = /^\s*"([^"]*)"\s*$/.exec(item);
+
     if (!value) throw new Error(`[api] ${key} holds a non-string item`);
+
     return value[1];
   });
 }
@@ -239,27 +262,36 @@ function parseStringArray(raw, key) {
 export function readApiSettings(configToml) {
   const values = new Map();
   let inApi = false;
+
   for (const rawLine of configToml.split(/\r?\n/)) {
     const line = rawLine.trim();
+
     if (line === "" || line.startsWith("#")) continue;
     const table = /^\[([^\]]+)\]$/.exec(line);
+
     if (table) {
       inApi = table[1].trim() === "api";
       continue;
     }
+
     if (!inApi) continue;
     const pair = /^([A-Za-z_]+)\s*=\s*(.+?)\s*(#.*)?$/.exec(line);
+
     if (pair) values.set(pair[1], pair[2]);
   }
+
   if (!values.has("schemas"))
     throw new Error("supabase/config.toml [api] declares no schemas");
+
   if (!values.has("max_rows"))
     throw new Error("supabase/config.toml [api] declares no max_rows");
   const maxRows = Number(values.get("max_rows"));
+
   if (!Number.isInteger(maxRows) || maxRows <= 0)
     throw new Error(
       "supabase/config.toml [api] max_rows is not a positive integer",
     );
+
   return {
     schemas: parseStringArray(values.get("schemas"), "schemas"),
     extraSearchPath: values.has("extra_search_path")
@@ -279,6 +311,7 @@ export function postgrestEnvironment({
 }) {
   if (jwtSecret.length < 32)
     throw new Error("PostgREST needs a JWT secret of at least 32 characters");
+
   return {
     PGRST_DB_URI: dbUri,
     PGRST_DB_SCHEMAS: settings.schemas.join(","),
@@ -335,8 +368,10 @@ function settingsFromRepository() {
 
 function options() {
   const name = process.env.API_CONTRACT_NAME?.trim() || "core-api-contract";
+
   if (!/^[a-z0-9][a-z0-9_.-]*$/.test(name))
     throw new Error("API_CONTRACT_NAME must be a lowercase container name");
+
   return {
     name,
     pgPort: Number(process.env.API_CONTRACT_PG_PORT || 54400),
@@ -355,6 +390,7 @@ const secret = () => randomBytes(32).toString("hex");
 
 function readState(file) {
   if (!existsSync(file)) return { containers: [], networks: [] };
+
   return JSON.parse(readFileSync(file, "utf8"));
 }
 
@@ -375,22 +411,27 @@ function run(command, args, { env, input, quiet } = {}) {
       "pipe",
     ],
   });
+
   if (result.error)
     throw new Error(`${command} failed to start: ${result.error.message}`);
+
   return result;
 }
 
 function docker(args, { env, allowFailure } = {}) {
   const result = run("docker", args, { env, quiet: true });
+
   if (result.status !== 0 && !allowFailure)
     throw new Error(
       `docker ${args[0]} failed: ${result.stderr.trim().slice(0, 500)}`,
     );
+
   return result;
 }
 
 function requireLocalImage(image) {
   const result = docker(["image", "inspect", image], { allowFailure: true });
+
   if (result.status !== 0)
     throw new Error(
       `${image} is not on this machine, and this script never pulls. Run docker pull ${image} first (after docker login ghcr.io while the package is private). docker image inspect said: ${result.stderr.trim().slice(0, 500)}`,
@@ -402,6 +443,7 @@ function currentId(kind, name) {
   const result = docker([kind, "inspect", "--format", "{{.Id}}", name], {
     allowFailure: true,
   });
+
   return result.status === 0 ? result.stdout.trim() || null : null;
 }
 
@@ -421,6 +463,7 @@ function record(state, stateFile, key, name, id) {
  */
 function claimContainer(name, state, stateFile) {
   const existingId = currentId("container", name);
+
   if (
     containerAction({ name, existingId, recorded: state.containers }) ===
     "replace"
@@ -436,6 +479,7 @@ function claimContainer(name, state, stateFile) {
 /** `docker run -d` with `args`, recording the id Docker returns for `name`. */
 function startContainer(name, args, env, state, stateFile) {
   const id = docker(args, { env }).stdout.trim();
+
   if (!/^[0-9a-f]{12,64}$/.test(id))
     throw new Error(`docker run did not return a container id for ${name}`);
   record(state, stateFile, "containers", name, id);
@@ -444,11 +488,13 @@ function startContainer(name, args, env, state, stateFile) {
 /** Creates `name` unless a previous run recorded it with its id; refuses anyone else's. */
 function claimNetwork(name, state, stateFile) {
   const existingId = currentId("network", name);
+
   if (
     containerAction({ name, existingId, recorded: state.networks }) !== "create"
   )
     return;
   const id = docker(["network", "create", name]).stdout.trim();
+
   if (!/^[0-9a-f]{12,64}$/.test(id))
     throw new Error(`docker network create did not return an id for ${name}`);
   record(state, stateFile, "networks", name, id);
@@ -461,6 +507,7 @@ async function withClient(databaseUrl, work) {
   const pg = require("pg");
   const client = new pg.Client({ connectionString: databaseUrl });
   await client.connect();
+
   try {
     return await work(client);
   } finally {
@@ -472,35 +519,43 @@ async function waitForDatabase(databaseUrl) {
   for (let attempt = 0; attempt < 60; attempt += 1) {
     try {
       await withClient(databaseUrl, (client) => client.query("select 1"));
+
       return;
     } catch {
       await sleep(1000);
     }
   }
+
   throw new Error("Postgres did not accept connections within 60 seconds");
 }
 
 async function waitForPostgrest(url, containerName, redact) {
   let last = "no response";
+
   for (let attempt = 0; attempt < 90; attempt += 1) {
     try {
       const response = await fetch(`${url}/`, {
         signal: AbortSignal.timeout(5000),
       });
+
       if (response.ok) return;
       last = `HTTP ${response.status}`;
     } catch (error) {
       last = error instanceof Error ? error.message : String(error);
     }
+
     await sleep(1000);
   }
+
   const logs = docker(["logs", "--tail", "40", containerName], {
     allowFailure: true,
   });
+
   const text = `${logs.stdout}\n${logs.stderr}`
     .split("\n")
     .map(redact)
     .join("\n");
+
   throw new Error(
     `PostgREST was not ready within 90 seconds (${last}).\n${text}`,
   );
@@ -530,6 +585,7 @@ async function prepare({ databaseUrl, restDbHost, restDbPort, network }) {
   const dbUri = `postgres://authenticator:${authenticatorPassword}@${dbHost}:${dbPort}${url.pathname}`;
   const restName = `${opts.name}-rest`;
   const binding = postgrestBinding({ hostNetwork, restPort: opts.restPort });
+
   const environment = postgrestEnvironment({
     settings,
     dbUri,
@@ -537,11 +593,14 @@ async function prepare({ databaseUrl, restDbHost, restDbPort, network }) {
     serverHost: binding.serverHost,
     serverPort: binding.serverPort,
   });
+
   requireLocalImage(POSTGREST_IMAGE);
   claimContainer(restName, state, opts.stateFile);
   const args = ["run", "-d", "--pull", "never", "--name", restName];
+
   if (hostNetwork) args.push("--network", "host");
   else args.push("--network", network, "-p", binding.publish);
+
   // `-e NAME` takes the value from this process's environment, so no secret
   // appears in the docker command line.
   for (const key of Object.keys(environment)) args.push("-e", key);
@@ -612,11 +671,13 @@ async function up() {
   console.log(`==> Postgres ${pgName} ready on 127.0.0.1:${opts.pgPort}`);
 
   const env = { ...process.env, DATABASE_URL: databaseUrl };
+
   const migrate = run(
     process.execPath,
     ["scripts/verify/supabase-migrations.mjs"],
     { env, quiet: true },
   );
+
   if (migrate.status !== 0)
     throw new Error(
       `migrations failed:\n${migrate.stdout.slice(-3000)}\n${migrate.stderr.slice(-3000)}`,
@@ -637,6 +698,7 @@ function down() {
   const removed = [];
   const skipped = [];
   const failed = [];
+
   for (const [kind, key, remove] of [
     ["container", "containers", ["rm", "-f"]],
     ["network", "networks", ["network", "rm"]],
@@ -646,17 +708,22 @@ function down() {
       recorded: state[key],
       currentId: (name) => currentId(kind, name),
     });
+
     skipped.push(...plan.skipped);
+
     for (const { name, id } of plan.remove) {
       if (docker([...remove, id], { allowFailure: true }).status === 0)
         removed.push(name);
       else failed.push(name);
     }
   }
+
   if (failed.length === 0) rmSync(opts.stateFile, { force: true });
   console.log(`==> removed ${removed.join(", ") || "nothing"}`);
+
   for (const { name, reason } of skipped)
     console.log(`==> left ${name}: ${reason}`);
+
   if (failed.length > 0)
     throw new Error(
       `could not remove ${failed.join(", ")}; the state file ${opts.stateFile} is kept`,
@@ -666,15 +733,18 @@ function down() {
 function test(extraArgs) {
   const opts = options();
   const state = readState(opts.stateFile);
+
   if (!state.postgrestUrl)
     throw new Error(
       `No running stack recorded in ${opts.stateFile}; run \`up\` or \`prepare\` first`,
     );
   const require = createRequire(import.meta.url);
+
   const vitest = path.join(
     path.dirname(require.resolve("vitest/package.json")),
     "vitest.mjs",
   );
+
   const result = spawnSync(
     process.execPath,
     [
@@ -697,32 +767,41 @@ function test(extraArgs) {
       },
     },
   );
+
   return result.status ?? 1;
 }
 
 async function main(argv) {
   const [command, ...rest] = argv;
+
   switch (command) {
     case "up":
       await up();
+
       return 0;
     case "seed":
     case "prepare": {
       const databaseUrl = process.env.DATABASE_URL?.trim();
+
       if (!databaseUrl) throw new Error("Missing DATABASE_URL");
+
       if (command === "seed") seedDatabase(databaseUrl);
       else await prepare({ databaseUrl, network: "host" });
+
       return 0;
     }
+
     case "test":
       return test(rest);
     case "down":
       down();
+
       return 0;
     default:
       console.error(
         "usage: node scripts/api-contract/stack.mjs <up|seed|prepare|test|down>",
       );
+
       return 2;
   }
 }

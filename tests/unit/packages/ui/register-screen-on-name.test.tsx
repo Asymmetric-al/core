@@ -30,6 +30,7 @@ beforeEach(() => {
     }),
   );
 });
+
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
@@ -80,6 +81,7 @@ describe.each([
     it("says so when the organization cannot send email, in the route's words, and gives the general message for any other failure", async () => {
       const error =
         "This organization can’t send email right now, so we couldn’t send a registration link. Ask the organization for help.";
+
       registrationRoute.mockResolvedValueOnce(
         Response.json(
           { ok: false, code: "REGISTRATION_MAIL_UNAVAILABLE", error },

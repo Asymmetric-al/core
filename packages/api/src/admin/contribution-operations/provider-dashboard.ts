@@ -23,7 +23,9 @@ export function stripeDashboardUrls({
   ) {
     return { paymentIntent: null, charge: null };
   }
+
   const base = `https://dashboard.stripe.com/${account}${livemode ? "" : "/test"}`;
+
   return {
     paymentIntent:
       paymentIntentId && /^pi_[A-Za-z0-9_]+$/.test(paymentIntentId)

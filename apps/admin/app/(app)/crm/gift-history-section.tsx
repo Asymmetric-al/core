@@ -47,41 +47,61 @@ export function GiftHistorySection({
   const headingId = useId();
 
   const handleGiftHistoryApplyNamedView = giftHistory.applyNamedView;
+
   const handleGiftHistoryOpenCreateViewDialog =
     giftHistory.openCreateViewDialog;
+
   const handleGiftHistoryOpenRenameViewDialog =
     giftHistory.openRenameViewDialog;
+
   const handleGiftHistoryOpenDuplicateViewDialog =
     giftHistory.openDuplicateViewDialog;
+
   const handleGiftHistorySetDefaultView = giftHistory.setDefaultView;
+
   const handleGiftHistoryOpenDeleteViewDialog =
     giftHistory.openDeleteViewDialog;
+
   const handleGiftHistorySaveViewSettings = giftHistory.saveViewSettings;
+
   const handleGiftHistoryRequestViewSettingsReset =
     giftHistory.requestViewSettingsReset;
+
   const handleGiftHistoryRequestSetTenantDefault =
     giftHistory.requestSetTenantDefault;
+
   const handleGiftHistoryPinRowAction = giftHistory.pinRowAction;
   const handleGiftHistoryRunInlineOperation = giftHistory.runInlineOperation;
+
   const handleGiftHistoryCloseInlineOperation =
     giftHistory.closeInlineOperation;
+
   const handleGiftHistoryClosePendingReset = giftHistory.closePendingReset;
   const handleGiftHistoryConfirmPendingReset = giftHistory.confirmPendingReset;
+
   const handleGiftHistoryClosePendingTenantDefault =
     giftHistory.closePendingTenantDefault;
+
   const handleGiftHistoryConfirmSetTenantDefault =
     giftHistory.confirmSetTenantDefault;
+
   const handleGiftHistoryCloseViewNameDialog = giftHistory.closeViewNameDialog;
+
   const handleGiftHistorySubmitViewNameDialog =
     giftHistory.submitViewNameDialog;
+
   const handleGiftHistorySetViewNameInput = giftHistory.setViewNameInput;
+
   const handleGiftHistoryCloseDeleteViewDialog =
     giftHistory.closeDeleteViewDialog;
+
   const handleGiftHistoryConfirmDeleteView = giftHistory.confirmDeleteView;
+
   const handleGiftHistorySetNextDefaultChoice =
     giftHistory.setNextDefaultChoice;
 
   let body;
+
   if (detail?.giftHistory.length) {
     body = (
       // The heading's "First 100 shown" badge states the cap once.

@@ -13,6 +13,7 @@ import {
 import type { spawn as nodeSpawn } from "node:child_process";
 
 type Signal = "SIGTERM" | "SIGKILL";
+
 type ChildSettings = {
   /** False models a child that never started (no pid, as on spawn failure). */
   started?: boolean;
@@ -30,6 +31,7 @@ function harness({
   const pid = started ? 4242 : undefined;
   const stdinChunks: string[] = [];
   let stdinEnded = false;
+
   const stdin = new Writable({
     write(chunk: Buffer, _encoding, callback) {
       stdinChunks.push(chunk.toString("utf8"));
@@ -40,7 +42,9 @@ function harness({
       callback();
     },
   });
+
   const signals: string[] = [];
+
   const child = Object.assign(new EventEmitter(), {
     pid,
     stdin,
@@ -49,10 +53,13 @@ function harness({
     unref: vi.fn(),
     kill: vi.fn((signal: Signal) => {
       signals.push(signal);
+
       if (exitsOn.includes(signal)) void exit(null, signal);
+
       return true;
     }),
   });
+
   async function exit(code: number | null, signal: string | null = null) {
     for (const stream of [child.stdout, child.stderr])
       if (!stream.writableEnded) stream.end();
@@ -61,17 +68,21 @@ function harness({
     );
     child.emit("close", code, signal);
   }
+
   const calls: {
     command: string;
     args: string[];
     options: Record<string, unknown>;
   }[] = [];
+
   const spawnImpl = vi.fn(
     (command: string, args: string[], options: Record<string, unknown>) => {
       calls.push({ command, args, options });
+
       return child;
     },
   ) as unknown as typeof nodeSpawn;
+
   return {
     child,
     exit,
@@ -86,10 +97,12 @@ function track(promise: Promise<unknown>) {
   const state: { outcome: "pending" | "resolved" | "rejected" } = {
     outcome: "pending",
   };
+
   promise.then(
     () => (state.outcome = "resolved"),
     () => (state.outcome = "rejected"),
   );
+
   return state;
 }
 
@@ -146,11 +159,13 @@ describe("runProcess", () => {
 
   it("spawns the executable with argument arrays, no shell and piped stdio", async () => {
     const fake = harness();
+
     const pending = runProcess(argv, {
       cwd: "/srv/core-factory/control",
       env: { ARCHON_HOME: "/srv/core-factory/archon" },
       spawnImpl: fake.spawnImpl,
     });
+
     void fake.exit(0);
     await pending;
     expect(fake.calls).toEqual([
@@ -178,10 +193,12 @@ describe("runProcess", () => {
 
   it("writes the input to stdin and then closes it", async () => {
     const fake = harness();
+
     const pending = runProcess(argv, {
       input: '{"v":1}',
       spawnImpl: fake.spawnImpl,
     });
+
     await finished(fake.child.stdin);
     void fake.exit(0);
     await pending;
@@ -215,9 +232,11 @@ describe("runProcess", () => {
 
   it("reports a spawn that throws as a start failure with its cause", async () => {
     const cause = new Error("EACCES");
+
     const spawnImpl = vi.fn(() => {
       throw cause;
     }) as unknown as typeof nodeSpawn;
+
     await expect(runProcess(argv, { spawnImpl })).rejects.toMatchObject({
       name: "ProcessError",
       message: "Command could not start",
@@ -257,10 +276,12 @@ describe("runProcess", () => {
 
   it("does not send SIGTERM before the timeout elapses", async () => {
     const fake = harness();
+
     const pending = runProcess(argv, {
       timeoutMs: 5000,
       spawnImpl: fake.spawnImpl,
     });
+
     pending.catch(() => {});
     await vi.advanceTimersByTimeAsync(4999);
     expect(fake.signals).toEqual([]);
@@ -268,10 +289,12 @@ describe("runProcess", () => {
 
   it("sends SIGTERM when the timeout elapses", async () => {
     const fake = harness();
+
     const pending = runProcess(argv, {
       timeoutMs: 5000,
       spawnImpl: fake.spawnImpl,
     });
+
     pending.catch(() => {});
     await vi.advanceTimersByTimeAsync(5000);
     expect(fake.signals).toEqual(["SIGTERM"]);
@@ -292,10 +315,12 @@ describe("runProcess", () => {
 
   it("rejects a timed-out child that obeys SIGTERM with confirmed termination", async () => {
     const fake = harness({ exitsOn: ["SIGTERM"] });
+
     const pending = runProcess(argv, {
       timeoutMs: 100,
       spawnImpl: fake.spawnImpl,
     });
+
     pending.catch(() => {});
     await vi.advanceTimersByTimeAsync(100);
     await expect(pending).rejects.toMatchObject({
@@ -309,10 +334,12 @@ describe("runProcess", () => {
 
   it("rejects a timeout with a ProcessError instance", async () => {
     const fake = harness({ exitsOn: ["SIGTERM"] });
+
     const pending = runProcess(argv, {
       timeoutMs: 100,
       spawnImpl: fake.spawnImpl,
     });
+
     pending.catch(() => {});
     await vi.advanceTimersByTimeAsync(100);
     await expect(pending).rejects.toBeInstanceOf(ProcessError);
@@ -320,10 +347,12 @@ describe("runProcess", () => {
 
   it("does not escalate to SIGKILL once the child has exited on SIGTERM", async () => {
     const fake = harness({ exitsOn: ["SIGTERM"] });
+
     const pending = runProcess(argv, {
       timeoutMs: 100,
       spawnImpl: fake.spawnImpl,
     });
+
     pending.catch(() => {});
     await vi.advanceTimersByTimeAsync(100);
     await pending.catch(() => {});
@@ -333,10 +362,12 @@ describe("runProcess", () => {
 
   it("waits one second after an ignored SIGTERM before sending SIGKILL", async () => {
     const fake = harness({ exitsOn: ["SIGKILL"] });
+
     const pending = runProcess(argv, {
       timeoutMs: 100,
       spawnImpl: fake.spawnImpl,
     });
+
     pending.catch(() => {});
     await vi.advanceTimersByTimeAsync(100 + 999);
     const before = [...fake.signals];
@@ -349,10 +380,12 @@ describe("runProcess", () => {
 
   it("rejects with confirmed termination when SIGKILL ends a child that ignored SIGTERM", async () => {
     const fake = harness({ exitsOn: ["SIGKILL"] });
+
     const pending = runProcess(argv, {
       timeoutMs: 100,
       spawnImpl: fake.spawnImpl,
     });
+
     pending.catch(() => {});
     await vi.advanceTimersByTimeAsync(1100);
     await expect(pending).rejects.toMatchObject({
@@ -364,10 +397,12 @@ describe("runProcess", () => {
 
   it("stays pending for one second after SIGKILL while closure is unconfirmed", async () => {
     const fake = harness({ exitsOn: [] });
+
     const pending = runProcess(argv, {
       timeoutMs: 100,
       spawnImpl: fake.spawnImpl,
     });
+
     const state = track(pending);
     await vi.advanceTimersByTimeAsync(100 + 1000 + 999);
     expect(state.outcome).toBe("pending");
@@ -375,10 +410,12 @@ describe("runProcess", () => {
 
   it("says termination is unconfirmed when even SIGKILL produces no exit", async () => {
     const fake = harness({ exitsOn: [] });
+
     const pending = runProcess(argv, {
       timeoutMs: 100,
       spawnImpl: fake.spawnImpl,
     });
+
     pending.catch(() => {});
     await vi.advanceTimersByTimeAsync(2100);
     await expect(pending).rejects.toMatchObject({
@@ -391,10 +428,12 @@ describe("runProcess", () => {
 
   it("abandons the stdio streams and handle of a child whose termination is unconfirmed", async () => {
     const fake = harness({ exitsOn: [] });
+
     const pending = runProcess(argv, {
       timeoutMs: 100,
       spawnImpl: fake.spawnImpl,
     });
+
     pending.catch(() => {});
     await vi.advanceTimersByTimeAsync(2100);
     await pending.catch(() => {});
@@ -408,10 +447,12 @@ describe("runProcess", () => {
 
   it("keeps output that exactly fills the combined limit", async () => {
     const fake = harness();
+
     const pending = runProcess(argv, {
       maxOutput: 6,
       spawnImpl: fake.spawnImpl,
     });
+
     fake.child.stdout.write("abc");
     fake.child.stderr.write("def");
     void fake.exit(0);
@@ -423,10 +464,12 @@ describe("runProcess", () => {
 
   it("terminates and rejects when stdout and stderr together exceed the limit", async () => {
     const fake = harness({ exitsOn: ["SIGTERM"] });
+
     const pending = runProcess(argv, {
       maxOutput: 5,
       spawnImpl: fake.spawnImpl,
     });
+
     fake.child.stdout.write("abc");
     fake.child.stderr.write("def");
     await expect(pending).rejects.toMatchObject({
@@ -438,10 +481,12 @@ describe("runProcess", () => {
 
   it("escalates an output overrun to SIGKILL when the child ignores SIGTERM", async () => {
     const fake = harness({ exitsOn: ["SIGKILL"] });
+
     const pending = runProcess(argv, {
       maxOutput: 2,
       spawnImpl: fake.spawnImpl,
     });
+
     pending.catch(() => {});
     fake.child.stdout.write("overflow");
     await vi.advanceTimersByTimeAsync(1000);
@@ -454,10 +499,12 @@ describe("runProcess", () => {
   it("terminates and rejects a running command when its signal aborts", async () => {
     const fake = harness({ exitsOn: ["SIGTERM"] });
     const controller = new AbortController();
+
     const pending = runProcess(argv, {
       signal: controller.signal,
       spawnImpl: fake.spawnImpl,
     });
+
     controller.abort();
     await expect(pending).rejects.toMatchObject({
       message: "Command cancelled",
@@ -468,10 +515,12 @@ describe("runProcess", () => {
 
   it("cancels at once for a signal that is already aborted", async () => {
     const fake = harness({ exitsOn: ["SIGTERM"] });
+
     const pending = runProcess(argv, {
       signal: AbortSignal.abort(),
       spawnImpl: fake.spawnImpl,
     });
+
     await expect(pending).rejects.toMatchObject({
       message: "Command cancelled",
     });
@@ -480,10 +529,12 @@ describe("runProcess", () => {
   it("escalates a cancellation to SIGKILL when the child ignores SIGTERM", async () => {
     const fake = harness({ exitsOn: ["SIGKILL"] });
     const controller = new AbortController();
+
     const pending = runProcess(argv, {
       signal: controller.signal,
       spawnImpl: fake.spawnImpl,
     });
+
     pending.catch(() => {});
     controller.abort();
     await vi.advanceTimersByTimeAsync(1000);
@@ -496,11 +547,13 @@ describe("runProcess", () => {
   it("keeps the first termination reason when a second one arrives", async () => {
     const fake = harness({ exitsOn: ["SIGKILL"] });
     const controller = new AbortController();
+
     const pending = runProcess(argv, {
       timeoutMs: 100,
       signal: controller.signal,
       spawnImpl: fake.spawnImpl,
     });
+
     pending.catch(() => {});
     await vi.advanceTimersByTimeAsync(100);
     controller.abort();
@@ -513,11 +566,13 @@ describe("runProcess", () => {
   it("sends SIGTERM only once when several termination reasons arrive", async () => {
     const fake = harness({ exitsOn: ["SIGKILL"] });
     const controller = new AbortController();
+
     const pending = runProcess(argv, {
       timeoutMs: 100,
       signal: controller.signal,
       spawnImpl: fake.spawnImpl,
     });
+
     pending.catch(() => {});
     await vi.advanceTimersByTimeAsync(100);
     controller.abort();
@@ -529,10 +584,12 @@ describe("runProcess", () => {
   it("removes its abort listener once the command completes", async () => {
     const fake = harness();
     const controller = new AbortController();
+
     const pending = runProcess(argv, {
       signal: controller.signal,
       spawnImpl: fake.spawnImpl,
     });
+
     void fake.exit(0);
     await pending;
     expect(getEventListeners(controller.signal, "abort")).toHaveLength(0);
@@ -541,10 +598,12 @@ describe("runProcess", () => {
   it("does not signal a completed command when its signal aborts later", async () => {
     const fake = harness();
     const controller = new AbortController();
+
     const pending = runProcess(argv, {
       signal: controller.signal,
       spawnImpl: fake.spawnImpl,
     });
+
     void fake.exit(0);
     await pending;
     controller.abort();
@@ -561,10 +620,12 @@ describe("runProcess", () => {
 
   it("leaves no pending timer after a terminated child exits", async () => {
     const fake = harness({ exitsOn: ["SIGTERM"] });
+
     const pending = runProcess(argv, {
       timeoutMs: 100,
       spawnImpl: fake.spawnImpl,
     });
+
     pending.catch(() => {});
     await vi.advanceTimersByTimeAsync(100);
     await pending.catch(() => {});
@@ -582,6 +643,7 @@ describe("cleanEnvironment", () => {
     TMPDIR: "/tmp/factory",
     USER: "admin",
   };
+
   beforeEach(() => {
     for (const [key, value] of Object.entries(inherited))
       vi.stubEnv(key, value);

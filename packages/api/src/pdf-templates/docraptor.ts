@@ -63,6 +63,7 @@ export async function getPdfStudioDocRaptorClient(
   }
 
   const signature = createClientCacheSignature(clientConfig);
+
   if (options.fetch === undefined && cachedClient?.signature === signature) {
     return cachedClient.client;
   }
@@ -89,6 +90,7 @@ function resolveDocRaptorClientConfig(
   fetch?: DocRaptorFetch,
 ): DocRaptorClientConfig | undefined {
   const apiKey = readSecret(env.DOCRAPTOR_API_KEY);
+
   if (apiKey === undefined) {
     return undefined;
   }
@@ -117,5 +119,6 @@ function readSecret(value: unknown): string | undefined {
   }
 
   const trimmed = value.trim();
+
   return trimmed.length > 0 ? trimmed : undefined;
 }

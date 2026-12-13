@@ -47,6 +47,7 @@ describe("AL-2681 WP8c fix round R1: Cloudflare's published Turnstile testing ke
         ...target,
         TURNSTILE_SECRET_KEY: TESTING_SECRET,
       });
+
       expect(secret).toMatch(/TURNSTILE_SECRET_KEY/);
       expect(secret).not.toContain(TESTING_SECRET);
       expect(

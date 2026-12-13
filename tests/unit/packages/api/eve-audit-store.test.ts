@@ -45,6 +45,7 @@ const AUTH = {
 describe("Eve audit store", () => {
   it("inserts only the normalized audit record shape", async () => {
     const insert = vi.fn().mockResolvedValue({ error: null });
+
     const supabaseAdmin = {
       from: vi.fn().mockReturnValue({ insert }),
     } as unknown as AdminSupabaseClient;
@@ -115,10 +116,12 @@ describe("Eve audit store", () => {
       ],
       error: null,
     });
+
     const order = vi.fn().mockReturnValue({ limit });
     const profileEq = vi.fn().mockReturnValue({ order });
     const tenantEq = vi.fn().mockReturnValue({ eq: profileEq });
     const select = vi.fn().mockReturnValue({ eq: tenantEq });
+
     const supabaseAdmin = {
       from: vi.fn().mockReturnValue({ select }),
     } as unknown as AdminSupabaseClient;

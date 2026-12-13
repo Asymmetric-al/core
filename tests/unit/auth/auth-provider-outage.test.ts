@@ -25,23 +25,28 @@ vi.mock("@asym/database/supabase/config", () => ({
     keyType: "anon",
   }),
 }));
+
 vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: () => ({ client: null, error: "no service key here" }),
 }));
+
 vi.mock("@supabase/supabase-js", async (importOriginal) => ({
   ...(await importOriginal<typeof SupabaseJs>()),
   createClient: () => ({ auth: { getUser: h.read }, rpc: h.rpc }),
 }));
+
 vi.mock("@supabase/ssr", async (importOriginal) => ({
   ...(await importOriginal<typeof SupabaseSsr>()),
   createServerClient: () => ({ auth: { getUser: h.read }, rpc: h.rpc }),
 }));
+
 vi.mock("@asym/database/supabase/server", () => ({
   createClient: async () => ({
     auth: { getUser: h.read, signOut: h.signOut },
     rpc: h.rpc,
   }),
 }));
+
 vi.mock("next/headers", () => ({
   cookies: async () => {
     throw new Error("outside a request");
@@ -50,21 +55,26 @@ vi.mock("next/headers", () => ({
     throw new Error("outside a request");
   },
 }));
+
 vi.mock("../../../packages/api/src/identity/protected-links", () => ({
   takeLinkIssuanceLease: vi.fn(),
   releaseLinkIssuanceLease: vi.fn(),
 }));
+
 vi.mock("../../../packages/api/src/identity/sign-in-limits", () => ({
   takeSignInAttempt: vi.fn(),
   settleSignInAttempt: vi.fn(),
 }));
+
 vi.mock("../../../packages/api/src/auth/auth-links", () => ({
   visitorForwardingFetch: () => undefined,
 }));
 
 const { getAuthContext } = await import("../../../packages/auth/context");
+
 const { withOperation } =
   await import("../../../packages/api/src/shared/with-operation");
+
 const { operatorSession } =
   await import("../../../packages/api/src/operator/mfa");
 
@@ -145,6 +155,7 @@ const credentials = [
 ] as const;
 
 const NO_STORE = "private, no-cache, no-store, must-revalidate, max-age=0";
+
 const route = (headers: Record<string, string>) =>
   new NextRequest("http://localhost:3002/api/missionary/tasks", { headers });
 
@@ -285,6 +296,7 @@ describe("the operator second-factor routes' session gate", () => {
     h.read.mockRejectedValueOnce(new TypeError("fetch failed"));
     const answer = await ask();
     expect(answer).toBeInstanceOf(Response);
+
     if (!(answer instanceof Response)) throw new Error("Operator was admitted");
     expect(answer.status).toBe(503);
     expect(answer.headers.get("cache-control")?.split(/\s*,\s*/)).toContain(

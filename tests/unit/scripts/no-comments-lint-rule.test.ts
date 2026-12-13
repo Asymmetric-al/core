@@ -21,8 +21,11 @@ import {
 } from "../../../tooling/eslint-config/no-comments.mjs";
 
 RuleTester.afterAll = afterAll;
+
 RuleTester.describe = describe;
+
 RuleTester.it = it;
+
 RuleTester.itOnly = it.only;
 
 const root = process.cwd();
@@ -41,6 +44,7 @@ const ruleTester = new RuleTester({
 const allowances: Record<string, number> = {
   "packages/api/src/legacy.ts": 2,
 };
+
 const rule = createNoCommentsRule({
   root,
   allowance: (file: string) => allowances[file] ?? 0,
@@ -291,6 +295,7 @@ describe("bannedComments", () => {
       { type: "Line", value: " global window is patched below" },
       { type: "Shebang", value: "/usr/bin/env node" },
     ];
+
     expect(
       bannedComments(comments, "scripts/tool.mjs").map(
         (comment: { value: string }) => comment.value,

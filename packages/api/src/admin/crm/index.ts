@@ -10,6 +10,7 @@ export const GET = withOperation(
   async ({ auth, request, requestId, sessionClient }) => {
     try {
       const params = parseAdminCrmParams(new URL(request.url).searchParams);
+
       return NextResponse.json(
         await listAdminCrmRecords(sessionClient, auth.tenantId, params),
       );
@@ -24,6 +25,7 @@ export const GET_TAG_OPTIONS = withOperation(
   async ({ auth, requestId, sessionClient }) => {
     try {
       const tags = await listAdminCrmTagOptions(sessionClient, auth.tenantId);
+
       return NextResponse.json({ tags });
     } catch (error) {
       return toErrorResponse(error, "Failed to load CRM tags.", requestId);

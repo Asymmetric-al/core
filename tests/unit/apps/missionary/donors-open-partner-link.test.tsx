@@ -24,7 +24,9 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: mocks.replace }),
   useSearchParams: () => new URLSearchParams(mocks.search),
 }));
+
 vi.mock("sonner", () => ({ toast: { error: mocks.toastError } }));
+
 vi.mock("../../../../apps/missionary/app/donors/use-donors-page-view", () => ({
   useDonorsPageViewFields: () => ({
     status: mocks.view.status,

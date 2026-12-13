@@ -62,6 +62,7 @@ function blankWindowOpenCalls() {
 
   for (const path of sourceFiles()) {
     const source = readRepoFile(path);
+
     const sourceFile = createSourceFile(
       path,
       source,
@@ -84,6 +85,7 @@ function blankWindowOpenCalls() {
           const { line } = sourceFile.getLineAndCharacterOfPosition(
             node.getStart(sourceFile),
           );
+
           calls.push({
             features:
               features && isStringLiteralLike(features) ? features.text : null,
@@ -110,6 +112,7 @@ describe("React Doctor config contracts", () => {
 
     const dangerousHtmlAssignments = sourceFiles().filter((path) => {
       const source = readRepoFile(path);
+
       return /dangerouslySetInnerHTML\s*=/.test(source);
     });
 
@@ -120,6 +123,7 @@ describe("React Doctor config contracts", () => {
   it("keeps the only raw img usage limited to the documented Tiptap NodeView exception", () => {
     const rawImgFiles = sourceComponentFiles().filter((path) => {
       const source = readRepoFile(path);
+
       return /<img\b/.test(source);
     });
 
@@ -135,10 +139,12 @@ describe("React Doctor config contracts", () => {
 
   it("protects every first-party _blank window.open from opener access", () => {
     const calls = blankWindowOpenCalls();
+
     const unprotectedCalls = calls.filter(({ features }) => {
       const featureSet = new Set(
         (features ?? "").split(",").map((feature) => feature.trim()),
       );
+
       return !featureSet.has("noopener") || !featureSet.has("noreferrer");
     });
 
@@ -148,6 +154,7 @@ describe("React Doctor config contracts", () => {
 
   it("records the 2026-09-19 configured first-party audit as passing without expanding ignores", () => {
     const docs = readRepoFile("docs/guides/development/react-doctor.md");
+
     const config = JSON.parse(readRepoFile("doctor.config.json")) as {
       ignore?: { rules?: string[] };
     };
@@ -223,6 +230,7 @@ describe("React Doctor config contracts", () => {
     const cloudinaryServerSource = readRepoFile(
       "packages/lib/cloudinary-server.ts",
     );
+
     expect(cloudinaryServerSource).not.toContain(
       "This helper is currently unused: no production caller imports it",
     );
@@ -254,8 +262,10 @@ describe("React Doctor config contracts", () => {
       if (!path.startsWith("packages/database/")) {
         return false;
       }
+
       return /(?:from|import)\s*\(?\s*["']@asym\/lib/.test(readRepoFile(path));
     });
+
     expect(databaseLibImports).toEqual([]);
   });
 

@@ -20,9 +20,13 @@ export const CONSTRUCTED_GIFTS = 54;
 export const { min: LEAST, max: MOST } = USD_GIFT_BOUNDS_CENTS;
 
 type Entity = "first" | "second";
+
 type Caller = "guest" | "signed_in";
+
 type FeeKind = "none" | "quoted" | "largest" | "above" | "arbitrary";
+
 type Target = { fund?: string; missionary?: string; entity: Entity };
+
 type GiftLine = { target: Target; amount: number };
 
 export type World = {
@@ -138,16 +142,21 @@ const outside = (cents: number) => cents < LEAST || cents > MOST;
 export function planGift(c: GiftCase): Owed {
   const broken: Rule[] = [];
   const gift = total(c.lines.map((l) => l.amount));
+
   if (c.lines.some((l) => l.amount < 1))
     broken.push("a line is not a positive amount");
+
   if (new Set(c.lines.map((l) => l.target.entity)).size > 1)
     broken.push("the lines name two legal entities");
+
   if (c.fee < 0 || c.fee > largestFee(gift))
     broken.push(
       "the fee cover is negative or above five percent of the donor's lines plus 100 cents",
     );
+
   if (outside(gift + c.fee))
     broken.push("the amount charged is outside the fee policy's bounds");
+
   return { accept: broken.length === 0, broken };
 }
 
@@ -157,21 +166,28 @@ export function planAllocations(
   world: World,
 ): Owed {
   const broken: Rule[] = [];
+
   if (elements.some((e) => e.amount < 1))
     broken.push("a line is not a positive amount");
+
   if (elements.some((e) => e.entity !== gift.entity))
     broken.push("the lines name two legal entities");
+
   if (elements.every((e) => e.fee)) broken.push("no donor line");
+
   if (total(elements.map((e) => e.amount)) !== gift.amount)
     broken.push("the lines do not sum to the amount charged");
   const fees = elements.filter((e) => e.fee);
+
   const keptFee =
     gift.fee === 0
       ? fees.length === 0
       : fees.length === 1 &&
         fees[0]!.fund_id === world.feeFund[gift.entity] &&
         fees[0]!.amount === gift.fee;
+
   if (!keptFee) broken.push("the fee-cover line is not the intake's");
+
   return { accept: broken.length === 0, broken };
 }
 
@@ -181,6 +197,7 @@ function split(cents: number, weights: number[]): number[] {
   const weight = total(used);
   const shares = used.map((w) => 1 + Math.floor((spare * w) / weight));
   shares[0]! += cents - total(shares);
+
   return shares;
 }
 
@@ -188,11 +205,14 @@ function largestGiftCharging(charged: number, feeAt: (gift: number) => number) {
   if (1 + feeAt(1) > charged) return 1;
   let low = 1;
   let high = charged;
+
   while (low < high) {
     const mid = Math.ceil((low + high) / 2);
+
     if (mid + feeAt(mid) <= charged) low = mid;
     else high = mid - 1;
   }
+
   return low;
 }
 
@@ -253,21 +273,28 @@ export function generatedGift(
   label: string,
 ): GiftCase {
   const feeAt = feeAtFor(raw.feeKind, raw.arbitraryFee);
+
   const gift =
     raw.anchor === "gift" ? raw.cents : largestGiftCharging(raw.cents, feeAt);
+
   const amounts = split(gift, raw.weights.slice(0, raw.zeroLine ? 4 : 5));
+
   const lines = amounts.map((amount, i) => {
     const entity =
       raw.stray !== null && i === raw.stray % amounts.length
         ? flip(raw.entity)
         : raw.entity;
+
     const pool = world.targets[entity];
+
     return { target: pool[raw.picks[i]! % pool.length]!, amount };
   });
+
   if (raw.zeroLine) {
     const pool = world.targets[raw.entity];
     lines.push({ target: pool[raw.picks[5]! % pool.length]!, amount: 0 });
   }
+
   return {
     label,
     caller: raw.caller,
@@ -280,9 +307,11 @@ export function generatedGift(
 export function constructedGifts(world: World): GiftCase[] {
   const [fund, listed, workerFund, worker] = world.targets.first;
   const [secondFund, secondWorkerFund, secondWorker] = world.targets.second;
+
   const one = (amount: number, target = fund!): GiftLine[] => [
     { target, amount },
   ];
+
   const cases: Array<Omit<GiftCase, "caller">> = [
     {
       label: "fee at the bound of 10,000",
@@ -355,6 +384,7 @@ export function constructedGifts(world: World): GiftCase[] {
     })),
     ...EDGES.map((charge) => {
       const fee = charge <= LEAST + 1 ? 10 : 1_000;
+
       return {
         label: `amount charged ${charge} with fee cover`,
         lines: one(
@@ -409,6 +439,7 @@ export function constructedGifts(world: World): GiftCase[] {
       feeKind: "arbitrary",
     },
   ];
+
   return cases.flatMap((c) =>
     (["guest", "signed_in"] as const).map((caller) => ({
       ...c,
@@ -489,6 +520,7 @@ export function edgeReview(edge: (typeof REVIEW_EDGES)[number]): RawReview {
 export function reviewGift(world: World, raw: RawReview): GiftCase {
   const pool = world.targets[raw.entity];
   const amounts = split(raw.cents, raw.weights);
+
   return {
     label: "the gift under review",
     caller: "guest",
@@ -509,25 +541,32 @@ export function editOf(
 ) {
   const donor = gift.amount - gift.fee;
   let edit = raw.edit;
+
   if (
     gift.fee === 0 &&
     ["fee_changed", "fee_moved", "fee_doubled"].includes(edit)
   )
     edit = "fee_added";
+
   if (gift.fee > 0 && edit === "fee_added") edit = "fee_doubled";
+
   if (edit === "fee_doubled" && donor - gift.fee < 1) edit = "sum_high";
+
   if ((edit === "sum_low" || edit === "fee_added") && donor < 2)
     edit = "sum_high";
+
   const delta =
     edit === "fee_changed" && raw.delta % 2 === 1 && gift.fee > raw.delta
       ? -raw.delta
       : Math.min(raw.delta, donor - 1);
+
   const feeElement = (amount: number): Element => ({
     fund_id: world.feeFund[gift.entity],
     amount,
     entity: gift.entity,
     fee: true,
   });
+
   const fees: Element[] =
     edit === "fee_moved"
       ? []
@@ -540,20 +579,25 @@ export function editOf(
             : gift.fee > 0
               ? [feeElement(gift.fee)]
               : [];
+
   const donorCents =
     edit === "sum_low"
       ? donor - delta
       : edit === "sum_high"
         ? donor + raw.delta
         : gift.amount - total(fees.map((fee) => fee.amount));
+
   const amounts = split(donorCents, raw.newWeights);
+
   const donors: Element[] = amounts.map((amount, i) => {
     const entity =
       edit === "other_entity" && i === raw.stray % amounts.length
         ? flip(gift.entity)
         : gift.entity;
+
     const pool = world.targets[entity];
     const target = pool[raw.newPicks[i]! % pool.length]!;
+
     return {
       ...(target.fund === undefined
         ? { missionary_id: target.missionary }
@@ -563,8 +607,10 @@ export function editOf(
       fee: false,
     };
   });
+
   const at = raw.feeAt % (donors.length + 1);
   const elements = [...donors.slice(0, at), ...fees, ...donors.slice(at)];
+
   return { label, edit, elements };
 }
 
@@ -593,6 +639,7 @@ export const sortedKeys = (lines: Parameters<typeof lineKey>[0][]) =>
   lines.map(lineKey).sort();
 
 export const show = (value: unknown) => JSON.stringify(value);
+
 export const only = (owed: Owed, rule: Rule) =>
   owed.broken.length === 1 && owed.broken[0] === rule;
 

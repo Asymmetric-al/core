@@ -64,6 +64,7 @@ function readHandlerSource(
 
   const end = routeSource.indexOf(`export const ${nextMethod} =`, start);
   expect(end).toBeGreaterThan(start);
+
   return routeSource.slice(start, end);
 }
 
@@ -74,6 +75,7 @@ function readGate(handlerSource: string): OperationOptions {
   const admin = /\btenantAdministrator:\s*true\b/.test(gate!);
   const operator = /\bplatformOperator:\s*true\b/.test(gate!);
   expect(operator).toBe(true);
+
   return admin
     ? { tenantAdministrator: true, platformOperator: true }
     : { platformOperator: true };
@@ -162,8 +164,10 @@ describe("Eve governance global mutation authorization contract", () => {
   it("rejects active tenant staff before the global mutation can execute", async () => {
     getAuthContextMock.mockResolvedValue(activeTenantStaff);
     const setEveKillSwitch = vi.fn();
+
     const patch = withPlatformOperation(async () => {
       setEveKillSwitch();
+
       return NextResponse.json({ ok: true });
     }, patchGate);
 
@@ -179,8 +183,10 @@ describe("Eve governance global mutation authorization contract", () => {
       data: { operator_id: activeTenantStaff.userId },
       error: null,
     });
+
     const { PATCH } =
       await import("../../../../packages/api/src/eve/notifications/route");
+
     expect((await PATCH(createRequest("PATCH"))).status).toBe(403);
   });
 
@@ -191,8 +197,10 @@ describe("Eve governance global mutation authorization contract", () => {
   it("refuses the global PATCH to a tenant administrator who is not a confirmed operator", async () => {
     getAuthContextMock.mockResolvedValue(tenantAdmin);
     const setEveKillSwitch = vi.fn();
+
     const patch = withPlatformOperation(async () => {
       setEveKillSwitch();
+
       return NextResponse.json({ ok: true });
     }, patchGate);
 
@@ -210,9 +218,11 @@ describe("Eve governance global mutation authorization contract", () => {
       error: null,
     });
     const setEveKillSwitch = vi.fn();
+
     // The governance route runs on the platform wrapper (AL-2677).
     const patch = withPlatformOperation(async () => {
       setEveKillSwitch();
+
       return NextResponse.json({ ok: true });
     }, patchGate);
 
@@ -237,20 +247,24 @@ describe("Eve governance global mutation authorization contract", () => {
     const post = withPlatformOperation(handler, postGate);
 
     getAuthContextMock.mockResolvedValue(activeTenantStaff);
+
     const staffResponses = await Promise.all([
       get(createRequest("GET")),
       post(createRequest("POST")),
     ]);
+
     expect(staffResponses.map((response) => response.status)).toEqual([
       403, 403,
     ]);
     expect(handler).not.toHaveBeenCalled();
 
     getAuthContextMock.mockResolvedValue(tenantAdmin);
+
     const adminResponses = await Promise.all([
       get(createRequest("GET")),
       post(createRequest("POST")),
     ]);
+
     expect(adminResponses.map((response) => response.status)).toEqual([
       403, 403,
     ]);
@@ -260,10 +274,12 @@ describe("Eve governance global mutation authorization contract", () => {
       data: { operator_id: tenantAdmin.userId },
       error: null,
     });
+
     const operatorResponses = await Promise.all([
       get(createRequest("GET")),
       post(createRequest("POST")),
     ]);
+
     expect(operatorResponses.map((response) => response.status)).toEqual([
       200, 200,
     ]);

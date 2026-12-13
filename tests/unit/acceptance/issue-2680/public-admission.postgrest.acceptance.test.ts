@@ -51,15 +51,19 @@ describe.skipIf(!required && !(url && anon && database))(
       db = new pg.Client({ connectionString: database });
       await db.connect();
       await db.query("begin");
+
       try {
         seeded = await seedAdmission(db, id);
+
         const { rows } = await db.query<{ host: string; generation: string }>(
           "select host, generation::text from public.site_domains where host = any($1::text[])",
           [[id.hosts.a, id.hosts.a3]],
         );
+
         const byHost = new Map(
           rows.map((row) => [row.host, Number(row.generation)]),
         );
+
         hostAGeneration = byHost.get(id.hosts.a)!;
         hostA3Generation = byHost.get(id.hosts.a3)!;
         await db.query("commit");
@@ -71,8 +75,10 @@ describe.skipIf(!required && !(url && anon && database))(
 
     afterAll(async () => {
       if (!db) return;
+
       try {
         await db.query("begin");
+
         for (const table of CLEANUP)
           await db.query(
             `delete from public.${table} where tenant_id = any($1::uuid[])`,
@@ -105,6 +111,7 @@ describe.skipIf(!required && !(url && anon && database))(
           createClient(url!, key()!, {
             auth: { persistSession: false, autoRefreshToken: false },
           });
+
         const admit = (host: string | null, path: string | null) =>
           client().rpc("admit_public_request", { p_host: host, p_path: path });
 
@@ -202,6 +209,7 @@ describe.skipIf(!required && !(url && anon && database))(
               .from(table)
               .select("*")
               .limit(1);
+
             expect(data).toBeNull();
             expect(error?.code, error?.message).toBe("42501");
           },
@@ -214,6 +222,7 @@ describe.skipIf(!required && !(url && anon && database))(
             p_fund_ids: [],
             p_reach: "listed",
           });
+
           expect(error).not.toBeNull();
         });
       });

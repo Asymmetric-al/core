@@ -92,6 +92,7 @@ const ALL_CAPABILITIES = [
 function makeTableChain(result: { data: unknown; error: unknown }) {
   const chain: Record<string, unknown> = {};
   const returnChain = () => chain;
+
   for (const method of [
     "select",
     "eq",
@@ -107,10 +108,12 @@ function makeTableChain(result: { data: unknown; error: unknown }) {
   ]) {
     chain[method] = vi.fn(returnChain);
   }
+
   chain.maybeSingle = vi.fn().mockResolvedValue(result);
   chain.single = vi.fn().mockResolvedValue(result);
   chain.then = (resolve: (v: unknown) => unknown) =>
     Promise.resolve(result).then(resolve);
+
   return chain;
 }
 
@@ -180,6 +183,7 @@ function makeAdminStub(options: {
           p_tenant_id: TENANT_ID,
           p_donation_ids: [DONATION_ID],
         });
+
         return makeTableChain({
           data: [
             {
@@ -196,11 +200,13 @@ function makeAdminStub(options: {
           error: null,
         });
       }
+
       if (name === "apply_contribution_adjustment_locked") {
         if (options.intakeFormat === "line_based") {
           const posted =
             options.stagedStatus === "posted" ||
             options.hasPostedGiftRow === true;
+
           return {
             data: null,
             error: {
@@ -211,7 +217,9 @@ function makeAdminStub(options: {
             },
           };
         }
+
         adjustmentInserts.push(args);
+
         return {
           data: [
             {
@@ -226,11 +234,13 @@ function makeAdminStub(options: {
           error: null,
         };
       }
+
       if (name === "claim_contribution_refund_attempt_locked") {
         const posted =
           options.intakeFormat === "line_based" &&
           (options.stagedStatus === "posted" ||
             options.hasPostedGiftRow === true);
+
         if (posted) {
           return {
             data: null,
@@ -240,7 +250,9 @@ function makeAdminStub(options: {
             },
           };
         }
+
         refundAttemptInserts.push(args);
+
         return {
           data: [
             {
@@ -264,8 +276,10 @@ function makeAdminStub(options: {
           error: null,
         };
       }
+
       if (name === "advance_contribution_refund_attempt") {
         const now = new Date().toISOString();
+
         return {
           data: [
             {
@@ -287,6 +301,7 @@ function makeAdminStub(options: {
           error: null,
         };
       }
+
       if (name === "finalize_contribution_refund_attempt_locked") {
         return {
           data: [
@@ -311,24 +326,29 @@ function makeAdminStub(options: {
           error: null,
         };
       }
+
       if (name === "release_contribution_refund_claim_locked") {
         return { data: true, error: null };
       }
+
       return { data: null, error: null };
     }),
     from: vi.fn((table: string) => {
       if (table === "donations") {
         return makeTableChain({ data: donationRow, error: null });
       }
+
       if (table === "staged_gifts") {
         return makeTableChain({ data: stagedRow, error: null });
       }
+
       if (table === "posted_gifts") {
         return makeTableChain({
           data: options.hasPostedGiftRow ? { id: POSTED_GIFT_ID } : null,
           error: null,
         });
       }
+
       if (table === "donors") {
         return makeTableChain({
           data: {
@@ -344,12 +364,14 @@ function makeAdminStub(options: {
           error: null,
         });
       }
+
       if (table === "funds") {
         return makeTableChain({
           data: [{ id: FUND_ID, name: "General Fund", system_purpose: null }],
           error: null,
         });
       }
+
       if (table === "contribution_approval_policies") {
         return makeTableChain({
           data: {
@@ -360,36 +382,46 @@ function makeAdminStub(options: {
           error: null,
         });
       }
+
       if (table === "contribution_adjustments") {
         const chain = makeTableChain({ data: [], error: null });
         chain.insert = vi.fn((row: Record<string, unknown>) => {
           adjustmentInserts.push(row);
+
           return makeTableChain({
             data: { id: "adj-r1-1" },
             error: null,
           });
         });
+
         return chain;
       }
+
       if (table === "contribution_correction_requests") {
         const chain = makeTableChain({ data: [], error: null });
         chain.insert = vi.fn((row: Record<string, unknown>) => {
           requestInserts.push(row);
+
           return makeTableChain({
             data: { id: "req-r1-1" },
             error: null,
           });
         });
+
         return chain;
       }
+
       if (table === "contribution_refund_attempts") {
         const chain = makeTableChain({ data: null, error: null });
         chain.upsert = vi.fn((row: Record<string, unknown>) => {
           refundAttemptInserts.push(row);
+
           return makeTableChain({ data: null, error: null });
         });
+
         return chain;
       }
+
       if (
         table === "contribution_operation_audit_events" ||
         table === "contribution_corrections"
@@ -398,8 +430,10 @@ function makeAdminStub(options: {
         chain.insert = vi.fn(() =>
           makeTableChain({ data: { id: `${table}-1` }, error: null }),
         );
+
         return chain;
       }
+
       return makeTableChain({ data: [], error: null });
     }),
   } as unknown as AdminSupabaseClient;
@@ -459,6 +493,7 @@ function buildTestDetail(options: {
 describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections until posted entries have a writer", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+
     const auth = {
       isAuthenticated: true,
       tenantId: TENANT_ID,
@@ -467,6 +502,7 @@ describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections 
       role: "staff",
       capabilities: ALL_CAPABILITIES,
     };
+
     mocks.getAuthContext.mockResolvedValue(auth);
     mocks.requireAuth.mockReturnValue(auth);
     mocks.requireCapability.mockReturnValue(auth);
@@ -495,6 +531,7 @@ describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections 
     const refundEntry = rawAvailability.find(
       (entry) => entry.actionType === "refund",
     );
+
     expect(refundEntry?.available).toBe(false);
     expect(refundEntry?.blockedReason).toMatch(/posted gift/i);
     expect(refundEntry?.blockedReason).toMatch(/corrections/i);
@@ -504,10 +541,12 @@ describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections 
       intakeFormat: "line_based",
       stagedStatus: "posted",
     });
+
     const projected = projectContributionDetailForViewer(
       detail,
       ALL_CAPABILITIES,
     );
+
     for (const actionType of [
       "refund",
       "amount_correction",
@@ -516,6 +555,7 @@ describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections 
       const entry = projected.actionAvailability.find(
         (candidate) => candidate.actionType === actionType,
       );
+
       expect(entry?.available, actionType).toBe(false);
       expect(entry?.blockedReason, actionType).toMatch(/posted gift/i);
       expect(entry?.blockedReason, actionType).toMatch(/corrections/i);
@@ -527,6 +567,7 @@ describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections 
       viewerCapabilities: ALL_CAPABILITIES,
       isPostedLineBasedGift: true,
     } as Parameters<typeof buildInlineContributionActions>[0]);
+
     for (const actionType of [
       "refund",
       "amount_correction",
@@ -535,6 +576,7 @@ describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections 
       const entry = inline.entries.find(
         (candidate) => candidate.actionType === actionType,
       );
+
       expect(entry?.available, `inline ${actionType}`).toBe(false);
       expect(entry?.blockedReason, `inline ${actionType}`).toMatch(
         /posted gift/i,
@@ -547,10 +589,12 @@ describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections 
       intakeFormat: "line_based",
       stagedStatus: "needs_review",
     });
+
     const unpostedProjected = projectContributionDetailForViewer(
       unpostedDetail,
       ALL_CAPABILITIES,
     );
+
     expect(
       unpostedProjected.actionAvailability.find(
         (entry) => entry.actionType === "refund",
@@ -561,10 +605,12 @@ describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections 
       intakeFormat: "legacy",
       stagedStatus: "posted",
     });
+
     const legacyProjected = projectContributionDetailForViewer(
       legacyDetail,
       ALL_CAPABILITIES,
     );
+
     expect(
       legacyProjected.actionAvailability.find(
         (entry) => entry.actionType === "refund",
@@ -589,6 +635,7 @@ describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections 
       hasPostedGiftRow: true,
       approvalMode: "separation_of_duties",
     });
+
     mocks.getAdminClient.mockReturnValue({ client: admin.client, error: null });
 
     const refundResponse = await POST(
@@ -608,6 +655,7 @@ describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections 
         },
       ),
     );
+
     const refundBody = (await refundResponse.json()) as { error?: string };
     expect(refundResponse.status, JSON.stringify(refundBody)).toBe(409);
     expect(refundBody.error).toMatch(/posted gift/i);
@@ -630,10 +678,13 @@ describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections 
         },
       ),
     );
+
     expect(correctionResponse.status).toBe(409);
+
     const correctionBody = (await correctionResponse.json()) as {
       error?: string;
     };
+
     expect(correctionBody.error).toMatch(/posted gift/i);
     expect(correctionBody.error).toMatch(/corrections/i);
     expect(mocks.loadTenantStripeSecretKey).not.toHaveBeenCalled();
@@ -648,6 +699,7 @@ describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections 
       stagedStatus: "posted",
       hasPostedGiftRow: true,
     });
+
     const stripeSpy = vi.fn();
 
     await expect(
@@ -685,6 +737,7 @@ describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections 
       stagedStatus: "needs_review",
       hasPostedGiftRow: false,
     });
+
     const stripeMock = {
       charges: {
         retrieve: vi.fn().mockResolvedValue({
@@ -701,6 +754,7 @@ describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections 
         }),
       },
     };
+
     const claimAttemptChain = makeTableChain({
       data: {
         id: "attempt-r1-1",
@@ -719,14 +773,17 @@ describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections 
       },
       error: null,
     });
+
     const origFrom = unpostedAdmin.client.from as ReturnType<typeof vi.fn>;
     origFrom.mockImplementation((table: string) => {
       if (table === "contribution_refund_attempts") {
         const chain = makeTableChain({ data: null, error: null });
         chain.upsert = vi.fn(() => claimAttemptChain);
         chain.update = vi.fn(() => claimAttemptChain);
+
         return chain;
       }
+
       return makeAdminStub({
         intakeFormat: "line_based",
         stagedStatus: "needs_review",
@@ -744,6 +801,7 @@ describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections 
       idempotencyKey: "refund-unposted-r1",
       createStripe: () => stripeMock as never,
     });
+
     expect(outcome.status).toBe("pending");
     expect(stripeMock.refunds.create).toHaveBeenCalledOnce();
 
@@ -753,6 +811,7 @@ describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections 
       hasPostedGiftRow: false,
       receiptStatus: "not_required",
     });
+
     const applied = await applyContributionCorrection({
       supabaseAdmin: legacyAdmin.client,
       tenantId: TENANT_ID,
@@ -763,6 +822,7 @@ describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections 
       actorProfileId: PROFILE_ID,
       sourceSurface: "contribution_hub",
     });
+
     expect(applied.status).toBe("applied");
     expect(legacyAdmin.adjustmentInserts).toHaveLength(1);
   });
@@ -772,10 +832,12 @@ describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections 
       intakeFormat: "line_based",
       stagedStatus: "needs_review",
     });
+
     const projected = projectContributionDetailForViewer(
       unpostedDetail,
       ALL_CAPABILITIES,
     );
+
     for (const actionType of [
       "amount_correction",
       "fund_correction",
@@ -783,6 +845,7 @@ describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections 
       const entry = projected.actionAvailability.find(
         (candidate) => candidate.actionType === actionType,
       );
+
       expect(entry?.available, actionType).toBe(false);
       expect(entry?.blockedReason, actionType).toMatch(/allocation review/i);
       expect(entry?.nextStep, actionType).toMatch(/allocation review/i);
@@ -795,6 +858,7 @@ describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections 
       isLineBasedGift: true,
       isPostedLineBasedGift: false,
     } as Parameters<typeof buildInlineContributionActions>[0]);
+
     for (const actionType of [
       "amount_correction",
       "fund_correction",
@@ -802,6 +866,7 @@ describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections 
       const entry = inline.entries.find(
         (candidate) => candidate.actionType === actionType,
       );
+
       expect(entry?.available, `inline ${actionType}`).toBe(false);
       expect(entry?.blockedReason, `inline ${actionType}`).toMatch(
         /allocation review/i,
@@ -814,6 +879,7 @@ describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections 
       hasPostedGiftRow: false,
       approvalMode: "separation_of_duties",
     });
+
     mocks.getAdminClient.mockReturnValue({
       client: unpostedAdmin.client,
       error: null,
@@ -836,6 +902,7 @@ describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections 
         },
       ),
     );
+
     const postBody = (await postResp.json()) as { error?: string };
     expect(postResp.status, JSON.stringify(postBody)).toBe(409);
     expect(postBody.error).toMatch(/allocation review/i);
@@ -879,9 +946,11 @@ describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections 
           hasProviderCharge: true,
         },
       } as Parameters<typeof buildContributionActionAvailability>[0]);
+
       const approve = availability.find(
         (entry) => entry.actionType === "approve_staged_gift",
       );
+
       expect(approve?.available, refundBlockState).toBe(false);
       expect(approve?.blockedReason, refundBlockState).toMatch(
         /received and not counted/i,
@@ -894,6 +963,7 @@ describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections 
       intakeFormat: "line_based",
       stagedStatus: "needs_review",
     });
+
     const from = vi.mocked(client.from);
     const original = from.getMockImplementation()!;
     from.mockImplementation(((table: string) => {
@@ -902,6 +972,7 @@ describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections 
           data: [{ id: "live", state: "claimed" }],
           error: null,
         });
+
       if (table === "contribution_operation_audit_events")
         return makeTableChain({
           data: [
@@ -918,13 +989,16 @@ describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections 
           ],
           error: null,
         });
+
       return original(table);
     }) as typeof client.from);
+
     const detail = await loadContributionDetailFromSupabase({
       supabaseAdmin: client,
       tenantId: TENANT_ID,
       contributionId: DONATION_ID,
     });
+
     expect(
       detail.actionAvailability.find(
         (row) => row.actionType === "approve_staged_gift",
@@ -941,10 +1015,12 @@ describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections 
       stagedStatus: "needs_review",
       hasPostedGiftRow: false,
     });
+
     const callOrder: string[] = [];
     (unpostedAdmin.client as unknown as Record<string, unknown>).rpc = vi.fn(
       async (fn: string) => {
         callOrder.push(`rpc:${fn}`);
+
         if (fn === "claim_contribution_refund_attempt_locked") {
           return {
             data: null,
@@ -954,13 +1030,16 @@ describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections 
             },
           };
         }
+
         return { data: null, error: null };
       },
     );
+
     const stripeMock = {
       charges: {
         retrieve: vi.fn(async () => {
           callOrder.push("stripe:charges.retrieve");
+
           return { id: "ch_r1_test", amount: 10_000, amount_refunded: 0 };
         }),
       },
@@ -968,6 +1047,7 @@ describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections 
       refunds: {
         create: vi.fn(async () => {
           callOrder.push("stripe:refunds.create");
+
           return { id: "re_never", status: "succeeded" };
         }),
       },
@@ -998,13 +1078,16 @@ describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections 
       intakeFormat: "line_based",
       stagedStatus: "needs_review",
     });
+
     const unpostedProjected = projectContributionDetailForViewer(
       unpostedDetail,
       ALL_CAPABILITIES,
     );
+
     const unpostedReceipt = unpostedProjected.actionAvailability.find(
       (entry) => entry.actionType === "resend_receipt",
     );
+
     expect(unpostedReceipt?.available).toBe(false);
     expect(unpostedReceipt?.blockedReason).toMatch(/approved and posted/i);
 
@@ -1012,13 +1095,16 @@ describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections 
       intakeFormat: "line_based",
       stagedStatus: "posted",
     });
+
     const postedProjected = projectContributionDetailForViewer(
       postedDetail,
       ALL_CAPABILITIES,
     );
+
     const postedReceipt = postedProjected.actionAvailability.find(
       (entry) => entry.actionType === "resend_receipt",
     );
+
     expect(postedReceipt?.available).toBe(true);
 
     const unpostedAdmin = makeAdminStub({
@@ -1026,10 +1112,12 @@ describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections 
       stagedStatus: "needs_review",
       hasPostedGiftRow: false,
     });
+
     mocks.getAdminClient.mockReturnValue({
       client: unpostedAdmin.client,
       error: null,
     });
+
     const resp = await POST(
       new NextRequest(
         "http://localhost/api/admin/contribution-operations/actions",
@@ -1046,6 +1134,7 @@ describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections 
         },
       ),
     );
+
     const body = (await resp.json()) as { error?: string };
     expect(resp.status, JSON.stringify(body)).toBe(409);
     expect(body.error).toMatch(/approved and posted/i);

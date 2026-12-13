@@ -37,14 +37,17 @@ const agents = [
     title: "Care",
   },
 ];
+
 const rangeRectDescriptor = Object.getOwnPropertyDescriptor(
   Range.prototype,
   "getBoundingClientRect",
 );
+
 const rangeRectsDescriptor = Object.getOwnPropertyDescriptor(
   Range.prototype,
   "getClientRects",
 );
+
 beforeEach(() => {
   // jsdom has no text layout; editor/plugin, focus, events and DOM stay real.
   Object.defineProperty(Range.prototype, "getBoundingClientRect", {
@@ -62,28 +65,36 @@ function CaptureEditor({ capture }: { capture: (editor: Editor) => void }) {
   React.useEffect(() => {
     if (editor) capture(editor);
   }, [capture, editor]);
+
   return null;
 }
 
 async function mountEditor() {
   let instance: Editor | undefined;
+
   const capture = (editor: Editor) => {
     instance = editor;
   };
+
   const selected = vi.fn();
   const extensions = [buildMentionExtension({ agents, onMention: selected })];
+
   const view = render(
     <EditorRoot value="" onChange={vi.fn()} extraExtensions={extensions}>
       <CaptureEditor capture={capture} />
       <EditorContent />
     </EditorRoot>,
   );
+
   await waitFor(() => expect(instance).toBeDefined());
+
   const editable = view.container.querySelector<HTMLDivElement>(
     '[contenteditable="true"]',
   );
+
   if (!instance || !editable)
     throw new Error("Real Tiptap editor did not initialize");
+
   return { view, editable, editor: instance, selected };
 }
 
@@ -92,15 +103,18 @@ async function openSuggestions(editor: Editor, editable: HTMLElement) {
     editable.focus();
     editor.commands.insertContent("@");
   });
+
   return screen.findByRole("listbox");
 }
 
 function ControlledEditor({ capture }: { capture: (editor: Editor) => void }) {
   const [value, setValue] = React.useState("");
+
   const extensions = React.useMemo(
     () => [buildMentionExtension({ agents })],
     [],
   );
+
   return (
     <EditorRoot value={value} onChange={setValue} extraExtensions={extensions}>
       <CaptureEditor capture={capture} />
@@ -111,6 +125,7 @@ function ControlledEditor({ capture }: { capture: (editor: Editor) => void }) {
 
 function ControlledLegacyEditor() {
   const [value, setValue] = React.useState("");
+
   return (
     <LegacyRichTextEditor
       aria-label="Ministry post content"
@@ -125,6 +140,7 @@ afterEach(async () => {
   cleanup();
   await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
   vi.restoreAllMocks();
+
   for (const [name, descriptor] of [
     ["getBoundingClientRect", rangeRectDescriptor],
     ["getClientRects", rangeRectsDescriptor],
@@ -137,14 +153,18 @@ afterEach(async () => {
 describe("Support real Tiptap suggestion focus", () => {
   it("forwards the legacy adapter's meaningful name through controlled editing", async () => {
     const { container } = render(<ControlledLegacyEditor />);
+
     const host = container.querySelector<HTMLElement>(
       '[contenteditable="true"]',
     );
+
     if (!host) throw new Error("Actual legacy editable host did not mount");
     expect(host.getAttribute("aria-label")).toBe("Ministry post content");
+
     const editable = screen.getByRole("textbox", {
       name: "Ministry post content",
     });
+
     editable.focus();
     fireEvent.keyDown(editable, { key: "Enter" });
     await waitFor(() => expect(editable.querySelectorAll("p")).toHaveLength(2));
@@ -156,23 +176,29 @@ describe("Support real Tiptap suggestion focus", () => {
     "names the actual %s composer editable host",
     async (tone) => {
       render(<SupportTipTapEditor value="" onChange={vi.fn()} tone={tone} />);
+
       const editable = await screen.findByRole("textbox", {
         name: tone === "reply" ? "Reply message" : "Internal note",
       });
+
       expect(editable.getAttribute("contenteditable")).toBe("true");
       expect(editable.getAttribute("aria-multiline")).toBe("true");
     },
   );
   it("preserves the actual controlled editor textbox role across option updates", async () => {
     let editor: Editor | undefined;
+
     const capture = (instance: Editor) => {
       editor = instance;
     };
+
     const view = render(<ControlledEditor capture={capture} />);
     await waitFor(() => expect(editor).toBeDefined());
+
     const editable = view.container.querySelector<HTMLDivElement>(
       '[contenteditable="true"]',
     );
+
     if (!editor || !editable)
       throw new Error("Actual controlled editor did not mount");
     await act(async () => {
@@ -222,11 +248,13 @@ describe("Support real Tiptap suggestion focus", () => {
 
   it("restores preexisting editor attributes on Escape and editor unmount", async () => {
     const { view, editor, editable } = await mountEditor();
+
     const previous = {
       "aria-autocomplete": "both",
       "aria-controls": "previous-popup",
       "aria-activedescendant": "previous-option",
     };
+
     for (const [name, value] of Object.entries(previous))
       editable.setAttribute(name, value);
     await openSuggestions(editor, editable);
@@ -236,6 +264,7 @@ describe("Support real Tiptap suggestion focus", () => {
     fireEvent.keyDown(editable, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
     expect(document.activeElement).toBe(editable);
+
     for (const [name, value] of Object.entries(previous))
       expect(editable.getAttribute(name)).toBe(value);
     await act(async () => {
@@ -244,6 +273,7 @@ describe("Support real Tiptap suggestion focus", () => {
     await openSuggestions(editor, editable);
     view.unmount();
     await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
+
     for (const [name, value] of Object.entries(previous))
       expect(editable.getAttribute(name)).toBe(value);
   });

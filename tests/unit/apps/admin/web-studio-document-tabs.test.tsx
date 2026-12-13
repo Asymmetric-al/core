@@ -43,6 +43,7 @@ type EditViews = Record<
   string,
   { Component?: string; tab?: { Component?: string } } | undefined
 >;
+
 type CollectionWithViews = {
   admin?: { components?: { views?: { edit?: EditViews } } };
 };
@@ -60,6 +61,7 @@ beforeAll(async () => {
     const mod = (await import(
       `../../../../apps/admin/src/cms/collections/${file}.ts`
     )) as Record<string, CollectionWithViews>;
+
     editViews.set(file, mod[exportName]?.admin?.components?.views?.edit);
   }
 });
@@ -90,11 +92,13 @@ describe("Studio document tabs", () => {
     (file) => {
       const edit = editViews.get(file);
       expect(edit?.default?.Component).toMatch(/NativeEditView/);
+
       for (const view of ["default", "versions", "api"]) {
         expect(edit?.[view]?.tab?.Component, `${file} ${view}`).toBe(
           STUDIO_DOCUMENT_TAB_COMPONENT,
         );
       }
+
       // Payload keeps its stock Versions and API views only while these
       // entries carry no `Component` key.
       expect(edit?.versions).not.toHaveProperty("Component");
@@ -139,6 +143,7 @@ describe("Studio document tabs", () => {
       ),
       "utf8",
     ).replace(/\s+/g, " ");
+
     expect(css).toContain(
       ".doc-tabs__tabs > li > .btn { color: var(--color-text-secondary);",
     );

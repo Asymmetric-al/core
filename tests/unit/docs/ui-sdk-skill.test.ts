@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 
 const repoRoot = process.cwd();
 const skillDir = "docs/ai/skills/ui-sdk";
+
 const read = (file: string) =>
   readFileSync(path.join(repoRoot, file), "utf8").replace(/\r\n/g, "\n");
 
@@ -14,12 +15,15 @@ const read = (file: string) =>
 const uiRequire = createRequire(
   path.join(repoRoot, "packages/ui/package.json"),
 );
+
 const installedCore = path.dirname(
   uiRequire.resolve("@ui-sdk/core/package.json"),
 );
+
 const installedReact = path.dirname(
   uiRequire.resolve("@ui-sdk/react/package.json"),
 );
+
 const bundledSkill = path.join(installedCore, "skills/ui-sdk");
 
 const scannerMarker = "<!-- pragma: allowlist secret -->";
@@ -30,6 +34,7 @@ function overlayOf(skill: string) {
   const end = skill.indexOf("<!-- CORE-OVERLAY-END -->");
   expect(start).toBeGreaterThan(-1);
   expect(end).toBeGreaterThan(start);
+
   return skill.slice(start, end);
 }
 
@@ -84,6 +89,7 @@ describe("ui-sdk agent skill", () => {
     expect(overlay).toContain(
       "`packages/ui/node_modules/@ui-sdk/core/skills/ui-sdk/`",
     );
+
     for (const doc of ["core.md", "rendering.md", "server-rendering.md"]) {
       expect(existsSync(path.join(installedReact, "docs", doc)), doc).toBe(
         true,
@@ -112,6 +118,7 @@ describe("ui-sdk agent skill", () => {
     ]
       .map((match) => match[1]!.replace(/\/$/, ""))
       .filter((repoPath) => !repoPath.includes("..."));
+
     expect(repoPaths).toEqual(
       expect.arrayContaining([
         "packages/ui/components/primitives/rating.tsx",
@@ -120,6 +127,7 @@ describe("ui-sdk agent skill", () => {
         "tests/e2e/fixtures/ui-sdk-rating.tsx",
       ]),
     );
+
     for (const repoPath of repoPaths) {
       expect(existsSync(path.join(repoRoot, repoPath)), repoPath).toBe(true);
     }
@@ -130,14 +138,17 @@ describe("ui-sdk agent skill", () => {
     // spec listed only in `testMatch` never runs in CI.
     const isolated = read("tests/e2e/playwright-isolated.config.ts");
     const testMatch = /testMatch:\s*\[([^\]]*)\]/.exec(isolated)?.[1] ?? "";
+
     const isolatedSpecs = [
       ...testMatch.matchAll(/["'](ui-sdk-[^"']+\.spec\.ts)["']/g),
     ].map((match) => match[1]!);
+
     expect(isolatedSpecs).toContain("ui-sdk-rating.spec.ts");
 
     const gate = JSON.parse(read("package.json")).scripts[
       "test:e2e:production-gate"
     ].split(/\s+/);
+
     expect(
       isolatedSpecs.filter((spec) => !gate.includes(`tests/e2e/${spec}`)),
     ).toEqual([]);
@@ -155,9 +166,11 @@ describe("ui-sdk agent skill", () => {
   it("matches the skill bundled in the installed @ui-sdk/core release", () => {
     const pins = JSON.parse(read("packages/ui/package.json")).dependencies;
     const provenance = read(`${skillDir}/references/upstream.md`);
+
     const installedVersion = JSON.parse(
       readFileSync(path.join(installedCore, "package.json"), "utf8"),
     ).version;
+
     expect(provenance).toContain(
       `npm_package: "@ui-sdk/core@${installedVersion}"`,
     );
@@ -169,44 +182,56 @@ describe("ui-sdk agent skill", () => {
       path.join(bundledSkill, "SKILL.md"),
       "utf8",
     );
+
     const upstreamBody = bundledEntry.replace(/^---\n[\s\S]*?\n---\n/, "");
+
     const coreBody = skill
       .slice(0, skill.indexOf("<!-- CORE-OVERLAY-START -->"))
       .replace(/^---\n[\s\S]*?\n---\n/, "")
       .replace(/> \*\*Core:\*\*[^\n]*\n\n/, "")
       .replace(/\n+$/, "\n");
+
     expect(coreBody).toBe(upstreamBody);
 
     const bundledReferences = readdirSync(
       path.join(bundledSkill, "references"),
     );
+
     const vendoredReferences = readdirSync(
       path.join(repoRoot, skillDir, "references"),
     ).filter((file) => file !== "upstream.md");
+
     expect(vendoredReferences.sort()).toEqual(bundledReferences.sort());
+
     for (const file of bundledReferences) {
       const vendored = read(`${skillDir}/references/${file}`);
       const modified = vendored.includes(scannerMarker);
       expect(changeNotice.test(vendored), file).toBe(modified);
       const vendoredLines = vendored.replace(changeNotice, "\n").split("\n");
+
       const upstreamLines = readFileSync(
         path.join(bundledSkill, "references", file),
         "utf8",
       ).split("\n");
+
       expect(vendoredLines.length, file).toBe(upstreamLines.length);
       vendoredLines.forEach((line, index) => {
         if (!line.includes(scannerMarker)) {
           expect(line, `${file}:${index + 1}`).toBe(upstreamLines[index]);
+
           return;
         }
+
         // The scanner trims table padding before the closing pipe.
         const words = (text: string) =>
           text.replace(scannerMarker, "").replace(/\s+/g, " ").trim();
+
         expect(words(line), `${file}:${index + 1}`).toBe(
           words(upstreamLines[index]!),
         );
       });
     }
+
     expect(read(`${skillDir}/LICENSE`)).toBe(
       readFileSync(path.join(installedCore, "LICENSE"), "utf8"),
     );

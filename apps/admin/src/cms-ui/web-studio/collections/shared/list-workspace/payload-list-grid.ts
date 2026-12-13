@@ -34,7 +34,9 @@ export function isDataColumn(column: PayloadListColumn): boolean {
 export function isSortableField(field: unknown): boolean {
   if (!field || typeof field !== "object") return false;
   const candidate = field as { type?: unknown; virtual?: unknown };
+
   if (candidate.virtual === true) return false;
+
   return !UNSORTABLE_FIELD_TYPES.has(String(candidate.type));
 }
 
@@ -44,6 +46,7 @@ function humanize(accessor: string): string {
     .replace(/[-_.]+/g, " ")
     .replace(/([a-z])([A-Z])/g, "$1 $2")
     .trim();
+
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
@@ -60,7 +63,9 @@ function sentenceCase(label: string): string {
     .split(/\s+/)
     .map((word, index) => {
       const lower = word.toLowerCase();
+
       if (ACRONYMS.has(lower)) return lower.toUpperCase();
+
       return index === 0
         ? lower.charAt(0).toUpperCase() + lower.slice(1)
         : lower;
@@ -80,6 +85,7 @@ export function columnLabel(field: unknown, accessor: string): string {
     field && typeof field === "object" && "label" in field
       ? (field as { label?: unknown }).label
       : undefined;
+
   const label =
     typeof raw === "string"
       ? raw
@@ -89,16 +95,21 @@ export function columnLabel(field: unknown, accessor: string): string {
               typeof value === "string" && value.length > 0,
           )
         : undefined;
+
   if (!label) return sentenceCase(humanize(accessor));
+
   return compact(label) === compact(accessor) ? sentenceCase(label) : label;
 }
 
 /** First key of Payload's `sort` query (`-updatedAt`, `title,-slug`). */
 export function parsePayloadSort(sort: unknown): SortingState {
   const value = Array.isArray(sort) ? sort[0] : sort;
+
   if (typeof value !== "string") return [];
   const first = value.split(",")[0]?.trim() ?? "";
+
   if (first === "" || first === "-") return [];
+
   return first.startsWith("-")
     ? [{ id: first.slice(1), desc: true }]
     : [{ id: first, desc: false }];
@@ -106,7 +117,9 @@ export function parsePayloadSort(sort: unknown): SortingState {
 
 export function toPayloadSort(sorting: SortingState): string | null {
   const [first] = sorting;
+
   if (!first) return null;
+
   return first.desc ? `-${first.id}` : first.id;
 }
 
@@ -137,14 +150,19 @@ export function activeAccessors(
 export function countWhereConditions(where: unknown): number {
   if (!where || typeof where !== "object") return 0;
   const or = (where as { or?: unknown }).or;
+
   if (Array.isArray(or)) {
     return or.reduce<number>((total, group) => {
       const and = (group as { and?: unknown } | null)?.and;
+
       return total + (Array.isArray(and) ? and.length : 0);
     }, 0);
   }
+
   const and = (where as { and?: unknown }).and;
+
   if (Array.isArray(and)) return and.length;
+
   return Object.keys(where).length;
 }
 
@@ -163,8 +181,10 @@ export function isEmptyCell(
   fieldType: string | null,
 ): boolean {
   if (fieldType === null || CUSTOM_CELL_TYPES.has(fieldType)) return false;
+
   if (!Object.hasOwn(doc, accessor)) return false;
   const value = doc[accessor];
+
   return (
     value === null ||
     value === undefined ||
@@ -176,10 +196,13 @@ export function isEmptyCell(
 /** Text for a cell Payload has not rendered yet (a column just switched on). */
 export function plainCellValue(value: unknown): string | null {
   if (value === null || value === undefined || value === "") return null;
+
   if (typeof value === "string" || typeof value === "number") {
     return String(value);
   }
+
   if (typeof value === "boolean") return value ? "Yes" : "No";
+
   return null;
 }
 
@@ -189,11 +212,15 @@ export function resolveDocumentThumbnail(
   if (typeof doc.thumbnailURL === "string" && doc.thumbnailURL) {
     return doc.thumbnailURL;
   }
+
   const sizes = doc.sizes as
     | Record<string, { url?: unknown } | undefined>
     | undefined;
+
   const sized = sizes?.thumbnail?.url;
+
   if (typeof sized === "string" && sized) return sized;
+
   if (
     typeof doc.url === "string" &&
     doc.url &&
@@ -202,6 +229,7 @@ export function resolveDocumentThumbnail(
   ) {
     return doc.url;
   }
+
   return null;
 }
 
@@ -209,6 +237,7 @@ export function resolveDocumentThumbnail(
 export function columnFieldType(field: unknown): string | null {
   if (!field || typeof field !== "object") return null;
   const type = (field as { type?: unknown }).type;
+
   return typeof type === "string" ? type : null;
 }
 
@@ -245,6 +274,7 @@ const DEFAULT_SORT_LABELS: Record<string, string> = {
  */
 export function defaultSortLabel(sort: string): string {
   const description = DEFAULT_SORT_LABELS[sort];
+
   return description ? `Default (${description})` : "Default order";
 }
 
@@ -265,7 +295,9 @@ export const LIST_DATE_OPTIONS: Intl.DateTimeFormatOptions = {
 export function listDateValue(value: unknown): string | null {
   if (typeof value !== "string" && !(value instanceof Date)) return null;
   const date = new Date(value);
+
   if (Number.isNaN(date.getTime())) return null;
+
   return typeof value === "string" ? value : date.toISOString();
 }
 
@@ -279,6 +311,7 @@ export function listDateValue(value: unknown): string | null {
 
 /** The record's name, wrapping at its readable minimum (min-w-32). */
 export const PRIMARY_COLUMN_SIZE = 152;
+
 /** One status badge ("Published"). */
 export const STATUS_COLUMN_SIZE = 100;
 
@@ -296,8 +329,10 @@ const COLUMN_SIZES: Record<string, number> = {
 /** The size a Payload column's cells need (see above). */
 export function gridColumnSize(field: unknown, accessor: string): number {
   const type = columnFieldType(field);
+
   // A missionary or fund: its name, or the short ID, with a copy button.
   if (type === "text" && /Id$/.test(accessor)) return 144;
+
   return (type && COLUMN_SIZES[type]) || 152;
 }
 
@@ -323,5 +358,6 @@ export function gridColumnSizeWithHeading(
       HEADING_PADDING +
       (sortable ? HEADING_SORT_ICON : 0),
   );
+
   return Math.max(gridColumnSize(field, accessor), headingSize);
 }

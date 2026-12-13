@@ -30,6 +30,7 @@ describe("the large-table list", () => {
   afterEach(removeTempDirs);
   it("gives every table a reason that says what makes it grow", () => {
     expect(Object.keys(LARGE_TABLES).length).toBeGreaterThanOrEqual(15);
+
     for (const [table, reason] of Object.entries(LARGE_TABLES)) {
       expect(table, table).toMatch(/^public\.[a-z_]+$/);
       expect(String(reason).split(/\s+/).length, table).toBeGreaterThan(3);
@@ -54,34 +55,44 @@ describe("the large-table list", () => {
     const dropped = new Set<string>();
     const renamed: string[] = [];
     const dir = path.join(root, "supabase", "migrations");
+
     const createTable = new RegExp(
       `^CREATE\\s+(?:UNLOGGED\\s+)?TABLE\\s+(?:IF\\s+NOT\\s+EXISTS\\s+)?(${QUALIFIED_NAME_SOURCE})`,
       "i",
     );
+
     for (const file of readdirSync(dir).filter((name) =>
       /^\d{14}_.+\.sql$/.test(name),
     )) {
       const sql = readFileSync(path.join(dir, file), "utf8");
+
       const statements = splitStatementsWithLines(
         stripCommentsAndLiteralsFromSql(sql),
       );
+
       for (const { text } of statements) {
         const statement = text.trim();
         const create = createTable.exec(statement);
+
         if (create) created.add(tableName(create[1]));
+
         const drop =
           /^DROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?([\s\S]+?)(?:\s+(?:CASCADE|RESTRICT))?$/i.exec(
             statement,
           );
+
         if (drop) {
           for (const name of splitTopLevelCommas(drop[1]))
             dropped.add(tableName(name));
         }
+
         const alter = ALTER_TABLE_RE.exec(statement);
+
         if (alter && /^RENAME\s+TO\b/i.test(alter[2]!))
           renamed.push(tableName(alter[1]));
       }
     }
+
     return { created, dropped, renamed };
   }
 
@@ -89,12 +100,14 @@ describe("the large-table list", () => {
     const { dir } = migrationsRepo({
       "20270301010000_rename.sql": `ALTER TABLE public.donors${space}RENAME TO donor_archive;`,
     });
+
     expect(tableChanges(dir).renamed).toEqual([DONORS]);
   });
 
   it("names only tables the migration chain creates and never drops or renames", () => {
     const { created, dropped, renamed } = tableChanges(repoRoot);
     expect(created.size).toBeGreaterThan(100);
+
     for (const table of Object.keys(LARGE_TABLES)) {
       expect(created.has(table), `${table} is created`).toBe(true);
       expect(dropped.has(table), `${table} is dropped`).toBe(false);
@@ -124,6 +137,7 @@ describe("the lock check on a large table", () => {
     (_case, sql) => {
       const created =
         "CREATE TABLE public.donors (id uuid, city text, code text, email text, status text, fund_id uuid, total_given bigint, archived boolean);\n";
+
       expect(kinds(created + sql)).toEqual([]);
     },
   );
@@ -282,6 +296,7 @@ describe("the lock check on a large table", () => {
         "COMMIT;",
       ].join("\n"),
     );
+
     expect(findings.map((f) => [f.line, f.kind, f.table])).toEqual([
       [5, "INDEX_NOT_CONCURRENT", "public.donors"],
       [10, "UPDATE_IN_MIGRATION", "public.posted_gifts"],
@@ -423,6 +438,7 @@ describe("statements that lock or rewrite a listed table outright", () => {
   it("judges ALTER COLUMN ... TYPE, which the expand-only exception alone no longer lets through", () => {
     const sql =
       "ALTER TABLE public.donors ALTER COLUMN total_given TYPE numeric(14,2);\n";
+
     expect(kinds(sql)).toEqual([["COLUMN_TYPE_REWRITES_TABLE", DONORS]]);
     expect(
       kinds(sql.replace("TYPE", "SET DATA TYPE").replace("COLUMN ", "")),
@@ -578,6 +594,7 @@ describe("commands after a pg_locks guard", () => {
     ${command}
   END IF;
 END`;
+
   const index = "CREATE INDEX donors_email_lookup ON public.donors (email);";
 
   it.each(["lock", "l"])(
@@ -594,6 +611,7 @@ END`;
     (alias) => {
       const sql = `CREATE FUNCTION public.add_index() RETURNS void LANGUAGE plpgsql AS $$ ${guard(alias, index)} $$;
 SELECT public.add_index();`;
+
       expect(findLockHazards(sql)).toMatchObject([
         { line: 8, kind: "INDEX_NOT_CONCURRENT", table: DONORS },
       ]);
@@ -611,6 +629,7 @@ SELECT public.add_index();`;
 SET search_path = archive, public;
 DO $$ ${guard("lock", create)} $$;
 ${index}`;
+
       expect(findLockHazards(sql)).toMatchObject([
         { line: 10, kind: "INDEX_NOT_CONCURRENT", table: DONORS },
       ]);
@@ -621,6 +640,7 @@ ${index}`;
     const sql = `SET search_path = archive, public;
 DO $$ BEGIN CREATE TABLE donors AS SELECT * FROM public.donors; END $$;
 ${index}`;
+
     expect(kinds(sql)).toEqual([["INDEX_NOT_CONCURRENT", DONORS]]);
   });
 
@@ -650,6 +670,7 @@ BEGIN
   ${statement}
 END $$;
 ${call}`;
+
   const index = "CREATE INDEX donors_email_lookup ON public.donors (email);";
 
   it.each([
@@ -666,6 +687,7 @@ ${call}`;
     const sql = saveDonors(
       `CREATE TABLE donors AS SELECT * FROM public.donors;\n  ${index}`,
     );
+
     expect(findLockHazards(sql)).toMatchObject([
       { line: 7, kind: "INDEX_NOT_CONCURRENT", table: DONORS },
     ]);
@@ -703,6 +725,7 @@ BEGIN
 END $$;
 CALL public.run_all();`,
     );
+
     expect(findLockHazards(sql)).toMatchObject([
       { line: 11, kind: "INDEX_NOT_CONCURRENT", table: DONORS },
     ]);
@@ -712,6 +735,7 @@ CALL public.run_all();`,
     const sql = saveDonors(
       "CREATE TABLE donors AS SELECT * FROM public.donors;",
     );
+
     expect(
       kinds(`CREATE TABLE donors (email text);\n${sql}\n${index}`),
     ).toEqual([]);
@@ -726,6 +750,7 @@ describe("a function the same file defines and calls at top level", () => {
     const findings = findLockHazards(
       `${BACKFILL}GRANT EXECUTE ON FUNCTION public.backfill_donor_status() TO service_role;\n\nSELECT * FROM public.backfill_donor_status();\n`,
     );
+
     expect(findings.map((f) => [f.line, f.kind, f.table])).toEqual([
       [8, "UPDATE_IN_MIGRATION", DONORS],
     ]);
@@ -784,6 +809,7 @@ describe("a function the same file defines and calls at top level", () => {
   it("judges the body the file last defined before the call", () => {
     const harmless =
       "CREATE OR REPLACE FUNCTION public.backfill_donor_status() RETURNS void LANGUAGE sql AS $f$ SELECT 1 $f$;\n";
+
     expect(
       kinds(`${harmless}SELECT public.backfill_donor_status();\n${BACKFILL}`),
     ).toEqual([]);

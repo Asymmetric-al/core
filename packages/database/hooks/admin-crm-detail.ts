@@ -14,6 +14,7 @@ export const ADMIN_CRM_RECORD_DETAIL_QUERY_KEY = [
   "records",
   "detail",
 ] as const;
+
 export const ADMIN_CRM_RECORDS_QUERY_KEY = ["admin", "crm", "records"] as const;
 
 const CRM_DETAIL_QUERY_KEY = ADMIN_CRM_RECORD_DETAIL_QUERY_KEY;

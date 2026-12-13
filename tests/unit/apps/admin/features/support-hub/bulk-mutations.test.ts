@@ -15,9 +15,12 @@ const SUCCESS = "Marked 3 conversations resolved.";
 function outcomes(...results: Array<"made" | "unknown" | "refused" | "held">) {
   return runBulkMutations(results, async (result) => {
     if (result === "unknown") throw new UnknownOutcomeError(MAY_HAVE_BEEN_MADE);
+
     if (result === "held") throw new SupportWriteHeld(HELD);
+
     if (result === "refused")
       throw new Error("The Support Hub refused this change.");
+
     return result;
   });
 }
@@ -26,6 +29,7 @@ describe("runBulkMutations", () => {
   it("reports partial failures without dropping successful rows", async () => {
     const mutate = vi.fn(async (id: string) => {
       if (id === "row-2") throw new Error("row failed");
+
       return id;
     });
 

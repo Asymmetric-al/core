@@ -228,6 +228,7 @@ describe("api/admin/contributions/model", () => {
       created_at: "2026-05-01T08:00:00.000Z",
       updated_at: "2026-05-01T08:30:00.000Z",
     };
+
     const donor = {
       id: "donor-1",
       name: "Alice Johnson",
@@ -238,8 +239,10 @@ describe("api/admin/contributions/model", () => {
       organization: null,
       notes: null,
     };
+
     const fund = { id: "fund-1", name: "Clean Water Initiative" };
     const missionary = { id: "missionary-1", display_name: "John Martinez" };
+
     const stagedGift = {
       id: "staged-1",
       status: "posted",
@@ -248,6 +251,7 @@ describe("api/admin/contributions/model", () => {
       receipt_send_log_id: null,
       crm_post_status: "posted",
     };
+
     const corrections = [{ status: "pending" }];
 
     const row = buildContributionGridRow({

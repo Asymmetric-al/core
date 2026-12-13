@@ -52,6 +52,7 @@ export function buildPublicCmsImageRemotePatterns(cmsBaseUrl) {
   const base = cmsBaseUrl?.trim() || LOCAL_DEV_CMS_BASE_URL;
 
   let parsed;
+
   try {
     parsed = new URL(base);
   } catch {

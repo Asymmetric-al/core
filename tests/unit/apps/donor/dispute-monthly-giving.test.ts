@@ -18,5 +18,6 @@ it("deducts a dispute reversal from the gift's month", () => {
     ],
     "2026",
   );
+
   expect(months[10]?.amount).toBe(65);
 });

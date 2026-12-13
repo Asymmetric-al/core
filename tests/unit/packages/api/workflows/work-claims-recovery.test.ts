@@ -60,6 +60,7 @@ type Call = [string, ...unknown[]];
 
 function recordedQuery(calls: Call[], answer: (calls: Call[]) => unknown[]) {
   const query: Record<string, unknown> = {};
+
   for (const method of [
     "select",
     "in",
@@ -73,10 +74,13 @@ function recordedQuery(calls: Call[], answer: (calls: Call[]) => unknown[]) {
   ])
     query[method] = (...args: unknown[]) => {
       calls.push([method, ...args]);
+
       return query;
     };
+
   const one = () =>
     Promise.resolve({ data: answer(calls)[0] ?? null, error: null });
+
   query.single = one;
   query.maybeSingle = one;
   query.then = (
@@ -87,6 +91,7 @@ function recordedQuery(calls: Call[], answer: (calls: Call[]) => unknown[]) {
       onFulfilled,
       onRejected,
     );
+
   return query;
 }
 
@@ -101,21 +106,27 @@ const asksInbound = (calls: Call[]) =>
 function createScanClientMock(options: ScanClientOptions) {
   const ledgerReads: Call[][] = [];
   const otherReads: Record<string, Call[]> = {};
+
   const select = vi.fn((...args: unknown[]) => {
     const calls: Call[] = [["select", ...args]];
     ledgerReads.push(calls);
+
     return recordedQuery(calls, (seen) => {
       const id = seen.find(
         ([method, column]) => method === "eq" && column === "id",
       )?.[2];
+
       const all = [...options.rows, ...(options.inboundRows ?? [])];
+
       if (id) return all.filter((row) => row.id === id);
+
       return asksInbound(seen) ? (options.inboundRows ?? []) : options.rows;
     });
   });
 
   const from = vi.fn((table: string) => {
     if (table === "workflow_dispatch_requests") return { select };
+
     if (table === "tenants" && options.tenantStatusFails)
       return {
         select: () => ({
@@ -128,22 +139,28 @@ function createScanClientMock(options: ScanClientOptions) {
           }),
         }),
       };
+
     if (table !== "email_inbound_messages" && table !== "tenant_email_settings")
       throw new Error(`unexpected table ${table}`);
+
     if (table === "email_inbound_messages" && options.inboxReadFails)
       throw new Error("inbox unavailable");
+
     if (table === "tenant_email_settings" && options.settingsReadFails)
       throw new Error("settings unavailable");
     const calls: Call[] = [];
     const previous = otherReads[table] ?? [];
     otherReads[table] = previous;
+
     const query = recordedQuery(calls, (seen) => {
       previous.push(...seen);
+
       if (
         table === "email_inbound_messages" &&
         String(seen[0]?.[1]).startsWith("id, tenant_id, resend_email_id")
       )
         return options.inboxRows ?? [];
+
       if (
         table === "tenant_email_settings" &&
         (options.deferredOutcomeFails || options.deferredInboxes)
@@ -154,7 +171,9 @@ function createScanClientMock(options: ScanClientOptions) {
           connection_verified_at: "2026-06-11T00:00:00Z",
           resend_api_key_encrypted: "malformed-envelope",
         }));
+
       if (seen[0]?.[1] !== "initial_dispatch_request_id") return [];
+
       return (options.inboundRows ?? [])
         .filter(
           (row) =>
@@ -171,11 +190,13 @@ function createScanClientMock(options: ScanClientOptions) {
         )
         .map((row) => ({ initial_dispatch_request_id: row.id }));
     });
+
     return query;
   });
 
   const recordedInboxOutcomes: Array<{ settingsId: string; outcome: string }> =
     [];
+
   const rpc = vi.fn();
   // Guarded RPCs echo the tenant they ran for (#2250).
   rpc.mockImplementation(
@@ -194,6 +215,7 @@ function createScanClientMock(options: ScanClientOptions) {
         const row = [...options.rows, ...(options.inboundRows ?? [])].find(
           (item) => item.id === args.p_request_id,
         );
+
         return Promise.resolve({
           data: row
             ? {
@@ -211,12 +233,14 @@ function createScanClientMock(options: ScanClientOptions) {
           error: null,
         });
       }
+
       if (
         fn === "mark_tenant_email_settings_inbound_proven" &&
         options.deferredOutcomeRejects &&
         args.p_settings_id === TENANT_A
       )
         return Promise.reject(new Error("connection reset"));
+
       if (
         (fn === "release_workflow_work_claim" && options.releaseFails) ||
         (fn === "mark_tenant_email_settings_inbound_proven" &&
@@ -228,11 +252,13 @@ function createScanClientMock(options: ScanClientOptions) {
           data: null,
           error: { message: "unavailable" },
         });
+
       if (
         fn === "mark_tenant_email_settings_inbound_proven" &&
         options.deferredOutcomeNotAwaited
       )
         return Promise.resolve({ data: false, error: null });
+
       if (
         fn === "mark_tenant_email_settings_inbound_proven" &&
         args.p_settings_id &&
@@ -242,16 +268,21 @@ function createScanClientMock(options: ScanClientOptions) {
           settingsId: args.p_settings_id,
           outcome: args.p_outcome,
         });
+
         return Promise.resolve({ data: true, error: null });
       }
+
       const echo = { tenant_id: args.p_tenant_id };
+
       if (fn === "acquire_workflow_work_claim") {
         const next = options.acquireResults.shift() ?? {
           acquired: true,
           claim_id: CLAIM_ID,
         };
+
         return Promise.resolve({ data: { ...next, ...echo }, error: null });
       }
+
       return Promise.resolve({
         data: { released: true, ...echo },
         error: null,
@@ -272,10 +303,12 @@ function createScanClientMock(options: ScanClientOptions) {
 describe("dispatch recovery scan (#289)", () => {
   it("redispatches recoverable requests after acquiring a work claim", async () => {
     const row = recoverableRow();
+
     const mock = createScanClientMock({
       rows: [row],
       acquireResults: [{ acquired: true, claim_id: CLAIM_ID }],
     });
+
     const dispatcher = vi.fn().mockResolvedValue({
       dispatched: true,
       eventIds: ["evt-2"],
@@ -323,16 +356,19 @@ describe("dispatch recovery scan (#289)", () => {
     "requests a retry when %s fails after durable work",
     async (operation, fault) => {
       const row = recoverableRow();
+
       const mock = createScanClientMock({
         rows: [row],
         acquireResults: [],
         ...fault,
       });
+
       const dispatcher = vi.fn().mockResolvedValue({
         dispatched: true,
         eventIds: ["accepted"],
         error: null,
       });
+
       const scan = runDispatchRecoveryScan({ client: mock.client, dispatcher });
       await expect(scan).rejects.toMatchObject({
         name: "DispatchRecoveryRunError",
@@ -354,6 +390,7 @@ describe("dispatch recovery scan (#289)", () => {
       acquireResults: [],
       deferredOutcomeFails: "both",
     });
+
     await expect(
       runDispatchRecoveryScan({ client: mock.client }),
     ).rejects.toHaveProperty(
@@ -371,17 +408,22 @@ describe("dispatch recovery scan (#289)", () => {
       acquireResults: [],
       deferredOutcomeFails: true,
     });
+
     using decrypt = vi.spyOn(crypto, "decryptResendApiKey").mockReturnValue("");
+
     using active = vi
       .spyOn(delivery, "isInboundTenantActive")
       .mockResolvedValue(true);
+
     using list = vi
       .spyOn(email, "listReceivedEmails")
       .mockResolvedValue([recoveredMail]);
+
     using store = vi
       .spyOn(delivery, "storeInboundMessage")
       .mockResolvedValueOnce(storedMessage(TENANT_A))
       .mockResolvedValueOnce(storedMessage(TENANT_B));
+
     using dispatch = vi
       .spyOn(delivery, "dispatchInboundMessage")
       .mockImplementation(async (_client, tenant) => ({
@@ -393,6 +435,7 @@ describe("dispatch recovery scan (#289)", () => {
         error: null,
         claimReleaseFailed: "refused",
       }));
+
     await expect(
       runDispatchRecoveryScan({ client: mock.client }),
     ).rejects.toHaveProperty("failures", [
@@ -400,6 +443,7 @@ describe("dispatch recovery scan (#289)", () => {
       { operation: "record-inbound-outcome", settingsId: TENANT_A },
       { operation: "release-claim", requestId: TENANT_B },
     ]);
+
     for (const step of [decrypt, active, list, store, dispatch])
       expect(step).toHaveBeenCalledTimes(2);
     expect(mock.recordedInboxOutcomes).toEqual([
@@ -413,6 +457,7 @@ describe("dispatch recovery scan (#289)", () => {
       acquireResults: [],
       deferredOutcomeFails: true,
     });
+
     await expect(
       runDispatchRecoveryScan({ client: mock.client }),
     ).rejects.toMatchObject({
@@ -431,6 +476,7 @@ describe("dispatch recovery scan (#289)", () => {
       deferredInboxes: true,
       deferredOutcomeNotAwaited: true,
     });
+
     await expect(
       runDispatchRecoveryScan({ client: mock.client }),
     ).resolves.toMatchObject({ failed: 0 });
@@ -448,6 +494,7 @@ describe("dispatch recovery scan (#289)", () => {
       deferredInboxes: true,
       deferredOutcomeRejects: true,
     });
+
     await expect(
       runDispatchRecoveryScan({ client: mock.client }),
     ).rejects.toMatchObject({
@@ -465,17 +512,22 @@ describe("dispatch recovery scan (#289)", () => {
       acquireResults: [],
       deferredInboxes: true,
     });
+
     using decrypt = vi.spyOn(crypto, "decryptResendApiKey").mockReturnValue("");
+
     using active = vi
       .spyOn(delivery, "isInboundTenantActive")
       .mockResolvedValue(true);
+
     using list = vi
       .spyOn(email, "listReceivedEmails")
       .mockResolvedValue([recoveredMail]);
+
     using store = vi
       .spyOn(delivery, "storeInboundMessage")
       .mockResolvedValueOnce(storedMessage(TENANT_A))
       .mockResolvedValueOnce(storedMessage(TENANT_B));
+
     using dispatch = vi
       .spyOn(delivery, "dispatchInboundMessage")
       .mockImplementation(async (_client, tenant) => {
@@ -484,6 +536,7 @@ describe("dispatch recovery scan (#289)", () => {
           new Error("handoff unavailable"),
         );
       });
+
     await expect(
       runDispatchRecoveryScan({ client: mock.client }),
     ).rejects.toHaveProperty(
@@ -493,6 +546,7 @@ describe("dispatch recovery scan (#289)", () => {
         { operation: "release-claim", requestId: "request-" + tenant },
       ]),
     );
+
     for (const step of [decrypt, active, list, store, dispatch])
       expect(step).toHaveBeenCalledTimes(2);
     expect(mock.recordedInboxOutcomes).toEqual([
@@ -507,26 +561,33 @@ describe("dispatch recovery scan (#289)", () => {
       acquireResults: [],
       deferredInboxes: true,
     });
+
     using decrypt = vi.spyOn(crypto, "decryptResendApiKey").mockReturnValue("");
+
     using active = vi
       .spyOn(delivery, "isInboundTenantActive")
       .mockResolvedValue(true);
+
     using list = vi
       .spyOn(email, "listReceivedEmails")
       .mockResolvedValue([recoveredMail]);
+
     using store = vi
       .spyOn(delivery, "storeInboundMessage")
       .mockResolvedValueOnce(storedMessage(TENANT_A))
       .mockResolvedValueOnce(storedMessage(TENANT_B));
+
     using dispatch = vi
       .spyOn(delivery, "dispatchInboundMessage")
       .mockRejectedValue(new Error("inbound_dispatch_history_failed"));
+
     await expect(
       runDispatchRecoveryScan({ client: mock.client }),
     ).rejects.toHaveProperty("failures", [
       { operation: "dispatch-message", messageId: TENANT_A },
       { operation: "dispatch-message", messageId: TENANT_B },
     ]);
+
     for (const step of [decrypt, active, list, store, dispatch])
       expect(step).toHaveBeenCalledTimes(2);
     expect(mock.recordedInboxOutcomes).toEqual([
@@ -540,6 +601,7 @@ describe("dispatch recovery scan (#289)", () => {
       rows: [recoverableRow()],
       acquireResults: [{ acquired: true, claim_id: CLAIM_ID }],
     });
+
     const dispatcher = vi.fn().mockResolvedValue({
       dispatched: false,
       eventIds: [],
@@ -562,22 +624,28 @@ describe("dispatch recovery scan (#289)", () => {
 
   it("works every later due request after a claim that did not answer, then ends the run as failed", async () => {
     const first = recoverableRow();
+
     const second = recoverableRow({
       id: TENANT_B,
       tenant_id: TENANT_B,
       subject_id: "outbox-2",
     });
+
     const mock = createScanClientMock({
       rows: [first, second],
       acquireResults: [],
     });
+
     mock.rpc.mockRejectedValueOnce(new Error("claim unavailable"));
+
     const dispatcher = vi.fn().mockResolvedValue({
       dispatched: true,
       eventIds: ["accepted"],
       error: null,
     });
+
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
+
     try {
       await expect(
         runDispatchRecoveryScan({ client: mock.client, dispatcher }),
@@ -601,14 +669,17 @@ describe("dispatch recovery scan (#289)", () => {
 
   it("attributes a thrown handoff and an unavailable inbox in the same scan", async () => {
     const row = recoverableRow();
+
     const mock = createScanClientMock({
       rows: [row],
       acquireResults: [],
       inboxReadFails: true,
     });
+
     const dispatcher = vi
       .fn()
       .mockRejectedValue(new Error("handoff unavailable"));
+
     await expect(
       runDispatchRecoveryScan({ client: mock.client, dispatcher }),
     ).rejects.toMatchObject({
@@ -626,12 +697,15 @@ describe("dispatch recovery scan (#289)", () => {
       acquireResults: [],
       inboxReadFails: true,
     });
+
     const dispatcher = vi.fn().mockResolvedValue({
       dispatched: true,
       eventIds: ["accepted"],
       error: null,
     });
+
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
+
     try {
       await expect(
         runDispatchRecoveryScan({ client: mock.client, dispatcher }),
@@ -661,12 +735,15 @@ describe("dispatch recovery scan (#289)", () => {
       ],
       tenantStatusFails: true,
     });
+
     const dispatcher = vi.fn().mockResolvedValue({
       dispatched: true,
       eventIds: ["accepted"],
       error: null,
     });
+
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
+
     try {
       await expect(
         runDispatchRecoveryScan({ client: mock.client, dispatcher }),
@@ -696,12 +773,15 @@ describe("dispatch recovery scan (#289)", () => {
       acquireResults: [],
       settingsReadFails: true,
     });
+
     const dispatcher = vi.fn().mockResolvedValue({
       dispatched: true,
       eventIds: ["accepted"],
       error: null,
     });
+
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
+
     try {
       await expect(
         runDispatchRecoveryScan({ client: mock.client, dispatcher }),
@@ -720,15 +800,18 @@ describe("dispatch recovery scan (#289)", () => {
 
   it("ends the run as succeeded when the only failure is a row's own refused handoff", async () => {
     const refused = recoverableRow();
+
     const accepted = recoverableRow({
       id: TENANT_B,
       tenant_id: TENANT_B,
       subject_id: "outbox-2",
     });
+
     const mock = createScanClientMock({
       rows: [refused, accepted],
       acquireResults: [],
     });
+
     const dispatcher = vi
       .fn()
       .mockResolvedValueOnce({
@@ -763,21 +846,25 @@ describe("dispatch recovery scan (#289)", () => {
         id: "88888888-8888-4888-8888-888888888888",
         next_attempt_at: firstTime,
       });
+
       const later = recoverableRow({
         id: TENANT_B,
         workflow_name: EMAIL_INBOUND_PROCESS_EVENT,
         next_attempt_at: secondTime,
       });
+
       const mock = createScanClientMock({
         rows: [earlier],
         inboundRows: [later],
         acquireResults: [],
       });
+
       const dispatcher = vi.fn().mockResolvedValue({
         dispatched: true,
         eventIds: ["accepted"],
         error: null,
       });
+
       await runDispatchRecoveryScan(
         { client: mock.client, dispatcher },
         { limit: 1 },
@@ -794,6 +881,7 @@ describe("dispatch recovery scan (#289)", () => {
       rows: [recoverableRow()],
       acquireResults: [{ acquired: false }],
     });
+
     const dispatcher = vi.fn();
 
     const summary = await runDispatchRecoveryScan(
@@ -811,6 +899,7 @@ describe("dispatch recovery scan (#289)", () => {
       rows: [recoverableRow()],
       acquireResults: [{ acquired: true }],
     });
+
     const dispatcher = vi.fn();
 
     const summary = await runDispatchRecoveryScan(
@@ -837,6 +926,7 @@ describe("dispatch recovery scan (#289)", () => {
         idempotency_key: "donation-saga/outbox-1",
       }),
     ];
+
     const mock = createScanClientMock({
       rows,
       acquireResults: [
@@ -844,6 +934,7 @@ describe("dispatch recovery scan (#289)", () => {
         { acquired: true, claim_id: "77777777-7777-4777-8777-777777777777" },
       ],
     });
+
     const dispatcher = vi
       .fn()
       .mockResolvedValue({ dispatched: true, eventIds: ["evt"], error: null });
@@ -854,9 +945,11 @@ describe("dispatch recovery scan (#289)", () => {
     );
 
     expect(summary.dispatched).toBe(2);
+
     const acquireCalls = mock.rpc.mock.calls.filter(
       ([fn]) => fn === "acquire_workflow_work_claim",
     );
+
     expect(acquireCalls[0]?.[1]).toMatchObject({ p_tenant_id: TENANT_A });
     expect(acquireCalls[1]?.[1]).toMatchObject({ p_tenant_id: TENANT_B });
   });
@@ -872,11 +965,13 @@ describe("dispatch recovery scan (#289)", () => {
       idempotency_key: "inbound-email/provider-1",
       next_attempt_at: "2026-06-10T00:00:00.000Z",
     });
+
     const mock = createScanClientMock({
       rows: [recoverableRow()],
       inboundRows: [inbound],
       acquireResults: [],
     });
+
     const dispatcher = vi
       .fn()
       .mockResolvedValue({ dispatched: true, eventIds: ["evt"], error: null });
@@ -892,10 +987,12 @@ describe("dispatch recovery scan (#289)", () => {
         envelope: expect.objectContaining({ dispatchRequestId: inbound.id }),
       }),
     );
+
     const [others, inboundRead] = [
       mock.ledgerReads.find((calls) => !asksInbound(calls)),
       mock.ledgerReads.find(asksInbound),
     ];
+
     expect(others).toContainEqual([
       "neq",
       "workflow_name",
@@ -903,6 +1000,7 @@ describe("dispatch recovery scan (#289)", () => {
     ]);
     expect(inboundRead).toContainEqual(["select", "*, tenants!inner(status)"]);
     expect(inboundRead).toContainEqual(["eq", "tenants.status", "active"]);
+
     for (const calls of [others, inboundRead]) {
       expect(
         calls?.filter(([method]) => method === "order" || method === "limit"),
@@ -912,6 +1010,7 @@ describe("dispatch recovery scan (#289)", () => {
         ["limit", 1],
       ]);
     }
+
     expect(mock.otherReads.email_inbound_messages).toContainEqual([
       "select",
       "id, tenant_id, resend_email_id, tenants!inner(status)",

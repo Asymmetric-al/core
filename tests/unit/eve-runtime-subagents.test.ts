@@ -18,22 +18,27 @@ describe("Eve declared specialist runtime", () => {
       .filter((entry) => entry.isDirectory())
       .map((entry) => entry.name)
       .sort();
+
     expect(specialistDirectories).toEqual([...EVE_SPECIALIST_IDS].sort());
 
     for (const specialistId of EVE_SPECIALIST_IDS) {
       const specialistRoot = path.join(agentRoot, "subagents", specialistId);
+
       const agent = await readFile(
         path.join(specialistRoot, "agent.ts"),
         "utf8",
       );
+
       const instructions = await readFile(
         path.join(specialistRoot, "instructions.md"),
         "utf8",
       );
+
       const sharedContext = await readFile(
         path.join(specialistRoot, "tools/shared_context.ts"),
         "utf8",
       );
+
       const budgetHook = await readFile(
         path.join(specialistRoot, "hooks/budget.ts"),
         "utf8",
@@ -46,6 +51,7 @@ describe("Eve declared specialist runtime", () => {
         `createEveSharedContextTool("${specialistId}")`,
       );
       expect(budgetHook).toContain("specialist-budget-hook");
+
       for (const disabledTool of [
         "bash",
         "write_file",
@@ -59,6 +65,7 @@ describe("Eve declared specialist runtime", () => {
           ),
         ).toContain("disableTool");
       }
+
       await expect(
         readdir(path.join(specialistRoot, "subagents")),
       ).rejects.toMatchObject({ code: "ENOENT" });

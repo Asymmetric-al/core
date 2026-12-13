@@ -66,6 +66,7 @@ function detailAnswer({
   canResolveHolds?: boolean;
 }) {
   const base = fullContributionDetail(DONATION_ID);
+
   return {
     requestId: "req-holds",
     contribution: {
@@ -103,19 +104,26 @@ function stubRoutes({
   resolve?: (body: unknown) => Response | Promise<Response>;
 }) {
   let reads = 0;
+
   const fetchMock = vi.fn(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       if (String(input).includes(RESOLVE_URL)) {
         if (!resolve) throw new Error("Unexpected resolve-hold request");
+
         return resolve(JSON.parse(String(init?.body)));
       }
+
       const answer =
         detailReads[Math.min(reads, detailReads.length - 1)] ?? detailReads[0];
+
       reads += 1;
+
       return Response.json(answer);
     },
   );
+
   vi.stubGlobal("fetch", fetchMock);
+
   return {
     fetchMock,
     detailReads: () => reads,
@@ -188,6 +196,7 @@ describe("AL-2681: resolving an open gift hold from the contribution detail", ()
           },
         }),
     });
+
     const view = renderOverlay();
 
     const region = await holdsRegion(view);
@@ -228,10 +237,13 @@ describe("AL-2681: resolving an open gift hold from the contribution detail", ()
       detailReads: [detailAnswer({ holds: [openHold], canResolveHolds: true })],
       resolve: () => Response.json({}),
     });
+
     const view = renderOverlay();
+
     const card = within(await holdsRegion(view)).getByRole("group", {
       name: "Large gift",
     });
+
     const field = within(card).getByLabelText("Resolution reason");
 
     fireEvent.change(field, { target: { value: reason } });
@@ -245,6 +257,7 @@ describe("AL-2681: resolving an open gift hold from the contribution detail", ()
   it("keeps the typed reason and shows the server's refusal when the hold cannot be resolved", async () => {
     const refusal =
       "This hold is already resolved. Reload the gift to see its current holds.";
+
     const routes = stubRoutes({
       detailReads: [detailAnswer({ holds: [openHold], canResolveHolds: true })],
       resolve: () =>
@@ -253,10 +266,13 @@ describe("AL-2681: resolving an open gift hold from the contribution detail", ()
           { status: 409 },
         ),
     });
+
     const view = renderOverlay();
+
     const card = within(await holdsRegion(view)).getByRole("group", {
       name: "Large gift",
     });
+
     const field = within(card).getByLabelText(
       "Resolution reason",
     ) as HTMLTextAreaElement;
@@ -289,6 +305,7 @@ describe("AL-2681: resolving an open gift hold from the contribution detail", ()
         detailReads: [detailAnswer({ holds: [openHold], canResolveHolds })],
       });
       const view = renderOverlay();
+
       const card = within(await holdsRegion(view)).getByRole("group", {
         name: "Large gift",
       });
@@ -306,6 +323,7 @@ describe("AL-2681: resolving an open gift hold from the contribution detail", ()
         detailAnswer({ holds: [resolvedHold], canResolveHolds: true }),
       ],
     });
+
     const view = renderOverlay();
     await waitFor(() => expect(routes.detailReads()).toBe(1));
     await view.findByText("Shell Donor");

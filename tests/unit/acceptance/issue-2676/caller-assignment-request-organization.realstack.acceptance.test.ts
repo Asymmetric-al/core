@@ -8,12 +8,16 @@ import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
 
 const DIR_ONE_ARG_MSG =
   "Forbidden: the member directory requires a live staff membership in this tenant.";
+
 const DIR_BOUNDED_MSG =
   "The member directory requires an active staff assignment in the selected tenant.";
+
 const INVITATIONS_MSG =
   "Forbidden: listing invitations requires people.manage_members in this tenant.";
+
 const CRM_PREFS_MSG =
   "Forbidden: CRM table preferences require a CRM role in this tenant.";
+
 const MALFORMED_TENANT_MSG = "authz: the tenant header is not a UUID";
 
 const REQUIRED_CAPABILITIES = [
@@ -261,6 +265,7 @@ describe.skipIf(!ADMIN_URL)(
       };
 
       await db.query("begin");
+
       try {
         await db.query(
           `insert into public.tenants (id, name, slug, status) values
@@ -344,6 +349,7 @@ describe.skipIf(!ADMIN_URL)(
            )`,
           [f.tenantB, `pending-${f.tenantB.slice(0, 8)}@example.org`, f.uDual],
         );
+
         f.invB = issued.rows[0]!.invitation_id;
 
         await db.query(
@@ -372,11 +378,14 @@ describe.skipIf(!ADMIN_URL)(
       keepOnSuccess: boolean,
     ): Promise<Outcome> {
       await db.query("savepoint callerorg_call");
+
       try {
         const sessionId = await fixtureSessionId(db, "authenticated", sub);
+
         if (role !== "postgres") {
           await db.query(`set local role ${role}`);
         }
+
         await db.query(
           `select set_config('request.jwt.claims', $1, true),
                   set_config('request.jwt.claim.sub', '', true),
@@ -391,9 +400,11 @@ describe.skipIf(!ADMIN_URL)(
           ],
         );
         const res = await db.query(sql, params);
+
         if (role !== "postgres") {
           await db.query("reset role");
         }
+
         if (keepOnSuccess) {
           await db.query(
             `select set_config('request.jwt.claims', '', true),
@@ -404,6 +415,7 @@ describe.skipIf(!ADMIN_URL)(
           await db.query("rollback to savepoint callerorg_call");
           await db.query("release savepoint callerorg_call");
         }
+
         return {
           code: null,
           message: "",
@@ -413,6 +425,7 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("rollback to savepoint callerorg_call");
         await db.query("release savepoint callerorg_call");
         const err = error as { code?: string; message?: string };
+
         return {
           code: err.code ?? "UNKNOWN",
           message: err.message ?? String(error),
@@ -430,6 +443,7 @@ describe.skipIf(!ADMIN_URL)(
            (select count(*)::int from public.crm_table_preference_audit_events where tenant_id in ($1, $2)) as pref_audit`,
         [f.tenantA, f.tenantB],
       );
+
       const plantedView = (
         await db.query(
           `select id, tenant_id, profile_id, table_id, name, is_default,
@@ -438,6 +452,7 @@ describe.skipIf(!ADMIN_URL)(
           [f.viewB],
         )
       ).rows[0];
+
       return {
         counts: counts.rows[0],
         plantedView,
@@ -450,12 +465,16 @@ describe.skipIf(!ADMIN_URL)(
           "select id, user_id from public.profiles where user_id = $1",
           [f.uDual],
         );
+
         expect(profiles.rows).toEqual([{ id: f.uDual, user_id: f.uDual }]);
+
         const caps = await db.query(
           "select authz.assignment_capabilities($1) as caps",
           [f.mDualB],
         );
+
         const list = caps.rows[0]!.caps as string[];
+
         for (const capability of REQUIRED_CAPABILITIES) {
           expect(list).toContain(capability);
         }
@@ -468,9 +487,11 @@ describe.skipIf(!ADMIN_URL)(
         headerVariants: readonly Record<string, string>[],
       ) {
         const before = await captureState(f);
+
         for (const [idx, headers] of headerVariants.entries()) {
           const tag = `${label}-${idx}`;
           const { sql, params } = entry.build(f, tag);
+
           const outcome = await invoke(
             "authenticated",
             f.uDual,
@@ -479,6 +500,7 @@ describe.skipIf(!ADMIN_URL)(
             params,
             true,
           );
+
           if (entry.refusal.kind === "empty") {
             expect(
               outcome.code,
@@ -496,6 +518,7 @@ describe.skipIf(!ADMIN_URL)(
             expect(outcome.rows, `${entry.name} ${tag}`).toEqual([]);
           }
         }
+
         expect(await captureState(f)).toEqual(before);
       }
 
@@ -531,12 +554,14 @@ describe.skipIf(!ADMIN_URL)(
       it("(d) raises 22P02 on malformed x-asym-tenant ('not-a-uuid') with B's row named and with none, writing nothing", () =>
         withFixture(async (f) => {
           const before = await captureState(f);
+
           for (const [idx, headers] of [
             { "x-asym-tenant": "not-a-uuid", "x-asym-assignment": f.mDualB },
             { "x-asym-tenant": "not-a-uuid" },
           ].entries()) {
             const tag = `d-${idx}`;
             const { sql, params } = entry.build(f, tag);
+
             const outcome = await invoke(
               "authenticated",
               f.uDual,
@@ -545,6 +570,7 @@ describe.skipIf(!ADMIN_URL)(
               params,
               true,
             );
+
             expect(
               outcome.code,
               `${entry.name} ${tag}: ${outcome.message}`,
@@ -554,6 +580,7 @@ describe.skipIf(!ADMIN_URL)(
             );
             expect(outcome.rows, `${entry.name} ${tag}`).toEqual([]);
           }
+
           expect(await captureState(f)).toEqual(before);
         }));
 
@@ -565,6 +592,7 @@ describe.skipIf(!ADMIN_URL)(
           ].entries()) {
             const tag = `e-${idx}`;
             const { sql, params } = entry.build(f, tag);
+
             const outcome = await invoke(
               "authenticated",
               f.uDual,
@@ -573,6 +601,7 @@ describe.skipIf(!ADMIN_URL)(
               params,
               false,
             );
+
             expect(
               outcome.code,
               `${entry.name} ${tag}: ${outcome.message}`,
@@ -613,6 +642,7 @@ describe.skipIf(!ADMIN_URL)(
             [f.tenantB],
             false,
           );
+
           expect(outcome.code, `${label}: ${outcome.message}`).toBeNull();
           expect(outcome.rows[0]!.a, label).toBeNull();
         }
@@ -632,6 +662,7 @@ describe.skipIf(!ADMIN_URL)(
             [f.tenantB],
             false,
           );
+
           expect(outcome.code, `${label}: ${outcome.message}`).toBe("22P02");
           expect(outcome.message, label).toBe(MALFORMED_TENANT_MSG);
         }
@@ -651,6 +682,7 @@ describe.skipIf(!ADMIN_URL)(
             [f.tenantB],
             false,
           );
+
           expect(outcome.code, `${label}: ${outcome.message}`).toBeNull();
           expect(outcome.rows[0]!.a, label).toBe(f.mDualB);
         }
@@ -659,6 +691,7 @@ describe.skipIf(!ADMIN_URL)(
     it("strips ASCII spaces only in authz.request_tenant_id: tab, newline, NBSP and other Unicode whitespace raise 22P02 and admit nothing", () =>
       withFixture(async (f) => {
         const before = await captureState(f);
+
         const nonSpaceWhitespace: readonly [string, string][] = [
           ["tab", "\t"],
           ["newline", "\n"],
@@ -687,6 +720,7 @@ describe.skipIf(!ADMIN_URL)(
               [f.tenantB],
               false,
             );
+
             expect(direct.code, `direct ${label}-${suffix}`).toBe("22P02");
             expect(direct.message, `direct ${label}-${suffix}`).toBe(
               MALFORMED_TENANT_MSG,
@@ -700,6 +734,7 @@ describe.skipIf(!ADMIN_URL)(
               [f.tenantB],
               true,
             );
+
             expect(dir.code, `directory ${label}-${suffix}`).toBe("22P02");
             expect(dir.message, `directory ${label}-${suffix}`).toBe(
               MALFORMED_TENANT_MSG,
@@ -713,12 +748,14 @@ describe.skipIf(!ADMIN_URL)(
               [f.tenantB, "crm.giftHistory", `WS-${label}-${suffix}`],
               true,
             );
+
             expect(write.code, `write ${label}-${suffix}`).toBe("22P02");
             expect(write.message, `write ${label}-${suffix}`).toBe(
               MALFORMED_TENANT_MSG,
             );
           }
         }
+
         expect(await captureState(f)).toEqual(before);
 
         const asciiSpacePadded = await invoke(
@@ -732,6 +769,7 @@ describe.skipIf(!ADMIN_URL)(
           [f.tenantB],
           false,
         );
+
         expect(asciiSpacePadded.code, asciiSpacePadded.message).toBeNull();
         expect(asciiSpacePadded.rows[0]!.a).toBe(f.mDualB);
       }));
@@ -763,6 +801,7 @@ describe.skipIf(!ADMIN_URL)(
           where n.nspname = 'authz'
             and p.proname = 'caller_assignment'`,
       );
+
       expect(res.rows).toHaveLength(1);
       const fn = res.rows[0]!;
       expect(fn.prosecdef).toBe(false);

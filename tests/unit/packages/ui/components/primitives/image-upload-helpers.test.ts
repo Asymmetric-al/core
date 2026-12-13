@@ -22,6 +22,7 @@ describe("image-upload helpers", () => {
     const consumerHandler = vi.fn((event: { defaultPrevented: boolean }) => {
       event.defaultPrevented = true;
     });
+
     const internalHandler = vi.fn();
     const event = { defaultPrevented: false };
 

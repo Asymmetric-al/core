@@ -72,6 +72,7 @@ vi.mock("@asym/lib/hooks", () => ({
     },
   }),
 }));
+
 vi.mock("@asym/env", () => ({
   clientEnv: { NEXT_PUBLIC_VIEW_TRANSITIONS_ENABLED: false },
 }));
@@ -91,6 +92,7 @@ beforeEach(() => {
   state.dueToday = 0;
   state.loading = false;
 });
+
 afterEach(cleanup);
 
 it.each(["List view", "Board view"])(
@@ -102,22 +104,27 @@ it.each(["List view", "Board view"])(
     ];
     render(<TasksPage />);
     fireEvent.click(screen.getByRole("button", { name: view }));
+
     if (view === "List view") {
       fireEvent.click(screen.getByRole("tab", { name: "Done" }));
     }
+
     const search = screen.getByPlaceholderText("Search tasks…");
     fireEvent.change(search, { target: { value: "unmatched search" } });
     expect(
       await screen.findByRole("heading", { name: "No matching tasks" }),
     ).toBeTruthy();
+
     const reset = screen.getByRole("button", {
       name: "Clear search and filters",
     });
+
     reset.focus();
     fireEvent.click(reset);
     await waitFor(() => expect(document.activeElement).toBe(search));
     expect((search as HTMLInputElement).value).toBe("");
     expect(await screen.findByText("Send thank-you")).toBeTruthy();
+
     if (view === "List view") {
       expect(
         screen.getByRole("tab", { name: "Done", selected: true }),
@@ -144,10 +151,12 @@ it("shows the summary as plain figures on the board", () => {
   expect(
     screen.getByRole("button", { name: "Board view", pressed: true }),
   ).toBeTruthy();
+
   for (const label of ["Open", "Done", "Overdue", "Due today"]) {
     const term = screen.getByText(label, { selector: "dt" });
     expect(term.closest("button")).toBeNull();
   }
+
   expect(screen.queryByRole("button", { name: /^\d/ })).toBeNull();
 });
 
@@ -175,6 +184,7 @@ it("tells the user about deferred tasks the board does not show", async () => {
     name: "List view",
     pressed: true,
   });
+
   await waitFor(() => expect(document.activeElement).toBe(listView));
   expect(screen.getByText("Deferred only")).toBeTruthy();
   expect(
@@ -217,11 +227,13 @@ it("does not show zero task counts while the first load is in progress", () => {
   state.tasks = [];
   state.loading = true;
   render(<TasksPage />);
+
   for (const label of ["Open", "Done", "Overdue", "Due today"]) {
     const term = screen.getByText(label, { selector: "dt" });
     expect(term.closest("dl")?.getAttribute("aria-busy")).toBe("true");
     expect(term.nextElementSibling?.textContent).toBe("");
   }
+
   vi.unstubAllGlobals();
 });
 
@@ -258,6 +270,7 @@ it("does not show zero task counts when tasks failed to load", () => {
   state.error = "Could not load tasks.";
   render(<TasksPage />);
   expect(screen.getByRole("alert")).toBeTruthy();
+
   for (const label of ["Open", "Done", "Overdue", "Due today"]) {
     const term = screen.getByText(label, { selector: "dt" });
     expect(term.nextElementSibling?.textContent).toBe("—Not available");

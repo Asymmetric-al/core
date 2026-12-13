@@ -61,9 +61,11 @@ describe("admin/contribution-shared/filters", () => {
         correctionState: "applied",
       }),
     };
+
     const cleanSent = {
       shared: sharedFields({ receiptStatus: "sent", correctionState: "none" }),
     };
+
     const neverSent = {
       shared: sharedFields({
         receiptStatus: "not_sent",
@@ -145,6 +147,7 @@ describe("admin/contribution-shared/filters", () => {
       shared: sharedFields(),
       designationIssues: ["Lines total $240.00 but the gift is $250.00."],
     };
+
     const clean = { shared: sharedFields(), designationIssues: [] };
 
     expect(
@@ -187,14 +190,17 @@ describe("admin/contribution-shared/filters", () => {
       is_recurring: true,
       recurring_interval: "month",
     };
+
     const donor = { id: "donor-1", name: "Alice", email: "a@example.com" };
     const fund = { id: "fund-1", name: "Clean Water Initiative" };
+
     const stagedGift = {
       id: "staged-9",
       status: "posted",
       receipt_status: "sent",
       crm_post_status: "failed",
     };
+
     const corrections = [{ status: "pending" }];
 
     const crmRow = buildCrmGiftHistoryRow({
@@ -205,6 +211,7 @@ describe("admin/contribution-shared/filters", () => {
       stagedGift: { ...stagedGift, twenty_record_id: null },
       corrections,
     });
+
     const hubRow = buildContributionGridRow({
       donation: {
         ...donation,

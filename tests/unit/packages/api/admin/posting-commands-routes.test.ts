@@ -139,6 +139,7 @@ describe("WP8b PR 2a caller-token posting command routes", () => {
 
   it("PATCH /api/admin/payment-accounts/tax-id enforces payments.manage_account, uses auth.tenantId, and calls set_legal_entity_tax_id on caller token", async () => {
     h.auth.mockResolvedValue(makeAuth("development", false));
+
     const denied = await taxIdPATCH(
       makeReq("PATCH", "/api/admin/payment-accounts/tax-id", {
         legalEntityId: ENTITY,
@@ -146,6 +147,7 @@ describe("WP8b PR 2a caller-token posting command routes", () => {
         reason: "Verified IRS determination letter",
       }),
     );
+
     expect(denied.status).toBe(403);
     expect(rpc).not.toHaveBeenCalled();
 
@@ -160,6 +162,7 @@ describe("WP8b PR 2a caller-token posting command routes", () => {
       },
       error: null,
     });
+
     const ok = await taxIdPATCH(
       makeReq("PATCH", "/api/admin/payment-accounts/tax-id", {
         legalEntityId: ENTITY,
@@ -167,6 +170,7 @@ describe("WP8b PR 2a caller-token posting command routes", () => {
         reason: "Verified IRS determination letter",
       }),
     );
+
     expect(ok.status).toBe(200);
     expect(rpc).toHaveBeenCalledWith("set_legal_entity_tax_id", {
       p_tenant_id: TENANT,
@@ -179,6 +183,7 @@ describe("WP8b PR 2a caller-token posting command routes", () => {
 
   it("POST review, relink, approve and PATCH auto-posting enforce capabilities, bind auth.tenantId, and map SQLSTATEs without touching service_role", async () => {
     h.auth.mockResolvedValue(makeAuth("development", false));
+
     for (const call of [
       () =>
         reviewPOST(
@@ -218,10 +223,12 @@ describe("WP8b PR 2a caller-token posting command routes", () => {
       const res = await call();
       expect(res.status).toBe(403);
     }
+
     expect(rpc).not.toHaveBeenCalled();
 
     h.auth.mockResolvedValue(makeAuth("finance", true));
     rpc.mockResolvedValueOnce({ data: { staged_gift_id: GIFT }, error: null });
+
     const revOk = await reviewPOST(
       makeReq("POST", "/api/admin/contributions/review", {
         stagedGiftId: GIFT,
@@ -230,6 +237,7 @@ describe("WP8b PR 2a caller-token posting command routes", () => {
         reason: "Reviewing split",
       }),
     );
+
     expect(revOk.status).toBe(200);
     expect(rpc).toHaveBeenLastCalledWith("review_staged_gift_allocations", {
       p_tenant_id: TENANT,
@@ -240,6 +248,7 @@ describe("WP8b PR 2a caller-token posting command routes", () => {
     });
 
     rpc.mockResolvedValueOnce({ data: { staged_gift_id: GIFT }, error: null });
+
     const relinkOk = await relinkPOST(
       makeReq("POST", "/api/admin/contributions/relink", {
         stagedGiftId: GIFT,
@@ -248,6 +257,7 @@ describe("WP8b PR 2a caller-token posting command routes", () => {
         reason: "Relinking donor",
       }),
     );
+
     expect(relinkOk.status).toBe(200);
     expect(rpc).toHaveBeenLastCalledWith("relink_staged_gift_donor", {
       p_tenant_id: TENANT,
@@ -261,6 +271,7 @@ describe("WP8b PR 2a caller-token posting command routes", () => {
       data: null,
       error: { code: "40001", message: "staged_gift_stale_revision" },
     });
+
     const stale = await approvePOST(
       makeReq("POST", "/api/admin/contributions/approve", {
         stagedGiftId: GIFT,
@@ -269,18 +280,21 @@ describe("WP8b PR 2a caller-token posting command routes", () => {
         reason: "Approving gift",
       }),
     );
+
     expect(stale.status).toBe(409);
 
     rpc.mockResolvedValueOnce({
       data: { auto_posting_enabled: true, auto_posting_version: 2 },
       error: null,
     });
+
     const autoOk = await autoPostingPATCH(
       makeReq("PATCH", "/api/admin/contributions/auto-posting", {
         enabled: true,
         reason: "Turning on auto-posting",
       }),
     );
+
     expect(autoOk.status).toBe(200);
     expect(rpc).toHaveBeenLastCalledWith("set_auto_posting_enabled", {
       p_tenant_id: TENANT,
@@ -292,6 +306,7 @@ describe("WP8b PR 2a caller-token posting command routes", () => {
 
   it("maps unparsable expectedUpdatedAt (SQLSTATE 22007) to 400 on review, relink and approve (R9b)", async () => {
     h.auth.mockResolvedValue(makeAuth("finance", false));
+
     for (const [call] of [
       [
         () =>

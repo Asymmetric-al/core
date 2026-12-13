@@ -101,4 +101,5 @@ export const DELIVERABILITY_HELP_URLS = {
 
 export type ResendErrorCode =
   (typeof RESEND_ERROR_CODES)[keyof typeof RESEND_ERROR_CODES];
+
 export type HttpStatusCode = (typeof HTTP_STATUS)[keyof typeof HTTP_STATUS];

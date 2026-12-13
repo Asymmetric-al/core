@@ -22,6 +22,7 @@ import { parseWorkflowSource } from "../helpers/workflow-yaml";
 // certified output; failed ones only an error).
 
 const PACK = path.resolve("scripts/archon-factory/pack");
+
 type Node = {
   id: string;
   trigger_rule?: string;
@@ -29,19 +30,23 @@ type Node = {
   with?: unknown;
   retry?: { max_attempts?: number };
 };
+
 const workflow = (file: string) =>
   parseWorkflowSource(
     readFileSync(path.join(PACK, file), "utf8"),
   ) as unknown as { nodes: Node[]; budget?: unknown };
+
 const node = (file: string, id: string) =>
   workflow(file).nodes.find((entry) => entry.id === id)!;
 
 const RUN = "run-1";
+
 const listing = (nodes: unknown[]) => ({
   run_id: RUN,
   first_failed_node: null,
   nodes,
 });
+
 const ANSWER = {
   answer: "Two issues are active.",
   sources: ["core/issues/12"],
@@ -55,6 +60,7 @@ const ANSWER = {
     reason: "",
   },
 };
+
 const ANALYSIS = {
   result: "findings",
   observations: [{ text: "Repeated claim refusals", evidence: ["E1"] }],
@@ -73,6 +79,7 @@ const ANALYSIS = {
 };
 
 const dirs: string[] = [];
+
 afterEach(() => {
   for (const dir of dirs.splice(0))
     rmSync(dir, { recursive: true, force: true });
@@ -88,10 +95,12 @@ describe("record nodes read the AI result from the node-outcome listing", () => 
       expect(record.trigger_rule).toBe("all_done");
       expect(record.depends_on).toContain(ai);
       expect(record.with).toBeUndefined();
+
       const source = readFileSync(
         path.join(PACK, path.dirname(file), "scripts", "record.ts"),
         "utf8",
       );
+
       expect(source).toContain("NODE_OUTCOMES_FILE");
       expect(source).not.toMatch(/INPUTS_(ANSWER|ANALYST)/);
     });
@@ -109,6 +118,7 @@ describe("record nodes read the AI result from the node-outcome listing", () => 
         error: "Structured output did not match the schema",
       },
     ]);
+
     expect(answerOutcome(outcomes, "answer", RUN)).toEqual({
       state: "failed",
       output: null,
@@ -129,6 +139,7 @@ describe("record nodes read the AI result from the node-outcome listing", () => 
       ...listing([{ node_id: "answer", state: "completed", output: ANSWER }]),
       run_id: "run-2",
     };
+
     expect(answerOutcome(other, "answer", RUN)).toMatchObject({
       state: "unknown",
       output: null,
@@ -166,6 +177,7 @@ describe("chat record (core-answer)", () => {
       ],
       { ...turn, outcome: { state: "completed", output: ANSWER, error: "" } },
     );
+
     expect(messages).toEqual([
       {
         role: "operator",
@@ -206,6 +218,7 @@ describe("chat record (core-answer)", () => {
         },
       },
     );
+
     expect(messages[0]).toMatchObject({ role: "operator", status: "failed" });
     expect(messages[1]).toMatchObject({
       role: "samson",
@@ -224,6 +237,7 @@ describe("chat record (core-answer)", () => {
         error: "",
       },
     });
+
     expect(messages.at(-1)).toMatchObject({ role: "samson", failed: true });
   });
 
@@ -235,6 +249,7 @@ describe("chat record (core-answer)", () => {
       endState: "unchanged",
       reason: "Owner asked",
     };
+
     const messages = chatMessages([], {
       ...turn,
       outcome: {
@@ -243,6 +258,7 @@ describe("chat record (core-answer)", () => {
         error: "",
       },
     });
+
     expect(messages.at(-1)).toMatchObject({
       operation: { ...operation, status: "proposed" },
     });
@@ -251,6 +267,7 @@ describe("chat record (core-answer)", () => {
 
 describe("analysis record (core-analyze)", () => {
   const ids = ["E1", "E2"];
+
   const completed = (output: unknown) => ({
     state: "completed",
     output,
@@ -270,6 +287,7 @@ describe("analysis record (core-analyze)", () => {
       outcome: { state: "failed", output: null, error: "Idle timeout" },
       ids,
     });
+
     expect(verdict).toMatchObject({ status: "failed", result: null });
     expect(verdict.problem).toContain("Idle timeout");
   });
@@ -288,6 +306,7 @@ describe("analysis record (core-analyze)", () => {
 
   it("marks unknown evidence, too many findings, uncited material findings and oversize output inconclusive", () => {
     const finding = ANALYSIS.findings[0];
+
     const cases = [
       { ...ANALYSIS, observations: [{ text: "x", evidence: ["E9"] }] },
       { ...ANALYSIS, findings: Array.from({ length: 6 }, () => finding) },
@@ -298,6 +317,7 @@ describe("analysis record (core-analyze)", () => {
       },
       { ...ANALYSIS, findings: [] },
     ];
+
     for (const output of cases)
       expect(assessAnalysis({ outcome: completed(output), ids })).toMatchObject(
         { status: "inconclusive", result: null },

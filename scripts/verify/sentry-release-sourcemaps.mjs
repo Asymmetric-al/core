@@ -38,6 +38,7 @@ export function buildSentryReleaseSourcemapProof({
   turboConfig,
 } = {}) {
   const checks = [];
+
   const configs =
     appConfigTexts ??
     Object.fromEntries(
@@ -64,6 +65,7 @@ export function buildSentryReleaseSourcemapProof({
     VERCEL_ENV: "production",
     CI: "1",
   });
+
   checks.push(
     noTokenOptions.sourcemaps.disable === true &&
       noTokenOptions.widenClientFileUpload === false &&
@@ -98,6 +100,7 @@ export function buildSentryReleaseSourcemapProof({
     VERCEL_TARGET_ENV: "development",
     CI: "1",
   });
+
   checks.push(
     tokenOptions.sourcemaps.disable === false &&
       tokenOptions.widenClientFileUpload === true &&
@@ -141,9 +144,11 @@ export function buildSentryReleaseSourcemapProof({
         ),
   );
   const buildEnv = new Set(turbo?.tasks?.build?.env ?? []);
+
   const missingTurboKeys = REQUIRED_TURBO_ENV.filter(
     (key) => !buildEnv.has(key),
   );
+
   checks.push(
     missingTurboKeys.length === 0
       ? pass("Turbo build hash includes Sentry build inputs")
@@ -169,6 +174,7 @@ export function formatSentryReleaseSourcemapProof(proof) {
 
   for (const check of proof.checks) {
     lines.push(`- ${check.status.toUpperCase()}: ${check.name}`);
+
     if (check.details) {
       lines.push(`  ${check.details}`);
     }

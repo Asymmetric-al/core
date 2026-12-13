@@ -63,6 +63,7 @@ describe.skipIf(!ADMIN_URL)(
 
     const stored = async (id: string) => {
       await role(db, null);
+
       return (
         await db.query(
           `SELECT kind, tenant_id, donation_id, donor_id, fund_id, missionary_id, amount, currency,
@@ -97,6 +98,7 @@ describe.skipIf(!ADMIN_URL)(
         const fx = await seedTwoTenants(db);
         const fee = await feeFund(db, fx.A);
         const rows: Record<string, unknown>[] = [];
+
         for (const [method, lines] of [
           [null, [{ amount: 10000 }, { fund: fee, fee: true, amount: 300 }]],
           ["card", [{ amount: 5000 }]],
@@ -107,6 +109,7 @@ describe.skipIf(!ADMIN_URL)(
             method,
             lines: lines.map((l) => ({ ...l })),
           });
+
           const r = await enqueue(db, fx.A, intake.donationId);
           expect(r.ok, refusal(r)).toBe(true);
           const id = r.rows[0]!.id as string;
@@ -118,6 +121,7 @@ describe.skipIf(!ADMIN_URL)(
           );
           rows.push({ method, id, intake: intake.donationId, ...row });
         }
+
         const expectedParams = (
           r: Record<string, unknown>,
           amount: number,
@@ -141,12 +145,14 @@ describe.skipIf(!ADMIN_URL)(
                   r.method === "ach" ? ["us_bank_account"] : ["card"],
               }),
         });
+
         expect(rows.map((r) => r.request_params)).toEqual([
           expectedParams(rows[0]!, 10300, 10000, 300),
           expectedParams(rows[1]!, 5000, 5000, 0),
           expectedParams(rows[2]!, 5000, 5000, 0),
           expectedParams(rows[3]!, 700, 700, 0),
         ]);
+
         for (const r of rows)
           expect(r).toMatchObject({
             kind: "provider_request",
@@ -173,6 +179,7 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         const fx = await seedTwoTenants(db);
         const got: string[] = [];
+
         const tryIt = async (label: string, donationId: string) =>
           got.push(`${label}: ${refusal(await enqueue(db, fx.A, donationId))}`);
 
@@ -180,12 +187,14 @@ describe.skipIf(!ADMIN_URL)(
         await tryIt("another tenant", theirs.donationId);
         await grant(db, HOSTED_SERVICE_GRANTS);
         await role(db, null);
+
         const legacy = (
           await db.query(
             "INSERT INTO public.donations (tenant_id, amount, currency) VALUES ($1, 500, 'usd') RETURNING id",
             [fx.A.tenant],
           )
         ).rows[0].id as string;
+
         await role(db, null);
         await tryIt("legacy", legacy);
         await tryIt("none", randomUUID());
@@ -209,6 +218,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         const fee = await feeFund(db, fx.A);
+
         const bare = async (lines: Parameters<typeof insertLines>[3]) => {
           const id = randomUUID();
           await grant(db, GUARD_TEST_GRANTS);
@@ -221,8 +231,10 @@ describe.skipIf(!ADMIN_URL)(
           );
           await insertLines(db, fx.A, id, lines);
           await role(db, null);
+
           return id;
         };
+
         await tryIt("no line", await bare([]));
         await tryIt(
           "a fee line only",
@@ -257,10 +269,12 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         const fx = await seedTwoTenants(db);
         const fee = await feeFund(db, fx.A);
+
         const intake = await lineIntake(db, fx.A, {
           method: "card",
           lines: [{ amount: 2000 }, { fund: fee, fee: true, amount: 90 }],
         });
+
         const r = await enqueue(db, fx.A, intake.donationId);
         const operationId = r.rows[0]!.id as string;
         const fake = createStripeProviderFake();

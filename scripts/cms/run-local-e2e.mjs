@@ -1,6 +1,7 @@
 if (process.argv.includes("--phase24-contract-check")) {
   const { runPhase24ContractCheck } =
     await import("./phase24-contract-check.mjs");
+
   process.exitCode = await runPhase24ContractCheck(
     process.argv.slice(2),
     import.meta.url,

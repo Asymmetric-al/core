@@ -14,33 +14,41 @@ function fakeAdmin(
 ) {
   const limits: number[] = [];
   const rpcs: Array<{ fn: string; args: Row }> = [];
+
   const client = {
     rpc: (fn: string, args: Row) => {
       rpcs.push({ fn, args });
+
       if (fn === "donor_own_gift_page" || fn === "donor_portal_gift_page")
         return Promise.resolve({
           data: fixtureGiftPage(donations, postedLines, args),
           error: null,
         });
+
       if (fn === "donor_own_refund_entry_count") {
         return Promise.resolve({ data: 0, error: null });
       }
+
       if (fn === "donor_own_pledges") {
         const lim = typeof args.p_limit === "number" ? args.p_limit : null;
+
         return Promise.resolve({
           data: lim === null ? pledges : pledges.slice(0, lim),
           error: null,
         });
       }
+
       if (fn === "donor_own_avatar_state") {
         return Promise.resolve({
           data: [{ state: "none", asset_id: null }],
           error: null,
         });
       }
+
       if (fn === "donor_own_receipt_file_states") {
         return Promise.resolve({ data: [], error: null });
       }
+
       if (fn === "posted_gift_effective_lines_for_tenant") {
         return {
           range: (from: number, to: number) =>
@@ -50,6 +58,7 @@ function fakeAdmin(
             }),
         };
       }
+
       return Promise.resolve({
         data:
           fn === "donor_own_lifetime" ||
@@ -63,44 +72,54 @@ function fakeAdmin(
     from(table: string) {
       let limit: number | null = null;
       let exactHeadCount = false;
+
       const answer = () => {
         if (exactHeadCount) {
           return { data: null, count: 0, error: null };
         }
+
         if (table === "profiles") {
           return {
             data: { id: "p-1", display_name: "Dana", user_id: "u-1" },
             error: null,
           };
         }
+
         if (table === "account_links") {
           return { data: { party_id: "party-1" }, error: null };
         }
+
         if (table === "donors") {
           return { data: [{ id: "d-1", tenant_id: "t-1" }], error: null };
         }
+
         if (table === "gift_receipt_facts" || table === "gift_receipt_files")
           return { data: [], error: null };
+
         if (table === "donations") {
           return {
             data: limit === null ? donations : donations.slice(0, limit),
             error: null,
           };
         }
+
         if (table === "donor_pledges") {
           return {
             data: limit === null ? pledges : pledges.slice(0, limit),
             error: null,
           };
         }
+
         return { data: null, error: null };
       };
+
       const query: Row = {
         select: (
           _columns?: string,
           options?: { count?: string; head?: boolean },
         ) => {
           exactHeadCount = options?.head === true && options.count === "exact";
+
           return query;
         },
         eq: () => query,
@@ -111,7 +130,9 @@ function fakeAdmin(
         range: () => query,
         limit: (count: number) => {
           limit = count;
+
           if (table === "donations") limits.push(count);
+
           return query;
         },
         single: () => Promise.resolve(answer()),
@@ -119,9 +140,11 @@ function fakeAdmin(
         then: (ok: (value: unknown) => unknown) =>
           Promise.resolve(answer()).then(ok),
       };
+
       return query;
     },
   };
+
   return { client: client as never, limits, rpcs };
 }
 
@@ -174,6 +197,7 @@ describe("donor portal snapshot recurring gifts (D-18, AL-2681: the fake answers
       status: index === 119 ? "active" : "cancelled",
       created_at: "2026-03-01T00:00:00.000Z",
     }));
+
     const { client } = fakeAdmin([], pledges);
 
     const snapshot = await getDonorPortalSnapshot({
@@ -188,11 +212,13 @@ describe("donor portal snapshot recurring gifts (D-18, AL-2681: the fake answers
 
   it("says the recurring gifts are complete when they all fit", async () => {
     const { client } = fakeAdmin([], []);
+
     const snapshot = await getDonorPortalSnapshot({
       sessionClient: client,
       profileId: "p-1",
       tenantId: "t-1",
     });
+
     expect(snapshot.recurringGiftsComplete).toBe(true);
   });
 });
@@ -202,11 +228,13 @@ describe("donor portal snapshot refunds (D-18, AL-2681: the fake answers .or, th
     const { client } = fakeAdmin([
       { ...gifts(1)[0], id: "g-r", amount: 10000, refund_amount: 4000 },
     ]);
+
     const snapshot = await getDonorPortalSnapshot({
       sessionClient: client,
       profileId: "p-1",
       tenantId: "t-1",
     });
+
     expect(snapshot.donations[0]).toMatchObject({
       amountCents: 10000,
       refundedAmountCents: 4000,
@@ -224,10 +252,12 @@ describe("AL-2681 PR 2b, issue 2857 item 36: the lifetime figures are read by lo
       tenantId: "t-1",
     });
     const lifetime = rpcs.filter((r) => /lifetime/.test(r.fn));
+
     const read = {
       fn: "donor_own_lifetime",
       args: undefined,
     };
+
     expect(lifetime).toEqual([read, read]);
   });
 });
@@ -248,6 +278,7 @@ describe("AL-2681 WP8b PR 2b Addendum 1 A4: gift held for attribution review is 
           if (fn === "donor_own_gift_page" || fn === "donor_portal_gift_page") {
             const visible =
               caller.donorId === giftDonorId && holdResolvedAt !== null;
+
             const donations = visible
               ? [
                   {
@@ -261,26 +292,32 @@ describe("AL-2681 WP8b PR 2b Addendum 1 A4: gift held for attribution review is 
                   },
                 ]
               : [];
+
             return Promise.resolve({
               data: fixtureGiftPage(donations, [], args),
               error: null,
             });
           }
+
           if (fn === "donor_own_refund_entry_count") {
             return Promise.resolve({ data: 0, error: null });
           }
+
           if (fn === "donor_own_pledges") {
             return Promise.resolve({ data: [], error: null });
           }
+
           if (fn === "donor_own_avatar_state") {
             return Promise.resolve({
               data: [{ state: "none", asset_id: null }],
               error: null,
             });
           }
+
           if (fn === "donor_own_receipt_file_states") {
             return Promise.resolve({ data: [], error: null });
           }
+
           return Promise.resolve({
             data:
               fn === "donor_own_lifetime" ||
@@ -302,20 +339,25 @@ describe("AL-2681 WP8b PR 2b Addendum 1 A4: gift held for attribution review is 
                 error: null,
               };
             }
+
             if (table === "account_links") {
               return { data: { party_id: caller.partyId }, error: null };
             }
+
             if (table === "donors") {
               return {
                 data: [{ id: caller.donorId, tenant_id: "t-1" }],
                 error: null,
               };
             }
+
             if (table === "donor_pledges") {
               return { data: [], error: null };
             }
+
             return { data: null, error: null };
           };
+
           const query: Row = {
             select: () => query,
             eq: () => query,
@@ -328,9 +370,11 @@ describe("AL-2681 WP8b PR 2b Addendum 1 A4: gift held for attribution review is 
             then: (ok: (value: unknown) => unknown) =>
               Promise.resolve(answer()).then(ok),
           };
+
           return query;
         },
       };
+
       return client as never;
     };
 
@@ -340,6 +384,7 @@ describe("AL-2681 WP8b PR 2b Addendum 1 A4: gift held for attribution review is 
       partyId: "party-holder",
       donorId: "donor-holder",
     };
+
     const guest = {
       profileId: "p-guest",
       userId: "u-guest",
@@ -352,11 +397,13 @@ describe("AL-2681 WP8b PR 2b Addendum 1 A4: gift held for attribution review is 
       profileId: holder.profileId,
       tenantId: "t-1",
     });
+
     const guestBefore = await getDonorPortalSnapshot({
       sessionClient: makeClient(guest),
       profileId: guest.profileId,
       tenantId: "t-1",
     });
+
     expect(holderBefore.donations).toEqual([]);
     expect(guestBefore.donations).toEqual([]);
 
@@ -368,11 +415,13 @@ describe("AL-2681 WP8b PR 2b Addendum 1 A4: gift held for attribution review is 
       profileId: holder.profileId,
       tenantId: "t-1",
     });
+
     const guestAfter = await getDonorPortalSnapshot({
       sessionClient: makeClient(guest),
       profileId: guest.profileId,
       tenantId: "t-1",
     });
+
     expect(holderAfter.donations).toEqual([]);
     expect(guestAfter.donations.map((d) => d.id)).toEqual(["gift-held-1"]);
   });
@@ -389,6 +438,7 @@ describe("AL-2681 WP8b PR 2b Addendum 1 A8(a): capped history never appends olde
       gift_date: "2026-03-01",
       created_at: "2026-03-01T00:00:00.000Z",
     }));
+
     const olderPosted2025 = [
       {
         tenant_id: "t-1",
@@ -407,6 +457,7 @@ describe("AL-2681 WP8b PR 2b Addendum 1 A8(a): capped history never appends olde
         posted_at: "2025-12-15T12:00:00.000Z",
       },
     ];
+
     const { client } = fakeAdmin(legacy251, [], olderPosted2025);
 
     const snapshot = await getDonorPortalSnapshot({
@@ -426,6 +477,7 @@ describe("AL-2681 WP8b PR 2b Addendum 1 A8(a): capped history never appends olde
 
   it("includes older posted gifts when the history list is complete", async () => {
     const legacy5 = gifts(5);
+
     const olderPosted2025 = [
       {
         tenant_id: "t-1",
@@ -444,6 +496,7 @@ describe("AL-2681 WP8b PR 2b Addendum 1 A8(a): capped history never appends olde
         posted_at: "2025-12-15T12:00:00.000Z",
       },
     ];
+
     const { client } = fakeAdmin(legacy5, [], olderPosted2025);
 
     const snapshot = await getDonorPortalSnapshot({
@@ -459,6 +512,7 @@ describe("AL-2681 WP8b PR 2b Addendum 1 A8(a): capped history never appends olde
 
 describe("the donor gift detail snapshot", () => {
   const caller = { profileId: "p-1", tenantId: "t-1" };
+
   const header = {
     ...gifts(1)[0],
     id: "gift",
@@ -466,6 +520,7 @@ describe("the donor gift detail snapshot", () => {
     amount: 10000,
     refund_amount: 3000,
   };
+
   const posted = {
     tenant_id: "t-1",
     donor_id: "d-1",
@@ -479,12 +534,14 @@ describe("the donor gift detail snapshot", () => {
     recorded_outside_asym: false,
     posted_at: "2026-03-01",
   };
+
   function changingRead(rows: Row[], page: Row[]) {
     const { client } = fakeAdmin(
       rows,
       [],
       [{ ...posted, effective_amount_cents: 10000 }],
     );
+
     const db = client as { rpc: (name: string, args: Row) => unknown };
     const original = db.rpc;
     db.rpc = (name, args) => {
@@ -493,19 +550,25 @@ describe("the donor gift detail snapshot", () => {
           p_after: "",
           p_limit: 100,
         });
+
         return Promise.resolve({ data: page, error: null });
       }
+
       if (name === "line_based_gift_lines") {
         const chain = {
           order: () => chain,
           range: () => Promise.resolve({ data: [], error: null }),
         };
+
         return chain;
       }
+
       return original(name, args);
     };
+
     return getDonorPortalSnapshot({ ...caller, sessionClient: client });
   }
+
   it("uses one financial version for a linked gift across a refund", async () => {
     const snapshot = await changingRead(
       [header],
@@ -518,6 +581,7 @@ describe("the donor gift detail snapshot", () => {
         },
       ],
     );
+
     expect(snapshot.donations[0]).toMatchObject({
       id: "gift",
       amountCents: 10000,
@@ -534,6 +598,7 @@ it("keeps both allocations and the gift-wide reversal together across a page bou
   const { client } = fakeAdmin([]);
   const rpcClient = client as { rpc: (name: string, args: Row) => unknown };
   const original = rpcClient.rpc;
+
   const line = (id: string, cents: number, reversed: number) => ({
     tenant_id: "t-1",
     donor_id: "d-1",
@@ -547,6 +612,7 @@ it("keeps both allocations and the gift-wide reversal together across a page bou
     recorded_outside_asym: false,
     posted_at: "2026-03-01",
   });
+
   const first = Array.from({ length: 999 }, () => line("first", 1, 0));
   const afterLoss = [line("split", 0, 200), line("split", 0, 200)];
   const pages: string[] = [];
@@ -561,8 +627,10 @@ it("keeps both allocations and the gift-wide reversal together across a page bou
           }),
       };
     }
+
     if (name === "donor_own_gift_page" || name === "donor_portal_gift_page") {
       pages.push(String(args.p_after));
+
       const data =
         args.p_after === ""
           ? Array.from({ length: 100 }, (_, i) => ({
@@ -579,15 +647,19 @@ it("keeps both allocations and the gift-wide reversal together across a page bou
                 intakes_complete: true,
               },
             ];
+
       return Promise.resolve({ data, error: null });
     }
+
     return original(name, args);
   };
+
   const snapshot = await getDonorPortalSnapshot({
     sessionClient: client,
     profileId: "p-1",
     tenantId: "t-1",
   });
+
   expect(snapshot.donations.find((g) => g.id === "split")).toMatchObject({
     amountCents: 200,
     reversedAmountCents: 200,

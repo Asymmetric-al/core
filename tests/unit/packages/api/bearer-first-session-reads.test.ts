@@ -17,10 +17,12 @@ import type * as SupabaseSsr from "@supabase/ssr";
  */
 
 const BEARER = "token-of-the-person-resolved";
+
 const OTHER_COOKIE = {
   name: "sb-example-auth-token",
   value: "base64-cookie-of-another-person",
 };
+
 const TENANT = "00000000-0000-4000-8000-0000000000d1";
 const ROW = "00000000-0000-4000-8000-00000000d0d1";
 const USER = "00000000-0000-4000-9000-0000000000d1";
@@ -37,15 +39,18 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
   ...(await importOriginal<typeof AuthModule>()),
   getAuthContext: h.auth,
 }));
+
 vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: () => ({ client: null, error: "no service key here" }),
 }));
+
 vi.mock("@asym/env", () => ({
   serverEnv: {
     NEXT_PUBLIC_SUPABASE_URL: "https://example.supabase.co",
     NEXT_PUBLIC_SUPABASE_ANON_KEY: "example-anon-key",
   },
 }));
+
 vi.mock("next/headers", () => ({
   headers: async () => new Headers({ host: "localhost:3000" }),
   cookies: async () => ({
@@ -53,7 +58,9 @@ vi.mock("next/headers", () => ({
     set: () => undefined,
   }),
 }));
+
 vi.mock("next/cache", () => ({ revalidateTag: vi.fn() }));
+
 vi.mock("@supabase/ssr", async (importOriginal) => ({
   ...(await importOriginal<typeof SupabaseSsr>()),
   createServerClient: (
@@ -70,6 +77,7 @@ vi.mock("@supabase/ssr", async (importOriginal) => ({
     });
     // Every read answers nothing; the handler's own outcome is not under test.
     const answer = { data: null, error: null, count: 0 };
+
     const query: unknown = new Proxy(() => query, {
       get: (_target, key) =>
         key === "then"
@@ -77,6 +85,7 @@ vi.mock("@supabase/ssr", async (importOriginal) => ({
           : query,
       apply: () => query,
     });
+
     return {
       from: () => query,
       rpc: () => query,
@@ -116,6 +125,7 @@ const RESOLVED: AuthContext = {
 };
 
 const POST_ID = "11111111-2222-4333-8444-555555555555";
+
 type Call = (headers: Record<string, string>) => Promise<unknown>;
 
 const handlers: Array<[string, Call]> = [
@@ -141,8 +151,10 @@ const handlers: Array<[string, Call]> = [
           isTenantAdmin: false,
         },
       });
+
       const { GET } =
         await import("../../../../packages/api/src/feed-preferences/index");
+
       return GET(
         new Request("http://localhost/api/feed-preferences", { headers }),
       );
@@ -153,6 +165,7 @@ const handlers: Array<[string, Call]> = [
     async (headers) => {
       const { GET } =
         await import("../../../../packages/api/src/posts/comments");
+
       return GET(
         new NextRequest(`http://localhost/api/posts/${POST_ID}/comments`, {
           headers,
@@ -166,16 +179,19 @@ const handlers: Array<[string, Call]> = [
     async (headers) => {
       const { createReactionRouteHandlers } =
         await import("../../../../packages/api/src/posts/reaction-route-handlers");
+
       const config = {
         kind: "like",
         failureMessage: "failed",
       } as unknown as Parameters<
         typeof createReactionRouteHandlers
       >[0]["apply"];
+
       const { POST } = createReactionRouteHandlers({
         apply: config,
         remove: config,
       });
+
       return POST(
         new NextRequest(`http://localhost/api/posts/${POST_ID}/like`, {
           method: "POST",
@@ -190,6 +206,7 @@ const handlers: Array<[string, Call]> = [
     async (headers) => {
       const { GET } =
         await import("../../../../packages/api/src/missionaries/metrics");
+
       return GET(
         new NextRequest("http://localhost/api/missionaries/m-1/metrics", {
           headers,
@@ -211,6 +228,7 @@ beforeEach(() => {
 /** The session clients the handler built to read with. */
 function sessionClients() {
   expect(h.clients.length).toBeGreaterThan(0);
+
   return h.clients;
 }
 

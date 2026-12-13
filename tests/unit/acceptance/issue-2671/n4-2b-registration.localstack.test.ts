@@ -12,9 +12,11 @@ const API = process.env.N4_SIGN_IN_IT_URL ?? "";
 const ANON = process.env.N4_SIGN_IN_IT_ANON_KEY ?? "";
 const SERVICE = process.env.N4_SIGN_IN_IT_SERVICE_KEY ?? "";
 const DB_URL = process.env.N4_SIGN_IN_IT_DATABASE_URL ?? "";
+
 const REQUIRED =
   process.env.N4_SIGN_IN_IT_REQUIRED === "1" ||
   process.env.GITHUB_JOB === "local-supabase";
+
 const READY = Boolean(API && ANON && SERVICE && DB_URL);
 
 it.runIf(REQUIRED && !READY)(
@@ -38,12 +40,14 @@ vi.mock("next/headers", () => ({
     },
   }),
 }));
+
 vi.mock("next/server", async (importActual) => ({
   ...(await importActual<Record<string, unknown>>()),
   after: (task: () => Promise<void>) => {
     h.tasks.push(task);
   },
 }));
+
 vi.mock(
   "../../../../packages/api/src/auth/auth-mail",
   async (importActual) => ({
@@ -56,6 +60,7 @@ vi.mock(
     }),
   }),
 );
+
 vi.mock(
   "../../../../packages/api/src/identity/auth-mail-store",
   async (importActual) => ({
@@ -65,14 +70,18 @@ vi.mock(
       mail: { subject: string; text: string },
     ) => {
       h.sent.push({ to: request.recipient.email, text: mail.text });
+
       return { status: "sent", called: true };
     },
   }),
 );
 
 type Route = { params: Promise<{ selector: string }> };
+
 type Handler = (request: Request, route?: Route) => Promise<Response>;
+
 type Link = { selector: string; verifier: string };
+
 type Browser = { cookies: Map<string, string>; jar: Map<string, string> };
 
 const REFUSED = `d4 ${"refused ".repeat(12)}`;
@@ -87,6 +96,7 @@ describe.skipIf(!READY)(
       DB_URL.replace("postgresql://postgres:", "postgresql://supabase_admin:"),
       "n4-2b-d4",
     );
+
     let register: Handler;
     let doorwayGet: typeof Doorway.GET;
     let doorwayPost: typeof Doorway.POST;
@@ -95,8 +105,10 @@ describe.skipIf(!READY)(
     let csrfCookie = "";
     let base = "";
     let role: "donor" | "staff" = "donor";
+
     const origin = () =>
       `http://${role === "staff" ? f.core.staff : f.core.donor_account}`;
+
     let mailInvitation: typeof InvitationLink.mailInvitationLink;
 
     beforeAll(async () => {
@@ -137,6 +149,7 @@ describe.skipIf(!READY)(
       "x-asym-role-class": role,
       "x-asym-name-tenant": "core",
     });
+
     const entrySite = () => `asym-entry-site=v1.${f.sites[f.tenantA]}.`;
 
     async function login(email: string) {
@@ -144,10 +157,13 @@ describe.skipIf(!READY)(
         "select id, email_confirmed_at is not null as confirmed, encrypted_password as hash from auth.users where email = $1",
         [email],
       );
+
       const row = rows[0] as
         | { id: string; confirmed: boolean; hash: string }
         | undefined;
+
       if (row && !f.users.includes(row.id)) f.users.push(row.id);
+
       return row ?? null;
     }
 
@@ -163,11 +179,13 @@ describe.skipIf(!READY)(
         },
         body: JSON.stringify({ email }),
       });
+
       f.trackWindowKey(accountKey(email));
       f.trackWindowKey(clientKey(request)!);
       f.trackLeaseAccount(email);
       const answer = await register(request);
       expect(answer.status).toBe(200);
+
       while (h.tasks.length) await h.tasks.shift()!();
       await login(email);
     }
@@ -177,6 +195,7 @@ describe.skipIf(!READY)(
         .filter((mail) => mail.to === email)
         .map((mail) => {
           const url = new URL(/open this link: (\S+)/.exec(mail.text)![1]!);
+
           return {
             selector: url.pathname.split("/").pop()!,
             verifier: url.hash.replace(/^#v1\./, ""),
@@ -190,6 +209,7 @@ describe.skipIf(!READY)(
         const at = pair!.indexOf("=");
         const name = pair!.slice(0, at).trim();
         const value = pair!.slice(at + 1);
+
         if (
           !value ||
           /max-age=0/i.test(line) ||
@@ -220,6 +240,7 @@ describe.skipIf(!READY)(
           ),
         );
       h.jar = who.jar;
+
       const response = await doorwayPost(
         new Request(`${origin()}${base}/auth/link/${link.selector}`, {
           method: "POST",
@@ -241,12 +262,15 @@ describe.skipIf(!READY)(
         }),
         route(link),
       );
+
       keep(who, response);
+
       return response;
     }
 
     const press = (who: Browser, link: Link) =>
       post(who, link, { step: "redeem", verifier: link.verifier });
+
     const land = (who: Browser, link: Link, password: string) =>
       post(who, link, { step: "password", password });
 
@@ -254,10 +278,12 @@ describe.skipIf(!READY)(
       const client = createSupabase(API, ANON, {
         auth: { persistSession: false, autoRefreshToken: false },
       });
+
       const { data, error } = await client.auth.signInWithPassword({
         email,
         password,
       });
+
       return !error && !!data.session;
     }
 
@@ -273,9 +299,11 @@ describe.skipIf(!READY)(
       const email = `d4-a-${randomUUID()}@example.test`;
       const squatter = phrase();
       const owner = phrase();
+
       const signUp = await createSupabase(API, ANON, {
         auth: { persistSession: false, autoRefreshToken: false },
       }).auth.signUp({ email, password: squatter });
+
       expect(signUp.error).toBeNull();
       expect(await login(email)).toMatchObject({ confirmed: false });
 
@@ -352,6 +380,7 @@ describe.skipIf(!READY)(
     it("(d) a confirmed login is never touched by a registration: no link, no mail, the same password", async () => {
       const email = `d4-d-${randomUUID()}@example.test`;
       const password = phrase();
+
       const created = await fetch(`${API}/auth/v1/admin/users`, {
         method: "POST",
         headers: {
@@ -361,14 +390,17 @@ describe.skipIf(!READY)(
         },
         body: JSON.stringify({ email, password, email_confirm: true }),
       });
+
       expect(created.status).toBe(200);
       const before = await login(email);
       await ask(email);
       expect(links(email)).toEqual([]);
+
       const { rows } = await f.admin.query(
         "select count(*)::int as n from public.protected_action_links where recipient_email_normalized = $1",
         [email],
       );
+
       expect(rows[0].n).toBe(0);
       expect(await login(email)).toEqual(before);
       expect(await signsIn(email, password)).toBe(true);
@@ -376,6 +408,7 @@ describe.skipIf(!READY)(
 
     it("(e) presses and lands a registration link through the doorway only while the donor account surface is mapped to the name it was issued for: after a move the press is refused and works once the mapping comes back, while a landing refused during the move stays ended and sets no password (issue 2671 carry item 10)", async () => {
       const moved = `n4-2b-d4-moved-${randomUUID().slice(0, 8)}.example.test`;
+
       const move = (host: string) =>
         f.admin.query(
           "update private.core_surface_hosts set host = $1 where surface = 'donor_account'",
@@ -386,11 +419,13 @@ describe.skipIf(!READY)(
       await ask(pressedAfter);
       const [first] = links(pressedAfter);
       await move(moved);
+
       try {
         expect((await press(browser(), first!)).status).toBe(410);
       } finally {
         await move(f.core.donor_account);
       }
+
       expect(await linkStatus(first!)).toBe("issued");
       const owner = browser();
       expect((await press(owner, first!)).status).toBe(200);
@@ -405,11 +440,13 @@ describe.skipIf(!READY)(
       expect((await press(during, second!)).status).toBe(200);
       const typed = phrase();
       await move(moved);
+
       try {
         expect((await land(during, second!, typed)).status).toBe(410);
       } finally {
         await move(f.core.donor_account);
       }
+
       expect((await land(during, second!, typed)).status).toBe(410);
       expect(await login(landedDuring)).toMatchObject({ confirmed: false });
       expect(await signsIn(landedDuring, typed)).toBe(false);
@@ -421,6 +458,7 @@ describe.skipIf(!READY)(
       const signUp = await createSupabase(API, ANON, {
         auth: { persistSession: false, autoRefreshToken: false },
       }).auth.signUp({ email, password });
+
       expect(signUp.error).toBeNull();
       expect(await login(email)).toMatchObject({ confirmed: false });
     }
@@ -459,9 +497,11 @@ describe.skipIf(!READY)(
     ): Promise<{ selector: string; link: () => Link }> {
       const selector = randomBytes(24).toString("base64url");
       const verifier = randomBytes(32).toString("base64url");
+
       const digest = createHash("sha256")
         .update(`asym-membership-invitation:v1:${selector}:${verifier}`, "utf8")
         .digest();
+
       const { rows } = await f.admin.query(
         `insert into public.membership_invitations
            (tenant_id, email, role, staff_role, is_tenant_admin, purpose, delivery_mode,
@@ -471,6 +511,7 @@ describe.skipIf(!READY)(
          returning expires_at`,
         [f.tenantA, email, options.admin ?? false, selector, digest],
       );
+
       const outcome = await mailInvitation({
         tenantId: f.tenantA,
         inviterId: randomUUID(),
@@ -489,8 +530,10 @@ describe.skipIf(!READY)(
           replyTo: null,
         },
       });
+
       expect(outcome).toBe("sent");
       await login(email);
+
       return { selector, link: () => links(email).at(-1)! };
     }
 
@@ -502,6 +545,7 @@ describe.skipIf(!READY)(
           [email, f.tenantA],
         )
       ).rows[0].n as number;
+
     const invitationStatus = async (selector: string) =>
       (
         await f.admin.query(
@@ -514,6 +558,7 @@ describe.skipIf(!READY)(
       vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
       base = "/admin";
       role = "staff";
+
       try {
         const email = `d4-inv-${randomUUID()}@example.test`;
         const squatter = phrase();
@@ -549,6 +594,7 @@ describe.skipIf(!READY)(
       role = "staff";
       const email = `d4-rev-${randomUUID()}@example.test`;
       lastRevoked = email;
+
       try {
         await squatted(email, phrase());
         const invitation = await invited(email);
@@ -567,10 +613,12 @@ describe.skipIf(!READY)(
         role = "donor";
         vi.stubEnv("CORE_APP_BASE_PATH", "");
       }
+
       const { rows } = await f.admin.query(
         "select public.admit_site_link_recipient($1, 'donor_account', 'registration', $2) as r",
         [f.sites[f.tenantA], lastRevoked],
       );
+
       expect(rows[0].r).toBe(true);
     });
   },

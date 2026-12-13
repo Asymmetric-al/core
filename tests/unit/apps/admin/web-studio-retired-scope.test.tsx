@@ -14,10 +14,12 @@ const signalOf = (person: string) => `session-of-${person}`;
  */
 
 const reloadDocument = vi.hoisted(() => vi.fn());
+
 vi.mock(
   "../../../../packages/database/document-reload",
   async (importOriginal) => {
     const actual = await importOriginal<Record<string, unknown>>();
+
     return {
       ...actual,
       reloadDocument,
@@ -28,6 +30,7 @@ vi.mock(
 
 const PERSON_A = "00000000-0000-4000-8000-0000000000c1";
 const PERSON_B = "00000000-0000-4000-8000-0000000000c2";
+
 const SCOPE = {
   userId: PERSON_A,
   tenantId: "00000000-0000-0000-0000-000000000002",
@@ -46,6 +49,7 @@ function signInBrowserAs(userId: string) {
 }
 
 const sent: string[] = [];
+
 const underlyingFetch = vi.fn(async (input: RequestInfo | URL) => {
   sent.push(
     typeof input === "string"
@@ -54,8 +58,10 @@ const underlyingFetch = vi.fn(async (input: RequestInfo | URL) => {
         ? input.href
         : input.url,
   );
+
   return new Response("{}", { status: 200 });
 });
+
 const originalFetch = window.fetch;
 
 beforeAll(() => {
@@ -63,6 +69,7 @@ beforeAll(() => {
   window.fetch = underlyingFetch as typeof fetch;
   window.sessionStorage.clear();
 });
+
 afterAll(() => {
   cleanup();
   window.fetch = originalFetch;
@@ -71,8 +78,10 @@ afterAll(() => {
 
 it("sends no REST call and no server function once another person signed in, and answers the refusal in the browser (D-18, AL-2671 N6 PR 1: the other person shows in the tab signal)", async () => {
   signInBrowserAs(PERSON_A);
+
   const { WebStudioDocument } =
     await import("../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document");
+
   render(
     <WebStudioDocument
       scope={SCOPE}
@@ -106,10 +115,12 @@ it("sends no REST call and no server function once another person signed in, and
   });
 
   expect(sent).toEqual([]);
+
   for (const answer of answers) {
     expect(answer.status).toBe(401);
     expect(answer.headers.get("x-asym-scope-refused")).toBe("retired");
   }
+
   expect(screen.queryByText("pages of Bravo Mission")).toBeNull();
   expect(reloadDocument).toHaveBeenCalledTimes(1);
 

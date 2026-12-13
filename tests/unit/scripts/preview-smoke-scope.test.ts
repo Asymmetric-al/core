@@ -71,9 +71,11 @@ describe("resolvePreviewSmokeScope", () => {
     const smokeSpec = resolvePreviewSmokeScope([
       "tests/e2e/support-hub.smoke.spec.ts",
     ]);
+
     const config = resolvePreviewSmokeScope([
       "playwright.missionary.config.ts",
     ]);
+
     const sharedConfigModule = resolvePreviewSmokeScope([
       "tests/e2e/playwright-shared.ts",
     ]);

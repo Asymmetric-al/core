@@ -17,7 +17,9 @@ const disabledAdmin = `Admin endpoints are disabled because ${missingServiceKey}
 
 export function publicAdminClientFailure(error: string | null): string {
   if (error === disabledAdmin) return disabledAdmin;
+
   if (error === missingServiceKey) return missingServiceKey;
+
   return "Admin client unavailable";
 }
 
@@ -34,12 +36,14 @@ export function getAdminClient(): AdminClientResult {
   if (!url) {
     cachedClient = null;
     cachedError = "NEXT_PUBLIC_SUPABASE_URL is not set.";
+
     return { client: null, error: cachedError };
   }
 
   if (!serviceRoleKey) {
     cachedClient = null;
     cachedError = disabledAdmin;
+
     return { client: null, error: cachedError };
   }
 

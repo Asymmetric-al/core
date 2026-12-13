@@ -50,13 +50,16 @@ describe("isRefusalOf", () => {
 function cappedDataApi(total: number, cap: number) {
   const rows = Array.from({ length: total }, (_, i) => `row-${i}`);
   const requests: [number, number][] = [];
+
   const readRange = async (
     from: number,
     to: number,
   ): Promise<Page<string, string>> => {
     requests.push([from, to]);
+
     return { rows: rows.slice(from, Math.min(to + 1, from + cap)) };
   };
+
   return { rows, requests, readRange };
 }
 
@@ -82,10 +85,13 @@ describe("readAllPages", () => {
 
   it("stops at the first error", async () => {
     let calls = 0;
+
     const result = await readAllPages<string, string>(async () => {
       calls += 1;
+
       return calls === 1 ? { rows: ["a", "b"] } : { error: "42501" };
     }, 2);
+
     expect(result).toEqual({ error: "42501" });
     expect(calls).toBe(2);
   });

@@ -19,6 +19,7 @@ const scriptPath = fileURLToPath(import.meta.url);
 const root = path.resolve(path.dirname(scriptPath), "../..");
 const require = createRequire(path.join(root, "package.json"));
 const fontRoot = path.join(root, "packages/ui/fonts");
+
 const manifest = JSON.parse(
   readFileSync(path.join(fontRoot, "manifest.json"), "utf8"),
 );
@@ -29,6 +30,7 @@ if (!process.argv.includes("--network-isolated")) {
     "linux",
     "Run this offline check in Linux/WSL.",
   );
+
   const result = spawnSync(
     "unshare",
     [
@@ -41,6 +43,7 @@ if (!process.argv.includes("--network-isolated")) {
     ],
     { stdio: "inherit" },
   );
+
   if (result.error) throw result.error;
   process.exit(result.status ?? 1);
 }
@@ -48,15 +51,19 @@ if (!process.argv.includes("--network-isolated")) {
 const loopback = spawnSync("ip", ["link", "set", "lo", "up"], {
   encoding: "utf8",
 });
+
 assert.equal(loopback.status, 0, loopback.stderr);
+
 assert.equal(
   readFileSync("/proc/net/route", "utf8").trim().split("\n").length,
   1,
 );
+
 const namespaceInterfaces = readFileSync("/proc/net/dev", "utf8")
   .split("\n")
   .filter((line) => line.includes(":"))
   .map((line) => line.split(":")[0].trim());
+
 assert.deepEqual(
   namespaceInterfaces,
   ["lo"],
@@ -64,22 +71,28 @@ assert.deepEqual(
 );
 
 const cacheRoot = path.join(root, ".tmp");
+
 mkdirSync(cacheRoot, { recursive: true });
+
 const temporary = mkdtempSync(path.join(cacheRoot, "core-local-fonts-"));
 const nextCli = require.resolve("next/dist/bin/next");
 const nextVersion = require("next/package.json").version;
 const environment = { ...process.env, NEXT_TELEMETRY_DISABLED: "1" };
+
 delete environment.NEXT_FONT_GOOGLE_MOCKED_RESPONSES;
+
 const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
 function fixture(name, fontImport) {
   const directory = path.join(temporary, name);
+
   const relativeImport = path.isAbsolute(fontImport)
     ? path
         .relative(path.join(directory, "app"), fontImport)
         .split(path.sep)
         .join("/")
     : fontImport;
+
   mkdirSync(path.join(directory, "app"), { recursive: true });
   writeFileSync(
     path.join(directory, "package.json"),
@@ -101,6 +114,7 @@ function fixture(name, fontImport) {
     path.join(directory, "app/page.jsx"),
     'export default function Page(){return <main><h1 style={{fontFamily:"var(--font-syne)"}}>Core font check</h1><p style={{fontFamily:"var(--font-inter)"}}>Partners and giving 0123456789</p><pre style={{fontFamily:"var(--font-geist-mono)"}}>const total = 12500;</pre></main>;}\n',
   );
+
   return directory;
 }
 
@@ -112,7 +126,9 @@ function build(directory) {
     timeout: 120_000,
     maxBuffer: 5 * 1024 * 1024,
   });
+
   if (result.error) throw result.error;
+
   return { status: result.status, output: result.stdout + result.stderr };
 }
 
@@ -132,6 +148,7 @@ const normalizeRange = (value) =>
 
 async function verifyBrowser(directory) {
   const { chromium, expect } = require("@playwright/test");
+
   const server = spawn(
     process.execPath,
     [nextCli, "start", "--hostname", "127.0.0.1", "--port", "41345"],
@@ -141,6 +158,7 @@ async function verifyBrowser(directory) {
       stdio: ["ignore", "pipe", "pipe"],
     },
   );
+
   let serverLog = "";
   server.stdout.on("data", (data) => {
     serverLog += data;
@@ -150,11 +168,13 @@ async function verifyBrowser(directory) {
   });
   const origin = "http://127.0.0.1:41345";
   let browser;
+
   try {
     await expect
       .poll(
         async () => {
           if (server.exitCode !== null) throw new Error(serverLog);
+
           try {
             return (await fetch(origin)).status;
           } catch {
@@ -172,8 +192,10 @@ async function verifyBrowser(directory) {
     await page.route("**/*", (route) => {
       if (!route.request().url().startsWith(`${origin}/`)) {
         external.push(route.request().url());
+
         return route.abort();
       }
+
       return route.continue();
     });
     page.on("pageerror", (error) => errors.push(error.message));
@@ -191,18 +213,22 @@ async function verifyBrowser(directory) {
       200,
     );
     let count = 0;
+
     for (const family of manifest.families) {
       const variable = await page.evaluate(
         (name) => getComputedStyle(document.body).getPropertyValue(name),
         family.variable,
       );
+
       assert(variable.includes(family.cssFamily));
       assert(variable.includes(family.fallback.family));
+
       for (const subset of family.subsets) {
         for (const weight of family.weights) {
           const faces = await page.evaluate(
             async ({ name, weight, text }) => {
               const fontWeight = weight.includes(" ") ? "400" : weight;
+
               return (
                 await document.fonts.load(`${fontWeight} 24px "${name}"`, text)
               ).map((face) => ({
@@ -214,6 +240,7 @@ async function verifyBrowser(directory) {
             },
             { name: family.cssFamily, weight, text: subset.sampleText },
           );
+
           assert(
             faces.some(
               (face) =>
@@ -229,33 +256,41 @@ async function verifyBrowser(directory) {
         }
       }
     }
+
     const downloadedHashes = await Promise.all(
       [...fontRequests].map(async (url) => {
         const response = await fetch(url);
         assert.equal(response.status, 200);
+
         return hash(Buffer.from(await response.arrayBuffer()));
       }),
     );
+
     const expectedHashes = manifest.families.flatMap((family) =>
       family.subsets.map((subset) => subset.sha256),
     );
+
     assert.deepEqual(
       [...new Set(downloadedHashes)].sort(),
       expectedHashes.sort(),
     );
+
     const preloadUrls = await page
       .locator('link[rel="preload"][as="font"]')
       .evaluateAll((links) => links.map((link) => link.href));
+
     const preloadHashes = await Promise.all(
       preloadUrls.map(async (url) =>
         hash(Buffer.from(await (await fetch(url)).arrayBuffer())),
       ),
     );
+
     const expectedPreloads = manifest.families.flatMap((family) =>
       family.subsets
         .filter((subset) => subset.name === family.preloadSubset)
         .map((subset) => subset.sha256),
     );
+
     assert.deepEqual(preloadHashes.sort(), expectedPreloads.sort());
     assert.deepEqual(external, []);
     assert.deepEqual(errors, []);
@@ -264,6 +299,7 @@ async function verifyBrowser(directory) {
     );
   } finally {
     await browser?.close();
+
     if (server.exitCode === null) {
       server.kill("SIGTERM");
       await new Promise((resolve) => server.once("exit", resolve));
@@ -283,11 +319,13 @@ try {
 
   const negative = fixture("missing-asset", "../fonts/index.ts");
   cpSync(fontRoot, path.join(negative, "fonts"), { recursive: true });
+
   const missing = path.join(
     negative,
     "fonts",
     manifest.families[0].subsets[0].file,
   );
+
   assert(missing.startsWith(path.join(negative, "fonts") + path.sep));
   assert(existsSync(missing));
   rmSync(missing);

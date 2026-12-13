@@ -1,4 +1,5 @@
 import type { SupportMacroAction } from "../types";
+
 // Keep this in sync with saveMacroSchema in packages/api/src/admin/support-hub/schemas.ts.
 export function macroActionIssue(action: SupportMacroAction): string | null {
   switch (action.kind) {

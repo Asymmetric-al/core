@@ -27,12 +27,14 @@ import type { DocumentScope } from "@asym/database/document-scope";
 
 export async function readAddressPrefix(): Promise<string | null> {
   const prefix = (await headers()).get(ADDRESS_PREFIX_HEADER);
+
   if ((await readServerNameTenantState()).kind !== "off") {
     return prefix === "" ||
       (prefix !== null && parseSubRoleAddress(prefix)?.prefix === prefix)
       ? prefix
       : null;
   }
+
   return prefix && parseTenantAddress(prefix)?.prefix === prefix
     ? prefix
     : null;
@@ -46,7 +48,9 @@ function nameDocumentScope(
 ): DocumentScope {
   const subRole =
     addressPrefix === "" ? null : parseSubRoleAddress(addressPrefix)!.subRole;
+
   const { assignment } = auth;
+
   if (
     nameTenantId === null ||
     !auth.isAuthenticated ||
@@ -60,6 +64,7 @@ function nameDocumentScope(
       `The resolved assignment does not match the page address "${addressPrefix}".`,
     );
   }
+
   return {
     userId: auth.userId,
     tenantId: nameTenantId,
@@ -78,26 +83,31 @@ export async function readServerSessionSignal(): Promise<
     return await readSessionSignal();
   } catch (error) {
     unstable_rethrow(error);
+
     return undefined;
   }
 }
 
 export async function readServerNameTenantState(): Promise<NameTenantState> {
   if (!isServeUnderPathsEnabled()) return { kind: "off" };
+
   try {
     return readNameTenantState(await headers());
   } catch (error) {
     unstable_rethrow(error);
+
     return { kind: "absent" };
   }
 }
 
 export async function readServerNameGeneration(): Promise<NameGenerationState> {
   if (!isServeUnderPathsEnabled()) return { kind: "off" };
+
   try {
     return readNameGeneration(await headers());
   } catch (error) {
     unstable_rethrow(error);
+
     return { kind: "absent" };
   }
 }
@@ -106,16 +116,21 @@ export async function readDocumentScope(
   auth: AuthContext,
 ): Promise<DocumentScope | null> {
   const name = await readServerNameTenantState();
+
   if (isNameTenantRefused(name)) {
     throw new Error("The request carries no verified name for this dashboard.");
   }
+
   const generation = await readServerNameGeneration();
+
   if (isNameGenerationRefused(name, generation)) {
     throw new Error(
       "The request carries no verified generation for this dashboard's name.",
     );
   }
+
   const addressPrefix = await readAddressPrefix();
+
   if (name.kind === "valid" && addressPrefix !== null) {
     return {
       ...nameDocumentScope(
@@ -127,10 +142,12 @@ export async function readDocumentScope(
       sessionSignal: await readServerSessionSignal(),
     };
   }
+
   if (!addressPrefix) return null;
   const { tenantId, subRole } = parseTenantAddress(addressPrefix)!;
   const { assignment } = auth;
   const nameTenantId = nameTenantIdOf(name);
+
   if (
     !auth.isAuthenticated ||
     !auth.userId ||
@@ -144,6 +161,7 @@ export async function readDocumentScope(
       `The resolved assignment does not match the page address "${addressPrefix}".`,
     );
   }
+
   return {
     userId: auth.userId,
     tenantId,
@@ -160,11 +178,14 @@ export async function readPortalDocumentScope(
   auth: AuthContext,
 ): Promise<DocumentScope | null> {
   const name = await readServerNameTenantState();
+
   if (isNameTenantRefused(name)) {
     return null;
   }
+
   const nameTenantId = nameTenantIdOf(name);
   const { assignment } = auth;
+
   if (
     !auth.isAuthenticated ||
     !auth.userId ||
@@ -175,6 +196,7 @@ export async function readPortalDocumentScope(
   ) {
     return null;
   }
+
   return {
     userId: auth.userId,
     tenantId: assignment.tenantId,

@@ -9,6 +9,7 @@ const migration = readFileSync(
   ),
   "utf8",
 );
+
 const restExposureMigration = readFileSync(
   new URL(
     "../../supabase/migrations/20260513173739_expose_phase_03_service_tables_to_rest.sql",
@@ -16,6 +17,7 @@ const restExposureMigration = readFileSync(
   ),
   "utf8",
 );
+
 const restDenyPolicyMigration = readFileSync(
   new URL(
     "../../supabase/migrations/20260513173938_add_phase_03_rest_visibility_deny_policies.sql",

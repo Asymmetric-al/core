@@ -34,15 +34,19 @@ import type { Task } from "../../types";
 const taskTableGetDueDateLabel = (date?: string | null) => {
   if (!date) return { label: "No date", color: "text-muted-foreground" };
   const d = new Date(date);
+
   if (isToday(d))
     return { label: "Today", color: "text-amber-600 font-semibold" };
+
   if (isTomorrow(d))
     return { label: "Tomorrow", color: "text-foreground font-medium" };
+
   if (isPast(d))
     return {
       label: format(d, "MMM d"),
       color: "text-destructive font-semibold",
     };
+
   return { label: format(d, "MMM d"), color: "text-muted-foreground" };
 };
 
@@ -71,8 +75,10 @@ export function TaskTable({
 }: TaskTableProps) {
   const allSelected =
     tasks.length > 0 && selectedTaskIds.length === tasks.length;
+
   const someSelected =
     selectedTaskIds.length > 0 && selectedTaskIds.length < tasks.length;
+
   const selectedTaskIdSet = React.useMemo(
     () => new Set(selectedTaskIds),
     [selectedTaskIds],

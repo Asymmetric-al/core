@@ -83,6 +83,7 @@ export function clampPublishedUpdatesLimit(limit: number | undefined): number {
   }
 
   const floored = Math.floor(limit);
+
   return Math.min(Math.max(floored, 1), PUBLISHED_UPDATES_MAX_LIMIT);
 }
 

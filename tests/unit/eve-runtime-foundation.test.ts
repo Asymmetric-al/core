@@ -62,6 +62,7 @@ const allowedModel: EveModelResolution = {
 
 async function filesUnder(directory: string): Promise<string[]> {
   const entries = await readdir(directory, { withFileTypes: true });
+
   const nested = await Promise.all(
     entries
       .filter(
@@ -69,6 +70,7 @@ async function filesUnder(directory: string): Promise<string[]> {
       )
       .map(async (entry) => {
         const entryPath = path.join(directory, entry.name);
+
         return entry.isDirectory() ? filesUnder(entryPath) : [entryPath];
       }),
   );
@@ -81,6 +83,7 @@ describe("Eve runtime foundation", () => {
     const runtimeFiles = (await filesUnder(runtimeRoot)).filter((file) =>
       /\.(?:ts|tsx|js|jsx|mjs|cjs)$/u.test(file),
     );
+
     const appFiles = (
       await Promise.all(
         ["admin", "donor", "missionary"].map((app) =>
@@ -94,6 +97,7 @@ describe("Eve runtime foundation", () => {
     const runtimeSource = await Promise.all(
       runtimeFiles.map((file) => readFile(file, "utf8")),
     );
+
     const appSource = await Promise.all(
       appFiles.map((file) => readFile(file, "utf8")),
     );
@@ -109,7 +113,9 @@ describe("Eve runtime foundation", () => {
       path.join(runtimeRoot, "docs/installed-eve-0.25.1.md"),
       "utf8",
     );
+
     const toolFiles = await readdir(path.join(runtimeRoot, "agent/tools"));
+
     const scheduleFiles = await readdir(
       path.join(runtimeRoot, "agent/schedules"),
     );
@@ -140,14 +146,17 @@ describe("Eve runtime foundation", () => {
       path.join(runtimeRoot, "agent/tools/bash.ts"),
       "utf8",
     );
+
     const writeFile = await readFile(
       path.join(runtimeRoot, "agent/tools/write_file.ts"),
       "utf8",
     );
+
     const githubOperator = await readFile(
       path.join(runtimeRoot, "agent/tools/github_operator.ts"),
       "utf8",
     );
+
     const strictAutoMerge = await readFile(
       path.join(runtimeRoot, "agent/tools/github_strict_auto_merge.ts"),
       "utf8",
@@ -171,20 +180,25 @@ describe("Eve runtime foundation", () => {
       path.join(runtimeRoot, "agent/schedules/engineering-health.ts"),
       "utf8",
     );
+
     expect(engineeringHealthSchedule).toContain('cron: "*/5 * * * *"');
     expect(engineeringHealthSchedule).toContain(
       "runEveEngineeringMonitorSweep",
     );
+
     const notificationSchedule = await readFile(
       path.join(runtimeRoot, "agent/schedules/operator-notifications.ts"),
       "utf8",
     );
+
     expect(notificationSchedule).toContain('cron: "* * * * *"');
     expect(notificationSchedule).toContain("runEveNotificationSweep");
+
     const launchWatchdogSchedule = await readFile(
       path.join(runtimeRoot, "agent/schedules/launch-canary-watchdog.ts"),
       "utf8",
     );
+
     expect(launchWatchdogSchedule).toContain('cron: "* * * * *"');
     expect(launchWatchdogSchedule).toContain("runEveLaunchCanaryWatchdog");
   });

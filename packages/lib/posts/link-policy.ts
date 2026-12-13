@@ -22,6 +22,7 @@ function tryParseLinkHref(value: string): URL | null {
         return null;
       }
     }
+
     return null;
   }
 }
@@ -30,10 +31,13 @@ export function normalizePostLinkHref(value: string): string | null {
   if (!value) return null;
 
   const mail = PLAIN_MAILTO.exec(value);
+
   if (mail) return `mailto:${mail[1]}`;
+
   if (/^mailto:/i.test(value)) return null;
 
   const parsed = tryParseLinkHref(value);
+
   if (!parsed) return null;
 
   if (!ALLOWED_POST_LINK_PROTOCOLS.has(parsed.protocol.toLowerCase())) {
@@ -98,6 +102,7 @@ function sanitizeRichTextNode(node: RichTextRecord): RichTextRecord {
       }
 
       const sanitizedMark = sanitizeLinkMark(mark);
+
       return sanitizedMark === null ? [] : [sanitizedMark];
     });
 
@@ -122,6 +127,7 @@ export function mapPostImages<T>(
   source: (path: string) => string,
 ): T | RichTextRecord {
   if (!isRichTextRecord(node) || !isRichTextList(node.content)) return node;
+
   return {
     ...node,
     content: node.content.flatMap((child) => {
@@ -135,6 +141,7 @@ export function mapPostImages<T>(
 
       const attrs = isRichTextRecord(child.attrs) ? child.attrs : {};
       const path = custodyImagePath(attrs.src);
+
       return path ? [{ ...child, attrs: { ...attrs, src: source(path) } }] : [];
     }),
   };
@@ -143,6 +150,7 @@ export function mapPostImages<T>(
 function parsedDoc(content: string): RichTextRecord | null {
   try {
     const parsed: unknown = JSON.parse(content);
+
     return isRichTextRecord(parsed) && parsed.type === "doc" ? parsed : null;
   } catch {
     return null;
@@ -153,6 +161,7 @@ const canonicalPath = (path: string) => path;
 
 export function normalizeStoredPostContent(content: string): string {
   const doc = parsedDoc(content);
+
   return doc
     ? JSON.stringify(mapPostImages(sanitizeRichTextNode(doc), canonicalPath))
     : legacyPostHtml(content);
@@ -194,19 +203,23 @@ function legacyPostInput(content: string): string | DocumentFragment {
   for (const element of template.content.querySelectorAll("*")) {
     const names = element.localName.split("<");
     const text = element.firstChild;
+
     if (names.length < 2 || !names.every(Boolean) || text?.nodeType !== 3)
       continue;
     const tail = text.nodeValue ?? "";
     const suffix = /[a-z][^<>"']*(?:(?:"[^"]*"|'[^']*')[^<>"']*)*>/iy;
     let matched = true;
+
     for (let i = 1; i < names.length; i++) {
       if (!suffix.test(tail)) {
         matched = false;
         break;
       }
     }
+
     if (matched) text.nodeValue = tail.slice(suffix.lastIndex);
   }
+
   return template.content;
 }
 
@@ -220,8 +233,10 @@ function parseLegacyPost(content: string) {
     FORCE_BODY: true,
     RETURN_DOM_FRAGMENT: true,
   });
+
   const body = fragment.ownerDocument.createElement("div");
   body.append(fragment);
+
   for (const element of body.querySelectorAll("[href]")) {
     const href = element.getAttribute("href");
 
@@ -237,6 +252,7 @@ function parseLegacyPost(content: string) {
       element.removeAttribute("href");
     }
   }
+
   return body;
 }
 
@@ -247,10 +263,12 @@ export function legacyPostText(content: string): string {
 function legacyPostHtml(content: string): string {
   const body = parseLegacyPost(content);
   let html = body.innerHTML;
+
   if (html !== content && parseLegacyPost(html).innerHTML !== html) {
     body.replaceChildren(body.textContent);
     html = body.innerHTML;
   }
+
   return parsedDoc(html) ? html.replace("{", "&#123;") : html;
 }
 
@@ -259,6 +277,7 @@ export function withholdPostImages(
   source = canonicalPath,
 ): string {
   const doc = parsedDoc(content);
+
   return doc
     ? JSON.stringify(mapPostImages(doc, source))
     : legacyPostHtml(content);

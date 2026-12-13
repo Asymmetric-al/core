@@ -260,6 +260,7 @@ describe("admin/crm/detail/gift-history", () => {
 
   it("produces the identical shared fields the Contributions Hub row produces", () => {
     const corrections = [{ status: "pending" }];
+
     const crmRow = buildCrmGiftHistoryRow({
       donation,
       donor,
@@ -317,6 +318,7 @@ describe("admin/crm/detail/gift-history", () => {
       crm_post_status: "failed",
       twenty_record_id: "twenty-history-1",
     };
+
     const row = buildCrmGiftHistoryRow({
       donation,
       donor,
@@ -350,6 +352,7 @@ describe("admin/crm/detail/gift-history", () => {
         hasProviderCharge: true,
       },
     });
+
     for (const detailEntry of detailAvailability) {
       expect(
         row.inlineActions.entries.find(
@@ -413,6 +416,7 @@ describe("admin/crm/detail/gift-history", () => {
         refundBasis: { originalAmountCents: 10_000 },
         viewerCapabilities: FULL_CAPABILITIES,
       });
+
       expect(row.refundState).toBe(refundState);
       expect(row.shared.refundState).toBe(refundState);
       expect(row.paymentStatus).toBe(paymentStatus);
@@ -455,6 +459,7 @@ describe("admin/crm/detail/gift-history", () => {
     const refundEntry = row.inlineActions.entries.find(
       (entry) => entry.actionType === "refund",
     );
+
     expect(refundEntry).toMatchObject({
       available: true,
       blockedReason: null,
@@ -475,6 +480,7 @@ describe("admin/crm/detail/gift-history", () => {
         hasProviderCharge: true,
       },
     });
+
     expect(refundEntry).toEqual(
       detailAvailability.find((entry) => entry.actionType === "refund"),
     );
@@ -509,6 +515,7 @@ describe("admin/crm/detail/gift-history", () => {
     const refundEntry = row.inlineActions.entries.find(
       (entry) => entry.actionType === "refund",
     );
+
     expect(refundEntry).toMatchObject({
       available: false,
       blockedReason: "This gift is already fully refunded.",
@@ -525,6 +532,7 @@ describe("admin/crm/detail/gift-history", () => {
       provider: { stripePaymentIntentId: "pi_only", stripeChargeId: null },
       viewerCapabilities: FULL_CAPABILITIES,
     });
+
     const detail = buildDetailForParity({
       stripePaymentIntentId: "pi_only",
       stripeChargeId: null,
@@ -533,6 +541,7 @@ describe("admin/crm/detail/gift-history", () => {
     const detailRefund = detail.actionAvailability.find(
       (entry) => entry.actionType === "refund",
     );
+
     const inlineRefund = row.inlineActions.entries.find(
       (entry) => entry.actionType === "refund",
     );
@@ -570,6 +579,7 @@ describe("admin/crm/detail/gift-history", () => {
     const approveEntry = row.inlineActions.entries.find(
       (entry) => entry.actionType === "approve_staged_gift",
     );
+
     expect(approveEntry).toMatchObject({
       available: false,
       blockedReason: expect.stringMatching(/no staged gift/i),
@@ -582,6 +592,7 @@ describe("admin/crm/detail/gift-history", () => {
     const receiptEntry = row.inlineActions.entries.find(
       (entry) => entry.actionType === "resend_receipt",
     );
+
     expect(receiptEntry).toMatchObject({
       available: false,
       blockedReason: expect.stringMatching(/no staged gift/i),
@@ -593,6 +604,7 @@ describe("admin/crm/detail/gift-history", () => {
     const refundEntry = row.inlineActions.entries.find(
       (entry) => entry.actionType === "refund",
     );
+
     expect(refundEntry).toMatchObject({
       available: true,
       blockedReason: null,

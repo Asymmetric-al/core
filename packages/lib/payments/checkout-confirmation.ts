@@ -53,6 +53,7 @@ export function mapStripePaymentIntentStatus(
   if (!STRIPE_PAYMENT_INTENT_STATUSES.includes(status)) {
     return "pending";
   }
+
   switch (status) {
     case "succeeded":
       return "completed";
@@ -107,10 +108,14 @@ export function decideCheckoutOutcome({
   const state = mapStripePaymentIntentStatus(paymentIntentStatus, {
     hasLastPaymentError,
   });
+
   const description = describeDonationPaymentStatus({ state, rail, audience });
   const isSuccess = state === "completed";
+
   const canShowDelayedRailConfirmation =
     paymentIntentStatus === "processing" && rail === "ach_debit";
+
   const showConfirmation = isSuccess || canShowDelayedRailConfirmation;
+
   return { state, isSuccess, showConfirmation, description };
 }

@@ -16,9 +16,12 @@ function splitTopLevel(expression: string): string[] {
   const parts: string[] = [];
   let depth = 0;
   let current = "";
+
   for (const char of expression) {
     if (char === "(") depth += 1;
+
     if (char === ")") depth -= 1;
+
     if (char === "," && depth === 0) {
       parts.push(current);
       current = "";
@@ -26,7 +29,9 @@ function splitTopLevel(expression: string): string[] {
       current += char;
     }
   }
+
   if (current) parts.push(current);
+
   return parts;
 }
 
@@ -36,14 +41,20 @@ function matchesTerm(row: Row, term: string): boolean {
       matchesTerm(row, part),
     );
   }
+
   const [column, op, ...rest] = term.split(".");
   const value = rest.join(".");
   const cell = row[column!];
+
   if (op === "is") return value === "null" ? cell == null : false;
+
   if (cell == null) return false;
   const text = String(cell);
+
   if (op === "gte") return text >= value;
+
   if (op === "lte") return text <= value;
+
   if (op === "lt") return text < value;
   throw new Error("Unsupported filter term: " + term);
 }
@@ -62,11 +73,13 @@ class QueryBuilder implements PromiseLike<{ data: Row[]; error: null }> {
 
   eq(column: string, value: unknown) {
     this.filters.push((row) => row[column] === value);
+
     return this;
   }
 
   neq(column: string, value: unknown) {
     this.filters.push((row) => row[column] !== value);
+
     return this;
   }
 
@@ -74,11 +87,13 @@ class QueryBuilder implements PromiseLike<{ data: Row[]; error: null }> {
     if (values.length > 150)
       throw new Error("Report lookup exceeded its 150-ID budget");
     this.filters.push((row) => values.includes(row[column]));
+
     return this;
   }
 
   gte(column: string, value: string) {
     this.filters.push((row) => String(row[column] ?? "") >= value);
+
     return this;
   }
 
@@ -89,26 +104,31 @@ class QueryBuilder implements PromiseLike<{ data: Row[]; error: null }> {
   or(expression: string) {
     const terms = splitTopLevel(expression);
     this.filters.push((row) => terms.some((term) => matchesTerm(row, term)));
+
     return this;
   }
 
   lte(column: string, value: string) {
     this.filters.push((row) => String(row[column] ?? "") <= value);
+
     return this;
   }
 
   order(column: string, options?: { ascending?: boolean }) {
     this.orders.push({ ascending: options?.ascending ?? true, column });
+
     return this;
   }
 
   limit(count: number) {
     this.limitCount = count;
+
     return this;
   }
 
   range(from: number, to: number) {
     this.rangeWindow = { from, to };
+
     return this;
   }
 
@@ -131,25 +151,31 @@ class QueryBuilder implements PromiseLike<{ data: Row[]; error: null }> {
     let rows = this.rows.filter((row) =>
       this.filters.every((filter) => filter(row)),
     );
+
     if (this.orders.length > 0) {
       rows = [...rows].sort((left, right) => {
         for (const { ascending, column } of this.orders) {
           const compared = String(left[column] ?? "").localeCompare(
             String(right[column] ?? ""),
           );
+
           if (compared !== 0) {
             return ascending ? compared : -compared;
           }
         }
+
         return 0;
       });
     }
+
     if (this.rangeWindow) {
       rows = rows.slice(this.rangeWindow.from, this.rangeWindow.to + 1);
     }
+
     if (this.limitCount != null) {
       rows = rows.slice(0, this.limitCount);
     }
+
     // Like PostgREST, never answer more than max_rows, whatever was asked.
     return rows.slice(0, SERVER_MAX_ROWS);
   }
@@ -161,12 +187,14 @@ function createSupabaseFixture(tables: Record<string, Row[]>) {
       if (name === "posted_gift_effective_lines_for_staff") {
         return new QueryBuilder(tables.posted_gift_effective_lines ?? []);
       }
+
       if (
         name !== "crm_missionary_labels" ||
         !args.p_ids ||
         args.p_ids.length > 150
       )
         throw new Error("Unexpected worker label request");
+
       return Promise.resolve({
         error: null,
         data: (tables.missionaries ?? [])
@@ -197,8 +225,10 @@ function params(
 }
 
 let donationSeq = 0;
+
 function donation(overrides: Row): Row {
   donationSeq += 1;
+
   return {
     amount: 10000,
     created_at: `2026-05-01T00:00:${String(donationSeq % 60).padStart(2, "0")}.000Z`,
@@ -218,6 +248,7 @@ const funds = [
   { id: "fund-1", name: "General Fund", tenant_id: "tenant-1" },
   { id: "fund-2", name: "Building Fund", tenant_id: "tenant-1" },
 ];
+
 const missionaries = [
   {
     id: "missionary-1",
@@ -279,18 +310,22 @@ describe("CRM giving report totals", () => {
         profile: { display_name: `Label ${i}` },
         tenant_id: "tenant-1",
       }));
+
       const donations = entries.map(({ id }) =>
         donation({ donor_id: id, fund_id: id, missionary_id: id }),
       );
+
       const rows = await report(slice, { donations, [slice]: entries });
       expect(rows.completeness.complete).toBe(true);
       expect(rows.rows.map((row) => row.label).sort()).toEqual(
         entries.map((row) => row.name).sort(),
       );
+
       const partial = await report(slice, {
         donations,
         [slice]: entries.slice(1),
       });
+
       expect(partial.completeness.complete).toBe(false);
       expect(partial.totals.giftCount).toBe(151);
     },
@@ -355,6 +390,7 @@ describe("CRM giving report totals", () => {
   it("applies approved corrections to the amount and the fund", async () => {
     const corrected = donation({ amount: 10000, fund_id: "fund-1" });
     const reversed = donation({ amount: 4000, fund_id: "fund-1" });
+
     const result = await report("funds", {
       contribution_adjustments: [
         {
@@ -402,6 +438,7 @@ describe("CRM giving report totals", () => {
     const pendingSettled = donation({ amount: 7000, status: "pending" });
     const failedSettled = donation({ amount: 2000, status: "failed" });
     const completedFailed = donation({ amount: 9000, status: "completed" });
+
     const paymentCorrection = (
       donationId: unknown,
       paymentStatus: string,
@@ -434,6 +471,7 @@ describe("CRM giving report totals", () => {
 
   it("splits a reallocated gift across its corrected funds", async () => {
     const split = donation({ amount: 10000, fund_id: "fund-1" });
+
     const result = await report("funds", {
       contribution_adjustments: [
         {
@@ -532,9 +570,11 @@ describe("CRM report period", () => {
   it("keeps a calendar-date bound as that date", async () => {
     const { parseAdminCrmReportParams } =
       await import("../../../../packages/api/src/admin/crm/reports/query");
+
     const params = parseAdminCrmReportParams(
       new URLSearchParams({ dateFrom: "2026-01-01", slice: "funds" }),
     );
+
     expect(params.filters.dateFrom).toBe("2026-01-01");
   });
 
@@ -544,21 +584,25 @@ describe("CRM report period", () => {
       gift_date: "2026-03-02",
       created_at: "2026-03-02T10:00:00.000Z",
     });
+
     const importedOld = donation({
       amount: 2000,
       gift_date: "2025-12-15",
       created_at: "2026-05-01T10:00:00.000Z",
     });
+
     const backdatedIn = donation({
       amount: 4000,
       gift_date: "2026-01-05",
       created_at: "2025-12-20T10:00:00.000Z",
     });
+
     const legacyNoDate = donation({
       amount: 8000,
       gift_date: null,
       created_at: "2026-02-01T10:00:00.000Z",
     });
+
     const legacyOld = donation({
       amount: 16000,
       gift_date: null,
@@ -597,12 +641,14 @@ describe("CRM report period", () => {
       gift_date: "2026-01-15",
       created_at: "2026-03-20T12:00:00.000Z",
     });
+
     const newerGiftOlderEntryFundB = donation({
       amount: 5000,
       fund_id: "fund-2",
       gift_date: "2026-02-10",
       created_at: "2026-02-11T08:00:00.000Z",
     });
+
     const undatedFallback = donation({
       amount: 2500,
       fund_id: "fund-3",
@@ -678,6 +724,7 @@ describe("CRM giving report currency qualification across all groupings", () => 
         hasMixedCurrencies: false,
         hasUnknownCurrency: false,
       });
+
       for (const row of result.rows) {
         expect(row.metadata).toMatchObject({
           currencies: ["eur"],

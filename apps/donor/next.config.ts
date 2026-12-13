@@ -17,7 +17,9 @@ import type { NextConfig } from "next";
 
 /** Load the repo-root `.env.local`; app-local files should be symlinks only when needed by external tooling. */
 const WORKSPACE_ROOT = resolveMonorepoRoot(import.meta.url);
+
 loadWorkspaceEnvironment(WORKSPACE_ROOT);
+
 copyMaplibreWorkerAssetsForApp({
   workspaceRoot: WORKSPACE_ROOT,
   fromConfigUrl: import.meta.url,

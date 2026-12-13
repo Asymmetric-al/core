@@ -64,6 +64,7 @@ beforeEach(() => {
         }),
         { setHeader: () => call },
       );
+
       return call;
     }),
   });

@@ -14,8 +14,10 @@ import { fixtureSessionId } from "../shared/provider-session";
 
 const PR1_MIGRATION =
   "supabase/migrations/20270134010000_wp4b_pr1_mc_reads.sql";
+
 const PR2_MIGRATION =
   "supabase/migrations/20270135010000_wp4b_pr2_support_hub.sql";
+
 const WAVE3_MIGRATION =
   "supabase/migrations/20270144010000_wp4b_wave3_settings_ops.sql";
 
@@ -25,22 +27,27 @@ async function wave3PolicyName(db: pg.Client) {
       WHERE polrelid = 'public.workflow_dispatch_requests'::regclass
         AND polname IN ('member_invitation_dispatch_insert', 'tenant_guard_dispatch_insert_allowlist')`,
   );
+
   return result.rows.map((row) => row.polname);
 }
 
 function extractDownSql(filePath: string) {
   const raw = readFileSync(filePath, "utf8");
   const lines = raw.split(/\r?\n/);
+
   const start = lines.findIndex((line) =>
     /^--\s*(?:--\s*)?Down\s+begins\b/i.test(line.trimStart()),
   );
+
   const end = lines.findIndex(
     (line, index) =>
       index > start && /^--\s*(?:--\s*)?Down\s+ends\b/i.test(line.trimStart()),
   );
+
   if (start < 0 || end < 0) {
     throw new Error(`Could not locate Down block in ${filePath}`);
   }
+
   return lines
     .slice(start + 1, end)
     .map((line) => line.replace(/^\s*--\s?/, ""))
@@ -57,15 +64,18 @@ function extractUpBodySql(filePath: string) {
   const lines = raw.split(/\r?\n/);
   const beginIndex = lines.findIndex((line) => /^\s*BEGIN\s*;\s*$/i.test(line));
   let commitIndex = -1;
+
   for (let i = lines.length - 1; i > beginIndex; i -= 1) {
     if (/^\s*COMMIT\s*;\s*$/i.test(lines[i]!)) {
       commitIndex = i;
       break;
     }
   }
+
   if (beginIndex < 0 || commitIndex < 0) {
     throw new Error(`Could not locate BEGIN/COMMIT body in ${filePath}`);
   }
+
   return lines.slice(beginIndex + 1, commitIndex).join("\n");
 }
 
@@ -82,6 +92,7 @@ function dropBracketProblems(downSql: string) {
   const problems: string[] = [];
   let inRole = false;
   let sawSet = false;
+
   for (const stmt of code.split(";")) {
     if (/\bSET\s+LOCAL\s+ROLE\s+tenant_guard\b/i.test(stmt)) {
       if (inRole)
@@ -90,18 +101,24 @@ function dropBracketProblems(downSql: string) {
       sawSet = true;
       continue;
     }
+
     if (/\bRESET\s+ROLE\b/i.test(stmt)) {
       if (!inRole)
         problems.push("RESET ROLE with no SET LOCAL ROLE tenant_guard open");
       inRole = false;
       continue;
     }
+
     const match =
       /\bDROP\s+FUNCTION\s+(?:IF\s+EXISTS\s+)?(tenant_guard\.\w+)/i.exec(stmt);
+
     if (match && !inRole) problems.push(`unbracketed DROP ${match[1]!}`);
   }
+
   if (!sawSet) problems.push("no SET LOCAL ROLE tenant_guard");
+
   if (inRole) problems.push("SET LOCAL ROLE tenant_guard is never reset");
+
   return problems;
 }
 
@@ -126,14 +143,19 @@ function createBracketProblems(downSql: string) {
   const code = withoutDollarBodies(downSql);
   const problems: string[] = [];
   const positions: number[] = [];
+
   for (const [label, pattern] of CREATE_BRACKET_ORDER) {
     const found = [...code.matchAll(pattern)].map((match) => match.index!);
+
     if (found.length !== 1) {
       problems.push(`${label} occurs ${found.length} times, not once`);
     }
+
     positions.push(found[0] ?? -1);
   }
+
   if (problems.length > 0) return problems;
+
   for (let i = 1; i < positions.length; i += 1) {
     if (positions[i]! < positions[i - 1]!) {
       problems.push(
@@ -141,6 +163,7 @@ function createBracketProblems(downSql: string) {
       );
     }
   }
+
   return problems;
 }
 
@@ -156,6 +179,7 @@ describe("WP4b Wave 1 (#3128 and #3129) Down ownership brackets", () => {
   it("D-18 (AL-2671 lane A3, item 15): the two bracket checks read the statements' order, not only that each is present", () => {
     const drop =
       "DROP FUNCTION IF EXISTS tenant_guard.support_send_reply(uuid);";
+
     expect(
       dropBracketProblems(
         ["RESET ROLE;", "SET LOCAL ROLE tenant_guard;", drop].join("\n"),
@@ -176,8 +200,10 @@ describe("WP4b Wave 1 (#3128 and #3129) Down ownership brackets", () => {
         ["SET LOCAL ROLE tenant_guard;", drop, "RESET ROLE;"].join("\n"),
       ),
     ).toEqual([]);
+
     const replace =
       "CREATE OR REPLACE FUNCTION tenant_guard.create_crm_note(p uuid) RETURNS void LANGUAGE sql AS $$ SELECT 1; $$;";
+
     expect(
       createBracketProblems(
         [
@@ -253,6 +279,7 @@ describe.skipIf(!ADMIN_URL)(
            pg_catalog.to_regprocedure('public.support_member_names(uuid,uuid[])') IS NULL AS reader_dropped,
            pg_catalog.has_schema_privilege('tenant_guard', 'tenant_guard', 'CREATE') AS has_create`,
       );
+
       expect(afterDown.rows[0]).toEqual({
         tg_fns: 0,
         fp_rows: 0,
@@ -274,6 +301,7 @@ describe.skipIf(!ADMIN_URL)(
              WHERE record_type = 'support_hub_report_buckets' AND tenant_id IS NULL) AS fp_rows,
            pg_catalog.to_regprocedure('public.support_member_names(uuid,uuid[])') IS NOT NULL AS reader_restored`,
       );
+
       expect(afterReapply.rows[0]).toEqual({
         tg_fns: 18,
         fp_rows: 30,
@@ -306,6 +334,7 @@ describe.skipIf(!ADMIN_URL)(
              WHERE p.oid = 'tenant_guard.create_crm_note(uuid,uuid,text,text,text,text,text,text,uuid)'::regprocedure) AS note_owner,
            pg_catalog.has_schema_privilege('tenant_guard', 'tenant_guard', 'CREATE') AS has_create`,
       );
+
       expect(afterDown.rows[0]).toEqual({
         shell_dropped: true,
         dir_dropped: true,
@@ -330,6 +359,7 @@ describe.skipIf(!ADMIN_URL)(
            (SELECT r.rolname FROM pg_proc p JOIN pg_roles r ON r.oid = p.proowner
              WHERE p.oid = 'tenant_guard.create_crm_note(uuid,uuid,text,text,text,text,text,text,uuid)'::regprocedure) AS note_owner`,
       );
+
       expect(afterReapply.rows[0]).toEqual({
         shell_restored: true,
         dir_restored: true,
@@ -342,14 +372,17 @@ describe.skipIf(!ADMIN_URL)(
     it("D-18 (AL-2671 lane A3, item 16): a staff caller writes a CRM note through public.create_crm_note after #3128's Down and after its Up, and may insert into public.crm_notes directly only after the Down", async () => {
       const id = fixtureIds();
       await db.query(fixtureSql(id));
+
       const asStaff = async (sql: string, params: unknown[]) => {
         await db.query("savepoint act");
+
         try {
           const sessionId = await fixtureSessionId(
             db,
             "authenticated",
             id.UDEV,
           );
+
           await db.query("set local role authenticated");
           await db.query(
             "select set_config('request.jwt.claims', $1, true), set_config('request.jwt.claim.sub', '', true), set_config('request.headers', $2, true)",
@@ -371,22 +404,27 @@ describe.skipIf(!ADMIN_URL)(
             "select set_config('request.jwt.claims', '', true), set_config('request.headers', '', true)",
           );
           await db.query("release savepoint act");
+
           return null;
         } catch (error) {
           await db.query("rollback to savepoint act");
+
           return (error as { code?: string }).code ?? "?";
         }
       };
+
       const command = (key: string) =>
         asStaff(
           "select public.create_crm_note($1, $2, 'Meeting', 'Summary', 'standard', null, null, null, $3)",
           [id.TA, key, randomUUID()],
         );
+
       const direct = (title: string) =>
         asStaff(
           "insert into public.crm_notes (tenant_id, title, body, visibility, author_profile_id) values ($1, $2, 'Body', 'standard', $3)",
           [id.TA, title, id.UDEV],
         );
+
       const notes = async (column: string, value: string) =>
         (
           await db.query(
@@ -394,6 +432,7 @@ describe.skipIf(!ADMIN_URL)(
             [value],
           )
         ).rows;
+
       const written = [{ tenant_id: id.TA, author_profile_id: id.UDEV }];
 
       await db.query(extractDownSql(PR1_MIGRATION));
@@ -430,6 +469,7 @@ describe.skipIf(!ADMIN_URL)(
            pg_catalog.to_regprocedure('tenant_guard.support_send_reply(uuid,text,text,jsonb,text,text,jsonb)') IS NOT NULL AS pr2_ok,
            pg_catalog.to_regprocedure('tenant_guard.inbound_email_route_to_support_hub(uuid,uuid,text,text,text,text[],text[],text[],text,text,text,text[],text,text,timestamptz)') IS NOT NULL AS pr2_worker_ok`,
       );
+
       expect(check.rows[0]).toEqual({
         pr1_ok: true,
         pr2_ok: true,

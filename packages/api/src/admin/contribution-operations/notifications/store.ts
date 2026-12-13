@@ -66,9 +66,11 @@ function getRefundKind(detail: ContributionDetail) {
   if (detail.refund.status === "partial_refund") {
     return "partial" as const;
   }
+
   if (detail.refund.status === "refunded") {
     return "full" as const;
   }
+
   return null;
 }
 
@@ -85,6 +87,7 @@ function summaryAmountCents(
   fallback: number,
 ) {
   const value = summary?.[key];
+
   return typeof value === "number" ? value : fallback;
 }
 
@@ -94,6 +97,7 @@ function summaryString(
   fallback: string | null | undefined,
 ) {
   const value = summary?.[key];
+
   return typeof value === "string" && value.trim().length > 0
     ? value
     : (fallback ?? "");
@@ -108,23 +112,28 @@ export function buildContributionCorrectionNotificationMergeValues(input: {
 }) {
   const currency = input.detail.amount.currency;
   const currentAmount = input.detail.amount.value;
+
   const originalCents = summaryAmountCents(
     input.beforeSummary,
     "amount",
     currentAmount,
   );
+
   const correctedCents = summaryAmountCents(
     input.afterSummary,
     "amount",
     currentAmount,
   );
+
   const refundCents =
     typeof input.afterSummary?.refundAmount === "number"
       ? input.afterSummary.refundAmount
       : input.detail.refund.amount;
+
   const orgName = input.orgName?.trim() || "Your ministry";
   const supportEmail = input.supportContactEmail?.trim();
   const supportContactLink = supportEmail ? `mailto:${supportEmail}` : null;
+
   const fallbackDesignationName =
     input.detail.shared.designationSummary.fundName;
 
@@ -246,6 +255,7 @@ export async function logContributionNotificationEvent(input: {
     task_ids: input.event.taskIds ?? [],
     sent_at: input.event.decision === "sent" ? new Date().toISOString() : null,
   };
+
   const { data, error } = await input.supabaseAdmin
     .from("contribution_notification_events")
     .insert(payload)
@@ -361,6 +371,7 @@ export async function sendContributionCorrectionNotificationFromSupabase(input: 
     tenantId: input.tenantId,
     actionType: input.actionType,
   });
+
   const variant = resolveContributionCorrectionTemplateVariant({
     actionType: input.actionType,
     outcome: {
@@ -368,6 +379,7 @@ export async function sendContributionCorrectionNotificationFromSupabase(input: 
       refundKind: getRefundKind(input.detail),
     },
   });
+
   const binding = variant
     ? await readActiveTemplateBinding({
         supabaseAdmin: input.supabaseAdmin,
@@ -376,10 +388,13 @@ export async function sendContributionCorrectionNotificationFromSupabase(input: 
         variant: variant.variant,
       })
     : null;
+
   const templateId = asString(binding?.template_id);
+
   const template = templateId
     ? await readEmailTemplate(input.supabaseAdmin, input.tenantId, templateId)
     : null;
+
   const versions = templateId
     ? await listEmailTemplateVersions(
         input.supabaseAdmin,
@@ -387,11 +402,13 @@ export async function sendContributionCorrectionNotificationFromSupabase(input: 
         templateId,
       )
     : [];
+
   const version = versions.find((row) => row.version === template?.version);
   const settings = await readSystemTenantSender(input.tenantId);
   const encryptedApiKey = settings?.resend_api_key_encrypted ?? null;
   const defaultFromEmail = settings?.default_from_email ?? null;
   const defaultFromName = settings?.default_from_name ?? null;
+
   const sendingSettings =
     settings?.is_connected &&
     encryptedApiKey &&
@@ -406,6 +423,7 @@ export async function sendContributionCorrectionNotificationFromSupabase(input: 
             notificationSettings.taskAssignmentMode ?? undefined,
         }
       : null;
+
   const donor = input.detail.donor;
 
   return sendContributionCorrectionNotification({

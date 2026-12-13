@@ -9,6 +9,7 @@ import { resolveBuildDecision } from "../vercel/should-ignore-build.mjs";
 const DEFAULT_SCOPE = "asymmetric-al";
 const DEFAULT_TEAM_ID = "team_YrLB8jJARcRH0jnF1HPpPGTB";
 const REQUIRED_BUILD_QUEUE_CONFIGURATION = "WAIT_FOR_NAMESPACE_QUEUE";
+
 const REPO_ROOT = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   "../..",
@@ -156,6 +157,7 @@ function commandErrorMessage(error) {
     typeof error?.stderr?.toString === "function"
       ? error.stderr.toString("utf8").trim()
       : "";
+
   const stdout =
     typeof error?.stdout?.toString === "function"
       ? error.stdout.toString("utf8").trim()
@@ -194,6 +196,7 @@ function commandUsesBunRuntimeFlag(command) {
 export function validateLocalVercelConfig({ project, config }) {
   const checks = [];
   const branchGate = config?.git?.deploymentEnabled;
+
   const bunRuntimeCommands = [
     config?.installCommand,
     config?.buildCommand,
@@ -293,6 +296,7 @@ export function validateIgnoredBuildDecisionMatrix() {
     app: "unknown",
     changedFiles: ["docs/ops/environments.md"],
   });
+
   requireCheck(
     checks,
     unknownAppDecision.build === true,
@@ -304,6 +308,7 @@ export function validateIgnoredBuildDecisionMatrix() {
     app: "admin",
     changedFiles: [],
   });
+
   requireCheck(
     checks,
     missingDiffDecision.build === true,
@@ -315,6 +320,7 @@ export function validateIgnoredBuildDecisionMatrix() {
     app: "admin",
     changedFiles: ["", "   "],
   });
+
   requireCheck(
     checks,
     emptyDiffDecision.build === true,
@@ -333,6 +339,7 @@ function readVercelProject(project, scope) {
     scope,
     "--raw",
   ]);
+
   return parseJson(output);
 }
 
@@ -342,11 +349,13 @@ function readRemoteCacheStatus(teamId) {
     `/v8/artifacts/status?teamId=${teamId}`,
     "--raw",
   ]);
+
   return parseJson(output);
 }
 
 export function validateVercelProjectSettings({ project, settings }) {
   const checks = [];
+
   const buildQueueConfiguration =
     settings?.resourceConfig?.buildQueue?.configuration ??
     settings?.defaultResourceConfig?.buildQueue?.configuration ??
@@ -523,6 +532,7 @@ async function main() {
 
   if (args.help) {
     printHelp();
+
     return;
   }
 

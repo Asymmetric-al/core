@@ -71,6 +71,7 @@ function jsonNoStore(body: HealthStatus | null, status: number) {
 
 export async function GET(request: NextRequest) {
   const cronSecret = process.env.CRON_SECRET;
+
   if (cronSecret) {
     if (!hasServiceBearer(request, cronSecret)) {
       return jsonNoStore(null, 401);
@@ -78,6 +79,7 @@ export async function GET(request: NextRequest) {
   }
 
   const { client, error } = healthAdminClient();
+
   if (!client) {
     const payload: HealthStatus = {
       status: "unhealthy",
@@ -97,10 +99,12 @@ export async function GET(request: NextRequest) {
   }
 
   const startedAtMs = Date.now();
+
   const { error: queryError } = await client
     .from("tenants")
     .select("id")
     .limit(1);
+
   const latencyMs = Date.now() - startedAtMs;
 
   if (queryError) {

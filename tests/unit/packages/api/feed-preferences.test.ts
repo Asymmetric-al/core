@@ -16,6 +16,7 @@ const { createClientMock, getAuthContextMock } = vi.hoisted(() => ({
 vi.mock("@asym/database/supabase/server", () => ({
   createClient: createClientMock,
 }));
+
 vi.mock("@asym/auth/context", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@asym/auth/context")>()),
   getAuthContext: getAuthContextMock,
@@ -51,7 +52,9 @@ function createQuery<T>(
   query.select = vi.fn(() => query);
   query.single = vi.fn().mockResolvedValue(result);
   query.upsert = vi.fn(() => query);
+
   if (terminal) query[terminal] = vi.fn().mockResolvedValue(result);
+
   return query;
 }
 
@@ -123,13 +126,16 @@ function mockFeedPreferencesRoute(options?: {
     isAuthenticated: session === "donor",
   });
   const user = session === "signed-out" ? null : { id: "user-1" };
+
   const linkQuery = createQuery(
     options?.link ?? { data: { party_id: "party-1" }, error: null },
   );
+
   const donorQuery = createQuery(
     options?.donors ?? { data: [{ id: "donor-1" }], error: null },
     "limit",
   );
+
   const preferencesQuery = createQuery(
     options?.preferences ?? {
       data: {
@@ -142,9 +148,11 @@ function mockFeedPreferencesRoute(options?: {
       error: null,
     },
   );
+
   const getUser = vi.fn().mockResolvedValue({
     data: { user },
   });
+
   const from = vi.fn((table: string) => {
     if (table === "account_links") {
       return linkQuery;
@@ -165,25 +173,32 @@ function mockFeedPreferencesRoute(options?: {
     if (fn !== "donor_own_feed_context") {
       throw new Error(`Unexpected rpc: ${fn}`);
     }
+
     if (options?.link?.error) {
       return { data: null, error: options.link.error };
     }
+
     if (options?.donors?.error) {
       return { data: null, error: options.donors.error };
     }
+
     if (options?.link && !options.link.data) {
       return { data: [], error: null };
     }
+
     const donorList = options?.donors?.data ?? [{ id: "donor-1" }];
+
     if (donorList.length === 0) {
       return { data: [], error: null };
     }
+
     if (donorList.length > 1) {
       return {
         data: null,
         error: { code: "21000", message: "multiple donor records" },
       };
     }
+
     return { data: [{ donor_id: donorList[0]!.id }], error: null };
   });
 
@@ -236,6 +251,7 @@ describe("feed preferences route", () => {
       expect(response.status).toBe(401);
       expect(await response.json()).toEqual({ error: "Unauthorized" });
     }
+
     expect(createClientMock).not.toHaveBeenCalled();
     expect(from).not.toHaveBeenCalledWith("donor_feed_preferences");
   });
@@ -247,6 +263,7 @@ describe("feed preferences route", () => {
     await POST(createJsonRequest({ followOrg: true }));
 
     expect(createClientMock).toHaveBeenCalledTimes(2);
+
     for (const [scope] of createClientMock.mock.calls) {
       expect(scope).toEqual({
         tenantId: TENANT_ID,
@@ -297,6 +314,7 @@ describe("feed preferences route", () => {
       "http://localhost/api/donor/feed-preferences",
       { headers: { "x-asym-tenant": TENANT_ID } },
     );
+
     const postRequest = new Request(
       "http://localhost/api/donor/feed-preferences",
       {
@@ -308,6 +326,7 @@ describe("feed preferences route", () => {
         body: JSON.stringify({ followOrg: true }),
       },
     );
+
     const getResponse = await GET(getRequest);
     const postResponse = await POST(postRequest);
 
@@ -318,6 +337,7 @@ describe("feed preferences route", () => {
       "tenant scoping must come from each request's own resolved auth context",
     ).toEqual([getRequest, postRequest]);
     expect(createClientMock).toHaveBeenCalledTimes(2);
+
     for (const [scope] of createClientMock.mock.calls) {
       expect(
         scope,
@@ -327,6 +347,7 @@ describe("feed preferences route", () => {
         assignmentId: SECOND_DONOR_ASSIGNMENT_ID,
       });
     }
+
     expect(rpc).toHaveBeenCalledTimes(2);
     expect(rpc).toHaveBeenCalledWith("donor_own_feed_context");
     expect(
@@ -385,6 +406,7 @@ describe("feed preferences route", () => {
         error: "Multiple donor records for this account",
       });
     }
+
     expect(from).not.toHaveBeenCalledWith("donor_feed_preferences");
     expect(preferencesQuery.upsert).not.toHaveBeenCalled();
   });

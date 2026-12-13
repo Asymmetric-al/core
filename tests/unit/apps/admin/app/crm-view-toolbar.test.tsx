@@ -8,10 +8,13 @@ afterEach(cleanup);
 it("announces the selected CRM view and preserves single selection", async () => {
   const { CrmViewToolbar } =
     await import("../../../../../apps/admin/app/(app)/crm/page-client");
+
   const setView = vi.fn();
+
   const { rerender } = render(
     <CrmViewToolbar view="table" setView={setView} />,
   );
+
   const table = screen.getByRole("button", { name: "Show CRM table view" });
   const kanban = screen.getByRole("button", { name: "Show CRM kanban view" });
   expect(table.getAttribute("aria-pressed")).toBe("true");
@@ -34,6 +37,7 @@ it("announces the selected CRM view and preserves single selection", async () =>
 it("names each icon-only view toggle in a visible tooltip", async () => {
   const { CrmViewToolbar } =
     await import("../../../../../apps/admin/app/(app)/crm/page-client");
+
   render(<CrmViewToolbar view="table" setView={vi.fn()} />);
   const table = screen.getByRole("button", { name: "Show CRM table view" });
   const kanban = screen.getByRole("button", { name: "Show CRM kanban view" });

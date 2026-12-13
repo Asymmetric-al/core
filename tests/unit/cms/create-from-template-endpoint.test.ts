@@ -25,6 +25,7 @@ vi.mock("@supabase/ssr", () => ({
       options: { global?: { headers?: Record<string, string> } },
     ) => {
       supabase.headers = options.global?.headers ?? {};
+
       return {
         auth: {
           getSession: async () => ({
@@ -40,6 +41,7 @@ vi.mock("@supabase/ssr", () => ({
           },
         ) => {
           supabase.rpc.push({ fn, args });
+
           if (fn === "web_studio_missionary_subject") {
             if (
               args.p_tenant_id === TENANT &&
@@ -57,6 +59,7 @@ vi.mock("@supabase/ssr", () => ({
                 error: null,
               };
             }
+
             if (
               args.p_tenant_id === TENANT &&
               args.p_missionary_id === RESTRICTED_MISSIONARY
@@ -73,8 +76,10 @@ vi.mock("@supabase/ssr", () => ({
                 error: null,
               };
             }
+
             return { data: [], error: null };
           }
+
           if (fn === "web_studio_fund_subject") {
             if (args.p_tenant_id === TENANT && args.p_fund_id === FUND) {
               return {
@@ -92,6 +97,7 @@ vi.mock("@supabase/ssr", () => ({
                 error: null,
               };
             }
+
             if (
               args.p_tenant_id === TENANT &&
               args.p_fund_id === RESTRICTED_FUND
@@ -111,8 +117,10 @@ vi.mock("@supabase/ssr", () => ({
                 error: null,
               };
             }
+
             return { data: [], error: null };
           }
+
           throw new Error(fn);
         },
       };
@@ -126,8 +134,10 @@ let PAGE_STARTERS: Array<{ key: string; family: string }>;
 beforeAll(async () => {
   process.env.NEXT_PUBLIC_SUPABASE_URL = "https://example.supabase.co";
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = "anon-key";
+
   const module =
     await import("../../../apps/admin/src/cms/create-from-template-endpoint");
+
   handler = module.webStudioCreateFromTemplateEndpoint.handler as (
     req: unknown,
   ) => Promise<Response>;
@@ -168,10 +178,12 @@ function makeReq({
         ? sites.map((id) => ({ id, tenant: TENANT }))
         : [],
   }));
+
   const create = vi.fn(async (options: { data: Record<string, unknown> }) => ({
     id: "00000000-0000-4000-8000-00000000c0de",
     ...options.data,
   }));
+
   const req = Object.assign(
     new Request(
       "https://admin.test/web-studio/api/web-studio/create-from-template",
@@ -183,12 +195,14 @@ function makeReq({
     ),
     { user, payload: { find, create }, context: {}, t: undefined },
   );
+
   return { req: req as never, find, create };
 }
 
 async function respond(options: Parameters<typeof makeReq>[0]) {
   const made = makeReq(options);
   const response = await handler(made.req);
+
   return {
     ...made,
     status: response.status,
@@ -205,10 +219,12 @@ describe("test 10: starters in code and the create-from-template endpoint", () =
       ["missionary-giving", "missionary"],
       ["project", "project"],
     ]);
+
     const gallery = readFileSync(
       "apps/admin/src/cms-ui/web-studio/flows/studio-templates.tsx",
       "utf8",
     );
+
     expect(gallery).toContain("cms/starters");
     expect(gallery).not.toMatch(/page-templates|PAGE_TEMPLATES_SLUG/);
   });
@@ -222,6 +238,7 @@ describe("test 10: starters in code and the create-from-template endpoint", () =
         slug: "About Us",
       },
     });
+
     expect(status).toBe(200);
     expect(body).toEqual({
       id: "00000000-0000-4000-8000-00000000c0de",
@@ -252,6 +269,7 @@ describe("test 10: starters in code and the create-from-template endpoint", () =
         missionaryId: RESTRICTED_MISSIONARY,
       },
     });
+
     expect(status).toBe(200);
     expect(supabase.rpc).toEqual([
       {
@@ -280,6 +298,7 @@ describe("test 10: starters in code and the create-from-template endpoint", () =
     const { status, create } = await respond({
       body: { starterKey: "project", site: SEED_SITE, fundId: FUND },
     });
+
     expect(status).toBe(200);
     expect(create.mock.calls[0]?.[0]).toMatchObject({
       data: {
@@ -293,6 +312,7 @@ describe("test 10: starters in code and the create-from-template endpoint", () =
     const restricted = await respond({
       body: { starterKey: "project", site: SEED_SITE, fundId: RESTRICTED_FUND },
     });
+
     expect(restricted.status).toBe(200);
     expect(restricted.create.mock.calls[0]?.[0]).toMatchObject({
       data: {
@@ -309,6 +329,7 @@ describe("test 10: starters in code and the create-from-template endpoint", () =
       body: { starterKey: "standard", title: "x", slug: "x" },
       sites: [],
     });
+
     expect(status).toBe(409);
     expect(body.error).toMatch(/no Site/);
     expect(create).not.toHaveBeenCalled();
@@ -318,12 +339,14 @@ describe("test 10: starters in code and the create-from-template endpoint", () =
     const { status, create } = await respond({
       body: { starterKey: "standard", site: OTHER_SITE, title: "x", slug: "x" },
     });
+
     expect(status).toBe(403);
     expect(create).not.toHaveBeenCalled();
   });
 
   it("refuses a missionary page with no session, and a person who cannot edit", async () => {
     supabase.session = false;
+
     const noSession = await respond({
       body: {
         starterKey: "missionary-giving",
@@ -331,13 +354,16 @@ describe("test 10: starters in code and the create-from-template endpoint", () =
         missionaryId: MISSIONARY,
       },
     });
+
     expect(noSession.status).toBe(403);
     expect(noSession.create).not.toHaveBeenCalled();
     supabase.session = true;
+
     const viewer = await respond({
       body: { starterKey: "standard", site: SEED_SITE, title: "x", slug: "x" },
       user: { ...actor, staffRole: null },
     });
+
     expect(viewer.status).toBe(403);
   });
 
@@ -353,6 +379,7 @@ describe("test 10: starters in code and the create-from-template endpoint", () =
     ]) {
       expect((await respond({ body })).status).toBe(200);
     }
+
     expect(
       (
         await respond({
@@ -380,6 +407,7 @@ describe("test 10: starters in code and the create-from-template endpoint", () =
     expect(
       (await respond({ body: { starterKey: "nope", site: SEED_SITE } })).status,
     ).toBe(404);
+
     const empty = await respond({
       body: {
         starterKey: "standard",
@@ -388,6 +416,7 @@ describe("test 10: starters in code and the create-from-template endpoint", () =
         slug: "!!!",
       },
     });
+
     expect(empty.status).toBe(400);
     expect(empty.body.fieldErrors).toEqual({
       slug: ["Enter an address with at least one letter or number."],

@@ -40,6 +40,7 @@ describe("constructVerifiedStripeEvent", () => {
       signature: signedPayload(payload),
       secret: HMAC_FIXTURE,
     });
+
     expect(event.type).toBe("payment_intent.succeeded");
     expect(event.id).toBe("evt_1");
   });
@@ -54,6 +55,7 @@ describe("constructVerifiedStripeEvent", () => {
         secret: HMAC_FIXTURE,
       }),
     ).toThrow(StripeWebhookVerificationError);
+
     try {
       constructVerifiedStripeEvent({
         stripe,

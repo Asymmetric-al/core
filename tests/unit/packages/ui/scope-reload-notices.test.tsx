@@ -10,10 +10,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  */
 
 const reloadDocument = vi.hoisted(() => vi.fn());
+
 vi.mock(
   "../../../../packages/database/document-reload",
   async (importOriginal) => {
     const actual = await importOriginal<Record<string, unknown>>();
+
     return {
       ...actual,
       reloadDocument,
@@ -24,6 +26,7 @@ vi.mock(
 
 const { ScopeReloadNotices } =
   await import("../../../../packages/ui/components/scope-reload-notices");
+
 const { ScopeReloadNotice, STUCK_AFTER_MS } =
   await import("../../../../packages/database/scope-reload-notice");
 
@@ -31,6 +34,7 @@ beforeEach(() => {
   reloadDocument.mockReset();
   window.sessionStorage.clear();
 });
+
 afterEach(() => {
   cleanup();
   vi.useRealTimers();

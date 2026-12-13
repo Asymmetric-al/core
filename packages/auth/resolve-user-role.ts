@@ -22,6 +22,7 @@ type ClaimReader = {
 export async function isNonOperator(client: ClaimReader): Promise<boolean> {
   try {
     const { data, error } = await client.rpc("caller_is_platform_operator");
+
     return !error && data === false;
   } catch {
     return false;
@@ -32,8 +33,10 @@ export async function canClaimWithoutAssignment(
   client: ClaimReader,
 ): Promise<boolean> {
   if (!(await isNonOperator(client))) return false;
+
   try {
     const { data, error } = await client.rpc("caller_has_donor_history");
+
     return !error && data === false;
   } catch {
     return false;
@@ -44,6 +47,7 @@ export async function isUnassignedGiver(client: ClaimReader): Promise<boolean> {
   try {
     const rows =
       await createRpcAssignmentReader(client).listActiveAssignments();
+
     return rows.length === 0 && (await canClaimWithoutAssignment(client));
   } catch {
     return false;
@@ -63,6 +67,7 @@ export async function resolveUserRoleFromDatabase({
 }): Promise<RoleSnapshot | null> {
   if (!roleClass) {
     reportAccessDiagnostic("no_role_class");
+
     return null;
   }
 
@@ -70,6 +75,7 @@ export async function resolveUserRoleFromDatabase({
     const { reader, readError } = withReadErrorCause(
       createRpcAssignmentReader(supabase as unknown as AssignmentRpcClient),
     );
+
     const result = await resolveActiveAssignment(
       nameTenantId
         ? { userId, roleClass, expectedTenantId: nameTenantId, nameTenantId }
@@ -83,10 +89,12 @@ export async function resolveUserRoleFromDatabase({
       } else {
         reportAccessDiagnostic("no_assignment");
       }
+
       return null;
     }
 
     const { assignment } = result;
+
     return {
       memberships: [
         {
@@ -100,6 +108,7 @@ export async function resolveUserRoleFromDatabase({
     };
   } catch (error) {
     reportAccessDiagnostic("resolver_exception", error);
+
     return null;
   }
 }

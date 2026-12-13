@@ -29,6 +29,7 @@ export class ApiError extends Error {
 /** Same-origin BFF call. Network loss is reported with status null. */
 export async function api<Value>(path: string, body?: unknown): Promise<Value> {
   let response: Response;
+
   try {
     response = await fetch(`/api/console/${path}`, {
       cache: "no-store",
@@ -43,23 +44,29 @@ export async function api<Value>(path: string, body?: unknown): Promise<Value> {
   } catch {
     throw new ApiError("The Console could not reach its server.", null);
   }
+
   let result: unknown = null;
+
   try {
     result = await response.json();
   } catch {
     result = null;
   }
+
   if (!response.ok) {
     const message =
       result && typeof result === "object" && "error" in result
         ? String((result as { error: unknown }).error)
         : `Console request failed (HTTP ${response.status})`;
+
     throw new ApiError(message, response.status);
   }
+
   return result as Value;
 }
 
 export const STALE_AFTER_MS = 45_000;
+
 export const keys = {
   snapshot: (scope: string, offset: number) =>
     [scope, "snapshot", offset] as const,
@@ -80,16 +87,20 @@ export function failureText(error: unknown): string {
   if (error instanceof ApiError) {
     if (error.status === 401 || error.status === 403)
       return "Owner authentication is required for this read. Reload the page and sign in as the Console owner.";
+
     if (error.status === null)
       return "Disconnected: the Console could not reach its server. Nothing is retried for you except the next scheduled read.";
   }
+
   return error instanceof Error ? error.message : "The read failed.";
 }
 
 export function ledgerPath(query: LedgerQuery) {
   const params = new URLSearchParams();
+
   for (const [key, value] of Object.entries(query))
     if (value !== undefined && value !== "") params.set(key, String(value));
+
   return `ledger?${params.toString()}`;
 }
 
@@ -103,6 +114,7 @@ export function useLedger(
     queryKey: keys.ledger(scope, query),
     queryFn: async () => {
       const page = await api<LedgerPage>(ledgerPath(query));
+
       return { ...page, receivedAt: Date.now() };
     },
     enabled: active,
@@ -241,11 +253,13 @@ export type ControlState =
 export function useControl(scope: string) {
   const client = useQueryClient();
   const [state, setState] = useState<ControlState>({ phase: "idle" });
+
   const last = useRef<{
     action: ControlAction;
     confirmed: boolean;
     requestId: string | null;
   } | null>(null);
+
   const busy = useRef(false);
 
   const send = useCallback(
@@ -258,6 +272,7 @@ export function useControl(scope: string) {
         requestId,
         startedAt: new Date().toISOString(),
       });
+
       try {
         if (!requestId) {
           requestId = (await api<{ requestId: string }>("request-ids", {}))
@@ -269,11 +284,13 @@ export function useControl(scope: string) {
             startedAt: new Date().toISOString(),
           });
         }
+
         const receipt = await api<ControlReceipt>("controls", {
           requestId,
           action,
           confirmed,
         });
+
         setState({ phase: "done", receipt });
       } catch (error) {
         setState({
@@ -300,11 +317,14 @@ export function useControl(scope: string) {
       // overwrite the retry record of that attempt.
       if (busy.current) return Promise.resolve();
       last.current = { action, confirmed, requestId: null };
+
       return send(action, confirmed, null);
     },
     retry() {
       const previous = last.current;
+
       if (!previous) return Promise.resolve();
+
       return send(previous.action, previous.confirmed, previous.requestId);
     },
     canRetry:
@@ -316,4 +336,5 @@ export function useControl(scope: string) {
     },
   };
 }
+
 export type Control = ReturnType<typeof useControl>;

@@ -11,6 +11,7 @@ vi.mock("@asym/database/supabase/admin", () => ({
     client: {
       rpc: async (name: string, args: Record<string, unknown>) => {
         admin.calls.push([name, args]);
+
         return { data: admin.answer, error: admin.error };
       },
     },
@@ -44,12 +45,14 @@ const SELECTOR = "s".repeat(43);
 const LANDING = Buffer.alloc(32, 7);
 const FRESH = Buffer.alloc(32, 9);
 const hex = (bytes: Buffer) => `\\x${bytes.toString("hex")}`;
+
 const KEY = {
   selector: SELECTOR,
   surface: "staff" as const,
   landingDigest: LANDING,
   nameGeneration: 7,
 };
+
 const LANDING_ARGS = {
   p_selector: SELECTOR,
   p_surface: "staff",
@@ -178,6 +181,7 @@ describe("AL-2671 N4 2a fix round: every protected-link call names the selector 
     ]);
     admin.answer = [];
     expect(await readSoleRecoveryAssignment("ada@example.test")).toBeNull();
+
     for (const answer of [
       null,
       [{ membership_id: "x", tenant_id: tenant }],
@@ -308,6 +312,7 @@ describe("AL-2671 N4 2b: a press peeks or seals in one call, a verified session 
     await expect(
       pressProtectedLink({ ...PRESS, landingSealed: null }),
     ).rejects.toBeInstanceOf(ProtectedLinksUnavailableError);
+
     for (const status of ["replayed", "refused"]) {
       admin.answer = { status };
       expect(
@@ -434,12 +439,14 @@ describe("AL-2671 N4 2b: a press peeks or seals in one call, a verified session 
       "extend_link_issuance_lease",
       { p_account: "a@example.test", p_token: "lease-token", p_seconds: 300 },
     ]);
+
     for (const answer of [false, null, "true", 1]) {
       admin.answer = answer;
       expect(
         await extendLinkIssuanceLease("a@example.test", "lease-token", 300),
       ).toBe(false);
     }
+
     admin.error = { message: "down" };
     await expect(
       extendLinkIssuanceLease("a@example.test", "lease-token", 300),
@@ -577,6 +584,7 @@ describe("AL-2671 N4 2c (ruling D3): the change of address's calls", () => {
       "login_link_epoch",
       { p_user_id: "user-1" },
     ]);
+
     for (const answer of [null, "3", -1, 1.5, { epoch: 3 }]) {
       admin.answer = answer;
       await expect(
@@ -609,12 +617,14 @@ describe("AL-2671 N4 2c (ruling D3): the change of address's calls", () => {
         p_recipient_user_id: "user-1",
       },
     ]);
+
     for (const status of ["waiting", "declined", "refused"]) {
       admin.answer = { status };
       expect(
         await recordAddressChange(KEY, "address_change_current", "user-1"),
       ).toEqual({ status });
     }
+
     for (const partial of [
       { request_id: "request-1", old_email: "old@example.test" },
       { request_id: "request-1", new_email: "new@example.test" },
@@ -624,6 +634,7 @@ describe("AL-2671 N4 2c (ruling D3): the change of address's calls", () => {
         recordAddressChange(KEY, "address_change_new", "user-1"),
       ).rejects.toBeInstanceOf(ProtectedLinksUnavailableError);
     }
+
     admin.answer = { status: "something" };
     expect(
       await recordAddressChange(KEY, "address_change_new", "user-1"),
@@ -643,6 +654,7 @@ describe("AL-2671 N4 2c (ruling D3): the change of address's calls", () => {
         ),
       ).toBe(status);
     }
+
     expect(admin.calls[0]).toEqual([
       "finish_address_change",
       {

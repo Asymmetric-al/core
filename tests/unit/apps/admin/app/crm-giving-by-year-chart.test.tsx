@@ -114,6 +114,7 @@ it("renders no year on the server, where the browser's year is not yet known", (
   const html = renderToString(
     <GivingByYearChart detail={detail} isLoading={false} />,
   );
+
   expect(html).not.toContain("so far");
   expect(html).not.toContain("Giving by year");
 });

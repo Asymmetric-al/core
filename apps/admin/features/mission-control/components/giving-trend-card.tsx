@@ -20,15 +20,18 @@ const MONTH_YEAR = new Intl.DateTimeFormat("en-US", {
   year: "numeric",
   timeZone: "UTC",
 });
+
 const MONTH_SHORT = new Intl.DateTimeFormat("en-US", {
   month: "short",
   timeZone: "UTC",
 });
+
 const MONTH_DAY = new Intl.DateTimeFormat("en-US", {
   month: "long",
   day: "numeric",
   timeZone: "UTC",
 });
+
 const FULL_DATE = new Intl.DateTimeFormat("en-US", {
   month: "long",
   day: "numeric",
@@ -54,6 +57,7 @@ function monthDate(month: string): Date {
 
 function joinNames(names: string[]): string {
   if (names.length <= 2) return names.join(" and ");
+
   return `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
 }
 
@@ -102,6 +106,7 @@ const TrendChart = dynamic<{ data: TrendPoint[]; compact: Intl.NumberFormat }>(
                       const point = payload?.[0]?.payload as
                         | TrendPoint
                         | undefined;
+
                       return point?.name ?? "";
                     }}
                     formatter={(_value, _name, item) =>
@@ -141,6 +146,7 @@ export function mixedCurrencyNotice(
   totals: string,
 ): string | null {
   if (trend.currency || trend.currencies.length === 0) return null;
+
   return trend.currencies.includes("unknown")
     ? `Some gifts in this period have no currency recorded, so ${totals} can't be added together.`
     : `Gifts in this period are in more than one currency (${joinNames(trend.currencies)}), so ${totals} can't be added together.`;
@@ -150,9 +156,11 @@ function describeTrend(trend: GivingTrend) {
   const start = MONTH_YEAR.format(new Date(trend.periodStart));
   const asOf = new Date(trend.asOf);
   const current = trend.months.at(-1);
+
   const currentName = current
     ? MONTH_YEAR.format(monthDate(current.month))
     : "";
+
   return {
     period: `${start} to ${FULL_DATE.format(asOf)}`,
     soFarNote: `${currentName} is so far, through ${MONTH_DAY.format(asOf)} (UTC), not a full month.`,
@@ -163,6 +171,7 @@ function describeTrend(trend: GivingTrend) {
  * Both Home and Reports use applied amount/currency corrections, then refunds.
  */
 const NETTING = "Settled gifts, after refunds.";
+
 const CORRECTIONS_NOTE =
   "Applied amount and currency corrections are included.";
 
@@ -194,6 +203,7 @@ export function GivingTrendCard({
     ]
       .filter(Boolean)
       .join(" ");
+
   const shared = {
     role: "region",
     "aria-label": TITLE,
@@ -228,6 +238,7 @@ export function GivingTrendCard({
     const emptyMessage =
       (hasGifts && mixedCurrencyNotice(trend, "monthly totals")) ||
       `No settled gifts from ${period}.`;
+
     return (
       <ChartCard
         {...shared}
@@ -242,16 +253,19 @@ export function GivingTrendCard({
 
   const currency = trend.currency;
   const minorUnitsPerMajor = 10 ** minorUnitExponent(currency);
+
   const compact = new Intl.NumberFormat("en-US", {
     style: "currency",
     currency: trend.currency,
     notation: "compact",
     maximumFractionDigits: 1,
   });
+
   const data: TrendPoint[] = trend.months.map((month) => {
     const date = monthDate(month.month);
     const cents = month.netCents ?? 0;
     const name = `${MONTH_YEAR.format(date)}${month.soFar ? " so far" : ""}`;
+
     return {
       label: MONTH_SHORT.format(date),
       name,
@@ -260,6 +274,7 @@ export function GivingTrendCard({
       soFar: month.soFar,
     };
   });
+
   const summary = `Net giving by month, ${period} (UTC). ${trend.months
     .map(
       (month, index) =>

@@ -44,6 +44,7 @@ const image =
 
 function MenuContrastFixture() {
   const [removed, setRemoved] = React.useState(0);
+
   return (
     <section aria-label="Destructive menu contrast">
       <DropdownMenu>

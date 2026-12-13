@@ -26,23 +26,30 @@ import { expectRealstackStep } from "../shared/realstack-step";
 
 const ver = (f: string) => f.slice(0, 14);
 const forward = (fs: string[]) => fs.filter((f) => /^\d{14}_.+\.sql$/.test(f));
+
 const sql = () => {
   expect(existsSync(H.MIGRATION), `${H.MIGRATION} must exist`).toBe(true);
+
   return H.read(H.MIGRATION);
 };
+
 const load = async <T>(m: keyof typeof H.MOD): Promise<T> => {
   const spec: string = H.MOD[m];
+
   return (await import(/* @vite-ignore */ spec)) as T;
 };
+
 const resolver = async () =>
   (await load<{ resolveActiveAssignment: H.Resolve }>("assignment"))
     .resolveActiveAssignment;
+
 const STEP = "Verify tenant isolation (real stack)";
 
 /* ---------- DI fakes ---------- */
 const TA = randomUUID();
 const TB = randomUUID();
 const U1 = randomUUID();
+
 const row = (
   tenant: string,
   role: string,
@@ -57,17 +64,21 @@ const row = (
   is_tenant_admin: false,
   updated_at: "2026-10-26T15:00:00.000000+00:00",
 });
+
 function fake(...pages: H.Row[][]) {
   const f = {
     calls: 0,
     async listActiveAssignments() {
       const p = pages[Math.min(f.calls, pages.length - 1)] ?? [];
       f.calls += 1;
+
       return p;
     },
   };
+
   return f;
 }
+
 const failing = () => ({
   calls: 0,
   async listActiveAssignments(): Promise<H.Row[]> {
@@ -75,6 +86,7 @@ const failing = () => ({
     throw new Error("rpc down");
   },
 });
+
 const ok = (r: H.Row, selection: string) => ({
   ok: true,
   assignment: H.asAssignment(r),
@@ -92,12 +104,14 @@ describe("#2258 resolver (criteria 3, 4, 5, 9, 17 S; DI fakes, no vi.mock)", () 
       { userId: U1, roleClass: "staff", proposedAssignmentId: STAFF.id },
       fake([STAFF, DONOR_TB]),
     );
+
     expect(res).toEqual(ok(STAFF, "proposed"));
   });
   it("3: a random UUID, another user's id, or an inactive id (absent from the reader output) gives not_owned_or_inactive", async () => {
     const r = await resolver();
     const other = row(TA, "donor", null, randomUUID()).id;
     const inactive = row(TB, "missionary").id;
+
     for (const p of [randomUUID(), other, inactive])
       expect(
         await r(
@@ -137,6 +151,7 @@ describe("#2258 resolver (criteria 3, 4, 5, 9, 17 S; DI fakes, no vi.mock)", () 
     const res = await (
       await resolver()
     )({ userId: U1, roleClass: "staff" }, fake([]));
+
     expect(res).toEqual({ ok: false, reason: "no_assignment" });
     expect(JSON.stringify(res)).not.toMatch(/tenantId/);
   });
@@ -162,6 +177,7 @@ describe("#2258 resolver (criteria 3, 4, 5, 9, 17 S; DI fakes, no vi.mock)", () 
     });
     expect(f.calls).toBe(0);
   });
+
   const MALFORMED: [string, (r: H.Row) => Record<string, unknown>][] = [
     ["non-UUID id", (r) => ({ ...r, id: "x" })],
     ["non-UUID tenant", (r) => ({ ...r, tenant_id: "x" })],
@@ -189,6 +205,7 @@ describe("#2258 resolver (criteria 3, 4, 5, 9, 17 S; DI fakes, no vi.mock)", () 
     ["a non-boolean flag", (r) => ({ ...r, is_tenant_admin: "yes" })],
     ["the flag on a donor row", (r) => ({ ...r, is_tenant_admin: true })],
   ];
+
   it.each(MALFORMED)(
     "3: a malformed row (%s) beside a valid one gives reader_error, with and without a proposal",
     async (_n, bad) => {
@@ -211,11 +228,13 @@ describe("#2258 resolver (criteria 3, 4, 5, 9, 17 S; DI fakes, no vi.mock)", () 
   it("5: per request: a flipping fake gives ok, then not_owned_or_inactive, with 2 reader calls", async () => {
     const r = await resolver();
     const f = fake([STAFF], []);
+
     const input = {
       userId: U1,
       roleClass: "staff" as const,
       proposedAssignmentId: STAFF.id,
     };
+
     expect((await r(input, f)).ok).toBe(true);
     expect(await r(input, f)).toEqual({
       ok: false,
@@ -230,6 +249,7 @@ describe("#2258 resolver (criteria 3, 4, 5, 9, 17 S; DI fakes, no vi.mock)", () 
       { userId: U1, roleClass: "staff", proposedAssignmentId: STAFF.id },
       fake([DONOR_TB, STAFF]),
     );
+
     expect(res.ok && res.assignment.tenantId).toBe(TA);
     expect(Object.values(res).some(Array.isArray)).toBe(false);
     expect(res.ok && Object.values(res.assignment).some(Array.isArray)).toBe(
@@ -254,6 +274,7 @@ describe("#2258 resolver (criteria 3, 4, 5, 9, 17 S; DI fakes, no vi.mock)", () 
     DB: row(TB, "donor"),
     MB: row(TB, "missionary"),
   };
+
   const CASES = `3/17: one row of the class → sole | staff | S1 | - | S1 sole
 3/17: expectedTenantId TA, rows in TA and TB → the TA row, sole | missionary | M MB | TA | M sole
 3/17 with WP2's interim rule: donor rows in TA and TB, narrowed to TA → ambiguous | donor | D DB | TA | ambiguous
@@ -270,6 +291,7 @@ describe("#2258 resolver (criteria 3, 4, 5, 9, 17 S; DI fakes, no vi.mock)", () 
 17j: staff + donor, proposing the donor id on the donor portal → proposed | donor | S1 D | propose:D | D proposed`
     .split("\n")
     .map((l) => l.split(" | ") as [string, string, string, string, string]);
+
   it.each(CASES)("%s", async (_n, roleClass, rows, input, want) => {
     const extra =
       input === "-"
@@ -277,7 +299,9 @@ describe("#2258 resolver (criteria 3, 4, 5, 9, 17 S; DI fakes, no vi.mock)", () 
         : input.startsWith("propose:")
           ? { proposedAssignmentId: R[input.slice(8)]!.id }
           : { expectedTenantId: input === "TA" ? TA : TB };
+
     const [k, sel] = want.split(" ");
+
     const res = await (
       await resolver()
     )(
@@ -288,6 +312,7 @@ describe("#2258 resolver (criteria 3, 4, 5, 9, 17 S; DI fakes, no vi.mock)", () 
       },
       fake(rows.split(" ").map((x) => R[x]!)),
     );
+
     expect(res).toEqual(sel ? ok(R[k!]!, sel) : { ok: false, reason: k });
   });
 });
@@ -297,6 +322,7 @@ describe("#2258 mapper and reader (criteria 2, 7 S)", () => {
     const { toHumanProjectionAssignment } = await load<{
       toHumanProjectionAssignment: (a: unknown) => unknown;
     }>("projection");
+
     const a = H.asAssignment(row(TA, "staff", "finance"));
     expect(toHumanProjectionAssignment(a)).toEqual({
       id: a.assignmentId,
@@ -306,11 +332,15 @@ describe("#2258 mapper and reader (criteria 2, 7 S)", () => {
       tenantId: a.tenantId,
     });
   });
+
   type MkReader = { createRpcAssignmentReader: (c: unknown) => H.Reader };
+
   const client = (res: { data: unknown; error: unknown }) => {
     const calls: unknown[][] = [];
+
     return { calls, rpc: async (...a: unknown[]) => (calls.push(a), res) };
   };
+
   it("7 (Reader): calls rpc('current_user_assignments') with no args and returns rows unchanged", async () => {
     const { createRpcAssignmentReader } = await load<MkReader>("reader");
     const rows = [row(TA, "donor"), row(TB, "staff", "hr")];
@@ -405,10 +435,13 @@ function gate4(file: string, text: string): string[] {
   const lines = text.split("\n");
   lines.forEach((l, i) => {
     if (/\/\/ authz-exempt: display-only\s*$/.test(l)) return;
+
     if (/\/\/ authz-exempt: default-selection\s*$/.test(l)) {
       out.push(`${file}:${i + 1} default-selection: no role name selects`);
+
       return;
     }
+
     if (
       /role\s*===|role\s*!==|\.role\)|profileRole|hasRole\(|is_super_admin|"super_admin"/.test(
         l,
@@ -416,6 +449,7 @@ function gate4(file: string, text: string): string[] {
     )
       out.push(`${file}:${i + 1} ${l.trim()}`);
   });
+
   return out;
 }
 
@@ -433,13 +467,16 @@ describe("#2258 principal/** scans (criteria 1, 4, 5, 8, 10, 15, 17 S)", () => {
         "types.ts",
       ]),
     );
+
     return files.map((f) => [f, H.read(f)] as const);
   };
+
   it("1: types.ts declares the four principal kinds", () => {
     const t = [
       H.read(`${H.PRINCIPAL_DIR}/types.ts`),
       H.read(`${H.API_PRINCIPAL_DIR}/types.ts`),
     ].join("\n");
+
     for (const k of [
       "human",
       "external",
@@ -505,6 +542,7 @@ describe("#2258 principal/** scans (criteria 1, 4, 5, 8, 10, 15, 17 S)", () => {
   it("10: a default-selection marker is reported in any file", () => {
     const l =
       'return m.membershipRole === "staff"; // authz-exempt: default-selection';
+
     expect(gate4(`${H.PRINCIPAL_DIR}/assignment.ts`, `${l}\n`)).not.toEqual([]);
     expect(gate4(`${H.PRINCIPAL_DIR}/reader.ts`, `${l}\n`)).not.toEqual([]);
   });
@@ -541,9 +579,12 @@ describe("#2258 principal/** scans (criteria 1, 4, 5, 8, 10, 15, 17 S)", () => {
         ],
         { encoding: "utf8" },
       );
+
       expect([0, 1], `git grep: ${r.stderr}`).toContain(r.status);
+
       return r.stdout.trim().split("\n").filter(Boolean).sort();
     };
+
     // Comments may name the RPC; only the reader calls it.
     expect(
       grep(String.raw`rpc\([[:space:]]*["']current_user_assignments`),
@@ -578,6 +619,7 @@ describe("#2258 pins (criteria 12, 13)", () => {
         }
       ).exports,
     );
+
     expect(keys[keys.indexOf("./projection") + 1]).toBe("./principal");
     expect(
       (
@@ -593,13 +635,16 @@ describe("#2258 pins (criteria 12, 13)", () => {
   });
   it("13: the In 7 section sits before '## Key files' and names the required phrases; one Key-files line", () => {
     const doc = H.read(H.DOC);
+
     const start = doc.search(
       /^##+ Principal and active assignment \(wired by AL-2675\)/m,
     );
+
     const keyFiles = doc.indexOf("\n## Key files");
     expect(start, "section heading").toBeGreaterThan(-1);
     expect(start).toBeLessThan(keyFiles);
     const section = doc.slice(start, keyFiles);
+
     for (const p of [
       "getAuthContext",
       "#2259",

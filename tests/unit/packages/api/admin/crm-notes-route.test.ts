@@ -10,6 +10,7 @@ const { getAuthContextMock, createRequestSessionClientMock, rpcMock } =
 
 vi.mock("@asym/auth/context", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@asym/auth/context")>();
+
   return {
     ...actual,
     getAuthContext: getAuthContextMock,
@@ -23,6 +24,7 @@ vi.mock(
       await importOriginal<
         typeof import("../../../../../packages/api/src/shared/request-session-client")
       >();
+
     return {
       ...actual,
       createRequestSessionClient: createRequestSessionClientMock,

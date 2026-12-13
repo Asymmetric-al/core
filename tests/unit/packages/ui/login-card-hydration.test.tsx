@@ -6,6 +6,7 @@ const motionPreference = vi.hoisted(() => ({ reduce: false }));
 
 vi.mock("@asym/lib/motion", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@asym/lib/motion")>();
+
   return { ...actual, useReducedMotion: () => motionPreference.reduce };
 });
 
@@ -18,6 +19,7 @@ afterEach(() => {
 
 function html(reduce: boolean, card: React.ReactElement) {
   motionPreference.reduce = reduce;
+
   return renderToString(card);
 }
 

@@ -33,6 +33,7 @@ describe("pack refusals", () => {
 
   it("classifies every refusal control.mjs and the work-item rules can raise as refused", () => {
     const codes = new Set<string>();
+
     for (const file of ["control.mjs", "workitem.mjs", "identity.mjs"])
       for (const match of readFileSync(path.join(PACK, file), "utf8").matchAll(
         /new (?:Refusal|NativeIdentityRefusal)\(\s*"([^"]+)"/g,
@@ -40,11 +41,13 @@ describe("pack refusals", () => {
         codes.add(match[1]!);
     expect(codes.size).toBeGreaterThan(20);
     expect(codes).toContain("predecessor-release-unavailable");
+
     const leaked = [...codes].filter(
       (code) =>
         interpret("issue", refusal(code)).outcome !== "refused" ||
         interpret("issue", refusal(code, 2)).outcome !== "refused",
     );
+
     expect(leaked).toEqual([]);
   });
 
@@ -71,11 +74,13 @@ describe("per-issue end states survive a Console scope write", () => {
       endState: "MERGED",
       endStates: { "101": "PR_READY", "107": "PR_READY" },
     });
+
     return fixture;
   }
 
   it("carries the exceptions of issues that stay in the scope and drops the rest", async () => {
     const { factory, control, ids, state } = withExceptions();
+
     const receipt = await factory.execute(
       {
         kind: "scope",
@@ -85,6 +90,7 @@ describe("per-issue end states survive a Console scope write", () => {
       },
       ids.mint(),
     );
+
     const argv = control.calls.at(-1)!;
     expect(argv[argv.indexOf("--end-states") + 1]).toBe("101=PR_READY");
     expect(receipt.outcome).toBe("applied");

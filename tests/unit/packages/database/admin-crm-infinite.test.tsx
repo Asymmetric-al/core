@@ -20,9 +20,11 @@ function recordsFetch() {
   return vi.fn(async (input: RequestInfo | URL) => {
     const url = new URL(String(input), "http://localhost");
     const statuses = url.searchParams.getAll("status");
+
     const rows = statuses.length
       ? RECORDS.filter((row) => statuses.includes(row.lifecycleStatus))
       : RECORDS;
+
     return {
       ok: true,
       json: async () => ({
@@ -225,11 +227,13 @@ describe("useAdminCrmRecordsInfiniteGrid", () => {
   it("returns to every record when a column filter is cleared", async () => {
     vi.stubGlobal("fetch", recordsFetch());
     const errors: Error[] = [];
+
     const { result } = renderHook(() => useAdminCrmRecordsInfiniteGrid(), {
       wrapper: wrapperCapturing(errors),
       // StrictMode must be the root: React replays effects only beneath it.
       reactStrictMode: true,
     });
+
     const rows = () => result.current.rows;
 
     await expectRows(rows, errors, ALL_IDS);
@@ -242,10 +246,12 @@ describe("useAdminCrmRecordsInfiniteGrid", () => {
   it("goes back to a filter it already showed", async () => {
     vi.stubGlobal("fetch", recordsFetch());
     const errors: Error[] = [];
+
     const { result } = renderHook(() => useAdminCrmRecordsInfiniteGrid(), {
       wrapper: wrapperCapturing(errors),
       reactStrictMode: true,
     });
+
     const rows = () => result.current.rows;
 
     await expectRows(rows, errors, ALL_IDS);
@@ -260,10 +266,12 @@ describe("useAdminCrmRecordsInfiniteGrid", () => {
   it("mounts again over cached records without inserting a row twice", async () => {
     vi.stubGlobal("fetch", recordsFetch());
     const errors: Error[] = [];
+
     const first = renderHook(() => useAdminCrmRecordsInfiniteGrid(), {
       wrapper: wrapperCapturing(errors),
       reactStrictMode: true,
     });
+
     await expectRows(() => first.result.current.rows, errors, ALL_IDS);
     first.unmount();
     await act(async () => {
@@ -274,6 +282,7 @@ describe("useAdminCrmRecordsInfiniteGrid", () => {
       wrapper: wrapperCapturing(errors),
       reactStrictMode: true,
     });
+
     await expectRows(() => result.current.rows, errors, ALL_IDS);
   });
 });

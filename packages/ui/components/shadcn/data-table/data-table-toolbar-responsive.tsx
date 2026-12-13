@@ -145,6 +145,7 @@ function DataTableToolbarFacetFilters<TData extends RowData>({
     <div className="hidden lg:flex flex-wrap items-center gap-2">
       {filterFields.map((field) => {
         const column = table.getColumn(String(field.id));
+
         if (!column || !field.options) return null;
 
         return (
@@ -189,6 +190,7 @@ function DataTableToolbarActions<TData extends RowData>({
   urlStatePending: boolean;
 }) {
   const [refreshFocused, setRefreshFocused] = React.useState(false);
+
   const columns = table
     .getAllColumns()
     .filter(
@@ -254,6 +256,7 @@ function DataTableToolbarActions<TData extends RowData>({
               <DropdownMenuSeparator />
               {columns.map((column) => {
                 const columnMeta = column.columnDef.meta;
+
                 return (
                   <DropdownMenuCheckboxItem
                     key={column.id}
@@ -370,28 +373,35 @@ export function DataTableToolbarResponsive<TData extends RowData>({
   const [mobileFiltersOpen, setMobileFiltersOpen] = React.useState(false);
   const [searchOpen, setSearchOpen] = React.useState(false);
   const toolbarRef = React.useRef<HTMLDivElement>(null);
+
   const [pendingAction, setPendingAction] = React.useState<{
     kind: "reset" | "desktop" | "mobile";
     button: HTMLButtonElement;
   } | null>(null);
+
   // v9 exposes render state via table.state.
   const isFiltered = table.state.columnFilters.length > 0;
   const searchColumn = searchKey ? table.getColumn(searchKey) : undefined;
   const hasSearch = Boolean(searchColumn?.getFilterValue());
+
   const actionWillDisappear =
     pendingAction?.kind === "reset" ? !isFiltered : !hasSearch;
+
   const urlStatePendingRef = React.useRef(urlStatePending);
   const sawUrlStatePendingRef = React.useRef(false);
   React.useLayoutEffect(() => {
     urlStatePendingRef.current = urlStatePending;
+
     if (urlStatePending && pendingAction) {
       sawUrlStatePendingRef.current = true;
     }
   }, [urlStatePending, pendingAction]);
   React.useEffect(() => {
     if (urlStatePending || !pendingAction) return;
+
     const finish = () => {
       const toolbar = toolbarRef.current;
+
       if (
         toolbar &&
         actionWillDisappear &&
@@ -402,40 +412,52 @@ export function DataTableToolbarResponsive<TData extends RowData>({
             'input[data-table-search]:enabled, button:enabled:not([aria-disabled="true"])',
           ),
         ).filter((control) => control.offsetWidth > 0);
+
         const searchInput = visible.find(
           (control) => control.tagName === "INPUT",
         );
+
         (searchInput ?? visible[0] ?? toolbar).focus();
       }
+
       setPendingAction(null);
     };
+
     if (sawUrlStatePendingRef.current) {
       sawUrlStatePendingRef.current = false;
       finish();
+
       return;
     }
+
     // Give the parent URL transition one macrotask to publish pending.
     const timeout = window.setTimeout(() => {
       if (!urlStatePendingRef.current) finish();
     }, 1);
+
     return () => window.clearTimeout(timeout);
   }, [urlStatePending, pendingAction, actionWillDisappear]);
   const mobileSearchInputRef = React.useRef<HTMLInputElement>(null);
+
   const facetFields = filterFields.filter(
     (field) => field.options?.length && table.getColumn(String(field.id)),
   );
+
   const hasFilterControls =
     facetFields.length > 0 ||
     (enableAdvancedFilter && advancedFilterFields.length > 0);
+
   const [localFilter, setLocalFilter] = React.useState<AdvancedFilterState>(
     advancedFilter ?? createEmptyFilterState(),
   );
 
   const activeFilterCount = React.useMemo(() => {
     let count = table.state.columnFilters.length;
+
     if (advancedFilter) {
       count += advancedFilter.conditions.length;
     }
+
     return count;
   }, [table, advancedFilter]);
 
@@ -449,9 +471,11 @@ export function DataTableToolbarResponsive<TData extends RowData>({
 
   const resetAllFilters = React.useCallback(() => {
     table.resetColumnFilters();
+
     if (onAdvancedFilterChange) {
       onAdvancedFilterChange(createEmptyFilterState());
     }
+
     setLocalFilter(createEmptyFilterState());
   }, [table, onAdvancedFilterChange]);
 
@@ -471,7 +495,9 @@ export function DataTableToolbarResponsive<TData extends RowData>({
 
   function renderClearSearch(layout: "desktop" | "mobile") {
     const ownsFocus = pendingAction?.kind === layout;
+
     if (!searchColumn || (!hasSearch && !ownsFocus)) return null;
+
     return (
       <Button
         variant="ghost"
@@ -625,23 +651,29 @@ function MobileFiltersDrawer<TData extends RowData>({
   const sawUrlStatePendingRef = React.useRef(false);
   React.useLayoutEffect(() => {
     urlStatePendingRef.current = urlStatePending;
+
     if (urlStatePending && clearRequested) {
       sawUrlStatePendingRef.current = true;
     }
   }, [urlStatePending, clearRequested]);
   React.useEffect(() => {
     if (urlStatePending || !clearRequested) return;
+
     if (sawUrlStatePendingRef.current) {
       sawUrlStatePendingRef.current = false;
       setClearRequested(false);
+
       return;
     }
+
     // Give the parent URL transition one macrotask to publish pending.
     const timeout = window.setTimeout(() => {
       if (!urlStatePendingRef.current) setClearRequested(false);
     }, 1);
+
     return () => window.clearTimeout(timeout);
   }, [urlStatePending, clearRequested]);
+
   return (
     <Drawer open={open} onOpenChange={onOpenChange}>
       <DrawerVirtualKeyboardProvider>
@@ -680,6 +712,7 @@ function MobileFiltersDrawer<TData extends RowData>({
                 <div className="flex flex-wrap gap-2">
                   {filterFields.map((field) => {
                     const column = table.getColumn(String(field.id));
+
                     if (!column || !field.options) return null;
 
                     return (

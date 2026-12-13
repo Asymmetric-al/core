@@ -23,19 +23,23 @@ import * as W from "../../helpers/workflow-yaml";
 
 const CII = ".github/workflows/ci-integration.yml";
 const GUIDE = "docs/guides/development/code-review-and-ownership.md";
+
 const INVENTORY =
   "docs/maintenance/modernization/runtime-infrastructure-inventory.json";
+
 const RESTORE_SCRIPT = "scripts/verify/backup-restore-proof.mjs";
 
 const jobs = W.workflowJobs(
   W.parseWorkflowSource(readFileSync(CII, "utf8")),
   CII,
 );
+
 const guide = readFileSync(GUIDE, "utf8");
 const inventoryRaw = readFileSync(INVENTORY, "utf8");
 
 const DIGEST =
   "sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24";
+
 const CI_IMAGE = `ghcr.io/asymmetric-al/core-ci-postgres:17.11-alpine@${DIGEST}`;
 const ECR_UPSTREAM = "https://gallery.ecr.aws/docker/library/postgres";
 const HUB_IMAGE = `postgres:17.11-alpine@${DIGEST}`;
@@ -46,10 +50,13 @@ const HUB_UPSTREAM = "https://hub.docker.com/_/postgres";
 /* ------------------------------------------------------------------------ */
 
 const GATES_HEADING = "## What Each Gate Covers";
+
 const gatesSection = (() => {
   const start = guide.indexOf(GATES_HEADING);
+
   if (start < 0) return "";
   const next = guide.indexOf("\n## ", start + GATES_HEADING.length);
+
   return guide.slice(start, next < 0 ? undefined : next);
 })();
 
@@ -57,12 +64,16 @@ const gatesSection = (() => {
 const subBullets = (gate: string): string[] => {
   const lines = gatesSection.split("\n");
   const at = lines.findIndex((l) => l.trim() === `- \`${gate}\` covers:`);
+
   if (at < 0) return [];
   const out: string[] = [];
+
   for (const line of lines.slice(at + 1)) {
     if (/^- /.test(line) || line.trim() === "") break;
+
     if (/^ {2}- /.test(line)) out.push(line);
   }
+
   return out;
 };
 
@@ -83,6 +94,7 @@ describe("#2233 C1: the e2e-smoke-gate bullet lists every need of the gate", () 
     const item = subBullets("e2e-smoke-gate").find((l) =>
       l.startsWith("  - `test-e2e-smoke`"),
     );
+
     expect(item).toContain("`bun run test:e2e:smoke`");
   });
 });
@@ -106,6 +118,7 @@ describe("#2233 C3: the gate section keeps its four gate bullets", () => {
       .split("\n")
       .map((l) => /^- `([^`]+)` covers:$/.exec(l.trimEnd())?.[1])
       .filter((g): g is string => g !== undefined);
+
     expect(gates, `top-level gate bullets under "${GATES_HEADING}"`).toEqual([
       "ci-gate",
       "integration-gate",
@@ -120,9 +133,11 @@ describe("#2233 C3: the gate section keeps its four gate bullets", () => {
 /* ------------------------------------------------------------------------ */
 
 type Item = Record<string, unknown>;
+
 type Inventory = { items: Item[] } & Record<string, unknown>;
 
 const parseInventory = (): Inventory => JSON.parse(inventoryRaw) as Inventory;
+
 const isCiPostgres = (i: Item) =>
   i.kind === "container-image" && i.sourcePath === CII;
 
@@ -155,12 +170,14 @@ describe("#2233 C5, amended by AL-2671 (ruling D-16): the four ci-integration.ym
     const selectors = parseInventory()
       .items.filter(isCiPostgres)
       .map((i) => i.selector);
+
     expect(selectors).toEqual(Array(4).fill(CI_IMAGE));
   });
   it("each upstream is the ECR Public gallery page", () => {
     const upstreams = parseInventory()
       .items.filter(isCiPostgres)
       .map((i) => i.upstream);
+
     expect(upstreams).toEqual(Array(4).fill(ECR_UPSTREAM));
   });
   it("the selector is byte-identical to every postgres image in ci-integration.yml", () => {
@@ -169,9 +186,11 @@ describe("#2233 C5, amended by AL-2671 (ruling D-16): the four ci-integration.ym
         (s) => s.image,
       ),
     );
+
     const selectors = parseInventory()
       .items.filter(isCiPostgres)
       .map((i) => i.selector);
+
     expect(new Set([...selectors, ...workflowImages])).toEqual(
       new Set([CI_IMAGE]),
     );
@@ -196,23 +215,28 @@ describe("#2233 C6: the restore transport smoke item keeps Docker Hub", () => {
     verification:
       "Three-row transport smoke is explicitly separate from representative migration/restore qualification.",
   };
+
   it("is unchanged from base 61b38df4", () => {
     const item = parseInventory().items.find(
       (i) => i.name === "postgres restore transport smoke",
     );
+
     expect(item).toStrictEqual(RESTORE_ITEM);
   });
   it("its selector still matches the image backup-restore-proof.mjs pulls", () => {
     const script = readFileSync(RESTORE_SCRIPT, "utf8");
+
     const pulled = /"([^"\s]*postgres:[^"\s]+@sha256:[0-9a-f]{64})"/.exec(
       script,
     )?.[1];
+
     expect(pulled).toBe(HUB_IMAGE);
   });
   it("is the only Docker Hub postgres reference left in the inventory", () => {
     const hub = parseInventory()
       .items.filter((i) => JSON.stringify(i).includes("hub.docker.com"))
       .map((i) => i.name);
+
     expect(hub).toEqual(["postgres restore transport smoke"]);
   });
 });

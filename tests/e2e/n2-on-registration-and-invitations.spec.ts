@@ -46,6 +46,7 @@ test.afterAll(() => {
     sql(
       `DELETE FROM private.sign_in_windows WHERE kind = 'account' AND key_digest = ${accountDigest(email)}`,
     );
+
     if (!id) continue;
     sql(`DELETE FROM private.login_link_epochs WHERE user_id = '${id}'`);
     sql(`DELETE FROM authz.memberships WHERE user_id = '${id}'`);
@@ -64,6 +65,7 @@ async function mailed(email: string, count = 1): Promise<SentMail> {
   expect(sent.authorization).toBe(`Bearer ${mail.senderKey}`);
   expect(sent.body.from).toBe(`${SENDER_NAME} <${SENDER}>`);
   expect(sent.body.to).toEqual([email]);
+
   return sent;
 }
 
@@ -77,18 +79,22 @@ function linkIn(sent: SentMail, base: string) {
     new RegExp(`^${base}/auth/link/[A-Za-z0-9_-]{43}$`),
   );
   expect(url.hash).toMatch(/^#v1\.[A-Za-z0-9_-]{43}$/);
+
   return { link, path: url.pathname };
 }
 
 async function press(page: Page, link: string, path: string) {
   await page.goto(link);
   await expect(page.getByRole("heading", { name: "Continue" })).toBeVisible();
+
   const answered = page.waitForResponse(
     (response) =>
       response.request().method() === "POST" &&
       new URL(response.url()).pathname === path,
   );
+
   await page.getByRole("button", { name: "Continue" }).click();
+
   return (await answered).status();
 }
 
@@ -105,6 +111,7 @@ async function signInWith(
   await page.locator("#password").fill(password);
   await button.click();
   await page.waitForURL((url) => !url.pathname.endsWith("/login"));
+
   return new URL(page.url()).pathname;
 }
 
@@ -112,6 +119,7 @@ function opener(browser: Browser, contexts: BrowserContext[]) {
   return async () => {
     const context = await browser.newContext();
     contexts.push(context);
+
     return context;
   };
 }
@@ -160,6 +168,7 @@ async function register(
 
   const replay = await (await fresh()).newPage();
   expect(await press(replay, link, path)).toBe(409);
+
   return password;
 }
 
@@ -186,6 +195,7 @@ test("registration on the organization's name takes the address alone, mails one
   browser,
 }) => {
   const contexts: BrowserContext[] = [];
+
   try {
     const fresh = opener(browser, contexts);
     const email = `n2on-reg-${tag()}@donors.test`;
@@ -205,6 +215,7 @@ test("a new person's invitation is mailed from the organization, never shown to 
   page,
 }) => {
   const contexts: BrowserContext[] = [];
+
   try {
     const fresh = opener(browser, contexts);
     const email = `n2on-new-${tag()}@staff.test`;
@@ -243,6 +254,7 @@ test("an existing login's invitation asks that login to sign in first in the sam
   page,
 }) => {
   const contexts: BrowserContext[] = [];
+
   try {
     const fresh = opener(browser, contexts);
     const email = `n2on-known-${tag()}@donors.test`;
@@ -290,24 +302,30 @@ test("change of sign-in e-mail on the organization's name: the settings ask for 
   const hosts = new Set<string>();
   const elsewhere = new Set<string>();
   const open = opener(browser, contexts);
+
   const fresh = async () => {
     const context = await open();
     context.on("request", (request) => {
       const url = new URL(request.url());
       hosts.add(url.host);
+
       if (url.hostname !== NAME)
         elsewhere.add(
           `${url.host} ${request.resourceType()} ${request.method()} ${url.pathname} ${request.isNavigationRequest()}`,
         );
     });
+
     return context;
   };
+
   try {
     const email = `n2on-change-${tag()}@donors.test`;
     const password = await register(fresh, email);
+
     const userId = sql(
       `SELECT id FROM auth.users WHERE email = ${quote(email)}`,
     );
+
     const newEmail = `n2on-changed-${tag()}@donors.test`;
     created.push(newEmail);
 
@@ -320,6 +338,7 @@ test("change of sign-in e-mail on the organization's name: the settings ask for 
     );
     const dbUrl = process.env.N2_ON_DB_URL!;
     await seedDonorPortalFixture(dbUrl, userId, email);
+
     try {
       await page.goto("/donor-dashboard/settings");
       await page.getByRole("tab", { name: /security/i }).click();

@@ -27,14 +27,18 @@ const STORAGE_PREFIX = "data-table-column-sizing-";
  */
 function storageKeyFor(persistKey: string): string | null {
   if (typeof window === "undefined") return null;
+
   return documentStorageKey(STORAGE_PREFIX + persistKey);
 }
 
 function loadFromStorage(persistKey: string): ColumnSizingState | null {
   const key = storageKeyFor(persistKey);
+
   if (!key) return null;
+
   try {
     const stored = localStorage.getItem(key);
+
     return stored ? JSON.parse(stored) : null;
   } catch {
     return null;
@@ -43,7 +47,9 @@ function loadFromStorage(persistKey: string): ColumnSizingState | null {
 
 function saveToStorage(persistKey: string, sizing: ColumnSizingState) {
   const key = storageKeyFor(persistKey);
+
   if (!key) return;
+
   try {
     localStorage.setItem(key, JSON.stringify(sizing));
   } catch {}
@@ -51,7 +57,9 @@ function saveToStorage(persistKey: string, sizing: ColumnSizingState) {
 
 function removeFromStorage(persistKey: string) {
   const key = storageKeyFor(persistKey);
+
   if (!key) return;
+
   try {
     localStorage.removeItem(key);
   } catch {}
@@ -89,6 +97,7 @@ export function useColumnResizing(
     if (!persistKey) return;
 
     const stored = loadFromStorage(persistKey);
+
     if (stored) {
       dispatchSizing({ type: "replace", sizes: stored });
     }
@@ -110,9 +119,11 @@ export function useColumnResizing(
 
   const resetColumnSizing = useCallback(() => {
     dispatchSizing({ type: "replace", sizes: {} });
+
     if (persistKey) {
       removeFromStorage(persistKey);
     }
+
     onColumnSizeChange?.({});
   }, [persistKey, onColumnSizeChange]);
 
@@ -130,6 +141,7 @@ export function useColumnResizing(
           "touches" in e && e.touches.length > 0
             ? (e.touches[0]?.clientX ?? 0)
             : (e as React.MouseEvent).clientX;
+
         const startSize = header.getSize();
         const columnId = header.column.id;
 
@@ -139,7 +151,9 @@ export function useColumnResizing(
             (moveEvent as TouchEvent).touches.length > 0
               ? ((moveEvent as TouchEvent).touches[0]?.clientX ?? 0)
               : (moveEvent as MouseEvent).clientX;
+
           const delta = currentX - startX;
+
           const newSize = Math.max(
             minColumnSize,
             Math.min(maxColumnSize, startSize + delta),
@@ -193,6 +207,7 @@ export function ColumnResizeHandle({
       onTouchStart={onResize}
       onKeyDown={(e) => {
         if (!onKeyboardResize) return;
+
         if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
         e.preventDefault();
         const step = e.shiftKey ? 50 : 10;

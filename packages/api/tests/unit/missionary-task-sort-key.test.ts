@@ -2,11 +2,13 @@ import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const fake = vi.hoisted(() => ({ rpc: vi.fn() }));
+
 const auth = {
   profileId: "00000000-0000-4000-8000-000000000001",
   tenantId: "00000000-0000-4000-8000-000000000002",
   assignment: { assignmentId: "00000000-0000-4000-8000-000000000003" },
 };
+
 const taskId = "00000000-0000-4000-8000-000000000004";
 
 vi.mock("../../src/shared/with-operation", () => ({

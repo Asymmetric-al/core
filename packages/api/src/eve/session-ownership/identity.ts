@@ -63,11 +63,13 @@ function parseCookieHeader(cookieHeader: string) {
     .filter(Boolean)
     .map((pair) => {
       const separatorIndex = pair.indexOf("=");
+
       if (separatorIndex === -1) {
         return { name: pair, value: "" };
       }
 
       const value = pair.slice(separatorIndex + 1);
+
       try {
         return {
           name: pair.slice(0, separatorIndex),
@@ -84,29 +86,39 @@ async function resolveRequestAuthContextWithToken(request: Request): Promise<{
   bearerRequest?: Request;
 }> {
   const { getAuthContext } = await import("@asym/auth/context");
+
   async function verifySession(candidate: Request, token: string) {
     const auth = await getAuthContext(candidate, EVE_ADMIN_AUTH_OPTIONS);
+
     if (!auth.isAuthenticated || !auth.userId || !auth.tenantId)
       return { auth };
     const state = await readBearerStaffSession(token, null, false);
+
     if (state.state !== "active" || state.userId !== auth.userId)
       return { auth: createUnauthenticatedContext() };
+
     return { auth, bearerRequest: candidate };
   }
+
   const bearer = getBearerToken(request);
+
   if (bearer) return verifySession(request, bearer);
 
   const cookieHeader = request.headers.get("cookie");
   const { url, key } = getSupabasePublicConfig();
+
   if (!cookieHeader || !url || !key) {
     return { auth: createUnauthenticatedContext() };
   }
 
   const policy = sessionCookiePolicyForRequest(request);
+
   if (!policy) {
     return { auth: createUnauthenticatedContext() };
   }
+
   const requestCookies = parseCookieHeader(cookieHeader);
+
   const supabase = createServerClient(
     url,
     key,
@@ -114,6 +126,7 @@ async function resolveRequestAuthContextWithToken(request: Request): Promise<{
   );
 
   let accessToken: string | undefined;
+
   try {
     const { data, error } = await supabase.auth.getSession();
     accessToken = error ? undefined : data.session?.access_token;
@@ -129,6 +142,7 @@ async function resolveRequestAuthContextWithToken(request: Request): Promise<{
   // Supabase getUser(token) before deriving any application identity from it.
   const authHeaders = new Headers(request.headers);
   authHeaders.set("authorization", `Bearer ${accessToken}`);
+
   return verifySession(
     new Request(request.url, { headers: authHeaders }),
     accessToken,
@@ -149,6 +163,7 @@ function isCompleteAuthContext(
 
 function extractRequestScope(context: AuthContext) {
   const { assignment } = context;
+
   if (
     !context.isAuthenticated ||
     !assignment ||
@@ -156,6 +171,7 @@ function extractRequestScope(context: AuthContext) {
   ) {
     return null;
   }
+
   return {
     tenantId: assignment.tenantId,
     assignmentId: assignment.assignmentId,
@@ -205,24 +221,31 @@ export async function resolveAdminEveSessionIdentityWithClient(
 ): Promise<EveAdminIdentityResolution> {
   if (dependencies.getVerifiedAuthContext) {
     const auth = await dependencies.getVerifiedAuthContext(request);
+
     return createAdminEveSessionIdentity(auth);
   }
+
   const { auth, bearerRequest } =
     await resolveRequestAuthContextWithToken(request);
+
   const resolved = createAdminEveSessionIdentity(auth);
+
   if (!resolved.ok) return resolved;
   let sessionClient: RequestSessionClient | undefined;
+
   if (bearerRequest) {
     try {
       const scope = isCompleteAuthContext(auth)
         ? extractRequestScope(auth)
         : null;
+
       sessionClient =
         createBearerSessionClient(bearerRequest, scope) ?? undefined;
     } catch {
       sessionClient = undefined;
     }
   }
+
   return {
     ...resolved,
     ...(sessionClient ? { sessionClient, sessionRequest: bearerRequest } : {}),
@@ -239,7 +262,9 @@ export async function resolveAdminEveSessionIdentity(
     request,
     dependencies,
   );
+
   if (!resolved.ok) return resolved;
+
   return { ok: true, identity: resolved.identity };
 }
 
@@ -250,6 +275,7 @@ export function createServiceEveSessionIdentity(input: {
   tenantId: string;
 }): EveServiceSessionIdentity {
   const parsed = serviceIdentitySchema.parse(input);
+
   return {
     actorId: parsed.serviceId,
     identityMode: "service",
@@ -290,13 +316,17 @@ export function identityFromEveSessionAuthSnapshot(
   }
 
   const attributes = snapshot.attributes;
+
   const membershipRolesResult = membershipRolesSchema.safeParse(
     attributes.membershipRoles,
   );
+
   const tenantId =
     typeof attributes.tenantId === "string" ? attributes.tenantId : null;
+
   // A snapshot written before AL-2675 has no flag and is refused (fails closed).
   const isTenantAdmin = attributes[TENANT_ADMIN_ATTRIBUTE] === "true";
+
   const result = createAdminEveSessionIdentity({
     email: null,
     isAuthenticated: true,

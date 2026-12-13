@@ -36,8 +36,10 @@ export function classifyEveDynamicWorkflowFailure(input: {
   signals: EveDynamicWorkflowFailureSignal[];
 }): EveDynamicWorkflowFailureAssessment {
   const signals = [...new Set(input.signals)];
+
   const risk = signals.reduce<EveDynamicWorkflowRisk>((highest, signal) => {
     const candidate = SIGNAL_RISK[signal];
+
     return RISK_ORDER[candidate] > RISK_ORDER[highest] ? candidate : highest;
   }, "low");
 
@@ -49,6 +51,7 @@ export function classifyEveDynamicWorkflowFailure(input: {
       requestKillSwitchReview: true,
     };
   }
+
   if (risk === "high") {
     return {
       risk,
@@ -57,6 +60,7 @@ export function classifyEveDynamicWorkflowFailure(input: {
       requestKillSwitchReview: false,
     };
   }
+
   if (risk === "medium" || input.failurePolicy === "pause_workflow") {
     return {
       risk,
@@ -65,6 +69,7 @@ export function classifyEveDynamicWorkflowFailure(input: {
       requestKillSwitchReview: false,
     };
   }
+
   return {
     risk,
     signals,

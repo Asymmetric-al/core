@@ -17,10 +17,12 @@ type Outcome =
 
 function answerRow(result: pg.QueryResult): Record<string, unknown> {
   const answer: unknown = result.rows.length === 1 ? result.rows[0].r : null;
+
   if (typeof answer !== "object" || answer === null || Array.isArray(answer))
     throw new Error(
       `expected one object answer, got ${JSON.stringify(result.rows)}`,
     );
+
   return answer as Record<string, unknown>;
 }
 
@@ -54,6 +56,7 @@ describe.skipIf(!ADMIN_URL)(
       await admin.query("delete from authz.memberships where user_id = $1", [
         user,
       ]);
+
       return { user, mail };
     }
 
@@ -63,6 +66,7 @@ describe.skipIf(!ADMIN_URL)(
         "insert into authz.memberships (user_id, tenant_id, role, staff_role, is_tenant_admin) values ($1, $2, 'staff', 'development', true)",
         [user, tenant],
       );
+
       return user;
     }
 
@@ -76,18 +80,21 @@ describe.skipIf(!ADMIN_URL)(
       opened.add(c);
       await c.query(`begin isolation level ${isolation}`);
       await c.query("set local lock_timeout = '20s'");
+
       const sessionId = await fixtureSessionId(
         c,
         "authenticated",
         user,
         headers?.["x-asym-tenant"],
       );
+
       await c.query(
         `set local role authenticated;
          select set_config('request.jwt.claims', '${JSON.stringify({ session_id: sessionId, sub: user, role: "authenticated" })}', true),
                 set_config('request.jwt.claim.sub', '', true),
                 set_config('request.headers', '${JSON.stringify(headers ?? {})}', true);`,
       );
+
       return c;
     }
 
@@ -103,9 +110,12 @@ describe.skipIf(!ADMIN_URL)(
       run: (c: pg.Client) => Promise<Outcome>,
     ) {
       const c = await session(user, headers);
+
       try {
         const answer = await run(c);
+
         if (answer.ok) await c.query("commit");
+
         return answer;
       } finally {
         await finish(c);
@@ -116,6 +126,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function invitation(email: string) {
       const by = await staff();
+
       const answer = await committed(by, onThisName, (c) =>
         outcome(
           c.query(
@@ -124,6 +135,7 @@ describe.skipIf(!ADMIN_URL)(
           ),
         ),
       );
+
       expect(answer.ok, JSON.stringify(answer)).toBe(true);
       const issued = (answer as { r: Record<string, unknown> }).r;
       expect(issued).toMatchObject({
@@ -131,6 +143,7 @@ describe.skipIf(!ADMIN_URL)(
         verifier: expect.any(String),
         invitation_id: expect.any(String),
       });
+
       return issued;
     }
 
@@ -141,11 +154,13 @@ describe.skipIf(!ADMIN_URL)(
           [tenant],
         )
       ).rows[0].id as string;
+
       await admin.query(
         "insert into public.missionaries (tenant_id, party_id, profile_id, legal_entity_id) values ($1, $2, null, $1)",
         [tenant, party],
       );
       const by = await staff();
+
       const answer = await committed(by, onThisName, (c) =>
         outcome(
           c.query(
@@ -154,6 +169,7 @@ describe.skipIf(!ADMIN_URL)(
           ),
         ),
       );
+
       expect(answer.ok, JSON.stringify(answer)).toBe(true);
       const issued = (answer as { r: Record<string, unknown> }).r;
       expect(issued).toMatchObject({
@@ -161,6 +177,7 @@ describe.skipIf(!ADMIN_URL)(
         verifier: expect.any(String),
         invitation_id: expect.any(String),
       });
+
       return { party, ...issued };
     }
 
@@ -208,6 +225,7 @@ describe.skipIf(!ADMIN_URL)(
           "delete from private.party_restricted where tenant_id = $1",
           [tenant],
         );
+
         for (const table of [
           "audit_logs",
           "membership_invitations",
@@ -240,11 +258,13 @@ describe.skipIf(!ADMIN_URL)(
     it("on, an invitation opened on another organization's name is refused with 42501 before anything is written: no membership, the invitation still issued", async () => {
       const { user, mail } = await login();
       const link = await invitation(mail);
+
       const answer = await committed(
         user,
         { "x-asym-tenant": otherName },
         (c) => accept(c, link),
       );
+
       expect(answer).toEqual({ ok: false, code: "42501" });
       expect(await memberships(user)).toEqual([]);
       expect(await statusOf(link.invitation_id)).toBe("issued");
@@ -302,14 +322,17 @@ describe.skipIf(!ADMIN_URL)(
 
       const { user: second, mail: secondMail } = await login();
       const secondLink = await invitation(secondMail);
+
       const secondFirst = await committed(second, onThisName, (c) =>
         accept(c, secondLink),
       );
+
       expect(secondFirst.ok, JSON.stringify(secondFirst)).toBe(true);
       await admin.query(
         "update public.tenants set status = 'suspended' where id = $1",
         [tenant],
       );
+
       try {
         expect(
           await committed(second, onThisName, (c) => accept(c, secondLink)),
@@ -320,6 +343,7 @@ describe.skipIf(!ADMIN_URL)(
           [tenant],
         );
       }
+
       expect(
         await committed(second, onThisName, (c) => accept(c, secondLink)),
       ).toEqual(secondFirst);
@@ -328,6 +352,7 @@ describe.skipIf(!ADMIN_URL)(
     it("a retry answers 42501 once the grant it would report has changed: the administrator flag cleared, or the sub-role moved, without revoking the membership (issue 2877 item 13)", async () => {
       const { user, mail } = await login();
       const by = await staff();
+
       const issued = await committed(by, onThisName, (c) =>
         outcome(
           c.query(
@@ -336,6 +361,7 @@ describe.skipIf(!ADMIN_URL)(
           ),
         ),
       );
+
       expect(issued.ok, JSON.stringify(issued)).toBe(true);
       const link = (issued as { r: Record<string, unknown> }).r;
       const first = await committed(user, onThisName, (c) => accept(c, link));
@@ -382,23 +408,30 @@ describe.skipIf(!ADMIN_URL)(
       const link = await invitation(mail);
       const a = await session(user, onThisName);
       const b = await session(user, onThisName);
+
       try {
         const firstAnswer = await accept(a, link);
         expect(firstAnswer.ok, JSON.stringify(firstAnswer)).toBe(true);
+
         const pidOf = async (c: pg.Client) =>
           Number((await c.query("select pg_backend_pid() as pid")).rows[0].pid);
+
         const [pidA, pidB] = [await pidOf(a), await pidOf(b)];
         const waiting = accept(b, link);
         const deadline = Date.now() + 30_000;
+
         for (;;) {
           const blockers = (
             await admin.query("select pg_blocking_pids($1) as pids", [pidB])
           ).rows[0].pids as number[];
+
           if (blockers.map(Number).includes(pidA)) break;
+
           if (Date.now() > deadline)
             throw new Error("session B was never blocked by session A");
           await new Promise((resolve) => setTimeout(resolve, 50));
         }
+
         await a.query("commit");
         const secondAnswer = await waiting;
         expect(secondAnswer).toEqual(firstAnswer);
@@ -407,6 +440,7 @@ describe.skipIf(!ADMIN_URL)(
         await finish(a);
         await finish(b);
       }
+
       expect(await memberships(user)).toHaveLength(1);
     });
 
@@ -453,6 +487,7 @@ describe.skipIf(!ADMIN_URL)(
       const { user, mail } = await login();
       const link = await workerInvitation(mail);
       const c = await session(user, onThisName, "repeatable read");
+
       try {
         await admin.query(
           "update public.tenants set name = name where id = $1",
@@ -462,6 +497,7 @@ describe.skipIf(!ADMIN_URL)(
       } finally {
         await finish(c);
       }
+
       expect(await statusOf(link.invitation_id)).toBe("issued");
     });
   },

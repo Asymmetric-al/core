@@ -21,7 +21,9 @@ function pageExists(href: string) {
       join(ADMIN_APP, "(payload)/web-studio/[[...segments]]/page.tsx"),
     );
   }
+
   const segment = href === "/" ? "" : href.slice(1);
+
   return existsSync(join(ADMIN_APP, "(app)", segment, "page.tsx"));
 }
 
@@ -29,6 +31,7 @@ describe("Mission Control navigation", () => {
   it("links every destination and sub-page to a page that exists", () => {
     for (const item of navigation) {
       expect(pageExists(item.href), item.href).toBe(true);
+
       for (const sub of item.items ?? []) {
         expect(pageExists(sub.href), sub.href).toBe(true);
       }
@@ -45,6 +48,7 @@ describe("Mission Control navigation", () => {
       label: group.label,
       ids: group.items.map((item) => item.id),
     }));
+
     expect(sections).toEqual([
       { label: null, ids: ["home"] },
       {
@@ -71,6 +75,7 @@ describe("Mission Control navigation", () => {
     const ids = getNavSectionsByRole("finance").flatMap((group) =>
       group.items.map((item) => item.id),
     );
+
     expect(ids).toContain("contributions");
     expect(ids).not.toContain("crm");
   });
@@ -174,12 +179,14 @@ describe("Mission Control search aliases", () => {
   it("gives every destination aliases that are trimmed, lowercase and distinct", () => {
     for (const { title, keywords } of entries) {
       expect(keywords?.length ?? 0, title).toBeGreaterThan(0);
+
       for (const keyword of keywords ?? []) {
         expect(keyword, title).toBe(keyword.trim().toLowerCase());
         expect(keyword.length, title).toBeGreaterThan(0);
         // An alias that repeats the title adds nothing to search.
         expect(keyword, title).not.toBe(title.toLowerCase());
       }
+
       expect(new Set(keywords).size, title).toBe(keywords?.length);
     }
   });
@@ -193,6 +200,7 @@ describe("Mission Control search aliases", () => {
               .filter((sub) => sub.id === id)
               .flatMap((sub) => [...(sub.keywords ?? [])]),
       );
+
     expect(keywordsOf("contributions")).toEqual(
       expect.arrayContaining(["donations", "gifts", "receipts"]),
     );
@@ -207,6 +215,7 @@ describe("Mission Control search aliases", () => {
     const support = getNavItemsByRole("member_care").find(
       (item) => item.id === "support",
     );
+
     expect(support?.keywords).toEqual(
       navigation.find((item) => item.id === "support")?.keywords,
     );
@@ -238,8 +247,10 @@ describe("Mission Control destinations by role", () => {
 
   it("offers Home's Eve shortcut to no tenant role (ADR-0241)", () => {
     const admin = tiles.find((tile) => tile.id === "admin")!;
+
     const labels = (role: Parameters<typeof quickActionsForRole>[1]) =>
       quickActionsForRole(admin, role).map((action) => action.href);
+
     expect(labels("admin")).not.toContain("/settings/eve");
     expect(labels("admin")).not.toContain("/admin/eve");
     expect(labels("finance")).not.toContain("/settings/eve");
@@ -250,8 +261,10 @@ describe("Mission Control destinations by role", () => {
 
   it("offers Members in navigation and shortcuts to both admins and non-admin staff", () => {
     const admin = tiles.find((tile) => tile.id === "admin")!;
+
     const shortcuts = (role: Parameters<typeof quickActionsForRole>[1]) =>
       quickActionsForRole(admin, role).map((action) => action.href);
+
     expect(hrefs("admin")).toContain("/settings/teams");
     expect(hrefs("admin")).not.toContain("/admin/teams");
     expect(hrefs("finance")).toContain("/settings/teams");
@@ -272,6 +285,7 @@ describe("Mission Control destinations by role", () => {
       "staff",
       "admin",
     ] as const;
+
     for (const role of roles) {
       const roleHrefs = hrefs(role);
       expect(
@@ -316,6 +330,7 @@ describe("Mission Control destinations by role", () => {
       "admin.dashboard.access",
       "sites.manage",
     ]).find((item) => item.id === "admin");
+
     expect(withSites?.items?.at(-1)).toMatchObject({
       id: "admin-sites",
       href: "/settings/sites",
@@ -331,6 +346,7 @@ describe("Mission Control destinations by role", () => {
       item: { id: "admin" },
       sub: { id: "admin-funds", title: "Funds" },
     });
+
     const fundsHrefs = (
       role: Parameters<typeof getNavItemsByRole>[0],
       capabilities?: readonly string[],
@@ -338,6 +354,7 @@ describe("Mission Control destinations by role", () => {
       getNavItemsByRole(role, capabilities)
         .flatMap((item) => item.items ?? [])
         .filter((sub) => sub.href === "/settings/funds");
+
     expect(
       fundsHrefs("admin", [
         "admin.dashboard.access",
@@ -352,9 +369,11 @@ describe("Mission Control destinations by role", () => {
       ]),
     ).toEqual([]);
     expect(fundsHrefs("admin")).toEqual([]);
+
     const titles = navigation.flatMap((item) =>
       (item.items ?? []).map((sub) => sub.title),
     );
+
     expect(titles.filter((title) => /General Fund/.test(title))).toEqual([]);
   });
 });

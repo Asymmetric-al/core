@@ -13,7 +13,9 @@ function item(change: (value: Record<string, unknown>) => void = () => {}) {
     string,
     unknown
   >;
+
   change(value);
+
   return workItemSchema.parse(value) as WorkItem;
 }
 
@@ -39,6 +41,7 @@ describe("verified delivery", () => {
             string,
             Record<string, unknown>
           >;
+
           reviews.luke.decision = "INCONCLUSIVE";
         }),
       ),
@@ -75,6 +78,7 @@ describe("waiting between rounds", () => {
         }),
       );
     });
+
     expect(delivery(trimmed, null)?.waitMs).toBeNull();
     expect(delivery(trimmed, null)?.cycleMs).toBe(100 * 60_000);
   });
@@ -85,6 +89,7 @@ describe("waiting between rounds", () => {
       history[1] = { ...history[1], route: "repair" };
       history[2] = { ...history[2], route: "review" };
     });
+
     expect(delivery(reworked, null)?.repairRounds).toBe(2);
   });
 });

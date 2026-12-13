@@ -54,9 +54,11 @@ describe("Eve retention and replay migration", () => {
       sql.indexOf("public.prepare_eve_replay_artifact"),
       sql.indexOf("public.complete_eve_replay_artifact"),
     );
+
     const ownerCheckIndex = prepareArtifact.indexOf(
       "IF p_run_id IS NOT NULL THEN",
     );
+
     const insertIndex = prepareArtifact.indexOf(
       "INSERT INTO public.eve_replay_artifacts",
     );
@@ -85,6 +87,7 @@ describe("Eve retention and replay migration", () => {
       sql.indexOf("public.set_eve_retention_hold"),
       sql.indexOf("public.clear_eve_retention_hold"),
     );
+
     const insertIndex = setHold.indexOf(
       "INSERT INTO public.eve_retention_holds",
     );
@@ -108,6 +111,7 @@ describe("Eve retention and replay migration", () => {
       sql.indexOf("public.begin_eve_replay_artifact_deletion"),
       sql.indexOf("public.release_eve_replay_artifact_deletion"),
     );
+
     const finalizeDeletion = sql.slice(
       sql.indexOf("public.finalize_eve_replay_artifact_expiry"),
       sql.indexOf("public.expire_eve_retention_records"),
@@ -138,6 +142,7 @@ describe("Eve retention and replay migration", () => {
       sql.indexOf("DELETE FROM public.eve_audit_events"),
       sql.indexOf("DELETE FROM public.eve_run_summaries"),
     );
+
     const runSummaryExpiry = sql.slice(
       sql.indexOf("DELETE FROM public.eve_run_summaries"),
       sql.indexOf(
@@ -156,10 +161,12 @@ describe("Eve retention and replay migration", () => {
 
   it("serializes record expiry with record and category hold creation", () => {
     const lockKey = "eve_retention:record_hold_expiry";
+
     const setHold = sql.slice(
       sql.indexOf("public.set_eve_retention_hold"),
       sql.indexOf("public.clear_eve_retention_hold"),
     );
+
     const expireRecords = sql.slice(
       sql.indexOf("public.expire_eve_retention_records"),
       sql.indexOf(

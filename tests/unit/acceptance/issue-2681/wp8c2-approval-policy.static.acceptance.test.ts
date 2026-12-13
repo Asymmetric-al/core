@@ -5,10 +5,12 @@ const migration = readFileSync(
   "supabase/migrations/20261231010000_wp8c2_approval_policy.sql",
   "utf8",
 );
+
 const ownerBlock =
   migration
     .split(/^SET LOCAL ROLE tenant_guard;$/m)[1]
     ?.split(/^RESET ROLE;$/m)[0] ?? "";
+
 it.each([
   "set_contribution_approval_policy",
   "request_contribution_change",
@@ -19,6 +21,7 @@ it.each([
     "FUNCTION tenant_guard\\." + name + "\\([^)]*\\)",
     "i",
   );
+
   const statements = ownerBlock.split(";").map((s) => s.trim());
   expect(
     statements.some(

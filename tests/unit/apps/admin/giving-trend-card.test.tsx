@@ -11,9 +11,11 @@ import type {
 } from "@asym/api/reads/dashboard-stats";
 
 const chart = vi.hoisted(() => ({ render: vi.fn() }));
+
 vi.mock("next/dynamic", () => ({
   default: () => (props: unknown) => {
     chart.render(props);
+
     return null;
   },
 }));
@@ -43,6 +45,7 @@ function trend(overrides: Partial<GivingTrend> = {}): GivingTrend {
     giftCount: index === 3 ? 2 : index === 12 ? 1 : 0,
     netCents: index === 3 ? 650050 : index === 12 ? 1200 : 0,
   }));
+
   return {
     periodStart: "2025-11-01T00:00:00.000Z",
     asOf: "2026-11-11T12:00:00.000Z",
@@ -78,9 +81,11 @@ describe("GivingTrendCard", () => {
         trend={trend({ currency: "CAD", currencies: ["CAD"] })}
       />,
     );
+
     const summary = screen
       .getByRole("figure", { name: "Net giving by month" })
       .querySelector("figcaption")!.textContent!;
+
     expect(summary).toContain("CA$6,500.50");
   });
 
@@ -96,9 +101,11 @@ describe("GivingTrendCard", () => {
         netCents: minorUnits,
       }));
       render(<GivingTrendCard trend={values} />);
+
       const summary = screen
         .getByRole("figure", { name: "Net giving by month" })
         .querySelector("figcaption")!.textContent!;
+
       expect(summary).toContain(`February 2026: ${expected} from 2 gifts`);
       expect(chart.render).toHaveBeenLastCalledWith(
         expect.objectContaining({

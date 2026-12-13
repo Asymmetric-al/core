@@ -42,12 +42,14 @@ describe("release job: Vercel steps", () => {
 
   it("stages a production-target build of the exact SHA on the production branch", async () => {
     const { call, calls } = fakeVercel();
+
     const staged = await stageDeployment({
       call,
       app: "donor",
       sha,
       sleep: noSleep,
     });
+
     expect(staged).toMatchObject({ app: "donor", id: "dpl_1" });
     const create = calls.find((c) => c.method === "POST")!;
     expect(create.body).toMatchObject({
@@ -77,6 +79,7 @@ describe("release job: Vercel steps", () => {
 
   it("does not promote any app when one staged deployment's database is behind its build, though every route probe passes (836 a, B4-P1-3d)", async () => {
     const { call, calls } = fakeVercel();
+
     const health = fakeHealth({
       "admin-1.vercel.app": healthy({
         release: { commit: sha, deploymentId: "dpl_1" },
@@ -92,11 +95,13 @@ describe("release job: Vercel steps", () => {
         },
       },
     });
+
     const request = vi.fn(async (input: URL | string) =>
       new URL(String(input)).pathname === PROBE_FIXTURE_PATH
         ? new Response(null, { status: 401 })
         : health(input),
     );
+
     const outcome = await deployRelease({
       apps: ["admin", "donor", "missionary"],
       sha,
@@ -111,6 +116,7 @@ describe("release job: Vercel steps", () => {
       () => null,
       (error: unknown) => error,
     );
+
     expect(calls.filter((c) => c.path.includes("/promote/"))).toHaveLength(0);
     expect(request.mock.calls.map(([input]) => String(input))).toContainEqual(
       `https://admin-1.vercel.app${PROBE_FIXTURE_PATH}`,
@@ -121,6 +127,7 @@ describe("release job: Vercel steps", () => {
 
   it("promotes every staged deployment only after all pass, then confirms each production domain", async () => {
     const { call, calls } = fakeVercel();
+
     const request = fakeHealth({
       "admin-1.vercel.app": healthy({
         release: { commit: sha, deploymentId: "dpl_1" },
@@ -135,6 +142,7 @@ describe("release job: Vercel steps", () => {
         release: { commit: sha, deploymentId: "dpl_2" },
       }),
     });
+
     const staged = await deployRelease({
       apps: ["admin", "missionary"],
       sha,
@@ -145,7 +153,9 @@ describe("release job: Vercel steps", () => {
       sleep: noSleep,
       log: silent,
     });
+
     expect(staged.map((s) => s.id)).toEqual(["dpl_1", "dpl_2"]);
+
     const order = calls.map((c) =>
       c.path.includes("/promote/")
         ? "promote"
@@ -153,24 +163,31 @@ describe("release job: Vercel steps", () => {
           ? "stage"
           : "read",
     );
+
     expect(order.lastIndexOf("stage")).toBeLessThan(order.indexOf("promote"));
     expect(calls.filter((c) => c.path.includes("/promote/"))).toHaveLength(2);
+
     const hosts = request.mock.calls.map(
       ([input]) => new URL(String(input)).host,
     );
+
     expect(hosts).toContain(PRODUCTION_HOSTS.admin);
     expect(hosts).toContain(PRODUCTION_HOSTS.missionary);
+
     const adminCheck = request.mock.calls.find(([input]) =>
       String(input).includes("admin-1.vercel.app"),
     )!;
+
     expect((adminCheck[1] as RequestInit).headers).toEqual({
       "x-vercel-protection-bypass": "bypass",
     });
+
     // Council round 2, A6f: the route gives its detail only to the bypass
     // header, so the production domain's check sends it too.
     const liveCheck = request.mock.calls.find(([input]) =>
       String(input).includes(PRODUCTION_HOSTS.admin),
     )!;
+
     expect((liveCheck[1] as RequestInit).headers).toEqual({
       "x-vercel-protection-bypass": "bypass",
     });
@@ -236,6 +253,7 @@ describe("release job: Vercel steps", () => {
         body: { status: "error", error: { code: "PGRST202" } },
       },
     });
+
     await expect(
       checkDeploymentHealth({
         url: "https://x.vercel.app",
@@ -251,6 +269,7 @@ describe("release job: Vercel steps", () => {
 
   it("builds only the apps whose files changed since the commit each serves", () => {
     const live = "b".repeat(40);
+
     const plan = selectReleaseApps({
       liveCommits: { admin: live, donor: live, missionary: null },
       listChangedFiles: () => [
@@ -258,6 +277,7 @@ describe("release job: Vercel steps", () => {
         "docs/ops/release-job.md",
       ],
     });
+
     expect(plan.map((item) => [item.app, item.build])).toEqual([
       ["admin", true],
       ["donor", false],
@@ -267,6 +287,7 @@ describe("release job: Vercel steps", () => {
 
   it("builds all three apps when buildAll is true regardless of live commits", () => {
     const live = "b".repeat(40);
+
     const cases: Array<{
       name: string;
       liveCommits: Record<string, string | null | undefined>;
@@ -295,6 +316,7 @@ describe("release job: Vercel steps", () => {
         listChangedFiles: testCase.listChangedFiles,
         buildAll: true,
       });
+
       expect(plan, testCase.name).toEqual([
         {
           app: "admin",
@@ -317,11 +339,13 @@ describe("release job: Vercel steps", () => {
 
   it("keeps byte-for-byte existing selectReleaseApps results when buildAll is omitted or false", () => {
     const live = "b".repeat(40);
+
     const args = {
       liveCommits: { admin: sha, donor: live, missionary: null },
       listChangedFiles: (commit: string) =>
         commit === sha ? [] : ["docs/ops/release-job.md"],
     };
+
     const withoutFlag = selectReleaseApps(args);
     const withFalse = selectReleaseApps({ ...args, buildAll: false });
     expect(withoutFlag).toEqual([
@@ -338,13 +362,16 @@ describe("release job: Vercel steps", () => {
 
   it("plan CLI reads RELEASE_APPS_MODE=all and writes all three apps to GITHUB_OUTPUT without reading live commits", async () => {
     const dir = mkdtempSync(path.join(os.tmpdir(), "vercel-release-plan-"));
+
     try {
       const outputFile = path.join(dir, "github-output");
       const logs: string[] = [];
+
       const request = vi.fn(async () => ({
         status: 200,
         json: async () => ({ observability: { release: { commit: sha } } }),
       }));
+
       await runCli(
         ["plan"],
         {
@@ -369,6 +396,7 @@ describe("release job: Vercel steps", () => {
       ]);
 
       const subOut = path.join(dir, "sub-output");
+
       const result = spawnSync(
         process.execPath,
         [
@@ -387,6 +415,7 @@ describe("release job: Vercel steps", () => {
           },
         },
       );
+
       expect(result.status).toBe(0);
       expect(readFileSync(subOut, "utf8")).toBe(
         "apps=admin,donor,missionary\n",
@@ -412,17 +441,21 @@ describe("release job: Vercel steps", () => {
     "plan CLI keeps changed-only behaviour when RELEASE_APPS_MODE is %s",
     async (_label, mode) => {
       const dir = mkdtempSync(path.join(os.tmpdir(), "vercel-release-plan-"));
+
       try {
         const live = "b".repeat(40);
         const outputFile = path.join(dir, "github-output");
         const logs: string[] = [];
+
         const liveByHost: Record<string, string> = {
           [PRODUCTION_HOSTS.admin]: live,
           [PRODUCTION_HOSTS.donor]: sha,
           [PRODUCTION_HOSTS.missionary]: live,
         };
+
         const request = vi.fn(async (input: URL | string) => {
           const host = new URL(String(input)).host;
+
           return {
             status: 200,
             json: async () => ({
@@ -430,10 +463,12 @@ describe("release job: Vercel steps", () => {
             }),
           } as Response;
         });
+
         const env: Record<string, string> = {
           RELEASE_SHA: sha,
           GITHUB_OUTPUT: outputFile,
         };
+
         if (mode !== undefined) env.RELEASE_APPS_MODE = mode;
         await runCli(["plan"], env, (line: string) => logs.push(line), {
           request: request as unknown as typeof fetch,
@@ -458,6 +493,7 @@ describe("release job: Vercel steps", () => {
     "plan CLI refuses invalid RELEASE_APPS_MODE %j with exit code 1 and writes no output",
     async (badValue) => {
       const dir = mkdtempSync(path.join(os.tmpdir(), "vercel-release-bad-"));
+
       try {
         const outputFile = path.join(dir, "github-output");
         const request = vi.fn();
@@ -494,6 +530,7 @@ describe("release job: Vercel steps", () => {
             },
           },
         );
+
         expect(result.status).toBe(1);
         expect(result.stderr).toContain("RELEASE_APPS_MODE");
         expect(existsSync(outputFile)).toBe(false);
@@ -505,12 +542,14 @@ describe("release job: Vercel steps", () => {
 
   it("characterises unchanged default selectReleaseApps for non-ancestor commits and shared runtime inputs", () => {
     const live = "b".repeat(40);
+
     const nonAncestor = selectReleaseApps({
       liveCommits: { admin: live, donor: live, missionary: live },
       listChangedFiles: () => {
         throw new Error("not an ancestor");
       },
     });
+
     expect(nonAncestor).toEqual([
       { app: "admin", build: true, reason: "live commit is not an ancestor" },
       { app: "donor", build: true, reason: "live commit is not an ancestor" },
@@ -525,6 +564,7 @@ describe("release job: Vercel steps", () => {
       liveCommits: { admin: live, donor: live, missionary: live },
       listChangedFiles: () => ["packages/api/src/index.ts"],
     });
+
     expect(sharedInput).toEqual([
       {
         app: "admin",
@@ -572,6 +612,7 @@ describe("release job: Vercel steps", () => {
         RELEASE_SHA: sha,
         VERCEL_TOKEN: "token-fixture",
       };
+
       if (badRef !== undefined) env.RELEASE_SUPABASE_PROJECT_REF = badRef;
       await expect(runCli(["deploy"], env, silent)).rejects.toThrow(
         /RELEASE_SUPABASE_PROJECT_REF/,
@@ -610,16 +651,20 @@ describe("release job: Vercel steps", () => {
     ]);
 
     const dir = mkdtempSync(path.join(os.tmpdir(), "vercel-release-diff-err-"));
+
     try {
       const outputFile = path.join(dir, "github-output");
       const logs: string[] = [];
+
       const liveByHost: Record<string, string> = {
         [PRODUCTION_HOSTS.admin]: ancestorLive,
         [PRODUCTION_HOSTS.donor]: divergedLive,
         [PRODUCTION_HOSTS.missionary]: ancestorLive,
       };
+
       const request = vi.fn(async (input: URL | string) => {
         const host = new URL(String(input)).host;
+
         return {
           status: 200,
           json: async () => ({
@@ -627,6 +672,7 @@ describe("release job: Vercel steps", () => {
           }),
         } as Response;
       });
+
       await runCli(
         ["plan"],
         { RELEASE_SHA: sha, GITHUB_OUTPUT: outputFile },
@@ -662,16 +708,20 @@ describe("AL-2671 release job: every route of a staged deployment is asked befor
   function stagedAnswers(posts: number) {
     return vi.fn(async (input: URL | string) => {
       const url = new URL(String(input));
+
       if (url.pathname.endsWith("/api/health/migrations")) {
         const deploymentId = url.host.startsWith("admin") ? "dpl_1" : "dpl_2";
+
         return {
           status: 200,
           json: async () =>
             healthy({ release: { commit: sha, deploymentId } }).body,
         } as Response;
       }
+
       if (url.pathname === "/api/posts" && url.host.endsWith(".vercel.app"))
         return new Response(null, { status: posts });
+
       return new Response(JSON.stringify({ error: "Unauthorized" }), {
         status: 401,
         headers: { "content-type": "application/json" },
@@ -717,6 +767,7 @@ describe("AL-2671 release job: every route of a staged deployment is asked befor
       log: (line: string) => logs.push(line),
     });
     expect(calls.filter((c) => c.path.includes("/promote/"))).toHaveLength(2);
+
     const asked = request.mock.calls
       .map(([input]) => new URL(String(input)))
       .filter(
@@ -725,6 +776,7 @@ describe("AL-2671 release job: every route of a staged deployment is asked befor
           !url.pathname.includes("/health/migrations"),
       )
       .map((url) => `${url.host}${url.pathname}`);
+
     expect(asked.sort()).toEqual([
       "admin-1.vercel.app/api/health",
       "admin-1.vercel.app/api/posts",
@@ -775,6 +827,7 @@ describe("AL-2671 route probe fix round: the release job", () => {
     donor: "dpl_2",
     missionary: "dpl_3",
   };
+
   const routes = (app: string) => [
     { app, path: "/api/health", file: `apps/${app}/app/api/health/route.ts` },
     { app, path: "/api/posts", file: `apps/${app}/app/api/posts/route.ts` },
@@ -798,8 +851,10 @@ describe("AL-2671 route probe fix round: the release job", () => {
     return vi.fn(async (input: URL | string, _init?: RequestInit) => {
       const url = new URL(String(input));
       const app = url.host.split(/[-.]/)[0]!;
+
       if (url.pathname.endsWith("/api/health/migrations")) {
         if (!reached) return new Response("<html>401</html>", { status: 401 });
+
         const body: Record<string, unknown> = healthy({
           release: {
             commit: sha,
@@ -808,15 +863,19 @@ describe("AL-2671 route probe fix round: the release job", () => {
           },
           cmsPool,
         }).body;
+
         if (cmsPool === null) delete body.cmsPool;
+
         return { status: 200, json: async () => body } as Response;
       }
+
       if (
         url.pathname.endsWith("/api/posts") &&
         url.host.endsWith(".vercel.app") &&
         app === failing
       )
         return new Response(null, { status });
+
       return new Response(null, { status: routeStatus });
     });
   }
@@ -900,6 +959,7 @@ describe("AL-2671 route probe fix round: the release job", () => {
       `with the switch ${state}, promotes nothing when the staged admin's verdict on its Payload pool is %s (832)`,
       async (_case, cmsPool, reason) => {
         const { call, calls } = fakeVercel();
+
         const stopped = await deploy(
           answers({ routeStatus, serveUnderPaths, cmsPool }),
           { ...env },
@@ -909,6 +969,7 @@ describe("AL-2671 route probe fix round: the release job", () => {
           () => null,
           (error: unknown) => error as Error,
         );
+
         expect(stopped?.message).toMatch(reason);
         expect(stopped?.message).not.toContain("db.internal.example");
         expect(calls.filter((c) => c.path.includes("/promote/"))).toEqual([]);
@@ -958,16 +1019,19 @@ describe("AL-2671 route probe fix round: the release job", () => {
         checkoutCommit: () => sha,
       },
     );
+
     const calls = request.mock.calls.map(([input, init]) => ({
       url: new URL(String(input)),
       headers: (init as RequestInit).headers,
     }));
+
     expect(calls[0]!.url.pathname).toBe("/api/health/migrations");
     const asked = calls.slice(1);
     expect(asked.map((c) => c.url.href).sort()).toEqual([
       "https://donor-dev.vercel.app/api/health",
       "https://donor-dev.vercel.app/api/posts",
     ]);
+
     for (const c of asked)
       expect(c.headers).toEqual({ "x-vercel-protection-bypass": "bypass" });
     expect(logs).toContain("donor: route probe passed (2 routes).");
@@ -1035,9 +1099,11 @@ describe("AL-2671 route probe fix round: the release job", () => {
 
 describe("AL-2671 route probe bot fixes: a probe that found no route has not passed, and by hand it asks the commit the deployment serves (T1, T3)", () => {
   const OTHER = "b".repeat(40);
+
   const routes = (app: string) => [
     { app, path: "/api/posts", file: `apps/${app}/app/api/posts/route.ts` },
   ];
+
   const unread = () => {
     throw new Error("the route probe could not read apps/admin/app (ENOENT)");
   };
@@ -1045,12 +1111,14 @@ describe("AL-2671 route probe bot fixes: a probe that found no route has not pas
   function serving(commit: string) {
     return vi.fn(async (input: URL | string, _init?: RequestInit) => {
       const url = new URL(String(input));
+
       if (url.pathname.endsWith("/api/health/migrations"))
         return {
           status: 200,
           json: async () =>
             healthy({ release: { commit, deploymentId: "dpl_1" } }).body,
         } as Response;
+
       return new Response(null, { status: 401 });
     });
   }

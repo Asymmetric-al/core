@@ -35,10 +35,12 @@ async function gated<T>(work: () => Promise<T>): Promise<T> {
   if (active >= CLI_CONCURRENCY)
     await new Promise<void>((resolve) => waiting.push(resolve));
   else active += 1;
+
   try {
     return await work();
   } finally {
     const next = waiting.shift();
+
     if (next) next();
     else active -= 1;
   }
@@ -51,11 +53,14 @@ function record(value: unknown): value is Record<string, unknown> {
 function documentFrom(raw: unknown): StateDocument | null {
   if (!record(raw) || typeof raw.name !== "string") return null;
   const revision = raw.revision ?? 0;
+
   if (!Number.isSafeInteger(revision) || (revision as number) < 0) return null;
+
   const lease =
     record(raw.lease) && typeof raw.lease.runId === "string"
       ? { runId: raw.lease.runId, live: raw.lease.live !== false }
       : null;
+
   return {
     name: raw.name,
     revision: revision as number,
@@ -91,41 +96,51 @@ export function cliStateReader(
         maxOutput,
       }),
     );
+
     if (result.timedOut)
       throw new StateUnavailable("Factory state read timed out");
+
     if (result.overflow)
       throw new StateUnavailable(
         "Factory state read exceeded the Console output limit",
       );
+
     if (result.code === null)
       throw new StateUnavailable("The Archon CLI could not be started");
+
     if (result.code !== 0)
       throw new StateUnavailable(
         `Factory state read failed (Archon CLI exit ${result.code})`,
       );
+
     try {
       return JSON.parse(result.stdout) as unknown;
     } catch {
       throw new StateUnavailable("Factory state read returned malformed JSON");
     }
   };
+
   return {
     async get(name) {
       if (!NAME.test(name) || name.includes(".."))
         throw new StateUnavailable("Invalid state document name");
+
       const document = documentFrom(
         await invoke(
           ["state", "get", name, "--project", config.project],
           2_000_000,
         ),
       );
+
       if (!document || document.name !== name)
         throw new StateUnavailable("Archon returned another state document");
+
       return document;
     },
     async list(prefix) {
       if (!NAME.test(prefix) || prefix.includes(".."))
         throw new StateUnavailable("Invalid state document prefix");
+
       const raw = await invoke(
         [
           "state",
@@ -138,17 +153,21 @@ export function cliStateReader(
         ],
         LIST_OUTPUT_LIMIT,
       );
+
       if (!record(raw) || !Array.isArray(raw.documents))
         throw new StateUnavailable("Archon returned a malformed state list");
       const documents: StateDocument[] = [];
+
       for (const entry of raw.documents) {
         const document = documentFrom(entry);
+
         if (!document || !document.name.startsWith(prefix))
           throw new StateUnavailable(
             "Archon listed a document outside the prefix",
           );
         documents.push(document);
       }
+
       return documents;
     },
   };

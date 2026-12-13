@@ -32,6 +32,7 @@ export function ReportSummaryCards({
 }: ReportSummaryCardsProps) {
   if (cards.length === 0) return null;
   const state = isError ? "unavailable" : isLoading ? "loading" : "ready";
+
   return (
     <section className="space-y-3">
       {heading && <h2 className="text-sm font-semibold">{heading}</h2>}

@@ -74,6 +74,7 @@ export async function setEveKillSwitch(input: {
   const reason = input.reason
     ? summarizeEveAuditValue(input.reason)
     : "No reason provided.";
+
   const auditId = input.auditId ?? crypto.randomUUID();
 
   const { data, error } = input.sessionClient
@@ -104,12 +105,14 @@ export async function setEveKillSwitch(input: {
 
   if (error) {
     const message = error.message ?? "eve_governance_mutation_failed";
+
     if ("code" in error && error.code === "42501") {
       throw new ApiHttpError(
         403,
         "Forbidden: requires a platform operator whose session passed a second factor.",
       );
     }
+
     if (message.includes("stale_eve_governance_state")) {
       throw new ApiHttpError(
         409,

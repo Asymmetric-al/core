@@ -30,6 +30,7 @@ function normalizeEndpoint(value) {
   }
 
   let parsed;
+
   try {
     parsed = new URL(value.trim());
   } catch {
@@ -37,6 +38,7 @@ function normalizeEndpoint(value) {
   }
 
   parsed.hash = "";
+
   return parsed.toString();
 }
 
@@ -63,6 +65,7 @@ export function parseEventSelection(value) {
 
 export function normalizeWebhook(rawWebhook) {
   if (!rawWebhook || typeof rawWebhook !== "object") return null;
+
   if (
     !isNonEmptyString(rawWebhook.id) ||
     !isNonEmptyString(rawWebhook.endpoint)
@@ -95,6 +98,7 @@ export function webhooksFromListPayload(payload) {
 
 export function missingWebhookEvents(existingEvents, requiredEvents) {
   const existing = new Set(existingEvents ?? []);
+
   return requiredEvents.filter((event) => !existing.has(event));
 }
 
@@ -104,6 +108,7 @@ export function mergeWebhookEvents(existingEvents, requiredEvents) {
 
 export function selectWebhookForEndpoint(webhooks, endpoint) {
   const normalizedEndpoint = normalizeEndpoint(endpoint);
+
   const matches = webhooks.filter(
     (webhook) => webhook.endpoint === normalizedEndpoint,
   );
@@ -144,6 +149,7 @@ function headers(apiKey) {
 
 async function parseResponseBody(response) {
   const text = await response.text();
+
   if (!text) return null;
 
   try {
@@ -155,6 +161,7 @@ async function parseResponseBody(response) {
 
 function formatResendErrorBody(body) {
   if (!body) return "";
+
   if (typeof body === "string") return body;
 
   const message =
@@ -177,6 +184,7 @@ async function requestResend(fetchImpl, apiKey, pathname, options = {}) {
   });
 
   const body = await parseResponseBody(response);
+
   if (!response.ok) {
     const detail = formatResendErrorBody(body);
     throw new Error(
@@ -199,9 +207,11 @@ async function retrieveWebhook(fetchImpl, apiKey, webhookId) {
   const webhook = normalizeWebhook(
     await requestResend(fetchImpl, apiKey, `/webhooks/${webhookId}`),
   );
+
   if (!webhook) {
     throw new Error(`Resend returned an invalid webhook for id ${webhookId}.`);
   }
+
   return webhook;
 }
 
@@ -223,6 +233,7 @@ async function createWebhook(fetchImpl, apiKey, endpoint, events) {
     method: "POST",
     body: JSON.stringify({ endpoint, events }),
   });
+
   const responseObject = body && typeof body === "object" ? body : {};
 
   const webhook = normalizeWebhook({
@@ -241,11 +252,13 @@ async function createWebhook(fetchImpl, apiKey, endpoint, events) {
 
 export function appendGithubEnvSecret({ githubEnvPath, name, value }) {
   if (!isNonEmptyString(githubEnvPath)) return false;
+
   if (!/^[A-Z0-9_]+$/.test(name)) {
     throw new Error(`Invalid GitHub env variable name: ${name}`);
   }
 
   appendFileSync(githubEnvPath, `${name}=${value}\n`, "utf8");
+
   return true;
 }
 
@@ -261,6 +274,7 @@ export async function configureResendWebhook({
   if (!isNonEmptyString(apiKey) || !apiKey.startsWith("re_")) {
     throw new Error("RESEND_API_KEY is required and must start with re_.");
   }
+
   if (typeof fetchImpl !== "function") {
     throw new Error("A fetch implementation is required.");
   }
@@ -268,6 +282,7 @@ export async function configureResendWebhook({
   const normalizedEndpoint = normalizeEndpoint(endpoint);
   const requiredEvents = [...new Set(events)];
   const webhooks = await listWebhooks(fetchImpl, apiKey);
+
   const { webhook, duplicateCount } = selectWebhookForEndpoint(
     webhooks,
     normalizedEndpoint,
@@ -291,6 +306,7 @@ export async function configureResendWebhook({
       normalizedEndpoint,
       requiredEvents,
     );
+
     const signingSecret = validateSigningSecret(created.signingSecret);
     stdout.write(`::add-mask::${signingSecret}\n`);
 
@@ -359,6 +375,7 @@ function parseArgs(argv) {
 
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
+
     if (arg === "--dry-run") {
       args.dryRun = true;
     } else if (arg === "--endpoint") {
@@ -420,8 +437,10 @@ function printResult(result) {
 
 async function main() {
   const args = parseArgs(process.argv.slice(2));
+
   if (args.help) {
     printHelp();
+
     return;
   }
 
@@ -433,6 +452,7 @@ async function main() {
       dryRun: args.dryRun,
       githubEnvPath: args.githubEnvPath,
     });
+
     printResult(result);
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));

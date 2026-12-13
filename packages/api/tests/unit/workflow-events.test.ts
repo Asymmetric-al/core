@@ -35,6 +35,7 @@ describe("workflow event envelope sanitization bounds", () => {
     const parsed = workflowEventEnvelopeSchema.safeParse(envelope);
 
     expect(parsed.success).toBe(true);
+
     if (parsed.success) {
       expect(parsed.data).toEqual(envelope);
     }

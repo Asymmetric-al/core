@@ -96,9 +96,11 @@ const isMetadataRecord = (value: unknown): value is Record<string, unknown> =>
 
 function decodeRefundMetadata(value: unknown): Record<string, unknown> {
   if (value === undefined) return {};
+
   if (!isMetadataRecord(value)) {
     throw new TypeError("Refund metadata must be an object.");
   }
+
   return value;
 }
 
@@ -130,6 +132,7 @@ export function answer(
     async run(call) {
       if (options.acted) call.act();
       await options.beforeAnswer?.();
+
       return { answer: reply, store: options.store ?? false };
     },
   };
@@ -140,6 +143,7 @@ export function succeed(options: BehaviourOptions = {}): FakeBehaviour {
     async run(call) {
       const intent = call.act();
       await options.beforeAnswer?.();
+
       return { answer: { status: 200, body: intent }, store: true };
     },
   };
@@ -257,6 +261,7 @@ export function failBeforeSending(code = "ECONNREFUSED"): FakeBehaviour {
   const error = Object.assign(new TypeError("fetch failed"), {
     cause: transportError(code, `connect ${code}`),
   });
+
   return {
     beforeSending: error,
     async run() {
@@ -273,13 +278,16 @@ export function loseAfterActing(
       const intent = call.act();
       await options.beforeAnswer?.();
       const stored = { status: 200, body: intent };
+
       if (options.via === "timeout") {
         await call.wait(call.request.timeout);
+
         return {
           reject: transportError("ETIMEDOUT", "ETIMEDOUT"),
           store: stored,
         };
       }
+
       return {
         reject: transportError("ECONNRESET", "socket hang up"),
         store: stored,
@@ -292,6 +300,7 @@ export function unanswered(): FakeBehaviour {
   return {
     async run(call) {
       await call.wait(call.request.timeout);
+
       return { reject: transportError("ETIMEDOUT", "ETIMEDOUT") };
     },
   };
@@ -301,6 +310,7 @@ export function bodyHangs(): FakeBehaviour {
   return {
     async run(call) {
       const intent = call.act();
+
       return {
         answer: { status: 200, body: intent, hangBody: true },
         store: true,
@@ -319,42 +329,52 @@ function decodePart(text: string) {
 
 export function decodeForm(raw: string): Record<string, unknown> {
   const root: Record<string, unknown> = {};
+
   for (const pair of raw.split("&")) {
     if (!pair) continue;
     const at = pair.indexOf("=");
     const name = decodePart(at < 0 ? pair : pair.slice(0, at));
     const value = at < 0 ? "" : decodePart(pair.slice(at + 1));
     const path = [name.replace(/\[.*$/, "")];
+
     for (const m of name.matchAll(/\[([^\]]*)\]/g)) path.push(m[1] ?? "");
     let node: Record<string, unknown> | unknown[] = root;
     path.forEach((segment, i) => {
       const last = i === path.length - 1;
       const index = Array.isArray(node) ? Number(segment) : segment;
       const container = node as Record<string | number, unknown>;
+
       if (last) {
         container[index] = value;
+
         return;
       }
+
       const nextIsIndex = /^\d+$/.test(path[i + 1] ?? "");
+
       if (container[index] === undefined)
         container[index] = nextIsIndex ? [] : {};
       node = container[index] as Record<string, unknown> | unknown[];
     });
   }
+
   return root;
 }
 
 export function formValues(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(formValues);
+
   if (value && typeof value === "object")
     return Object.fromEntries(
       Object.entries(value).map(([k, v]) => [k, formValues(v)]),
     );
+
   return String(value);
 }
 
 function canonical(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
+
   if (value && typeof value === "object")
     return `{${Object.keys(value)
       .sort()
@@ -363,6 +383,7 @@ function canonical(value: unknown): string {
           `${JSON.stringify(k)}:${canonical((value as Record<string, unknown>)[k])}`,
       )
       .join(",")}}`;
+
   return JSON.stringify(value);
 }
 
@@ -373,7 +394,9 @@ function headerOf(
   const hit = Object.entries(headers).find(
     ([k]) => k.toLowerCase() === name.toLowerCase(),
   );
+
   if (!hit) return undefined;
+
   return Array.isArray(hit[1]) ? hit[1].join(",") : String(hit[1]);
 }
 
@@ -389,9 +412,11 @@ function responseOf(
     ),
     ...(replayed ? { "idempotent-replayed": "true" } : {}),
   };
+
   const text =
     reply.rawBody ??
     (reply.body === undefined ? "" : JSON.stringify(reply.body));
+
   return {
     getStatusCode: () => reply.status,
     getHeaders: () => headers,
@@ -414,9 +439,11 @@ export function createStripeProviderFake(
   options: StripeProviderFakeOptions = {},
 ) {
   const afterWindow = options.afterWindow ?? "forget";
+
   const wait =
     options.wait ??
     ((ms: number) => new Promise<void>((done) => setTimeout(done, ms)));
+
   const script: FakeBehaviour[] = [];
   const recorded: FakeRequest[] = [];
   const created: FakeObject[] = [];
@@ -426,6 +453,7 @@ export function createStripeProviderFake(
   let calls = 0;
   const pendingHolds: (() => void)[] = [];
   const heldWaiters: { count: number; done: () => void }[] = [];
+
   const wakeHeldWaiters = () => {
     for (const waiter of heldWaiters.splice(0)) {
       if (pendingHolds.length >= waiter.count) waiter.done();
@@ -447,10 +475,12 @@ export function createStripeProviderFake(
     ) {
       calls += 1;
       const behaviour = script[0] ?? succeed();
+
       if (behaviour.beforeSending) {
         script.shift();
         throw behaviour.beforeSending;
       }
+
       const request: FakeRequest = {
         method,
         path,
@@ -468,13 +498,16 @@ export function createStripeProviderFake(
           ]),
         ),
       };
+
       recorded.push(request);
+
       if (
         !script.length &&
         method === "GET" &&
         path.startsWith("/v1/refunds?")
       ) {
         const query = new URLSearchParams(path.slice(path.indexOf("?") + 1));
+
         const rows = refunds
           .filter(
             (row) =>
@@ -482,12 +515,16 @@ export function createStripeProviderFake(
               row.refund.payment_intent === query.get("payment_intent"),
           )
           .map((row) => row.refund);
+
         const cursor = query.get("starting_after");
+
         const start = cursor
           ? rows.findIndex((row) => row.id === cursor) + 1
           : 0;
+
         if (cursor && !start) throw new Error("Unknown fake refund cursor");
         const end = start + Number(query.get("limit") ?? 10);
+
         return responseOf(
           {
             status: 200,
@@ -502,11 +539,14 @@ export function createStripeProviderFake(
           method,
         );
       }
+
       const slot = `${request.account ?? ""}|${request.key ?? ""}`;
       const params = canonical(request.body);
       const kept = request.key ? store.get(slot) : undefined;
+
       const live =
         kept && (afterWindow === "remember" || nowMs - kept.atMs < WINDOW_MS);
+
       if (kept && live) {
         if (kept.executing)
           return responseOf(
@@ -518,6 +558,7 @@ export function createStripeProviderFake(
             }),
             false,
           );
+
         if (kept.params !== params)
           return responseOf(
             stripeError(400, {
@@ -528,15 +569,19 @@ export function createStripeProviderFake(
             false,
           );
         request.replayed = true;
+
         return responseOf(kept.answer, true);
       }
+
       script.shift();
+
       const call: FakeCall = {
         request,
         wait,
         act() {
           if (request.method === "POST" && request.path === "/v1/refunds") {
             const payment = String(request.body.payment_intent);
+
             const refund: FakeRefund = {
               id: `re_${randomUUID().replaceAll("-", "")}`,
               object: "refund",
@@ -550,15 +595,20 @@ export function createStripeProviderFake(
               metadata: decodeRefundMetadata(request.body.metadata),
               status: "succeeded",
             };
+
             refunds.unshift({ account: request.account, refund });
+
             return refund;
           }
+
           const cancel =
             /^\/v1\/payment_intents\/(pi_[A-Za-z0-9]+)\/cancel$/.exec(
               request.path,
             );
+
           if (cancel) {
             const known = created.find((o) => o.id === cancel[1]);
+
             const intent: FakePaymentIntent = {
               id: cancel[1]!,
               object: "payment_intent",
@@ -568,17 +618,21 @@ export function createStripeProviderFake(
               metadata: known?.metadata ?? {},
               status: "canceled",
             };
+
             created.push({
               ...intent,
               account: request.account,
               key: request.key,
             });
+
             return intent;
           }
+
           const metadata = (request.body.metadata ?? {}) as Record<
             string,
             unknown
           >;
+
           const intent: FakePaymentIntent = {
             id: `pi_${randomUUID().replaceAll("-", "").slice(0, 24)}`,
             object: "payment_intent",
@@ -588,14 +642,17 @@ export function createStripeProviderFake(
             metadata,
             status: "requires_payment_method",
           };
+
           created.push({
             ...intent,
             account: request.account,
             key: request.key,
           });
+
           return intent;
         },
       };
+
       if (request.key)
         store.set(slot, {
           answer: { status: 0 },
@@ -603,25 +660,30 @@ export function createStripeProviderFake(
           atMs: nowMs,
           executing: true,
         });
+
       if (behaviour.hold) {
         await new Promise<void>((done) => {
           pendingHolds.push(done);
           wakeHeldWaiters();
         });
       }
+
       let outcome: FakeOutcome;
+
       try {
         outcome = await behaviour.run(call);
       } catch (error) {
         if (request.key) store.delete(slot);
         throw error;
       }
+
       const toStore =
         "reject" in outcome
           ? outcome.store
           : outcome.store
             ? outcome.answer
             : undefined;
+
       if (request.key) {
         if (toStore)
           store.set(slot, {
@@ -632,7 +694,9 @@ export function createStripeProviderFake(
           });
         else store.delete(slot);
       }
+
       if ("reject" in outcome) throw outcome.reject;
+
       return responseOf(outcome.answer, false, method);
     },
   };

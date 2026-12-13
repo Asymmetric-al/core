@@ -27,16 +27,20 @@ vi.mock("next/server", async (importActual) => ({
     h.after.push(task);
   },
 }));
+
 vi.mock("../../../packages/api/src/auth/website-hand-off", () => ({
   readEntrySite: h.entry,
 }));
+
 vi.mock("../../../packages/api/src/auth/auth-mail", async (importActual) => ({
   ...(await importActual<Record<string, unknown>>()),
   readAuthSender: h.sender,
 }));
+
 vi.mock("../../../packages/api/src/auth/auth-links", () => ({
   generateProviderToken: h.token,
 }));
+
 vi.mock("../../../packages/api/src/identity/protected-links", () => ({
   issueProtectedLink: h.issue,
   takeLinkIssuance: h.take,
@@ -47,6 +51,7 @@ vi.mock("../../../packages/api/src/identity/protected-links", () => ({
   readSoleRecoveryAssignment: h.sole,
   endUnsentProtectedLink: h.end,
 }));
+
 vi.mock("../../../packages/api/src/identity/auth-mail-store", () => ({
   authMailConsent: h.consent,
   deliverAuthMail: h.deliver,
@@ -63,12 +68,14 @@ import {
 
 const TENANT = "1f1e2d3c-4b5a-4968-8776-655443322110";
 const USER = "6b2a1c0d-9e8f-4a7b-8c6d-5e4f3a2b1c0d";
+
 const SENDER = {
   apiKey: "re_fixture",
   fromEmail: "care@a.example.test",
   fromName: "Give Hope",
   replyTo: null,
 };
+
 const HASH = "pkce_5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b";
 const LEASE = "6f1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
 const MEMBERSHIP = "b0b0b0b0-0000-4000-8000-0000000000b1";
@@ -100,6 +107,7 @@ beforeEach(() => {
   vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
   h.after.length = 0;
   logs.length = 0;
+
   for (const fn of [
     h.sender,
     h.send,
@@ -138,11 +146,13 @@ beforeEach(() => {
     status: (await h.send(request, mail)) ? "sent" : "failed",
   }));
   h.issue.mockResolvedValue({ host: "a.example.test", expiresAt: "x" });
+
   for (const level of ["log", "info", "warn", "error"] as const)
     vi.spyOn(console, level).mockImplementation((...args: unknown[]) => {
       logs.push(args.map(String).join(" "));
     });
 });
+
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
@@ -163,6 +173,7 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
         tokenHash: HASH,
       });
     const answers = [];
+
     for (const email of [
       "known@example.test",
       "nobody@example.test",
@@ -176,6 +187,7 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
       });
       expect(h.token).not.toHaveBeenCalled();
     }
+
     expect(new Set(answers.map((a) => JSON.stringify(a))).size).toBe(1);
     expect(JSON.parse(answers[0]!.body)).toEqual(RECOVERY_SENT);
     await settle();
@@ -239,6 +251,7 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
       }),
     ).toBe(HASH);
     expect(url).not.toContain("app.asymmetric.al");
+
     for (const line of logs) {
       expect(line).not.toContain(verifier);
       expect(line).not.toContain(HASH);
@@ -317,6 +330,7 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
     await ask("known@example.test");
     await settle();
     expect(logs.length).toBeGreaterThan(0);
+
     for (const line of logs) expect(line).not.toContain("known@example.test");
   });
 
@@ -415,6 +429,7 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
         body: JSON.stringify({ email: "known@example.test" }),
       }),
     );
+
     expect(response.status).toBe(503);
     expect(await response.json()).toMatchObject({
       ok: false,
@@ -426,11 +441,14 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
   it("is not served on an organization's name, in either routing mode", async () => {
     for (const paths of ["", "1"]) {
       vi.stubEnv("CORE_SERVE_UNDER_PATHS", paths);
+
       const response = await ask("known@example.test", {
         host: "www.hope-mission.org",
       });
+
       expect(response.status).toBe(404);
     }
+
     expect(h.after).toHaveLength(0);
   });
 
@@ -445,6 +463,7 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
 
     const issuedLink = () => {
       const issued = h.issue.mock.calls.at(-1)![0];
+
       return [issued.selector, issued.verifierDigest];
     };
 
@@ -452,14 +471,19 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
       const { deliverAuthMail } = await vi.importActual<
         typeof import("../../../packages/api/src/identity/auth-mail-store")
       >("../../../packages/api/src/identity/auth-mail-store");
+
       const db = await import("@asym/database/supabase/admin");
+
       const lookup = vi.fn(async (name: string) => {
         expect(name).toBe("mail_link_source_id");
+
         return { data: null, error: { message: "unavailable" } };
       });
+
       const admin = vi
         .spyOn(db, "getAdminClient")
         .mockReturnValue({ client: { rpc: lookup }, error: null } as never);
+
       try {
         h.deliver.mockImplementationOnce(deliverAuthMail);
         await ask("known@example.test");
@@ -476,7 +500,9 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
       const { deliverAuthMail } = await vi.importActual<
         typeof import("../../../packages/api/src/identity/auth-mail-store")
       >("../../../packages/api/src/identity/auth-mail-store");
+
       const db = await import("@asym/database/supabase/admin");
+
       const lookup = vi
         .fn()
         .mockResolvedValueOnce({ data: null, error: null })
@@ -484,9 +510,11 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
           data: null,
           error: { message: "unavailable" },
         });
+
       const admin = vi
         .spyOn(db, "getAdminClient")
         .mockReturnValue({ client: { rpc: lookup }, error: null } as never);
+
       const request = {
         purpose: "auth_recovery" as const,
         tenantId: "11111111-1111-4111-8111-111111111111",
@@ -497,11 +525,13 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
           email: "known@example.test",
         },
       };
+
       const mail = {
         subject: "Reset password",
         html: "<p>Reset</p>",
         text: "Reset",
       };
+
       try {
         await expect(
           deliverAuthMail(request, mail, { selector: "missing-or-other-org" }),
@@ -567,6 +597,7 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
       await ask("known@example.test");
       await settle();
       expect(logs.join("\n")).toContain("recovery_link_not_ended");
+
       for (const line of logs) expect(line).not.toContain("known@example.test");
     });
   });
@@ -577,6 +608,7 @@ describe("AL-2671 N4 2c item 40: the mailed-link body", () => {
     expect(mailedLinkBody.safeParse({ email: "a@example.test" }).success).toBe(
       true,
     );
+
     for (const body of [["a@example.test"], "a@example.test", null, 7, {}])
       expect(mailedLinkBody.safeParse(body).success, JSON.stringify(body)).toBe(
         false,

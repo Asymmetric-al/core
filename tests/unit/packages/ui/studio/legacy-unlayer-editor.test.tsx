@@ -34,6 +34,7 @@ const state = vi.hoisted(() => ({
 // refs, event ownership and stored-design adapter without contacting Unlayer.
 vi.mock("next/dynamic", async () => {
   const React = await import("react");
+
   const api = {
     loadDesign: state.loadDesign,
     saveDesign: (callback: (design: unknown) => void) => {
@@ -53,6 +54,7 @@ vi.mock("next/dynamic", async () => {
       state.listener = undefined;
     },
   };
+
   const Embed = React.forwardRef(function Embed(
     props: {
       editorId: string;
@@ -63,6 +65,7 @@ vi.mock("next/dynamic", async () => {
   ) {
     const onMount = React.useEffectEvent(() => {
       props.onLoad();
+
       if (!state.deferReady) props.onReady(api);
     });
 
@@ -80,6 +83,7 @@ vi.mock("next/dynamic", async () => {
 
     return <div data-testid="unlayer-embed" />;
   });
+
   return { default: () => Embed };
 });
 
@@ -88,6 +92,7 @@ beforeEach(() => {
   state.deferReady = false;
   state.listener = undefined;
 });
+
 afterEach(() => cleanup());
 
 describe("legacy Unlayer adapter", () => {
@@ -149,9 +154,11 @@ describe("legacy Unlayer adapter", () => {
   it("rebinds design listeners and removes the subscription on unmount", async () => {
     const first = vi.fn();
     const next = vi.fn();
+
     const { rerender, unmount } = render(
       <LegacyUnlayerEmailEditor onDesignUpdate={first} />,
     );
+
     await waitFor(() => expect(state.listener).toBeTypeOf("function"));
     act(() => state.listener?.({ design: state.design }));
     expect(first).toHaveBeenCalledWith(state.design);
@@ -176,6 +183,7 @@ describe("legacy Unlayer adapter", () => {
 
   it("recovers a stalled editor in place and opens the design chosen while waiting", () => {
     vi.useFakeTimers();
+
     try {
       state.deferReady = true;
       const ref = createRef<LegacyUnlayerEditorHandle>();
@@ -208,6 +216,7 @@ describe("legacy Unlayer adapter", () => {
     render(<LegacyUnlayerEmailEditor />);
     const script = document.createElement("script");
     document.head.append(script);
+
     try {
       script.src = "/unrelated.js";
       fireEvent.error(script);

@@ -19,6 +19,7 @@ export function evaluateEveModelPolicy(
   now = new Date(),
 ): EveModelPolicyEvaluation {
   const parsed = eveModelPolicyDocumentSchema.safeParse(policy);
+
   if (!parsed.success) {
     return {
       status: "failed",
@@ -34,21 +35,26 @@ export function evaluateEveModelPolicy(
   }
 
   const roleNames = Object.keys(policy.roles);
+
   const referencedRoles = [
     policy.agentRole,
     policy.reviewRole,
     policy.judgeRole,
   ];
+
   const allReferencedRolesExist = referencedRoles.every((role) =>
     roleNames.includes(role),
   );
+
   const subagentRolesExist = Object.values(policy.subagentOverrides).every(
     (override) => roleNames.includes(override.role),
   );
+
   const subagentFallbacksExist = Object.values(policy.subagentOverrides).every(
     (override) => {
       if (!override.fallbackProviderId) return true;
       const role = policy.roles[override.role];
+
       return role?.fallbacks.some(
         (fallback) =>
           fallback.providerId === override.fallbackProviderId &&
@@ -56,14 +62,18 @@ export function evaluateEveModelPolicy(
       );
     },
   );
+
   const subagentEvalGatesAreDefined = Object.values(
     policy.subagentOverrides,
   ).every((override) => {
     const evalGate = override.evalGate ?? policy.roles[override.role]?.evalGate;
+
     return Boolean(evalGate?.suiteId);
   });
+
   const directFallbacksAreUnique = Object.values(policy.roles).every((role) => {
     const providerIds = role.fallbacks.map((fallback) => fallback.providerId);
+
     return new Set(providerIds).size === providerIds.length;
   });
 
@@ -137,7 +147,9 @@ export async function hashEveModelPolicy(
   const encoded = new TextEncoder().encode(
     JSON.stringify(canonicalize(policy)),
   );
+
   const digest = await crypto.subtle.digest("SHA-256", encoded);
+
   return Array.from(new Uint8Array(digest), (byte) =>
     byte.toString(16).padStart(2, "0"),
   ).join("");

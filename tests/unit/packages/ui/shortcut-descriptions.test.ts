@@ -23,6 +23,7 @@ function callers() {
     ],
     { cwd: root, encoding: "utf8" },
   );
+
   return output.split("\n").filter(Boolean);
 }
 
@@ -30,18 +31,25 @@ function callers() {
 function calls(source: string) {
   const found: string[] = [];
   let from = source.indexOf("useShortcut(");
+
   while (from !== -1) {
     let depth = 0;
     let end = from + "useShortcut".length;
+
     for (; end < source.length; end++) {
       const char = source[end];
+
       if (char === "(" || char === "{" || char === "[") depth++;
+
       if (char === ")" || char === "}" || char === "]") depth--;
+
       if (depth === 0) break;
     }
+
     found.push(source.slice(from, end + 1));
     from = source.indexOf("useShortcut(", end);
   }
+
   return found;
 }
 
@@ -59,24 +67,30 @@ function keyListenersIn(source: string) {
   return [...source.matchAll(KEY_LISTENER)].map((match) => {
     const start = source.lastIndexOf("\n", match.index) + 1;
     let end = match.index + match[0].length;
+
     if (match[0].startsWith("addEventListener")) {
       const open = source.indexOf("(", match.index);
       let depth = 0;
+
       for (let at = open; at < source.length; at++) {
         if (source[at] === "(") depth++;
+
         if (source[at] === ")" && --depth === 0) {
           if (!source.slice(open, at).includes("{")) end = at;
           break;
         }
       }
     }
+
     const lineEnd = source.indexOf("\n", end);
+
     const code = source
       .slice(start, lineEnd === -1 ? undefined : lineEnd)
       .replace(/\(\s+/g, "(")
       .replace(/,\s*\)/g, ")")
       .replace(/\s+/g, " ")
       .trim();
+
     return { line: source.slice(0, start).split("\n").length, code };
   });
 }
@@ -112,6 +126,7 @@ function keyListeners() {
   )
     .split("\n")
     .filter(Boolean);
+
   return files.flatMap((file) =>
     keyListenersIn(readFileSync(path.join(root, file), "utf8")).map((hit) => ({
       file,
@@ -153,6 +168,7 @@ describe("shortcut descriptions", () => {
       "}, []);",
       'const field = <input onKeyDown={(event) => event.key === "Enter"} />;',
     ].join("\n");
+
     expect(keyListenersIn(source)).toEqual([
       {
         line: 2,
@@ -173,6 +189,7 @@ describe("shortcut descriptions", () => {
         .filter((call) => !/\bdescription\b/.test(call))
         .map((call) => `${file}: ${call.split("\n")[0]}`),
     );
+
     expect(undescribed).toEqual([]);
   });
 });

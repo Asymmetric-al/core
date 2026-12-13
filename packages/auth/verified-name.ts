@@ -80,10 +80,13 @@ const CANONICAL_ID =
 
 export function createVerifiedNameClient(): VerifiedNameClient | null {
   const { url, key } = getSupabasePublicConfig();
+
   if (!url || !key) return null;
+
   const client: VerifiedNameClient = createClient(url, key, {
     auth: { autoRefreshToken: false, persistSession: false },
   });
+
   return client;
 }
 
@@ -97,6 +100,7 @@ interface WellFormedRow {
 
 function wellFormed(raw: unknown): WellFormedRow | null {
   if (raw === null || typeof raw !== "object") return null;
+
   const {
     tenant_id: tenantId,
     generation,
@@ -104,7 +108,9 @@ function wellFormed(raw: unknown): WellFormedRow | null {
     state,
     is_home: isHome,
   } = raw as Record<string, unknown>;
+
   if (typeof tenantId !== "string" || !CANONICAL_ID.test(tenantId)) return null;
+
   if (
     typeof generation !== "number" ||
     !Number.isSafeInteger(generation) ||
@@ -112,14 +118,18 @@ function wellFormed(raw: unknown): WellFormedRow | null {
   ) {
     return null;
   }
+
   if (typeof isHome !== "boolean") return null;
+
   if (
     !Array.isArray(surfaces) ||
     !surfaces.every((surface) => typeof surface === "string")
   ) {
     return null;
   }
+
   if (typeof state !== "string") return null;
+
   return { tenantId, generation, surfaces, state, isHome };
 }
 
@@ -128,13 +138,17 @@ function decide(
   surface: VerifiedNameSurface,
 ): VerifiedNameDecision {
   const rule = SURFACE_ADMISSION[surface];
+
   if (!(rule.states as readonly string[]).includes(row.state)) {
     return { kind: "refused", reason: "not_ready" };
   }
+
   if (rule.home && !row.isHome) return { kind: "refused", reason: "not_home" };
+
   if (!row.surfaces.includes(surface)) {
     return { kind: "refused", reason: "not_for_surface" };
   }
+
   return {
     kind: "admitted",
     tenantId: row.tenantId,
@@ -148,18 +162,21 @@ async function askWithin(
 ): Promise<LookupAnswer | null> {
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
+
   const timedOut = new Promise<null>((resolve) => {
     timer = setTimeout(() => {
       controller.abort();
       resolve(null);
     }, VERIFIED_NAME_TIMEOUT_MS);
   });
+
   try {
     const call = Promise.resolve(
       client
         .rpc("resolve_verified_host", { p_host: host })
         .abortSignal(controller.signal),
     );
+
     return await Promise.race([call, timedOut]);
   } finally {
     clearTimeout(timer);
@@ -175,22 +192,29 @@ async function resolveVerifiedHostRow(
   | { readonly kind: "row"; readonly row: WellFormedRow }
 > {
   let answer: LookupAnswer | null;
+
   try {
     const lookupClient = client ?? createVerifiedNameClient();
+
     if (!lookupClient) return UNAVAILABLE;
     answer = await askWithin(lookupClient, host);
   } catch {
     return UNAVAILABLE;
   }
+
   if (!answer || answer.error || !Array.isArray(answer.data)) {
     return UNAVAILABLE;
   }
+
   if (answer.data.length === 0) {
     return { kind: "empty" };
   }
+
   if (answer.data.length > 1) return UNAVAILABLE;
   const row = wellFormed(answer.data[0]);
+
   if (!row) return UNAVAILABLE;
+
   return { kind: "row", row };
 }
 
@@ -202,7 +226,9 @@ export async function lookUpVerifiedNameSurfaces<
   client?: VerifiedNameClient,
 ): Promise<VerifiedNameSurfacesLookup<S>> {
   const resolved = await resolveVerifiedHostRow(host, client);
+
   if (resolved.kind === "unavailable") return UNAVAILABLE;
+
   if (resolved.kind === "empty") {
     const decisions = Object.fromEntries(
       surfaces.map((surface) => [
@@ -210,11 +236,14 @@ export async function lookUpVerifiedNameSurfaces<
         { kind: "refused", reason: "unknown" } as const,
       ]),
     ) as Record<S, VerifiedNameDecision>;
+
     return { kind: "resolved", decisions };
   }
+
   const decisions = Object.fromEntries(
     surfaces.map((surface) => [surface, decide(resolved.row, surface)]),
   ) as Record<S, VerifiedNameDecision>;
+
   return { kind: "resolved", decisions };
 }
 
@@ -224,6 +253,7 @@ export async function lookUpVerifiedName(
   client?: VerifiedNameClient,
 ): Promise<VerifiedNameLookup> {
   const result = await lookUpVerifiedNameSurfaces(host, [surface], client);
+
   return result.kind === "unavailable"
     ? UNAVAILABLE
     : result.decisions[surface];
@@ -260,29 +290,37 @@ export async function refuseInactiveCustomHost(
 ): Promise<NextResponse | null> {
   const rawHost =
     request.headers.get("host")?.trim() || request.nextUrl.host?.trim() || "";
+
   if (!rawHost) {
     return new NextResponse(null, {
       status: 404,
       headers: { "cache-control": "no-store" },
     });
   }
+
   if (isLegacyPlatformHost(rawHost, env)) {
     return null;
   }
+
   const bareHost = stripHostPort(rawHost);
+
   if (!bareHost) {
     return new NextResponse(null, {
       status: 404,
       headers: { "cache-control": "no-store" },
     });
   }
+
   const resolved = await resolveVerifiedHostRow(bareHost, client);
+
   if (resolved.kind === "unavailable") {
     return verifiedNameUnavailable();
   }
+
   if (resolved.kind === "row" && resolved.row.state === "active") {
     return null;
   }
+
   return new NextResponse(null, {
     status: 404,
     headers: { "cache-control": "no-store" },

@@ -47,10 +47,12 @@ vi.mock("next/headers", () => ({
     },
   }),
 }));
+
 vi.mock("@asym/database/supabase/server", () => ({
   createClient: async () => ({ auth: h.auth, rpc: vi.fn() }),
   createAnonymousClient: () => ({ auth: h.verified, rpc: vi.fn() }),
 }));
+
 vi.mock("../../../packages/api/src/identity/protected-links", () => ({
   openProtectedLanding: h.open,
   confirmProtectedLanding: h.confirm,
@@ -58,14 +60,17 @@ vi.mock("../../../packages/api/src/identity/protected-links", () => ({
   stashProtectedLandingSession: h.stash,
   advanceLoginLinkEpoch: h.advance,
 }));
+
 vi.mock("../../../packages/api/src/auth/auth-links", () => ({
   generateProviderToken: h.token,
   redeemProviderToken: h.redeem,
   visitorForwardingFetch: () => undefined,
 }));
+
 vi.mock("../../../packages/api/src/invitations/accept", () => ({
   acceptMembershipInvitation: h.accept,
 }));
+
 vi.mock("../../../packages/api/src/identity/sign-in-limits", () => ({
   clearSignInAccount: h.clear,
 }));
@@ -77,13 +82,16 @@ import {
 } from "../../../packages/api/src/auth/link-seal";
 
 const TENANT = "1f1e2d3c-4b5a-4968-8776-655443322110";
+
 const USER = {
   id: "6b2a1c0d-9e8f-4a7b-8c6d-5e4f3a2b1c0d",
   email: "invitee@example.test",
 };
+
 const HASH = "pkce_5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b";
 const SELECTOR = "s".repeat(43);
 const LANDING = newLandingId();
+
 const INVITATION = {
   selector: "i".repeat(43),
   verifier: "v".repeat(43),
@@ -133,6 +141,7 @@ beforeEach(() => {
   vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
   vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
   h.jar.clear();
+
   for (const fn of [
     h.open,
     h.confirm,
@@ -153,6 +162,7 @@ beforeEach(() => {
   h.verified.updateUser.mockImplementation(
     async ({ password }: { password: string }) => {
       h.order.push(password.length === 64 ? "save:unkept" : `save:${password}`);
+
       return { data: { user: { id: USER.id } }, error: null };
     },
   );
@@ -165,6 +175,7 @@ beforeEach(() => {
   h.auth.getSession.mockResolvedValue({ data: { session: null } });
   h.auth.setSession.mockImplementation(async () => {
     h.user.current = USER;
+
     return { error: null };
   });
   h.auth.updateUser.mockResolvedValue({
@@ -175,10 +186,12 @@ beforeEach(() => {
   h.auth.signInWithPassword.mockResolvedValue({ error: null });
   h.confirm.mockImplementation(async () => {
     h.order.push("confirm");
+
     return true;
   });
   h.consume.mockImplementation(async () => {
     h.order.push("use");
+
     return true;
   });
   h.stash.mockResolvedValue(undefined);
@@ -195,9 +208,11 @@ beforeEach(() => {
   });
   h.accept.mockImplementation(async () => {
     h.order.push("accept");
+
     return { ok: true };
   });
 });
+
 afterEach(() => {
   vi.unstubAllEnvs();
 });
@@ -223,6 +238,7 @@ describe("AL-2671 N4 2b (invariant 12): the invitation's landing step", () => {
       button: "Accept invitation",
     });
     expect(accepting.form?.password).toBeUndefined();
+
     for (const someone of [
       null,
       {
@@ -240,10 +256,12 @@ describe("AL-2671 N4 2b (invariant 12): the invitation's landing step", () => {
 
   it("for a new person, mints the provider token only at the landing step and keeps the verified session out of the browser; the unkept password and then the typed one are saved before the invitation is accepted, and only then is the landing confirmed and used and the person signed in (fix round F1)", async () => {
     h.open.mockResolvedValue(opening(true));
+
     const response = await producer().act(
       context(),
       form({ step: "password", password: "a long new phrase" }),
     );
+
     expect(h.token).toHaveBeenCalledWith("signup", USER.email, "198.51.100.40");
     expect(h.redeem).toHaveBeenCalledWith("signup", HASH, "198.51.100.40");
     expect(h.auth.setSession).not.toHaveBeenCalled();
@@ -282,10 +300,12 @@ describe("AL-2671 N4 2b (invariant 12): the invitation's landing step", () => {
               }),
             },
     );
+
     const response = await producer().act(
       context(),
       form({ step: "password", password: "a long new phrase" }),
     );
+
     expect(response.status).toBe(422);
     expect(h.verified.updateUser).toHaveBeenCalledTimes(2);
     expect(h.accept).not.toHaveBeenCalled();
@@ -296,6 +316,7 @@ describe("AL-2671 N4 2b (invariant 12): the invitation's landing step", () => {
 
   it("for a new person, a refusal of the invitation after the save is answered with no one signed in, the landing cleared and the verified session ended (fix round F2)", async () => {
     h.open.mockResolvedValue(opening(true));
+
     for (const [refusal, status] of [
       [
         {
@@ -317,10 +338,12 @@ describe("AL-2671 N4 2b (invariant 12): the invitation's landing step", () => {
       ],
     ] as const) {
       h.accept.mockResolvedValueOnce(refusal);
+
       const response = await producer().act(
         context(),
         form({ step: "password", password: "a long new phrase" }),
       );
+
       expect(response.status).toBe(status);
       expect(
         response.headers
@@ -328,6 +351,7 @@ describe("AL-2671 N4 2b (invariant 12): the invitation's landing step", () => {
           .some((cookie) => cookie.startsWith("asym_landing=;")),
       ).toBe(true);
     }
+
     expect(h.confirm).not.toHaveBeenCalled();
     expect(h.auth.signInWithPassword).not.toHaveBeenCalled();
     expect(h.verified.signOut).toHaveBeenCalled();
@@ -335,11 +359,13 @@ describe("AL-2671 N4 2b (invariant 12): the invitation's landing step", () => {
 
   it("for a new person, once the provider has taken the password, a refusal of the invitation (409 or 410) or of the landing's confirmation still advances the login's epoch, while an outage keeps the landing for a retry (confirmation N1)", async () => {
     h.open.mockResolvedValue(opening(true));
+
     const act = () =>
       producer().act(
         context(),
         form({ step: "password", password: "a long new phrase" }),
       );
+
     for (const [refusal, status] of [
       [
         {
@@ -365,6 +391,7 @@ describe("AL-2671 N4 2b (invariant 12): the invitation's landing step", () => {
       expect((await act()).status).toBe(status);
       expect(h.advance).toHaveBeenCalledWith(USER.id);
     }
+
     h.advance.mockClear();
     h.confirm.mockResolvedValueOnce(false);
     expect((await act()).status).toBe(410);
@@ -384,10 +411,12 @@ describe("AL-2671 N4 2b (invariant 12): the invitation's landing step", () => {
   it("for a new person, a stash the records refuse stops before any session, save or acceptance (fix round F1)", async () => {
     h.open.mockResolvedValue(opening(true));
     h.stash.mockResolvedValue(false);
+
     const response = await producer().act(
       context(),
       form({ step: "password", password: "a long new phrase" }),
     );
+
     expect(response.status).toBe(410);
     expect(h.verified.setSession).not.toHaveBeenCalled();
     expect(h.verified.updateUser).not.toHaveBeenCalled();
@@ -446,6 +475,7 @@ describe("AL-2671 N4 2b (invariant 12): the invitation's landing step", () => {
 
   it("for an existing login, accepts nothing for a browser signed in as anyone else or not at all, and keeps the landing for after sign-in", async () => {
     h.open.mockResolvedValue(opening(false));
+
     for (const someone of [
       null,
       {
@@ -454,15 +484,18 @@ describe("AL-2671 N4 2b (invariant 12): the invitation's landing step", () => {
       },
     ]) {
       h.user.current = someone;
+
       const response = await producer().act(
         context(),
         form({ step: "accept" }),
       );
+
       expect(response.status).toBe(401);
       expect(response.headers.getSetCookie().join("\n")).not.toContain(
         "asym_landing=;",
       );
     }
+
     expect(h.accept).not.toHaveBeenCalled();
     expect(h.confirm).not.toHaveBeenCalled();
   });
@@ -481,6 +514,7 @@ describe("AL-2671 N4 2b (invariant 12): the invitation's landing step", () => {
 describe("AL-2671 N4 2c item 41: the shared acceptance helper", () => {
   it("is typed at its boundary: its client must offer the calls it makes", () => {
     type Client = Parameters<typeof Accept.acceptMembershipInvitation>[0];
+
     expectTypeOf<Client>().not.toEqualTypeOf<unknown>();
     expectTypeOf<Record<string, never>>().not.toMatchTypeOf<Client>();
   });

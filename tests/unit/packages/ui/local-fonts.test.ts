@@ -8,6 +8,7 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import manifest from "../../../../packages/ui/fonts/manifest.json";
 
 const fontRoot = resolve("packages/ui/fonts");
+
 const sha256 = (bytes: Buffer) =>
   createHash("sha256").update(bytes).digest("hex");
 
@@ -36,10 +37,12 @@ describe.each(["admin", "donor", "missionary"])(
 describe("reviewed app font assets", () => {
   it("retains every original WOFF2 byte and upstream license notice", () => {
     const assetFiles = [];
+
     for (const family of manifest.families) {
       const license = readFileSync(resolve(fontRoot, family.licenseFile));
       expect(sha256(license)).toBe(family.licenseSha256);
       expect(license.toString()).toContain("SIL OPEN FONT LICENSE Version 1.1");
+
       for (const subset of family.subsets) {
         const bytes = readFileSync(resolve(fontRoot, subset.file));
         expect(bytes.subarray(0, 4).toString()).toBe("wOF2");
@@ -48,17 +51,21 @@ describe("reviewed app font assets", () => {
         assetFiles.push(subset.file);
       }
     }
+
     expect(assetFiles).toHaveLength(16);
+
     const checkedInAssets = manifest.families.flatMap((family) =>
       readdirSync(resolve(fontRoot, family.directory))
         .filter((name) => name.endsWith(".woff2"))
         .map((name) => `${family.directory}/${name}`),
     );
+
     expect(checkedInAssets.sort()).toEqual(assetFiles.sort());
   });
 
   it("matches the fallback sources and metric descriptors in the manifest", () => {
     const stylesheet = readFileSync(resolve(fontRoot, "fallbacks.css"), "utf8");
+
     const faces = [...stylesheet.matchAll(/@font-face\s*\{([^}]+)\}/g)].map(
       (match) =>
         Object.fromEntries(
@@ -67,6 +74,7 @@ describe("reviewed app font assets", () => {
             .filter((line) => line.includes(":"))
             .map((line) => {
               const colon = line.indexOf(":");
+
               return [
                 line.slice(0, colon).trim(),
                 line
@@ -77,7 +85,9 @@ describe("reviewed app font assets", () => {
             }),
         ),
     );
+
     expect(faces).toHaveLength(3);
+
     for (const family of manifest.families) {
       expect(faces).toContainEqual({
         "font-family": family.fallback.family,
@@ -104,12 +114,16 @@ describe("supported local font declarations", () => {
     expect(calls).toHaveLength(16);
     let faceCount = 0;
     let preloadCount = 0;
+
     for (const family of manifest.families) {
       expect(variables.split(" ")).toContain(family.variable);
+
       const familyCalls = calls
         .map(([options]) => options)
         .filter((options) => options.variable === family.variable);
+
       expect(familyCalls).toHaveLength(family.subsets.length);
+
       for (const subset of family.subsets) {
         const options = familyCalls.find((candidate) =>
           candidate.declarations?.some(
@@ -118,6 +132,7 @@ describe("supported local font declarations", () => {
               declaration.value === subset.unicodeRange,
           ),
         );
+
         expect(options).toEqual({
           src: family.weights.map((weight) => ({
             path: `./${subset.name}.woff2`,
@@ -132,9 +147,11 @@ describe("supported local font declarations", () => {
           declarations: [{ prop: "unicode-range", value: subset.unicodeRange }],
         });
         faceCount += family.weights.length;
+
         if (options?.preload) preloadCount += 1;
       }
     }
+
     expect(faceCount).toBe(56);
     expect(preloadCount).toBe(2);
   });
@@ -143,6 +160,7 @@ describe("supported local font declarations", () => {
     const pkg = JSON.parse(
       readFileSync(resolve("packages/ui/package.json"), "utf8"),
     );
+
     expect(pkg.exports["./fonts"]).toBe("./fonts/index.ts");
   });
 });

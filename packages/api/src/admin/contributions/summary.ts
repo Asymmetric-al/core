@@ -12,6 +12,7 @@ import { toErrorResponse } from "../../shared/http-errors";
 
 function requireAdminSupabase() {
   const { client, error } = getAdminClient();
+
   if (!client) {
     throw new Error(error || "Admin client unavailable");
   }
@@ -29,6 +30,7 @@ export async function GET(request: NextRequest) {
     const params = parseAdminContributionsParams(
       new URL(request.url).searchParams,
     );
+
     const result = await summarizeAdminContributions(
       supabaseAdmin,
       ctx.tenantId,

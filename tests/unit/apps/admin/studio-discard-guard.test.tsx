@@ -25,10 +25,12 @@ describe("studio discard guard", () => {
 
   it("replaces clean drafts immediately and only warns on unload while dirty", () => {
     const replace = vi.fn();
+
     const { result, rerender, unmount } = renderHook(
       (dirty) => useStudioDiscardGuard(dirty),
       { initialProps: false },
     );
+
     act(() => result.current.requestAction(replace));
     expect(replace).toHaveBeenCalledOnce();
     const cleanUnload = new Event("beforeunload", { cancelable: true });

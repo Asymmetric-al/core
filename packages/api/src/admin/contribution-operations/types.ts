@@ -134,9 +134,11 @@ export function correctionStatusForProviderOutcome(
   if (isFailedProviderOutcomeStatus(status)) {
     return "failed";
   }
+
   if (status === "pending") {
     return "pending";
   }
+
   return "applied";
 }
 
@@ -364,11 +366,13 @@ export const POSTED_CHANGE_ACTIONS = [
   "imported_void",
   "refund",
 ] as const;
+
 export type PostedChangeAction = (typeof POSTED_CHANGE_ACTIONS)[number];
 
 const cents = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
 const allocation = z.guid().optional();
 const decisionState = z.enum(["pending", "approved", "refused"]);
+
 const requestFields = {
   id: z.guid(),
   reason: z.string(),
@@ -376,6 +380,7 @@ const requestFields = {
   decisionReason: z.string().nullable().optional(),
   canDecide: z.boolean(),
 };
+
 export const postedChangeViewSchema = z.discriminatedUnion("action", [
   z.object({
     ...requestFields,
@@ -411,7 +416,9 @@ export const postedChangeViewSchema = z.discriminatedUnion("action", [
     proposal: z.strictObject({}),
   }),
 ]);
+
 export type PostedChangeView = z.infer<typeof postedChangeViewSchema>;
+
 export const postedChangesViewSchema = z.object({
   giftId: z.guid(),
   currency: z.string().regex(/^[a-z]{3}$/i),
@@ -426,11 +433,14 @@ export const postedChangesViewSchema = z.object({
     .array(z.object({ id: z.guid(), number: z.number().int().positive() }))
     .default([]),
 });
+
 export type PostedChangesView = z.infer<typeof postedChangesViewSchema>;
+
 export const postedDecisionResult = z.object({
   id: z.guid(),
   status: decisionState,
 });
+
 export const postedExecutionResult = z.object({
   id: z.guid(),
   status: z.enum(["pending", "approved", "refused", "applied", "queued"]),

@@ -104,6 +104,7 @@ export const CMS_ROLES = Object.freeze({
 async function requireDisposableDatabaseShared(options) {
   const { requireDisposableDatabase } =
     await import("../lib/environment-marker.mjs");
+
   return requireDisposableDatabase(options);
 }
 
@@ -122,6 +123,7 @@ export function roleDatabaseUrl(databaseUrl, role, password) {
   const suffix = user.includes(".") ? user.slice(user.indexOf(".")) : "";
   url.username = encodeURIComponent(`${role}${suffix}`);
   url.password = encodeURIComponent(password);
+
   return url.toString();
 }
 
@@ -133,8 +135,10 @@ export function roleDatabaseUrl(databaseUrl, role, password) {
  */
 export function payloadMigrationUrl(databaseUrl, ownerPassword) {
   const url = new URL(roleDatabaseUrl(databaseUrl, "cms_owner", ownerPassword));
+
   if (url.searchParams.has("sslmode"))
     url.searchParams.set("sslmode", "verify-full");
+
   return url.toString();
 }
 
@@ -142,19 +146,24 @@ export function payloadRuntimeUrl(databaseUrl, runtimePassword) {
   const url = new URL(
     roleDatabaseUrl(databaseUrl, "cms_runtime", runtimePassword),
   );
+
   if (url.searchParams.has("sslmode"))
     url.searchParams.set("sslmode", "verify-full");
+
   return url.toString();
 }
 
 export function readReleaseSettings(env = process.env) {
   const environment = env.RELEASE_ENVIRONMENT?.trim();
   const policy = RELEASE_ENVIRONMENTS[environment];
+
   if (!policy) stop("RELEASE_ENVIRONMENT must be production or preview.");
   const databaseUrl = env.RELEASE_DATABASE_URL?.trim();
+
   if (!databaseUrl) stop("RELEASE_DATABASE_URL is not set.");
   const ownerPassword = env.RELEASE_CMS_OWNER_PASSWORD;
   const runtimePassword = env.RELEASE_CMS_RUNTIME_PASSWORD;
+
   return {
     environment,
     policy,
@@ -193,16 +202,20 @@ export function withDatabaseCaFile(
 ) {
   const unchanged = { settings, remove() {} };
   let url;
+
   try {
     url = new URL(settings.databaseUrl);
   } catch {
     return unchanged; // assertTarget refuses it, with its own words.
   }
+
   if (isLoopbackDatabaseUrl(settings.databaseUrl)) return unchanged;
+
   if (url.searchParams.has("sslrootcert"))
     stop(
       "RELEASE_DATABASE_URL names its own CA file (sslrootcert). Leave it out: the job verifies every connection against RELEASE_DATABASE_SSL_CA.",
     );
+
   if (!settings.databaseCa)
     stop(
       "RELEASE_DATABASE_SSL_CA is not set. A hosted release verifies the database's certificate and host name against the project's CA: set it to the PEM of the CA certificate in the project's Database settings.",
@@ -212,6 +225,7 @@ export function withDatabaseCaFile(
   const file = path.join(dir, "root.crt");
   writeFileSync(file, ca, { mode: 0o600 });
   const separator = settings.databaseUrl.includes("?") ? "&" : "?";
+
   return {
     settings: {
       ...settings,
@@ -246,12 +260,15 @@ function stripQueryPassword(url) {
     .split("&")
     .filter((pair) => {
       const separator = pair.indexOf("=");
+
       if (decodeURIComponent(pair.slice(0, separator)) !== "password")
         return true;
       password = decodeURIComponent(pair.slice(separator + 1));
+
       return false;
     })
     .join("&");
+
   return password;
 }
 
@@ -260,6 +277,7 @@ export function splitPassword(databaseUrl) {
   const url = new URL(databaseUrl);
   const password = stripQueryPassword(url) ?? decodeURIComponent(url.password);
   url.password = "";
+
   return { url: url.toString(), password };
 }
 
@@ -283,6 +301,7 @@ export function assertTarget(
 
 const HEALTH_EXISTS_SQL = `SELECT json_build_object('exists',
   to_regprocedure('${RELEASE_DATABASE_CONTRACT.healthFunction}()') IS NOT NULL)::text;`;
+
 const HEALTH_SQL = `SELECT ${RELEASE_DATABASE_CONTRACT.healthFunction}()::text;`;
 
 /**
@@ -294,7 +313,9 @@ const PUBLIC_DEFAULTS_OPEN = `EXISTS (
   WHERE d.defaclrole = 'postgres'::regrole
     AND d.defaclnamespace IN (0, 'public'::regnamespace)
     AND (a.grantee = 0 OR a.grantee IN (SELECT oid FROM pg_roles WHERE rolname IN ('anon', 'authenticated'))))`;
+
 const DEFAULTS_OPEN_SQL = `SELECT json_build_object('open', ${PUBLIC_DEFAULTS_OPEN})::text;`;
+
 /**
  * After a failed reset: the marker and those defaults in one query. The
  * marker is read through query_to_xml, so a reset that dropped the platform
@@ -313,7 +334,9 @@ export function readReleaseHealth({ databaseUrl, query = queryJson }) {
     sql: HEALTH_EXISTS_SQL,
     label: "find release health",
   });
+
   if (!exists) return null;
+
   return parseReleaseHealth(
     query({ databaseUrl, sql: HEALTH_SQL, label: "read release health" }),
   );
@@ -326,12 +349,15 @@ export function checkLedgers({
   query = queryJson,
 }) {
   const applied = readAppliedMigrations({ databaseUrl, query });
+
   if (applied.payloadDevMarker) {
     stop(
       "cms.payload_migrations holds a schema-push marker (batch -1, 'dev'); the CMS schema was changed outside migrations.",
     );
   }
+
   const source = listSourceMigrations({ root });
+
   const checks = ["supabase", "payload"].map((ledger) =>
     checkMigrationOrder({
       ledger,
@@ -339,12 +365,15 @@ export function checkLedgers({
       applied: applied[ledger],
     }),
   );
+
   const failed = checks.filter((check) => !check.ok);
+
   if (failed.length > 0) {
     stop(
       `Migration order check failed; nothing was migrated or deployed. ${failed.map((check) => check.reason).join("; ")}`,
     );
   }
+
   return { applied, checks };
 }
 
@@ -355,15 +384,18 @@ export function preflight({
   log = console.log,
 }) {
   assertTarget(settings);
+
   const health = readReleaseHealth({
     databaseUrl: settings.databaseUrl,
     query,
   });
+
   if (!health) {
     stop(
       "The database has no release health function: it predates WP1 or its setup is incomplete. Dispatch first-rebuild with the census link only if no head exists and the marker is absent or disposable.",
     );
   }
+
   if (health.environment === null) {
     if (Object.values(health.heads).some(Boolean))
       stop(
@@ -373,11 +405,13 @@ export function preflight({
       "The database has no environment marker or recorded head. Dispatch first-rebuild with the census link and fresh owner approval.",
     );
   }
+
   if (!settings.policy.markers.includes(health.environment)) {
     stop(
       `The ${settings.environment} release refuses a database marked ${health.environment}.`,
     );
   }
+
   if (
     settings.policy.rebuild === "first-only" &&
     !Object.values(health.heads).some(Boolean)
@@ -390,6 +424,7 @@ export function preflight({
       "This database has no recorded head. Dispatch first-rebuild again with the census link, typed confirmation and fresh owner approval.",
     );
   }
+
   // A rebuild that stopped between its seed and the replacement of the seed's
   // password leaves that published password live (record D-24).
   // Review K3: a rebuild that stopped after it reopened postgres's defaults
@@ -399,6 +434,7 @@ export function preflight({
     sql: DEFAULTS_OPEN_SQL,
     label: "read the default privileges of postgres in public",
   });
+
   if (defaults?.open) {
     stop(
       [
@@ -410,24 +446,30 @@ export function preflight({
       ].join(" "),
     );
   }
+
   const published = countPublishedLogins({ settings, root, query });
+
   if (published > 0) {
     stop(
       `${published} login(s) carry a password published in the repository: a rebuild stopped between its seed and the replacement of that password. Nothing was migrated or deployed. ${PUBLISHED_PASSWORD_REPAIR}, then release again.`,
     );
   }
+
   const { checks } = checkLedgers({
     databaseUrl: settings.databaseUrl,
     root,
     query,
   });
+
   for (const check of checks) {
     log(
       `${check.ledger}: ${check.pending.length} pending, database head ${check.databaseHead ?? "none"}, source head ${check.sourceHead ?? "none"}${check.ahead.length ? `, database ahead by ${check.ahead.length}` : ""}`,
     );
   }
+
   checkSitePresentations({ databaseUrl: settings.databaseUrl, query, log });
   log(`Target ${settings.projectRef} is marked ${health.environment}.`);
+
   return { marker: health.environment, checks };
 }
 
@@ -477,26 +519,33 @@ export function coreSurfaceHostProblem(host, marker) {
   if (typeof host !== "string" || host.trim() === "") {
     return "host is empty";
   }
+
   const trimmed = host.trim();
   const hosted = marker === "shared" || marker === "production";
+
   if (!hosted) {
     return null;
   }
+
   if (/^http:\/\//i.test(trimmed)) {
     return `host "${trimmed}" uses non-HTTPS http:// on ${marker}`;
   }
+
   if (
     /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed) &&
     !/^https:\/\//i.test(trimmed)
   ) {
     return `host "${trimmed}" uses an unsupported scheme on ${marker}`;
   }
+
   let parsed;
+
   try {
     parsed = new URL(trimmed.includes("://") ? trimmed : `https://${trimmed}`);
   } catch {
     return `host "${trimmed}" is not a valid HTTPS host on ${marker}`;
   }
+
   if (
     parsed.protocol !== "https:" ||
     parsed.username !== "" ||
@@ -507,7 +556,9 @@ export function coreSurfaceHostProblem(host, marker) {
   ) {
     return `host "${trimmed}" must be a bare HTTPS hostname on ${marker}`;
   }
+
   const bareHost = parsed.hostname.toLowerCase().replace(/^\[(.*)\]$/, "$1");
+
   if (
     bareHost === "localhost" ||
     bareHost.endsWith(".localhost") ||
@@ -517,12 +568,15 @@ export function coreSurfaceHostProblem(host, marker) {
   ) {
     return `host "${trimmed}" is a loopback address, which is forbidden on ${marker}`;
   }
+
   if (parsed.port !== "") {
     return `host "${trimmed}" must not include a port on ${marker}`;
   }
+
   if (!bareHost.includes(".")) {
     return `host "${trimmed}" must be a fully-qualified domain name on ${marker}`;
   }
+
   return null;
 }
 
@@ -534,39 +588,50 @@ export function coreSurfaceHostsFor({ environment, file }) {
     Object.hasOwn(file, environment)
       ? file[environment]
       : undefined;
+
   if (entry === undefined)
     stop(
       `${CORE_SURFACE_HOSTS_FILE} names no Core surface hosts for the ${environment} release. Add its reviewed entry (${REQUIRED_CORE_SURFACES.join(", ")}) and release again; nothing was migrated or deployed.`,
     );
+
   if (environment === "preview" && entry === "no-core-surface-hosts")
     return null;
+
   if (entry === null || typeof entry !== "object" || Array.isArray(entry))
     stop(
       `${CORE_SURFACE_HOSTS_FILE}: the ${environment} entry is not a map of surface to host; nothing was migrated or deployed.`,
     );
+
   const problems = Object.keys(entry)
     .filter((surface) => !REQUIRED_CORE_SURFACES.includes(surface))
     .map((surface) => `unexpected surface "${surface}"`);
+
   const hosts = [];
+
   for (const surface of REQUIRED_CORE_SURFACES) {
     if (!Object.hasOwn(entry, surface)) {
       problems.push(`missing surface ${surface}`);
       continue;
     }
+
     const host = entry[surface];
+
     const problem =
       coreSurfaceHostProblem(host, "production") ??
       (host.length <= 253 &&
       host.split(".").every((label) => DNS_LABEL.test(label))
         ? null
         : `host "${host}" must be a lower-case DNS name of up to 253 characters with labels of 1 to 63 letters, digits or interior hyphens`);
+
     if (problem === null) hosts.push(Object.freeze({ surface, host }));
     else problems.push(`surface ${surface}: ${problem}`);
   }
+
   if (problems.length > 0)
     stop(
       `${CORE_SURFACE_HOSTS_FILE} has no complete, valid entry for the ${environment} release (${problems.join("; ")}); nothing was migrated or deployed.`,
     );
+
   return Object.freeze(hosts);
 }
 
@@ -576,12 +641,15 @@ function readCoreSurfaceHostRows({ databaseUrl, query }) {
     sql: CORE_SURFACE_HOSTS_EXISTS_SQL,
     label: "check whether private.core_surface_hosts exists",
   });
+
   if (!tableState?.exists) return null;
+
   const state = query({
     databaseUrl,
     sql: CORE_SURFACE_HOSTS_ROWS_SQL,
     label: "read private.core_surface_hosts",
   });
+
   return Array.isArray(state?.rows) ? state.rows : [];
 }
 
@@ -599,11 +667,14 @@ export function checkCoreSurfaceHosts({
   log = console.log,
 }) {
   const rows = readCoreSurfaceHostRows({ databaseUrl, query });
+
   if (rows === null) absentAfterMigrations();
   const found = new Map();
   const problems = [];
+
   for (const row of rows) {
     const surface = typeof row?.surface === "string" ? row.surface : "";
+
     if (!expected.some((pair) => pair.surface === surface)) {
       problems.push(
         `unexpected row for surface "${surface || "(empty)"}" (${row?.host})`,
@@ -614,6 +685,7 @@ export function checkCoreSurfaceHosts({
       found.set(surface, row?.host);
     }
   }
+
   for (const { surface, host } of expected) {
     if (!found.has(surface))
       problems.push(`${surface}: expected ${host}, found no row`);
@@ -622,6 +694,7 @@ export function checkCoreSurfaceHosts({
         `${surface}: expected ${host}, found ${found.get(surface)}`,
       );
   }
+
   if (problems.length > 0)
     stop(
       `private.core_surface_hosts did not read back as written (${problems.join("; ")}). ${CORE_SURFACE_HOSTS_NEXT}`,
@@ -629,6 +702,7 @@ export function checkCoreSurfaceHosts({
   log(
     `Core surface hosts: verified ${expected.map(({ surface, host }) => `${surface} ${host}`).join(", ")} for the ${environment} release.`,
   );
+
   return rows;
 }
 
@@ -640,6 +714,7 @@ export function writeCoreSurfaceHosts({
   log = console.log,
 }) {
   assertTarget(settings);
+
   if (
     hosts.length !== REQUIRED_CORE_SURFACES.length ||
     !REQUIRED_CORE_SURFACES.every((surface) =>
@@ -649,26 +724,33 @@ export function writeCoreSurfaceHosts({
     stop(
       `The Core surface hosts must name each of ${REQUIRED_CORE_SURFACES.join(", ")} once; nothing was written.`,
     );
+
   const before = readCoreSurfaceHostRows({
     databaseUrl: settings.databaseUrl,
     query,
   });
+
   if (before === null) absentAfterMigrations();
   const current = new Map(before.map((row) => [row?.surface, row?.host]));
+
   const moves = hosts.flatMap(({ surface, host }) => {
     const old = current.get(surface);
+
     return typeof old === "string" && old !== host
       ? [{ surface, old, host }]
       : [];
   });
+
   for (const { surface, old, host } of moves)
     log(
       `Core surface host ${surface}: a move from ${old} to ${host} is planned; nothing is written yet.`,
     );
+
   const readTheMapping =
     moves.length === 0
       ? ""
       : `The planned ${moves.length === 1 ? "move" : "moves"} (${moves.map(({ surface, old, host }) => `${surface} from ${old} to ${host}`).join("; ")}) may or may not be live: read the mapping with "${CORE_SURFACE_HOSTS_READ_SQL}" before acting on ${moves.length === 1 ? "it" : "them"}. `;
+
   try {
     run({
       databaseUrl: settings.databaseUrl,
@@ -693,7 +775,9 @@ COMMIT;`,
       `Could not write the Core surface hosts: ${error instanceof Error ? error.message : String(error)} ${moves.length === 0 ? "" : `Whether the write committed is not known here. ${readTheMapping}`}${CORE_SURFACE_HOSTS_NEXT}`,
     );
   }
+
   let rows;
+
   try {
     rows = checkCoreSurfaceHosts({
       databaseUrl: settings.databaseUrl,
@@ -708,10 +792,12 @@ COMMIT;`,
       `The Core surface hosts write finished, but its read-back failed: ${error instanceof Error ? error.message : String(error)} The write may already be live and is unverified. ${readTheMapping}${CORE_SURFACE_HOSTS_NEXT}`,
     );
   }
+
   for (const { surface, old, host } of moves)
     log(
       `Core surface host ${surface} moved from ${old} to ${host}: every link, landing and pending invitation issued on ${old} stops working; issue each invitation pending on ${old} again, whatever its delivery status (${CORE_SURFACE_HOSTS_STEP}).`,
     );
+
   return rows;
 }
 
@@ -724,20 +810,26 @@ export function checkSitePresentations({
   log = console.log,
 }) {
   const state = readSitePresentationState({ databaseUrl, query });
+
   if (!state.presentationsTable) {
     log("cms.site_presentations does not exist yet; no presentation to check.");
+
     return state;
   }
+
   const judged = judgeSitePresentations(state);
   const problems = judged.orphans.length + judged.mismatches.length;
+
   if (problems > 0) {
     stop(
       `${problems} Site presentation(s) do not match Core: ${describeSitePresentationProblems(judged)}. Nothing was migrated or deployed. Repair each as ${SITE_PRESENTATION_REPAIR} says, then release again.`,
     );
   }
+
   log(
     `Site presentations: ${state.presentations.length} presentation(s), ${judged.missing.length} of ${state.sites.length} Site(s) without one.`,
   );
+
   return state;
 }
 
@@ -746,18 +838,22 @@ export const SITE_PRESENTATION_SWEEP =
 
 export function requireSweepInputs(settings, env) {
   if (env) cmsRolePasswords(env);
+
   if (!settings.cmsRuntimeDatabaseUrl)
     stop(
       "RELEASE_CMS_RUNTIME_PASSWORD is not set: the Site presentation sweep runs Payload as cms_runtime. Nothing was changed.",
     );
   assertTarget(settings, "cms_runtime", settings.cmsRuntimeDatabaseUrl);
+
   const verified =
     new URL(settings.cmsRuntimeDatabaseUrl).searchParams.get("sslmode") ===
     "verify-full";
+
   if (verified && !settings.databaseCa)
     stop(
       "RELEASE_DATABASE_SSL_CA is not set: the Site presentation sweep verifies the pooler's certificate against the project's CA. Nothing was changed.",
     );
+
   return { databaseUrl: settings.cmsRuntimeDatabaseUrl, verified };
 }
 
@@ -791,35 +887,43 @@ export function sweepSitePresentations({
 }) {
   assertTarget(settings);
   const runtime = requireSweepInputs(settings);
+
   const state = readSitePresentationState({
     databaseUrl: settings.databaseUrl,
     query,
   });
+
   if (!state.presentationsTable)
     stop(
       `cms.site_presentations does not exist after Payload's migrations, so no Site can be presented. ${next}`,
     );
   const judged = judgeSitePresentations(state);
+
   if (judged.orphans.length + judged.mismatches.length > 0)
     stop(
       `Site presentations do not match Core: ${describeSitePresentationProblems(judged)}. The sweep wrote nothing; repair each as ${SITE_PRESENTATION_REPAIR} says. ${next}`,
     );
+
   if (judged.missing.length === 0) {
     log(
       `Site presentations: all ${state.sites.length} Site(s) have theirs; none handed to the sweep.`,
     );
+
     return { handed: 0 };
   }
+
   log(
     `Site presentations: handing ${judged.missing.length} of ${state.sites.length} Site(s) to the sweep, which runs Payload as cms_runtime.`,
   );
   const secret = randomBytes(32).toString("hex");
   const encodedPassword = new URL(runtime.databaseUrl).password;
+
   const secrets = [
     secret,
     decodeURIComponent(encodedPassword),
     encodedPassword,
   ];
+
   const result = runCommand("bun", [SITE_PRESENTATION_SWEEP], {
     cwd: repoRoot,
     env: sweepEnvironment(settings, runtime, secret),
@@ -829,18 +933,24 @@ export function sweepSitePresentations({
     stdio: ["pipe", "pipe", "pipe"],
     shell: false,
   });
+
   const printed = sweepOutput(result, secrets);
+
   for (const line of printed) log(line);
+
   if (result.error || result.status !== 0)
     stop(
       `The Site presentation sweep stopped (exit ${result.status ?? result.error?.code ?? "unknown"}${printed.length ? `: ${printed.at(-1)}` : ""}). Every presentation it wrote is kept, and the next fresh dispatch writes only those still missing. ${next}`,
     );
+
   const after = judgeSitePresentations(
     readSitePresentationState({ databaseUrl: settings.databaseUrl, query }),
   );
+
   const stillMissing = judged.missing.filter((site) =>
     after.missing.some((left) => left.id === site.id),
   );
+
   if (after.orphans.length + after.mismatches.length > 0 || stillMissing.length)
     stop(
       `The Site presentation sweep ended, but ${[describeSitePresentationProblems(after), ...stillMissing.map((site) => `Site ${site.id} still has no presentation`)].filter(Boolean).join("; ")}. ${next}`,
@@ -848,6 +958,7 @@ export function sweepSitePresentations({
   log(
     `Site presentations: handed ${judged.missing.length} Site(s) without a presentation to the sweep; each has its presentation now, as do all ${state.sites.length} Site(s) read.`,
   );
+
   return { handed: judged.missing.length };
 }
 
@@ -858,6 +969,7 @@ function runChecked(runCommand, label, command, args, env) {
     stdio: "inherit",
     shell: false,
   });
+
   if (result.error || result.status !== 0) {
     stop(
       `${label} failed (exit ${result.status ?? result.error?.code ?? "unknown"}).`,
@@ -895,10 +1007,13 @@ export function pinnedSupabaseCliVersion(root = repoRoot) {
     path.join(root, "scripts", "supabase-cli.mjs"),
     "utf8",
   );
+
   const version = /PINNED_SUPABASE_CLI_VERSION\s*=\s*"(\d+\.\d+\.\d+)"/.exec(
     wrapper,
   )?.[1];
+
   if (!version) stop("scripts/supabase-cli.mjs pins no Supabase CLI version.");
+
   return version;
 }
 
@@ -908,13 +1023,16 @@ export function pinnedSupabaseCliVersion(root = repoRoot) {
  */
 function requirePinnedSupabaseCli(runCommand) {
   const pinned = pinnedSupabaseCliVersion();
+
   const probe = runCommand("supabase", ["--version"], {
     env: childEnvironment(),
     encoding: "utf8",
     shell: false,
   });
+
   const found =
     !probe.error && probe.status === 0 ? String(probe.stdout ?? "").trim() : "";
+
   if (found !== pinned)
     stop(
       `A rebuild needs the Supabase CLI ${pinned} on the PATH (found ${found || "none"}); the release workflow installs it with supabase/setup-cli. Nothing was reset.`,
@@ -957,24 +1075,30 @@ export function payloadMigrate({ settings, runCommand = spawnSync }) {
   if (!settings.cmsOwnerDatabaseUrl)
     stop("RELEASE_CMS_OWNER_PASSWORD is not set.");
   assertTarget(settings, "cms_owner", settings.cmsOwnerDatabaseUrl);
+
   const verified =
     new URL(settings.cmsOwnerDatabaseUrl).searchParams.get("sslmode") ===
     "verify-full";
+
   if (verified && !settings.databaseCa)
     stop(
       "RELEASE_DATABASE_SSL_CA is not set: Payload verifies the pooler's certificate against the project's CA.",
     );
+
   const dir = verified
     ? mkdtempSync(path.join(process.env.RUNNER_TEMP || os.tmpdir(), "ca-"))
     : null;
+
   try {
     const tls = {};
+
     if (dir) {
       const caFile = path.join(dir, "root.crt");
       writeFileSync(caFile, settings.databaseCa, { mode: 0o600 });
       tls.PAYLOAD_DATABASE_SSL_CA = settings.databaseCa;
       tls.PGSSLROOTCERT = caFile;
     }
+
     runChecked(
       runCommand,
       "Payload migrations",
@@ -1036,6 +1160,7 @@ SELECT json_build_object('published_logins',
 SELECT json_build_object('published_logins', 0)::text;
 \\endif`,
   });
+
   return count;
 }
 
@@ -1055,11 +1180,13 @@ export function repairSeededLoginPasswords({
 }) {
   assertTarget(settings);
   const password = env.RELEASE_SEED_LOGIN_PASSWORD;
+
   try {
     assertLoginPassword(password, "RELEASE_SEED_LOGIN_PASSWORD");
   } catch (error) {
     stop(error.message);
   }
+
   return replaceSeededLoginPasswords({ settings, password, root, query, log });
 }
 
@@ -1080,6 +1207,7 @@ export function replaceSeededLoginPasswords({
 }) {
   const published = publishedLoginPasswords(root);
   const matches = PUBLISHED_LOGIN;
+
   const result = query({
     databaseUrl: settings.databaseUrl,
     label: "replace the seeded login passwords",
@@ -1096,6 +1224,7 @@ SELECT json_build_object(
   'published', (SELECT count(*) FROM auth.users AS u WHERE ${matches})
 )::text;`,
   });
+
   if (result.published !== 0)
     stop(
       `${result.published} login(s) still carry a password published in the repository; the rebuilt database must not be used.`,
@@ -1103,6 +1232,7 @@ SELECT json_build_object(
   log(
     `Replaced the published password of ${result.seeded_logins} seeded login(s) with RELEASE_SEED_LOGIN_PASSWORD.`,
   );
+
   return result;
 }
 
@@ -1119,11 +1249,13 @@ function stepsAfterFailedPush(unheld) {
   if (unheld === null) {
     return `Fix what the error above names, then ${FRESH_DISPATCH}`;
   }
+
   return `Before a fresh dispatch, run the committed-check of ${unheld} (in its header under "Recovery.", or worked out from the file): if it committed, repair its ledger row as docs/ops/release-job.md says under "If the migration committed but its ledger row is missing" and do not run the file again. Only once the check shows that ${unheld} rolled back, fix what the error above names (the migration, or the data it refuses). Then ${FRESH_DISPATCH}`;
 }
 
 function describeStoppedPush({ settings, query, carried }) {
   let applied;
+
   try {
     applied = readSupabaseLedger({ databaseUrl: settings.databaseUrl, query });
   } catch (error) {
@@ -1132,28 +1264,34 @@ function describeStoppedPush({ settings, query, carried }) {
       unheld: UNHELD_UNREAD,
     };
   }
+
   const appliedSet = new Set(applied);
   const left = carried.filter((version) => !appliedSet.has(version));
   const head = [...applied].sort().at(-1) ?? "none";
+
   if (carried.length === 0) {
     return {
       ledger: `The Supabase ledger already held every Supabase migration of this release before the push, and its head is ${head}.`,
       unheld: null,
     };
   }
+
   const held = carried.length - left.length;
+
   if (left.length === 0) {
     return {
       ledger: `The Supabase ledger holds ${carried.length === 1 ? "the one Supabase migration" : `all ${carried.length} Supabase migrations`} this release carries, and its head is ${head}.`,
       unheld: null,
     };
   }
+
   if (held === 0) {
     return {
       ledger: `The Supabase ledger holds none of the ${carried.length} Supabase migrations this release carries, and its head is ${head}: the first of them it does not hold is ${left[0]}.`,
       unheld: left[0],
     };
   }
+
   return {
     ledger: `The Supabase ledger holds ${held} of the ${carried.length} Supabase migrations this release carries, and its head is ${head}: the first of them it does not hold is ${left[0]}, and it does not hold ${left.length - 1} more after it. The ${held} it holds stay applied: db push does not roll back a migration the ledger records.`,
     unheld: left[0],
@@ -1176,22 +1314,27 @@ export function migrate({
     environment: settings.environment,
     file: surfaceHosts,
   });
+
   const { checks: before } = preflight({ settings, root, query, log });
   requireSweepInputs(settings, env);
+
   try {
     supabaseCli(runCommand, "Supabase migrations", ["db", "push"], settings);
   } catch (error) {
     if (!(error instanceof ReleaseStop)) throw error;
+
     const { ledger, unheld } = describeStoppedPush({
       settings,
       query,
       carried:
         before.find((check) => check.ledger === "supabase")?.pending ?? [],
     });
+
     stop(
       `${error.message} ${ledger} ${NOTHING_AFTER_FAILED_PUSH} ${stepsAfterFailedPush(unheld)}`,
     );
   }
+
   if (hosts === null) {
     log(
       "The preview release has no Core surface hosts. Skipping the host write and read-back.",
@@ -1199,6 +1342,7 @@ export function migrate({
   } else {
     writeCoreSurfaceHosts({ settings, hosts, query, run, log });
   }
+
   // Plan 7.5: after the role migration, before Payload logs in as cms_owner.
   // Every release makes the secrets log in, so a restore (whose backup drops
   // custom role passwords, plan 8.5) is repaired by the next release too.
@@ -1217,11 +1361,13 @@ export function migrate({
       "Supabase migrations may already be applied. This release stopped before Payload's migrations, the gates, the heads and the deployment, so nothing was deployed. Fix what the refusal names, then start a fresh dispatch of the release workflow from branch production (operation release) rather than GitHub's Re-run.",
   });
   payloadMigrate({ settings, runCommand });
+
   const { checks } = checkLedgers({
     databaseUrl: settings.databaseUrl,
     root,
     query,
   });
+
   refusePending(checks, "the migrate step");
   log("Both ledgers hold every source migration.");
   reportRescreenWithdrawals({ databaseUrl: settings.databaseUrl, query, log });
@@ -1238,6 +1384,7 @@ export function reportRescreenWithdrawals({
   log = console.log,
 }) {
   let tally;
+
   try {
     tally = query({
       databaseUrl,
@@ -1249,20 +1396,25 @@ export function reportRescreenWithdrawals({
       `Could not read how many live releases the name re-screen withdrew: ${error instanceof Error ? error.message : String(error)}`,
     );
   }
+
   const withdrawn = tally?.withdrawn;
+
   if (!Number.isSafeInteger(withdrawn) || withdrawn < 0) {
     stop(
       "The name re-screen tally was not a count; read public.audit_logs where action = 'site_release.withdrawn_on_rescreen' before deploying.",
     );
   }
+
   log(
     `Name re-screen (migration 20261204010000): ${withdrawn} live release(s) withdrawn. Above zero, read which heads were withdrawn and tell each organization's staff (docs/ops/release-job.md).`,
   );
+
   return withdrawn;
 }
 
 function refusePending(checks, after) {
   const pending = checks.filter((check) => check.pending.length > 0);
+
   if (pending.length > 0) {
     stop(
       `Migrations still pending after ${after}: ${pending.map((check) => `${check.ledger} ${check.pending.join(", ")}`).join("; ")}`,
@@ -1278,15 +1430,18 @@ export function gates({
   log = console.log,
 }) {
   assertTarget(settings);
+
   if (!replayFingerprintFile)
     stop("RELEASE_REPLAY_FINGERPRINT names no fingerprint of CI's replay.");
   const catalog = catalogGates({ databaseUrl: settings.databaseUrl });
   log(catalog.report);
   const replay = readFingerprint(replayFingerprintFile);
+
   const target = captureFingerprint({
     databaseUrl: settings.databaseUrl,
     query,
   });
+
   const diff = diffFingerprints(replay, target);
   log(
     formatFingerprintDiff(diff, {
@@ -1294,10 +1449,12 @@ export function gates({
       actualLabel: settings.projectRef,
     }),
   );
+
   if (!catalog.ok || !diff.equal)
     stop(
       "Catalog gates failed; the expected heads were not recorded and nothing was deployed.",
     );
+
   return { digest: target.digest };
 }
 
@@ -1313,14 +1470,17 @@ export function recordHeads({
   log = console.log,
 }) {
   assertTarget(settings);
+
   const applied = readAppliedMigrations({
     databaseUrl: settings.databaseUrl,
     query,
   });
+
   const heads = {
     supabase: [...applied.supabase].sort().at(-1) ?? null,
     payload: [...applied.payload].sort().at(-1) ?? null,
   };
+
   for (const [ledger, head] of Object.entries(heads)) {
     // An empty ledger has no head to record.
     if (head === null) continue;
@@ -1333,10 +1493,12 @@ export function recordHeads({
 SELECT ${RELEASE_DATABASE_CONTRACT.recordHeadFunction}(:'ledger', :'head');`,
     });
   }
+
   const health = readReleaseHealth({
     databaseUrl: settings.databaseUrl,
     query,
   });
+
   if (
     !health ||
     health.heads.supabase !== heads.supabase ||
@@ -1344,9 +1506,11 @@ SELECT ${RELEASE_DATABASE_CONTRACT.recordHeadFunction}(:'ledger', :'head');`,
   ) {
     stop("The recorded heads did not read back as written.");
   }
+
   log(
     `Recorded expected heads: supabase ${heads.supabase ?? "none"}, payload ${heads.payload ?? "none"}.`,
   );
+
   return heads;
 }
 
@@ -1360,19 +1524,24 @@ export function setEnvironmentMarker({
   log = console.log,
 }) {
   assertTarget(settings);
+
   if (confirmation !== `${settings.projectRef}:${marker}`) {
     stop(`Type ${settings.projectRef}:${marker} to confirm the marker change.`);
   }
+
   const health = readReleaseHealth({
     databaseUrl: settings.databaseUrl,
     query,
   });
+
   const current = health?.environment ?? null;
+
   if (!isForwardMarkerChange(current, marker)) {
     stop(
       `The marker moves forward only; ${current ?? "no marker"} cannot become ${marker}.`,
     );
   }
+
   run({
     databaseUrl: settings.databaseUrl,
     label: "set environment marker",
@@ -1381,6 +1550,7 @@ export function setEnvironmentMarker({
 SELECT ${RELEASE_DATABASE_CONTRACT.advanceMarkerFunction}(:'marker');`,
   });
   const after = readReleaseHealth({ databaseUrl: settings.databaseUrl, query });
+
   if (after?.environment !== marker)
     stop("The marker did not read back as set.");
   log(`Environment marker of ${settings.projectRef}: ${current} -> ${marker}.`);
@@ -1480,10 +1650,13 @@ export function restoreHostedDefaultPrivileges({
       path.join(root, HOSTED_DEFAULT_PRIVILEGES),
       "utf8",
     );
+
     const defaults = file.endsWith("\n") ? file : `${file}\n`;
+
     const publicEntries = POSTGRES_DEFAULT_ENTRIES(
       "d.defaclnamespace = 'public'::regnamespace",
     );
+
     run({
       databaseUrl: settings.databaseUrl,
       sql: [
@@ -1508,6 +1681,7 @@ export function restoreHostedDefaultPrivileges({
       `The platform's default privileges could not be put back (${error.message}); nothing was reset.`,
     );
   }
+
   log(
     `Put back the platform's default privileges in public (${HOSTED_DEFAULT_PRIVILEGES}).`,
   );
@@ -1535,29 +1709,36 @@ export function readStateAfterFailedReset({ settings, query = queryJson }) {
 function failedResetMessage({ resetFailure, state, mode }) {
   const head = `The reset failed (${resetFailure.message}) after the platform's default privileges were put back.`;
   const guide = `docs/ops/release-job.md, "If the reset fails after this step"`;
+
   if (!state || typeof state.open !== "boolean") {
     return `${head} The database could not be read afterwards, so treat the default privileges of postgres in public as open to anon and authenticated; preflight refuses migrate while they are. Restore connectivity and inspect the marker, heads and defaults before selecting a recovery (${guide}).`;
   }
+
   const marker = state.marker
     ? `Its marker reads ${state.marker}`
     : "It has no marker";
+
   const defaults = state.open
     ? "the default privileges of postgres in public are open to anon and authenticated, as the restore left them: the chain did not get as far as closing them"
     : "the default privileges of postgres in public are closed again: the chain ran past the migration that closes them";
+
   const next =
     state.marker && state.marker !== "disposable"
       ? "This marker forbids a reset; stop and investigate with the owner."
       : mode === "first" || !state.marker
         ? "Fix the cause, then dispatch first-rebuild again with the census link, typed confirmation and fresh approval, provided no head has been recorded."
         : "Fix the cause. Rebuild it again.";
+
   const guard = state.open
     ? " Until then preflight refuses migrate on it."
     : "";
+
   return `${head} ${marker}, and ${defaults}. ${next}${guard} (${guide}).`;
 }
 
 const CENSUS_SIGNOFF =
   /^https:\/\/github\.com\/Asymmetric-al\/core\/(issues|pull)\/\d+(#issuecomment-\d+)?$/;
+
 const EMPTY_SQL = `SELECT json_build_object(
   'relations', (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
                 WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p', 'v', 'm')),
@@ -1593,14 +1774,17 @@ export async function rebuild({
   now,
 }) {
   assertTarget(settings);
+
   if (confirmation !== `rebuild ${settings.projectRef}`) {
     stop(`Type "rebuild ${settings.projectRef}" to confirm the rebuild.`);
   }
+
   if (mode === "first") {
     const health = readReleaseHealth({
       databaseUrl: settings.databaseUrl,
       query,
     });
+
     const { marker, recorded } = health
       ? {
           marker: health.environment,
@@ -1615,18 +1799,22 @@ export async function rebuild({
           'recorded', CASE WHEN to_regclass('platform.migration_heads') IS NULL THEN false ELSE
             cardinality(xpath('//ledger/text()',query_to_xml('SELECT ledger FROM platform.migration_heads',false,false,''))) > 0 END)::text;`,
         });
+
     if (recorded !== false)
       stop(
         "A recorded head permanently closes first-rebuild; do not reset this database.",
       );
+
     if (marker !== null && marker !== "disposable")
       stop(`The database is marked ${marker}; first-rebuild refuses it.`);
+
     if (signoff === "empty-project") {
       const state = query({
         databaseUrl: settings.databaseUrl,
         sql: EMPTY_SQL,
         label: "check the project is empty",
       });
+
       if (marker !== null || state.relations !== 0 || state.ledger !== 0) {
         stop(
           "The project is not empty. Dispatch first-rebuild again with the owner's census sign-off link, typed confirmation and fresh approval.",
@@ -1641,6 +1829,7 @@ export async function rebuild({
     if (settings.policy.rebuild !== "disposable") {
       stop(`The ${settings.environment} release never resets its database.`);
     }
+
     try {
       await requireDisposable({
         databaseUrl: settings.databaseUrl,
@@ -1652,10 +1841,12 @@ export async function rebuild({
   } else {
     stop("The rebuild mode must be first or disposable.");
   }
+
   // The reset seeds logins with a password published in the repository, and
   // a hosted database never keeps one (record D-24): without the replacement
   // nothing is reset.
   const seedLoginPassword = env.RELEASE_SEED_LOGIN_PASSWORD;
+
   try {
     assertLoginPassword(seedLoginPassword, "RELEASE_SEED_LOGIN_PASSWORD");
   } catch (error) {
@@ -1663,6 +1854,7 @@ export async function rebuild({
       `${error.message} A hosted rebuild gives every seeded login that password in place of the one published in the repository; nothing was reset.`,
     );
   }
+
   requireSweepInputs(settings, env);
   // Both rebuilds, before anything touches the database: the preview rebuild's
   // wrapper checks the CLI too, but only after the defaults are back (H1.1).
@@ -1674,6 +1866,7 @@ export async function rebuild({
   // project starts, as CI's replay does.
   restoreHostedDefaultPrivileges({ settings, run, log });
   let resetFailure = null;
+
   try {
     if (mode === "first") {
       firstRebuildReset(runCommand, settings);
@@ -1684,6 +1877,7 @@ export async function rebuild({
   } catch (error) {
     resetFailure = error;
   }
+
   // At once, before anything else reads or uses the database, and after any
   // reset that was attempted, whatever its outcome: a reset that failed after
   // its seed has left the published password live.
@@ -1699,6 +1893,7 @@ export async function rebuild({
       `${resetFailure ? `The reset failed (${resetFailure.message}), and the` : "The"} replacement of the seeded logins' password failed: ${error.message} Seeded logins may still carry the password published in the repository, and anyone who knows it could sign in: do not use the database. Fix the cause, then ${PUBLISHED_PASSWORD_REPAIR.replace(/^D/, "d")}; until then every release of this database stops at its preflight.`,
     );
   }
+
   // Review H1.3: the defaults are open again, and a reset that failed before
   // it dropped anything leaves the whole chain under them. migrate would then
   // create every new table, sequence and function in public open to both.
@@ -1706,6 +1901,7 @@ export async function rebuild({
     const state = readStateAfterFailedReset({ settings, query });
     stop(failedResetMessage({ resetFailure, state, mode }));
   }
+
   const fixtures = checkSeedCounts({
     expectations: readSeedExpectations(),
     count: (table) =>
@@ -1717,6 +1913,7 @@ export async function rebuild({
         }),
       ),
   });
+
   if (!fixtures.ok)
     stop(
       `The seed did not match its expectations; stopped before Payload. ${fixtures.lines.join("; ")}. Fix the seed configuration, then ${mode === "first" ? "dispatch first-rebuild again with the census link and fresh approval" : "rebuild preview again"}.`,
@@ -1725,11 +1922,13 @@ export async function rebuild({
   // public.donors and public.donations are empty, as they are right after the
   // reset drops and recreates them. Anything else is a failed rebuild.
   const after = readReleaseHealth({ databaseUrl: settings.databaseUrl, query });
+
   if (after?.environment !== "disposable") {
     stop(
       `The database is not marked disposable after the migrations (it reads ${after?.environment ?? "no marker"}). The rebuild stopped before the CMS role passwords and Payload's migrations; nothing was deployed.`,
     );
   }
+
   setCmsRolePasswords({
     settings,
     env,
@@ -1813,10 +2012,13 @@ export const ROLE_LOGIN_VERIFICATION = Object.freeze({
  */
 export function classifyLoginRefusal(message, role) {
   const text = String(message ?? "");
+
   if (text.includes(`password authentication failed for user "${role}"`))
     return "password";
+
   if (text.includes("(EAUTHQUERY) unsupported or invalid secret format"))
     return "password";
+
   return "other";
 }
 
@@ -1827,6 +2029,7 @@ function sleepSync(milliseconds) {
 /** One login as `role` with `password`; refusals come back, never thrown. */
 function tryRoleLogin({ settings, role, password, query }) {
   let who;
+
   try {
     who = query({
       databaseUrl: roleDatabaseUrl(settings.databaseUrl, role, password),
@@ -1835,32 +2038,40 @@ function tryRoleLogin({ settings, role, password, query }) {
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
+
     return { ok: false, kind: classifyLoginRefusal(message, role), message };
   }
+
   if (who?.user !== role)
     stop(`Logging in as ${role} did not yield that role.`);
+
   return { ok: true };
 }
 
 export function cmsRolePasswords(env, roleVariables = CMS_ROLES) {
   const names = Object.keys(roleVariables);
+
   if (
     names.length !== 2 ||
     names.some((name) => !/^[a-z_][a-z0-9_]{0,62}$/.test(name))
   ) {
     stop("The CMS roles must be two plain role names.");
   }
+
   const passwords = Object.entries(roleVariables).map(([role, variable]) => {
     try {
       assertRolePassword(env[variable], variable);
     } catch (error) {
       stop(error.message);
     }
+
     return { role, password: env[variable] };
   });
+
   if (passwords[0].password === passwords[1].password) {
     stop(`${names.join(" and ")} must have different passwords.`);
   }
+
   return passwords;
 }
 
@@ -1895,39 +2106,48 @@ export function setCmsRolePasswords({
   assertTarget(settings);
   const names = Object.keys(roleVariables);
   const passwords = cmsRolePasswords(env, roleVariables);
+
   const roles = query({
     databaseUrl: settings.databaseUrl,
     label: "find CMS roles",
     sql: `SELECT coalesce(json_agg(rolname ORDER BY rolname), '[]'::json)::text
           FROM pg_roles WHERE rolname IN (${names.map((name) => `'${name}'`).join(", ")}) AND rolcanlogin;`,
   });
+
   for (const { role } of passwords) {
     if (!roles.includes(role))
       stop(
         `Login role ${role} does not exist; the CMS role migration has not run.`,
       );
   }
+
   const { attemptsAtSeconds } = ROLE_LOGIN_VERIFICATION;
   const boundSeconds = attemptsAtSeconds.at(-1);
   const outcomes = [];
+
   for (const { role, password } of passwords) {
     const first = tryRoleLogin({ settings, role, password, query });
+
     if (first.ok) {
       log(`The ${role} password already logs in; nothing changed.`);
       outcomes.push({ role, changed: false });
       continue;
     }
+
     if (first.kind !== "password") {
       const changed = outcomes
         .filter((outcome) => outcome.changed)
         .map((outcome) => outcome.role);
+
       const earlier = changed.length
         ? ` The password for ${changed.join(", ")} was already changed and verified.`
         : "";
+
       stop(
         `Logging in as ${role} was refused for a reason other than its password, so its password was not changed: ${first.message}${earlier} ${nextUnchanged}`,
       );
     }
+
     run({
       databaseUrl: settings.databaseUrl,
       label: `set ${role} password`,
@@ -1938,29 +2158,36 @@ ALTER ROLE ${role} WITH PASSWORD :'verifier';`,
     const changedAt = now();
     let attempts = 0;
     let last = first;
+
     for (const seconds of attemptsAtSeconds) {
       const wait = changedAt + seconds * 1000 - now();
+
       if (wait > 0) sleep(wait);
       attempts += 1;
       last = tryRoleLogin({ settings, role, password, query });
+
       if (last.ok) break;
+
       if (last.kind !== "password") {
         stop(
           `The ${role} password was set, but logging in as ${role} was then refused for another reason: ${last.message} ${next}`,
         );
       }
     }
+
     if (!last.ok) {
       stop(
         `The ${role} password was set, but logging in as ${role} was still refused after ${attempts} attempts over ${boundSeconds} seconds; the pooler may hold the old credentials longer. ${next}`,
       );
     }
+
     const waited = Math.round((now() - changedAt) / 1000);
     log(
       `Set the ${role} password; it logged in on attempt ${attempts}, ${waited} s after the change.`,
     );
     outcomes.push({ role, changed: true, attempts, waitedSeconds: waited });
   }
+
   return outcomes;
 }
 
@@ -2020,14 +2247,17 @@ export function requirePsqlForHostedRelease({ psqlBin, run } = {}) {
 
 export async function runStep(step, env = process.env) {
   const handler = STEPS[step];
+
   if (!handler)
     stop(`Unknown step ${step}. Steps: ${Object.keys(STEPS).join(", ")}.`);
   const settings = readReleaseSettings(env);
   assertTarget(settings);
   const ca = withDatabaseCaFile(settings);
+
   try {
     if (!isLoopbackDatabaseUrl(settings.databaseUrl))
       requirePsqlForHostedRelease();
+
     return await handler({ settings: ca.settings, env });
   } finally {
     ca.remove();

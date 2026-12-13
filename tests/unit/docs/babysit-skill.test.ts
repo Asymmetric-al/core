@@ -17,10 +17,12 @@ const repoRoot = process.cwd();
 const canonicalSkillRoot = path.join(repoRoot, "docs/ai/skills/babysit");
 const skillPath = path.join(canonicalSkillRoot, "SKILL.md");
 const versionsPath = path.join(canonicalSkillRoot, "versions.json");
+
 const upstreamMetadataPath = path.join(
   canonicalSkillRoot,
   "references/upstream.md",
 );
+
 const refreshScriptPath = path.join(
   repoRoot,
   "scripts/refresh-upstream-skills.mjs",
@@ -30,19 +32,23 @@ function extractDependencyBlock(skill: string) {
   const match = skill.match(
     /### Babysitter SDK and CLI\n\n([\s\S]*?)\n\n### jq/,
   );
+
   expect(match, "Babysitter dependency section").not.toBeNull();
+
   return match?.[1] ?? "";
 }
 
 function extractInstructionsBlock(skill: string) {
   const match = skill.match(/## Instructions\n\n([\s\S]*?)\n?$/);
   expect(match, "Babysitter instructions section").not.toBeNull();
+
   return match?.[1] ?? "";
 }
 
 function extractDependencyShell(dependencyBlock: string) {
   const match = dependencyBlock.match(/```bash\n([\s\S]*?)\n```/);
   expect(match, "Babysitter dependency shell block").not.toBeNull();
+
   return match?.[1] ?? "";
 }
 
@@ -58,6 +64,7 @@ function runDocumentedResolver(
   const env = Object.fromEntries(
     Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")),
   );
+
   delete env.PLUGIN_ROOT;
 
   const gitInit = spawnSync("git", ["init", "--quiet"], {
@@ -65,6 +72,7 @@ function runDocumentedResolver(
     encoding: "utf8",
     env,
   });
+
   expect(gitInit.status, gitInit.stderr).toBe(0);
 
   const result = spawnSync(
@@ -76,19 +84,24 @@ function runDocumentedResolver(
       env,
     },
   );
+
   rmSync(tempRoot, { recursive: true, force: true });
+
   return result;
 }
 
 function listFilesRecursively(root: string, current = root): string[] {
   return readdirSync(current, { withFileTypes: true }).flatMap((entry) => {
     const absolutePath = path.join(current, entry.name);
+
     if (entry.isDirectory()) {
       return listFilesRecursively(root, absolutePath);
     }
+
     if (!entry.isFile()) {
       return [];
     }
+
     return [path.relative(root, absolutePath).split(path.sep).join("/")];
   });
 }
@@ -97,6 +110,7 @@ function computeVendoredTreeHash(root: string) {
   const relativePaths = listFilesRecursively(root)
     .filter((relativePath) => relativePath !== "references/upstream.md")
     .sort();
+
   const hash = createHash("sha256");
 
   for (const relativePath of relativePaths) {
@@ -156,6 +170,7 @@ describe("babysit skill", () => {
     const versions = JSON.parse(readFileSync(versionsPath, "utf8")) as {
       sdkVersion: string;
     };
+
     const result = runDocumentedResolver(dependencyShell, (skillRoot) => {
       writeFileSync(
         path.join(skillRoot, "versions.json"),
@@ -198,6 +213,7 @@ describe("babysit skill", () => {
 
   it("refreshes babysit from a5c-ai/babysitter-cursor main", () => {
     const refreshScript = readFileSync(refreshScriptPath, "utf8");
+
     const babysitterGroup = refreshScript.match(
       /\{\n    name: "Babysitter Cursor",\n([\s\S]*?)\n    skillExtraCopies:/,
     );
@@ -212,18 +228,23 @@ describe("babysit skill", () => {
 
   it("requires the reviewed post-refresh adaptation and rejects drift", () => {
     const refreshScript = readFileSync(refreshScriptPath, "utf8");
+
     const upstreamBlockMatch = refreshScript.match(
       /const BABYSIT_UPSTREAM_DEPENDENCY_BLOCK = `([\s\S]*?)`;\n\nconst BABYSIT_CORE_DEPENDENCY_BLOCK/,
     );
+
     const coreBlockMatch = refreshScript.match(
       /const BABYSIT_CORE_DEPENDENCY_BLOCK = `([\s\S]*?)`;\n\nconst BABYSIT_UPSTREAM_INSTRUCTIONS_BLOCK/,
     );
+
     const upstreamInstructionsBlockMatch = refreshScript.match(
       /const BABYSIT_UPSTREAM_INSTRUCTIONS_BLOCK = `([\s\S]*?)`;\n\nconst BABYSIT_CORE_INSTRUCTIONS_BLOCK/,
     );
+
     const coreInstructionsBlockMatch = refreshScript.match(
       /const BABYSIT_CORE_INSTRUCTIONS_BLOCK = `([\s\S]*?)`;\n\nconst POST_REFRESH_REPLACEMENTS/,
     );
+
     expect(
       upstreamBlockMatch,
       "reviewed Babysitter upstream block",
@@ -261,6 +282,7 @@ describe("babysit skill", () => {
     const babysitReplacements = refreshScript.match(
       /const POST_REFRESH_REPLACEMENTS = \[\n([\s\S]*?)\n  \{\n    skillName: "animation-vocabulary"/,
     );
+
     expect(
       babysitReplacements,
       "Babysitter refresh replacements",
@@ -298,6 +320,7 @@ describe("babysit skill", () => {
 
     expect(frontmatter).toMatch(/^disable-model-invocation: true$/m);
     expect(description).toContain("explicitly");
+
     for (const broadTrigger of [
       "process-driven",
       "workflow",
@@ -306,17 +329,21 @@ describe("babysit skill", () => {
     ]) {
       expect(description, broadTrigger).not.toContain(broadTrigger);
     }
+
     expect(
       readFileSync(path.join(canonicalSkillRoot, "agents/openai.yaml"), "utf8"),
     ).toBe("policy:\n  allow_implicit_invocation: false\n");
 
     const refreshScript = readFileSync(refreshScriptPath, "utf8");
+
     const upstreamDescription = refreshScript.match(
       /const BABYSIT_UPSTREAM_DESCRIPTION =\n {2}"([^"]*)";/,
     );
+
     const coreDiscovery = refreshScript.match(
       /const BABYSIT_CORE_DISCOVERY =\n {2}"([^"]*)";/,
     );
+
     expect(upstreamDescription, "reviewed upstream description").not.toBeNull();
     expect(upstreamDescription?.[1]).toContain("orchestrate");
     expect(coreDiscovery, "Core discovery metadata").not.toBeNull();
@@ -331,9 +358,11 @@ describe("babysit skill", () => {
     ) as {
       skills: Record<string, { computedHash?: string; treeHash?: string }>;
     };
+
     const computedHash = createHash("sha256")
       .update(readFileSync(skillPath))
       .digest("hex");
+
     const treeHash = computeVendoredTreeHash(canonicalSkillRoot);
     const upstreamMetadata = readFileSync(upstreamMetadataPath, "utf8");
 
@@ -351,6 +380,7 @@ describe("babysit skill", () => {
       "agents/openai.yaml",
       "references/upstream.md",
     ] as const;
+
     const runtimeRoots = [
       ".agents/skills/babysit",
       ".cursor/skills/babysit",

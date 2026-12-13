@@ -10,24 +10,30 @@ describe("commit metadata is not a development gate", () => {
     const preflight = read("scripts/verify/ci-preflight.mjs");
     const release = read("scripts/release/production.mjs");
     const scripts = read("package.json");
+
     for (const source of [ci, preflight, release, scripts]) {
       expect(source).not.toContain("verify:git-attribution");
     }
+
     expect(ci).toContain("bun run format:check");
     expect(ci.replace(/\s+/g, " ")).toContain(
       "needs: [ compilation-plan, format, integrity, lint, typecheck, build, test-unit, acceptance-tests, ]",
     );
+
     const format = ci.slice(
       ci.indexOf("  format:"),
       ci.indexOf("  integrity:"),
     );
+
     expect(format).toContain("bun run format:check");
     expect(format).not.toMatch(
       /bun run (skills:verify|openspec:validate|verify:phase25-spec)/u,
     );
+
     for (const gate of ["lint", "typecheck", "build", "test:unit"]) {
       expect(preflight).toContain(`script: "${gate}"`);
     }
+
     expect(existsSync("scripts/verify/git-attribution.mjs")).toBe(false);
     expect(existsSync("scripts/git/trusted-identities.mjs")).toBe(false);
     expect(release).toContain(
@@ -47,6 +53,7 @@ describe("commit metadata is not a development gate", () => {
     ]) {
       expect(read(workflow)).toMatch(/  pull_request:\n  push:/u);
     }
+
     // The reusable reporter inherits the always-on CI event and runs its own scan.
     expect(read(".github/workflows/shadscan.yml")).toContain("workflow_call:");
     expect(read(".github/workflows/shadscan.yml")).toContain(

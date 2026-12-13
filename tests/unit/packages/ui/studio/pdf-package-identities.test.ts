@@ -11,9 +11,11 @@ const rootRequire = createRequire(path.join(root, "package.json"));
 const uiRequire = createRequire(path.join(root, "packages/ui/package.json"));
 const apiRequire = createRequire(path.join(root, "packages/api/package.json"));
 const pdfRequire = createRequire(rootRequire.resolve("@asym/pdf-editor"));
+
 const schemaRequire = createRequire(
   rootRequire.resolve("@asym/pdf-template-schema"),
 );
+
 const emailRequire = createRequire(pdfRequire.resolve("@react-email/editor"));
 
 function physicalModule(
@@ -29,16 +31,21 @@ describe("PDF package dependency boundaries", () => {
       "bun.lock",
       readFileSync(path.join(root, "bun.lock"), "utf8"),
     );
+
     expect(parsed.error).toBeUndefined();
     const selected = new Set<string>();
+
     for (const row of Object.values(parsed.config.packages)) {
       if (!Array.isArray(row) || typeof row[0] !== "string") continue;
+
       if (row[0].startsWith("@tiptap/"))
         selected.add(row[0].slice(row[0].lastIndexOf("@") + 1));
     }
+
     const ui = JSON.parse(
       readFileSync(path.join(root, "packages/ui/package.json"), "utf8"),
     );
+
     expect(selected.size).toBeGreaterThan(0);
     expect([...selected]).toEqual([ui.dependencies["@tiptap/core"]]);
   });
@@ -66,6 +73,7 @@ describe("PDF package dependency boundaries", () => {
         physicalModule(uiRequire, specifier),
       );
     }
+
     expect(physicalModule(pdfRequire, "@tiptap/core")).toBe(
       physicalModule(uiRequire, "@tiptap/core"),
     );
@@ -97,6 +105,7 @@ describe("PDF package dependency boundaries", () => {
            const { Fragment, Schema } = require("@tiptap/pm/model");
            const { ReplaceStep, Transform } = require("@tiptap/pm/transform");
            const { DocumentNode } = require("@asym/pdf-editor");`;
+
       const behavior = `
         assert.equal(Object.getPrototypeOf(DocumentNode), Node);
         const schema = new Schema({ nodes: {
@@ -119,6 +128,7 @@ describe("PDF package dependency boundaries", () => {
             { type: "paragraph", content: [{ type: "text", text: "cd" }] },
           ],
         });`;
+
       const result = spawnSync(
         process.execPath,
         ["--input-type", mode, "--eval", `${imports}\n${behavior}`],
@@ -128,6 +138,7 @@ describe("PDF package dependency boundaries", () => {
           env: { ...process.env, NODE_OPTIONS: "" },
         },
       );
+
       expect(result.status, result.stderr).toBe(0);
     },
   );

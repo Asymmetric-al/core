@@ -36,10 +36,12 @@ const unknown = (delay = 30) => ({
   result: "unknown",
   retry_delay_seconds: delay,
 });
+
 const notPerformed = (delay = 30) => ({
   result: "not_performed",
   retry_delay_seconds: delay,
 });
+
 const succeeded = (object = paymentIntent()) => ({
   result: "succeeded",
   provider_object_id: object,
@@ -63,6 +65,7 @@ describe.skipIf(!ADMIN_URL)(
 
     const intakeRow = async (donationId: string) => {
       await role(db, null);
+
       return (
         await db.query(
           "SELECT ctid::text AS ctid, stripe_payment_intent_id, updated_at FROM public.donations WHERE id = $1",
@@ -70,8 +73,10 @@ describe.skipIf(!ADMIN_URL)(
         )
       ).rows[0] as Record<string, unknown>;
     };
+
     const auditCount = async (tenantId: string) => {
       await role(db, null);
+
       return (
         await db.query(
           "SELECT count(*)::int AS n FROM public.audit_logs WHERE tenant_id = $1",
@@ -79,8 +84,10 @@ describe.skipIf(!ADMIN_URL)(
         )
       ).rows[0].n as number;
     };
+
     const parkedTaskText = async (caseId: string) => {
       await role(db, null);
+
       return (
         await db.query(
           `SELECT t.description FROM public.mission_control_tasks AS t
@@ -96,6 +103,7 @@ describe.skipIf(!ADMIN_URL)(
         const fx = await seedTwoTenants(db);
         const other = await guardIntake(db, fx.A);
         const same = await guardIntake(db, fx.A);
+
         for (const i of [other, same])
           expect(await claim(db, i.operationId)).toMatchObject({
             outcome: "claimed",
@@ -115,12 +123,14 @@ describe.skipIf(!ADMIN_URL)(
         const requestBefore = await rowOf(db, other.operationId);
         const intakeBefore = await intakeRow(other.donationId);
         const auditsBefore = await auditCount(fx.A.tenant);
+
         const mismatch = await tryReport(
           db,
           other.operationId,
           1,
           succeeded(paymentIntent()),
         );
+
         expect(refusal(mismatch)).toBe("23514 intake_names_another_object");
         const requestAfter = await rowOf(db, other.operationId);
         expect(requestAfter).toEqual(requestBefore);
@@ -168,6 +178,7 @@ describe.skipIf(!ADMIN_URL)(
           outcome: "linked",
         });
         const got: string[] = [];
+
         for (const [label, id] of [
           ["queued", queued.operationId],
           ["parked", parked.operationId],
@@ -175,14 +186,17 @@ describe.skipIf(!ADMIN_URL)(
           ["missing", randomUUID()],
         ] as const) {
           await enterAs(db, "tenant_guard", fx.A.tenant);
+
           const r = await attempt(
             db,
             "SELECT tenant_guard.money_park_operation($1, 'window_passed', NULL)",
             [id],
           );
+
           await role(db, null);
           got.push(`${label}: ${refusal(r)}`);
         }
+
         expect(got).toEqual([
           "queued: 55000 not_parkable",
           "parked: 55000 not_parkable",
@@ -204,12 +218,14 @@ describe.skipIf(!ADMIN_URL)(
         const first = await report(db, intake.operationId, 1, unknown(600));
         expect(first).toMatchObject({ outcome: "parked", attempt: 1 });
         await resolveCase(db, first.case_id as string, "retried");
+
         const back = await guardUpdate(
           db,
           fx.A.tenant,
           "UPDATE public.donation_saga_outbox SET status = 'retry_wait', next_attempt_at = clock_timestamp() WHERE id = $1",
           [intake.operationId],
         );
+
         expect(back.ok, refusal(back)).toBe(true);
         expect(await claim(db, intake.operationId, 60)).toMatchObject({
           outcome: "claimed",
@@ -237,12 +253,14 @@ describe.skipIf(!ADMIN_URL)(
           ]),
         );
         await role(db, null);
+
         const taskIds = (
           await db.query(
             "SELECT DISTINCT task_id FROM public.mission_control_task_links WHERE record_id = ANY($1::text[])",
             [[first.case_id, second.case_id]],
           )
         ).rows.map((r) => r.task_id as string);
+
         expect(taskIds).toHaveLength(2);
         expect(taskIds[0]).not.toBe(taskIds[1]);
 
@@ -254,6 +272,7 @@ describe.skipIf(!ADMIN_URL)(
           outcome: "dead_letter",
         });
         await role(db, null);
+
         const taskOf = async (recordId: string) =>
           (
             await db.query(
@@ -261,6 +280,7 @@ describe.skipIf(!ADMIN_URL)(
               [recordId],
             )
           ).rows[0].task_id as string;
+
         const duplicate = async (
           recordType: string,
           recordId: string,
@@ -279,25 +299,30 @@ describe.skipIf(!ADMIN_URL)(
               relationship,
             ],
           );
+
         const missingAttempt = await attempt(
           db,
           "INSERT INTO public.mission_control_task_links(tenant_id,task_id,record_type,record_id,relationship) VALUES($1,$2,'donation_saga_outbox',$3,'provider_request_dead_letter')",
           [fx.A.tenant, await taskOf(dead.operationId), dead.operationId],
         );
+
         expect(missingAttempt).toMatchObject({
           code: "23514",
           constraint: "provider_dead_letter_link_attempt_check",
         });
+
         const parkedDuplicate = await duplicate(
           "payment_repair_case",
           second.case_id as string,
           "provider_request_parked",
         );
+
         const deadDuplicate = await duplicate(
           "donation_saga_outbox",
           dead.operationId,
           "provider_request_dead_letter",
         );
+
         expect(
           [parkedDuplicate, deadDuplicate].map(
             (r) => `${r.code} ${r.constraint}`,
@@ -312,6 +337,7 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         const fx = await seedTwoTenants(db);
         const got: string[] = [];
+
         const unchanged = async (
           label: string,
           operationId: string,

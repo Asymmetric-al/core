@@ -27,6 +27,7 @@ export function RefreshableGivingTrendCard({
   const router = useRouter();
   const [isRetrying, startRetry] = useTransition();
   const retry = () => startRetry(() => router.refresh());
+
   if (trend === null && !isRetrying) {
     // A compact notice: the chart card's error state took ~340px for one
     // sentence.
@@ -44,6 +45,7 @@ export function RefreshableGivingTrendCard({
       </section>
     );
   }
+
   return (
     <GivingTrendCard
       trend={trend}

@@ -13,6 +13,7 @@ export function commandExists(command) {
 
 export function runCommand(label, command, args, options = {}) {
   process.stdout.write(`==> ${label}\n`);
+
   const result = spawnSync(command, args, {
     cwd: options.cwd,
     env: options.env ?? process.env,

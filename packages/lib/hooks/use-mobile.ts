@@ -88,6 +88,7 @@ export function useBreakpoint() {
 
     updateBreakpoint();
     window.addEventListener("resize", updateBreakpoint);
+
     return () => window.removeEventListener("resize", updateBreakpoint);
   }, []);
 
@@ -129,6 +130,7 @@ export function useResponsive(): ResponsiveState {
 
     updateState();
     window.addEventListener("resize", updateState);
+
     return () => window.removeEventListener("resize", updateState);
   }, []);
 

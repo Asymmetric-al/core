@@ -20,6 +20,7 @@ const env = readAuthMailEnv();
 const donors = [randomUUID(), randomUUID()];
 const noteTitle = "Local CRM note " + randomUUID();
 let dual: Person | null = null;
+
 async function markDocument(page: Page) {
   await page.evaluate(() => {
     (window as unknown as { __tenantDoc?: boolean }).__tenantDoc = true;
@@ -62,6 +63,7 @@ test.describe("CRM on the caller's session", () => {
       test.info().project.name !== "auth-mail-admin",
       "Real local admin sessions only.",
     );
+
     if (!env?.dbUrl)
       throw new Error("CRM journeys require the local Auth/PostgREST database");
     const baseURL = test.info().project.use.baseURL!;
@@ -121,11 +123,13 @@ test.describe("CRM on the caller's session", () => {
         page,
       }) => {
         await signIn(page, SEEDED.morgan.email, SEEDED_PASSWORD);
+
         const rows = page.waitForResponse(
           (response) =>
             new URL(response.url()).pathname === "/api/admin" + path &&
             response.request().method() === "GET",
         );
+
         await page.goto(`/${SECOND}${path}`);
         const reply = await rows;
         expect(reply.status()).toBe(200);
@@ -146,6 +150,7 @@ test.describe("CRM on the caller's session", () => {
         await expect(page.getByText(emptyState).first()).toBeVisible({
           timeout: 120_000,
         });
+
         if (path === "/crm/relationships")
           await expect(
             page
@@ -182,6 +187,7 @@ test.describe("CRM on the caller's session", () => {
       page,
     }) => {
       const title = "Restricted CRM note " + randomUUID();
+
       const staff = await createPerson(env!, "crm-plain-staff", [
         {
           role: "staff",
@@ -190,6 +196,7 @@ test.describe("CRM on the caller's session", () => {
           admin: false,
         },
       ]);
+
       try {
         await signIn(page, staff.email, staff.password);
         await page.goto(`/${SECOND}/crm/notes`);
@@ -201,6 +208,7 @@ test.describe("CRM on the caller's session", () => {
           "x-asym-tenant": SECOND,
           "x-asym-assignment": staff.rows[`${SECOND}:staff`],
         });
+
         const reply = await page.evaluate(
           async ({ scope, note }) => {
             const response = await fetch("/api/admin/crm/notes", {
@@ -214,6 +222,7 @@ test.describe("CRM on the caller's session", () => {
               },
               method: "POST",
             });
+
             return { status: response.status, text: await response.text() };
           },
           {
@@ -221,14 +230,17 @@ test.describe("CRM on the caller's session", () => {
             note: { title, body: "Pastoral detail.", visibility: "restricted" },
           },
         );
+
         expect(reply.status).toBe(403);
         expect(reply.text).toContain("tenant-administrator flag");
+
         const written = await withOwner(env!, (db) =>
           db.query(
             "select (select count(*) from public.crm_notes where title=$1)::int as notes, (select count(*) from public.crm_command_logs where actor_user_id=$2)::int as logs",
             [title, staff.userId],
           ),
         );
+
         expect(written.rows).toEqual([{ notes: 0, logs: 0 }]);
       } finally {
         await deletePerson(env!, staff);
@@ -252,16 +264,20 @@ test.describe("CRM on the caller's session", () => {
       const search = page.getByRole("searchbox", {
         name: "Search CRM records",
       });
+
       await expect(search).toBeVisible();
 
       const alice = page
         .getByRole("button", { name: /Alice Johnson/i })
         .first();
+
       await expect(alice).toBeVisible();
       const missing = "__no_such_contact__";
+
       const [filtered] = await Promise.all([
         page.waitForResponse((response) => {
           const url = new URL(response.url());
+
           return (
             url.pathname === "/api/admin/crm/records" &&
             url.searchParams.get("q") === missing
@@ -269,6 +285,7 @@ test.describe("CRM on the caller's session", () => {
         }),
         search.fill(missing),
       ]);
+
       expect(filtered.status()).toBe(200);
       await expect(page).toHaveURL(
         (url) => url.searchParams.get("q") === missing,
@@ -319,6 +336,7 @@ test.describe("CRM on the caller's session", () => {
           })
           .click();
       }
+
       const crm = `/${tenant}/crm`;
       await page.goto(crm);
       await expect(page.locator("[data-tenant-scope]")).toHaveAttribute(
@@ -326,9 +344,11 @@ test.describe("CRM on the caller's session", () => {
         `/${tenant}`,
         { timeout: 90_000 },
       );
+
       const search = page.getByRole("searchbox", {
         name: "Search CRM records",
       });
+
       await expect(search).toBeVisible();
       await page.waitForLoadState("networkidle");
       const documents = trackDocumentLoads(page);

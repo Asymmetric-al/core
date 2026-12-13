@@ -65,6 +65,7 @@ function validate(password: string, confirmation: string): Problem | null {
       message: `Use at least ${MIN_PASSWORD_LENGTH} characters.`,
     };
   }
+
   if (confirmation !== password) {
     return {
       kind: "field",
@@ -72,6 +73,7 @@ function validate(password: string, confirmation: string): Problem | null {
       message: "The passwords don’t match.",
     };
   }
+
   return null;
 }
 
@@ -95,14 +97,18 @@ async function saveRecoveredPassword(
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ newPassword }),
     });
+
     const { ok, status, body } = await readJsonBody<{
       ok?: boolean;
       code?: unknown;
       error?: unknown;
     }>(response);
+
     if (ok && body?.ok === true) return null;
+
     if (typeof body?.code === "string" && RECOVERY_ENDED.has(body.code))
       return { kind: "expired" };
+
     if (
       typeof body?.code !== "string" ||
       typeof body.error !== "string" ||
@@ -112,6 +118,7 @@ async function saveRecoveredPassword(
         kind: "save",
         message: status >= 400 && status < 500 ? NOT_SAVED : SAVE_FALLBACK,
       };
+
     return { kind: "save", message: body.error };
   } catch {
     return { kind: "save", message: SAVE_FALLBACK };
@@ -133,6 +140,7 @@ export function ResetPasswordScreen({
   if (recovery === "unavailable") {
     return <RecoveryUnavailable loginHref={loginHref} />;
   }
+
   if (!recovery) {
     return (
       <ExpiredRecoveryLink requestHref={requestHref} loginHref={loginHref} />
@@ -251,26 +259,33 @@ function NewPasswordForm({
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+
     if (submissionInFlight.current) return;
 
     if (deadline.current !== null && Date.now() > deadline.current) {
       setProblem({ kind: "expired" });
+
       return;
     }
 
     const invalid = validate(password, confirmation);
     setProblem(invalid);
+
     if (invalid?.kind === "field") {
       const field =
         invalid.field === "password" ? passwordRef : confirmationRef;
+
       field.current?.focus();
+
       return;
     }
 
     submissionInFlight.current = true;
     setIsSaving(true);
+
     try {
       const refusal = await saveRecoveredPassword(password);
+
       if (refusal === null) {
         runSessionChangeCleanups();
         replace(getDefaultPostLoginPathForApp(appId));
@@ -286,6 +301,7 @@ function NewPasswordForm({
 
   // Only the field at fault is marked invalid and points at the message.
   const fieldAtFault = problem?.kind === "field" ? problem.field : null;
+
   const describedBy = (field: Field, hint?: string) =>
     [hint, fieldAtFault === field ? errorId : null].filter(Boolean).join(" ") ||
     undefined;

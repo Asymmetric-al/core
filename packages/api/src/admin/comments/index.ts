@@ -50,7 +50,9 @@ export const GET = withOperation(
           .filter((id): id is string => !!id),
       ),
     ];
+
     let authors: Map<string, CommentAuthor>;
+
     try {
       authors = await readCommentAuthors(sessionClient, authorIds);
     } catch (authorError) {

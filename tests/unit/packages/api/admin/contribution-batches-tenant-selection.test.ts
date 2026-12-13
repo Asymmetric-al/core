@@ -9,10 +9,13 @@ vi.mock("../../../../../packages/api/src/shared/with-operation", () => ({
 
 const OWN = "tenant_own";
 const OTHER = "tenant_other";
+
 const gift = (n: number) =>
   `da000000-0000-4000-8000-${n.toString().padStart(12, "0")}`;
+
 const staged = (n: number) =>
   `5a000000-0000-4000-8000-${n.toString().padStart(12, "0")}`;
+
 const FOREIGN_GIFT = "f0000000-0000-4000-8000-000000000001";
 const FOREIGN_STAGED = "f5000000-0000-4000-8000-000000000001";
 const NOWHERE_GIFT = "e0000000-0000-4000-8000-000000000001";
@@ -41,16 +44,21 @@ function fixture(ownCount: number) {
     contribution_operation_batches: [],
     contribution_operation_batch_items: [],
   });
+
   const writes: Write[] = [];
+
   const supabaseAdmin = {
     from(table: string) {
       const query = reads.from(table);
+
       const write = (rows: unknown) => {
         writes.push({ table, rows });
+
         const settled = Promise.resolve({
           data: null,
           error: { message: "fixture stops after the first write" },
         });
+
         const chain: object = Object.assign(settled, {
           select: () => ({
             single: async () => ({ data: { id: TOKEN }, error: null }),
@@ -58,8 +66,10 @@ function fixture(ownCount: number) {
           eq: () => chain,
           in: () => chain,
         });
+
         return chain;
       };
+
       return Object.assign(query, {
         insert: write,
         update: write,
@@ -68,9 +78,11 @@ function fixture(ownCount: number) {
     },
     rpc(name: string) {
       writes.push({ table: `rpc:${name}`, rows: null });
+
       return Promise.resolve({ data: null, error: { message: "no rpc" } });
     },
   };
+
   return { reads, writes, supabaseAdmin };
 }
 
@@ -81,8 +93,10 @@ async function post(
 ) {
   process.env.NEXT_PUBLIC_SUPABASE_URL ??= "http://127.0.0.1:54321";
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ??= "test-anon-key";
+
   const { POST } =
     await import("../../../../../packages/api/src/admin/contribution-batches/route");
+
   const response = await (
     POST as unknown as (context: unknown) => Promise<Response>
   )({
@@ -109,6 +123,7 @@ async function post(
       },
     ),
   });
+
   return { status: response.status, body: await response.json() };
 }
 
@@ -127,10 +142,12 @@ describe("AL-2671: a bulk contribution action names only the caller's organizati
       it("refuses another organization's donation exactly as it refuses a donation that exists nowhere, and writes nothing in either case", async () => {
         const foreign = fixture(size);
         const nowhere = fixture(size);
+
         const withForeign = [
           ...ownRecords(size - 1),
           { id: FOREIGN_GIFT, stagedGiftId: staged(size) },
         ];
+
         const withNowhere = [
           ...ownRecords(size - 1),
           { id: NOWHERE_GIFT, stagedGiftId: staged(size) },
@@ -156,10 +173,12 @@ describe("AL-2671: a bulk contribution action names only the caller's organizati
       it("refuses another organization's staged gift exactly as it refuses a staged gift that exists nowhere, and writes nothing in either case", async () => {
         const foreign = fixture(size);
         const nowhere = fixture(size);
+
         const withForeign = [
           ...ownRecords(size - 1),
           { id: gift(size), stagedGiftId: FOREIGN_STAGED },
         ];
+
         const withNowhere = [
           ...ownRecords(size - 1),
           { id: gift(size), stagedGiftId: NOWHERE_STAGED },
@@ -182,11 +201,13 @@ describe("AL-2671: a bulk contribution action names only the caller's organizati
       it("refuses two of the caller's own donations named with each other's staged gifts exactly as it refuses a staged gift that exists nowhere, and writes nothing", async () => {
         const swapped = fixture(size);
         const nowhere = fixture(size);
+
         const withSwapped = [
           ...ownRecords(size - 2),
           { id: gift(size - 1), stagedGiftId: staged(size) },
           { id: gift(size), stagedGiftId: staged(size - 1) },
         ];
+
         const withNowhere = [
           ...ownRecords(size - 1),
           { id: gift(size), stagedGiftId: NOWHERE_STAGED },
@@ -208,6 +229,7 @@ describe("AL-2671: a bulk contribution action names only the caller's organizati
 
       it("lets a selection of the caller's own gifts through to its first write, naming those gifts", async () => {
         const own = fixture(size);
+
         const records = [
           ...ownRecords(size - 1),
           { id: gift(size).toUpperCase(), stagedGiftId: null },
@@ -220,6 +242,7 @@ describe("AL-2671: a bulk contribution action names only the caller's organizati
           (own.writes[0]?.rows as { tenant_id: string }).tenant_id,
           "the batch row is stamped with the caller's tenant",
         ).toBe(OWN);
+
         if (mode === "background")
           expect(
             (own.writes[1]?.rows as Array<{ donation_id: string }>).map(
@@ -239,6 +262,7 @@ describe("AL-2671: a bulk contribution action names only the caller's organizati
           last,
           { ...last, id: last.id.toUpperCase() },
         ]);
+
         const b = await post(repeated.supabaseAdmin, [...records, last, last]);
 
         expect(a.status, "the upper-case spelling is the same donation").toBe(
@@ -253,6 +277,7 @@ describe("AL-2671: a bulk contribution action names only the caller's organizati
 
   it("refuses a foreign donation in an immediate batch that has no confirmation id, before any follow-up task names it", async () => {
     const foreign = fixture(3);
+
     const result = await post(
       foreign.supabaseAdmin,
       [...ownRecords(2), { id: FOREIGN_GIFT, stagedGiftId: staged(3) }],
@@ -265,14 +290,17 @@ describe("AL-2671: a bulk contribution action names only the caller's organizati
 
   it("reads each id kind in a fixed handful of tenant-scoped queries for the largest selection, not one query per record", async () => {
     const own = fixture(1000);
+
     const result = await post(own.supabaseAdmin, [
       ...ownRecords(999),
       { id: gift(1000), stagedGiftId: FOREIGN_STAGED },
     ]);
 
     expect(result.status).toBe(400);
+
     const reads = (table: string) =>
       own.reads.calls.filter((call) => call === `from:${table}`).length;
+
     expect(reads("donations")).toBeGreaterThan(0);
     expect(reads("donations")).toBeLessThanOrEqual(10);
     expect(reads("staged_gifts")).toBeGreaterThan(0);

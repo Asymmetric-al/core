@@ -12,6 +12,7 @@ export const GET = withOperation(
       action: "crm.relationship.read",
       resourceType: "relationship",
     });
+
     const params = parseAdminCrmRelationshipsParams(
       new URL(request.url).searchParams,
     );

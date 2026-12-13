@@ -23,6 +23,7 @@ describe("payment status language (#292)", () => {
 
   it("treats only completed as a final payment success state", () => {
     expect(isFinalPaymentSuccess("completed")).toBe(true);
+
     for (const state of [
       "pending",
       "processing",
@@ -89,6 +90,7 @@ describe("payment status language (#292)", () => {
       rail: "card",
       audience: "staff",
     });
+
     const donor = describeDonationPaymentStatus({
       state: "dead_letter",
       rail: "card",
@@ -106,10 +108,12 @@ describe("payment status language (#292)", () => {
       status: "active",
       failedChargeCount: 0,
     });
+
     const distressed = describePledgeStatus({
       status: "active",
       failedChargeCount: 2,
     });
+
     const paused = describePledgeStatus({ status: "paused" });
     const cancelled = describePledgeStatus({ status: "cancelled" });
 

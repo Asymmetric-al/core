@@ -20,10 +20,12 @@ describe.skipIf(!ADMIN_URL)(
   () => {
     it("writes nothing with touch off, renews with touch on, and names the stored times plus the limits", () => {
       expect(isLoopbackDatabaseUrl(ADMIN_URL)).toBe(true);
+
       const result = spawnPsql({
         databaseUrl: ADMIN_URL,
         args: ["-q", "-X", "-v", "ON_ERROR_STOP=1", "-f", CHECKS],
       });
+
       expect(result.status, result.stderr?.toString()).toBe(0);
     });
   },

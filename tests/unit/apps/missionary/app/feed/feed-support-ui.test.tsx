@@ -16,6 +16,7 @@ const omitMotionProps = (props: Record<string, unknown>) => {
     whileTap,
     ...domProps
   } = props;
+
   return domProps;
 };
 

@@ -138,8 +138,10 @@ function apiEntries(root) {
   const api = JSON.parse(
     readFileSync(path.join(root, "packages/api/package.json"), "utf8"),
   );
+
   return Object.entries(api.exports).flatMap(([key, target]) => {
     const name = `@asym/api${key.slice(1)}`;
+
     if (typeof target !== "string" || !/\.tsx?$/.test(target))
       return [
         [
@@ -150,17 +152,21 @@ function apiEntries(root) {
           "UNSUPPORTED_EXPORT",
         ],
       ];
+
     if (!target.includes("*"))
       return [[name, path.posix.join("packages/api", target)]];
     const [before, after] = target.split("*");
     const dir = path.posix.join("packages/api", before);
+
     const matched = existsSync(path.join(root, dir))
       ? readdirSync(path.join(root, dir), { recursive: true })
           .map((file) => String(file).split(path.sep).join("/"))
           .filter((file) => file.endsWith(after))
       : [];
+
     if (matched.length === 0)
       return [[name, path.posix.join("packages/api", target), "NO_MATCH"]];
+
     return matched.map((file) => [
       name.replace("*", file.slice(0, -after.length)),
       path.posix.join(dir, file),
@@ -172,8 +178,10 @@ function routeFiles(root, relative) {
   return readdirSync(path.join(root, relative), { withFileTypes: true })
     .flatMap((entry) => {
       const child = path.posix.join(relative, entry.name);
+
       if (entry.isDirectory())
         return entry.name === "node_modules" ? [] : routeFiles(root, child);
+
       return /^route\.(tsx?|jsx?|mjs)$/.test(entry.name)
         ? [[child, child]]
         : [];
@@ -220,6 +228,7 @@ const WRAPPERS = [
 async function asProduction(run) {
   const before = process.env.NODE_ENV;
   process.env.NODE_ENV = "production";
+
   try {
     return await run();
   } finally {
@@ -235,25 +244,31 @@ async function readConfiguration(text, app) {
   const source = ts.createSourceFile("next.config.ts", text, 99, true, 3);
   const imports = new Set();
   const externals = [];
+
   const refuse = () => {
     throw new Error(
       `apps/${app}/next.config.ts: ${EXTERNALS_KEY} is not a plain list of string literals, so the gate cannot read it. Write it as ["package", ...], or teach the gate the new form.`,
     );
   };
+
   const visit = (node) => {
     if (
       ts.isImportDeclaration(node) &&
       ts.isStringLiteral(node.moduleSpecifier)
     )
       imports.add(node.moduleSpecifier.text);
+
     const named =
       node.parent !== undefined &&
       ts.isPropertyAssignment(node.parent) &&
       node.parent.name === node;
+
     if (ts.isIdentifier(node) && node.text === EXTERNALS_KEY && !named)
       refuse();
+
     if (ts.isPropertyAssignment(node) && node.name.text === EXTERNALS_KEY) {
       const list = node.initializer;
+
       if (
         !ts.isArrayLiteralExpression(list) ||
         !list.elements.every(ts.isStringLiteral)
@@ -261,9 +276,12 @@ async function readConfiguration(text, app) {
         refuse();
       externals.push(...list.elements.map((element) => element.text));
     }
+
     ts.forEachChild(node, visit);
   };
+
   visit(source);
+
   return { imports, externals };
 }
 
@@ -277,24 +295,32 @@ export async function hostingExternals(root = ROOT, apps = ROUTE_APPS) {
   )
     .replace(/^\s*\/\/.*$/gm, "")
     .replace(/,(\s*\])/g, "$1");
+
   const added = [];
+
   for (const app of apps) {
     const config = path.join(root, "apps", app, "next.config.ts");
+
     const { imports, externals: own } = await readConfiguration(
       readFileSync(config, "utf8"),
       app,
     );
+
     added.push(...own);
+
     for (const [specifier, wrap] of WRAPPERS) {
       if (!imports.has(specifier)) continue;
+
       const wrapped = await asProduction(async () =>
         wrap(
           await import(pathToFileURL(Bun.resolveSync(specifier, config)).href),
         ),
       );
+
       added.push(...(wrapped.serverExternalPackages ?? []));
     }
   }
+
   return new Set([...FRAMEWORK, ...JSON.parse(listed), ...added]);
 }
 
@@ -304,20 +330,25 @@ export function nodeBuiltins(node = "node") {
     ["-p", "JSON.stringify(require('node:module').builtinModules)"],
     { encoding: "utf8", env: loaderEnvironment("") },
   );
+
   if (run.status !== 0)
     throw new Error(`${node} did not list its built-in modules.`);
+
   return new Set(JSON.parse(run.stdout));
 }
 
 function installedFile(specifier, from) {
   const name = packageName(specifier);
+
   for (let dir = from; ; dir = path.dirname(dir)) {
     const candidate = path.join(dir, "node_modules", name);
+
     if (existsSync(path.join(candidate, "package.json")))
       return Bun.resolveSync(
         path.join(candidate, specifier.slice(name.length)),
         from,
       );
+
     if (path.dirname(dir) === dir) return null;
   }
 }
@@ -330,8 +361,10 @@ const packageName = (specifier) =>
 
 export function nodeResolver(node = "node") {
   const answers = new Map();
+
   return (specifier, from) => {
     const key = JSON.stringify([specifier, from]);
+
     if (!answers.has(key)) {
       const run = spawnSync(
         node,
@@ -342,8 +375,10 @@ export function nodeResolver(node = "node") {
         ],
         { encoding: "utf8", env: loaderEnvironment("") },
       );
+
       answers.set(key, run.status === 0 ? run.stdout.trim() : specifier);
     }
+
     return answers.get(key);
   };
 }
@@ -365,16 +400,20 @@ export const hostingLayout = (
     build.onResolve({ filter: /^[^./]/ }, (args) => {
       if (args.path.startsWith(`${VALUE}:`))
         return { path: args.path.slice(VALUE.length + 1), namespace: VALUE };
+
       if (args.path === "server-only")
         return { path: "node:process", external: true };
+
       if (args.path.startsWith("node:") || builtins.has(args.path))
         return { path: args.path, external: true };
+
       if (externals.has(packageName(args.path)) && args.resolveDir) {
         if (args.kind === "require-resolve")
           return {
             path: resolveWithNode(args.path, args.resolveDir),
             external: true,
           };
+
         if (args.kind === "require-call")
           return {
             path: JSON.stringify([args.path, args.resolveDir, "require"]),
@@ -382,20 +421,25 @@ export const hostingLayout = (
           };
         const key = JSON.stringify([args.path, args.resolveDir]);
         seen.add(key);
+
         if (args.kind === "dynamic-import")
           return {
             path: JSON.stringify([args.path, args.resolveDir, "import"]),
             namespace: VALUE,
           };
+
         return { path: key, namespace: IMPORT };
       }
+
       if (!RUNTIME_BUILTINS.has(args.path) || !args.resolveDir)
         return undefined;
       const installed = installedFile(args.path, args.resolveDir);
+
       return installed ? { path: installed } : undefined;
     });
     build.onLoad({ filter: /.*/, namespace: VALUE }, (args) => {
       const [specifier, from, mode] = JSON.parse(args.path);
+
       return {
         loader: "js",
         contents: `Object.defineProperty(module, "exports", {\n  get: () => globalThis.__hostingExternal(${JSON.stringify(specifier)}, ${JSON.stringify(from)}, ${JSON.stringify(mode)}),\n  enumerable: true,\n  configurable: true,\n});\n`,
@@ -407,6 +451,7 @@ export const hostingLayout = (
           `${VALUE}:${JSON.stringify([...JSON.parse(args.path), mode])}`,
         ),
       );
+
       return {
         loader: "js",
         contents: `import value from ${value};\nexport * from ${names};\nexport default value !== null && typeof value === "object" && value[Symbol.toStringTag] === "Module" ? value.default : value;\n`,
@@ -438,20 +483,25 @@ export function loaderEnvironment(
   progress = "",
 ) {
   const windows = platform === "win32";
+
   const read = (name) => {
     const key = windows
       ? Object.keys(env).find(
           (each) => each.toUpperCase() === name.toUpperCase(),
         )
       : name;
+
     return key === undefined ? undefined : env[key];
   };
+
   const system = (windows ? LOADER_SYSTEM.win32 : LOADER_SYSTEM.posix).flatMap(
     (name) => {
       const value = read(name);
+
       return value === undefined ? [] : [[name, value]];
     },
   );
+
   return {
     ...Object.fromEntries(system),
     SERVER_ENTRIES: list,
@@ -476,28 +526,38 @@ function timedOut(progressFile, limit) {
   const lines = existsSync(progressFile)
     ? readFileSync(progressFile, "utf8").split("\n").filter(Boolean)
     : [];
+
   const loaded = [];
   const failures = [];
   const wrote = [];
   let pending = null;
+
   for (const text of lines) {
     let line;
+
     try {
       line = JSON.parse(text);
     } catch {
       continue;
     }
+
     if (line.start) pending = line.start;
+
     if (line.loaded) loaded.push(line.loaded);
+
     if (line.failure) failures.push(line.failure);
+
     if (line.wrote) wrote.push(line.wrote);
+
     if (line.loaded || line.failure) pending = null;
   }
+
   failures.push({
     name: pending ?? "loader",
     code: "LOAD_TIMEOUT",
     message: `the loader ran out of its ${limit / 1000}-second limit${pending ? ` while loading ${pending}` : ""}`,
   });
+
   return { loaded, failures, wrote };
 }
 
@@ -516,8 +576,10 @@ function runLoader(node, args, options, limit) {
       (chunk) => (stderr = (stderr + chunk).slice(-8192)),
     );
     let timedOut = false;
+
     const timer = setTimeout(() => {
       timedOut = true;
+
       try {
         if (group) process.kill(-child.pid, "SIGKILL");
         else child.kill("SIGKILL");
@@ -525,6 +587,7 @@ function runLoader(node, args, options, limit) {
         child.kill("SIGKILL");
       }
     }, limit);
+
     child.on("exit", (status) => {
       clearTimeout(timer);
       resolve({ status, stdout, stderr, timedOut });
@@ -544,6 +607,7 @@ export async function loadServerEntries({
   limit = LOAD_LIMIT_MS,
 } = {}) {
   const present = entries.filter((entry) => !entry.problem);
+
   const refused = entries
     .filter((entry) => entry.problem)
     .map((entry) => ({
@@ -551,9 +615,12 @@ export async function loadServerEntries({
       code: entry.problem,
       message: PROBLEMS[entry.problem](entry, root),
     }));
+
   const out = mkdtempSync(path.join(tmpdir(), "asym-server-entries-"));
+
   try {
     const seen = new Set();
+
     const built = await Bun.build({
       entrypoints: present.map((entry) => entry.file),
       outdir: out,
@@ -572,6 +639,7 @@ export async function loadServerEntries({
         }),
       ],
     });
+
     if (!built.success)
       return {
         built: false,
@@ -604,6 +672,7 @@ export async function loadServerEntries({
         externals: [...seen].map((key) => JSON.parse(key)),
       }),
     );
+
     const child = await runLoader(
       node,
       [
@@ -625,8 +694,10 @@ export async function loadServerEntries({
       },
       limit,
     );
+
     if (child.timedOut) {
       const cut = timedOut(progress, limit);
+
       return {
         built: true,
         loaded: cut.loaded,
@@ -634,6 +705,7 @@ export async function loadServerEntries({
         wrote: cut.wrote,
       };
     }
+
     if (child.status !== 0 || !existsSync(result))
       return {
         built: true,
@@ -649,6 +721,7 @@ export async function loadServerEntries({
         wrote: [],
       };
     const answer = JSON.parse(readFileSync(result, "utf8"));
+
     return {
       built: true,
       loaded: answer.loaded,
@@ -664,6 +737,7 @@ if (import.meta.main) {
   const result = await loadServerEntries({
     node: process.env.NODE_BINARY || "node",
   });
+
   process.stdout.write(`\n${JSON.stringify(result)}\n`);
   process.exit(result.failures.length === 0 ? 0 : 1);
 }

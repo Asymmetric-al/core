@@ -3,27 +3,32 @@ export {
   canonicalizeQualificationValue,
   digestQualificationValue,
 } from "./canonical";
+
 export {
   PHASE_18_RENDERER_ADAPTER_CONTRACT,
   PHASE_18_RENDERER_ADAPTER_CONTRACT_DIGEST,
   digestRendererAdapterContract,
   isPhase18RendererAdapterContract,
 } from "./adapter-contract";
+
 export {
   RendererCharterValidationError,
   digestCandidateLock,
   freezeRendererQualificationCharter,
   validateRendererQualificationCharterInput,
 } from "./charter";
+
 export {
   buildRendererQualificationManifest,
   verifyRendererQualificationCharter,
 } from "./verify";
+
 export {
   digestSyntheticCorpusFixtureManifest,
   digestSyntheticCorpusProof,
   type SyntheticCorpusFixtureBinding,
 } from "./synthetic-corpus-proof";
+
 export {
   InMemoryRendererQualificationStore,
   QualificationHarnessError,
@@ -36,6 +41,7 @@ export {
   type RecordRemediationCycleInput,
   type SealCandidateSubmissionInput,
 } from "./harness";
+
 export {
   PHASE_18_BUDGET_DEFINITIONS,
   PHASE_18_EVIDENCE_RULES,
@@ -50,4 +56,5 @@ export {
   buildPhase18RendererContestInput,
   type Phase18ContestFreezeInput,
 } from "./launch-contest";
+
 export * from "./types";

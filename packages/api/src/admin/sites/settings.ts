@@ -43,18 +43,23 @@ export function tenantSiteReader(
     const { data, error } = await client.rpc("tenant_site_settings_v2", {
       p_tenant_id: tenantId,
     });
+
     if (error) {
       throw Object.assign(new Error("Core could not read the Sites."), {
         code: error.code,
       });
     }
+
     const parsed = siteSettingsRpcSchema.safeParse(data);
+
     if (!parsed.success) {
       throw new Error("Core answered the Sites read in an unknown shape.");
     }
+
     const site = parsed.data.sites.find((candidate) =>
       sameTenant(candidate.id, siteId),
     );
+
     return site ? { id: site.id, tenantId } : null;
   };
 }
@@ -63,12 +68,16 @@ export const GET = withNoStore(
   withOperation(
     async ({ auth, sessionClient, requestId }) => {
       const client = sessionClient as unknown as SitesRpcClient;
+
       const { data, error } = await client.rpc("tenant_site_settings_v2", {
         p_tenant_id: auth.tenantId,
       });
+
       if (error) return commandRefusal("read", error, {}, requestId);
       const parsed = siteSettingsRpcSchema.safeParse(data);
+
       if (!parsed.success) return sitesFailure("read", null, requestId);
+
       return NextResponse.json(parsed.data, { status: 200 });
     },
     { capability: SITES_CAPABILITY },
@@ -82,12 +91,15 @@ export function createSitePost(
     withOperation(
       async ({ auth, request, sessionClient, requestId }) => {
         const body = await readBody(request, createSiteBodySchema, "name");
+
         if (!body.ok) return body.response;
         const client = sessionClient as unknown as SitesRpcClient;
+
         const { data, error } = await client.rpc("create_site", {
           p_tenant_id: auth.tenantId,
           p_name: body.data.name,
         });
+
         if (error) {
           return commandRefusal(
             "create",
@@ -96,8 +108,11 @@ export function createSitePost(
             requestId,
           );
         }
+
         const site = siteFromCommand(data, auth.tenantId);
+
         if (!site) return sitesFailure("create", null, requestId);
+
         if (afterCreate) {
           try {
             await afterCreate({
@@ -114,6 +129,7 @@ export function createSitePost(
             );
           }
         }
+
         return NextResponse.json({ site }, { status: 201 });
       },
       { freshProof: true, capability: SITES_CAPABILITY },

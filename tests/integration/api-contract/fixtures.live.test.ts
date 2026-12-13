@@ -22,6 +22,7 @@ describeLive("tenant fixture cleanup", (stack) => {
 
   afterAll(async () => {
     if (!db) return;
+
     // Whatever the assertions found, leave nothing behind for later tests.
     if (written.tenantId)
       await removeTenantFixture(db, {
@@ -37,14 +38,19 @@ describeLive("tenant fixture cleanup", (stack) => {
       get(target, property, receiver) {
         if (property !== "query")
           return Reflect.get(target, property, receiver);
+
         return async (sql: unknown, values?: unknown[]) => {
           const text = typeof sql === "string" ? sql : "";
+
           if (text.startsWith('insert into "public"."tenants"'))
             written.tenantId = String(values?.[0]);
+
           if (text.startsWith('insert into "auth"."users"'))
             written.userId = String(values?.[0]);
+
           if (text.startsWith(`insert into ${failAt}`))
             throw new Error(`injected failure at ${failAt}`);
+
           return target.query(sql as string, values);
         };
       },
@@ -76,6 +82,7 @@ describeLive("tenant fixture cleanup", (stack) => {
        union all select 'public.legal_entities', count(*)::int from public.legal_entities where tenant_id = $1`,
       [written.tenantId, written.userId],
     );
+
     console.info(
       `API contract: a fixture failing at its last write left ${
         rows

@@ -14,6 +14,7 @@ import {
 } from "../../../packages/database/session-activity";
 
 const session = vi.hoisted(() => ({ rpc: vi.fn(), signOut: vi.fn() }));
+
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({
     rpc: session.rpc,
@@ -23,6 +24,7 @@ vi.mock("@supabase/ssr", () => ({
     },
   }),
 }));
+
 vi.mock("@asym/database/supabase/config", () => ({
   getSupabasePublicConfig: () => ({
     url: "http://local-db.example",
@@ -35,6 +37,7 @@ const endsAt = "2026-12-05T20:00:00+00:00";
 const checkedAt = "2026-12-05T10:00:00.000001+00:00";
 const cookie = "sb-local-db-auth-token.0=fixture; asym-session=fixture";
 const forwarded = "x-middleware-request-x-asym-staff-deadlines";
+
 const gate = createAuthMiddleware({
   roleClass: "staff",
   tenantAddress: true,
@@ -64,6 +67,7 @@ beforeEach(() => {
   session.rpc.mockReset();
   session.signOut.mockReset().mockResolvedValue({ error: null });
 });
+
 afterEach(() => vi.unstubAllEnvs());
 
 describe("the staff session's deadlines", () => {
@@ -89,11 +93,13 @@ describe("the staff session's deadlines", () => {
 
   it("reach a page of a limited session through Proxy", async () => {
     answer(active);
+
     const response = await gate(
       new NextRequest("http://admin.localhost/choose-organization", {
         headers: { host: "admin.localhost", cookie },
       }),
     );
+
     expect(response.status).toBe(200);
     expect(
       readStaffDeadlines(
@@ -109,16 +115,19 @@ describe("the staff session's deadlines", () => {
     ["Eve", "/eve/v1/session"],
   ])("do not reach %s", async (_label, path) => {
     answer(active);
+
     const response = await gate(
       new NextRequest("http://admin.localhost" + path, {
         headers: { host: "admin.localhost", cookie },
       }),
     );
+
     expect(response.headers.get(forwarded)).toBeNull();
   });
 
   it("a page of a session with no idle limit gets none, and a copy the request brought is dropped", async () => {
     answer({ state: "unrestricted" });
+
     const response = await gate(
       new NextRequest("http://admin.localhost/choose-organization", {
         headers: {
@@ -132,6 +141,7 @@ describe("the staff session's deadlines", () => {
         },
       }),
     );
+
     expect(response.status).toBe(200);
     expect(response.headers.get(forwarded)).toBeNull();
   });
@@ -163,12 +173,14 @@ describe("the staff session's deadlines", () => {
         },
       }),
     );
+
     expect(response.headers.get("x-middleware-next")).toBe("1");
     expect(response.headers.get(forwarded)).toBeNull();
   });
 
   it("a copy the front forwards to a dashboard is dropped", async () => {
     const key = "k".repeat(48);
+
     const response = await routeToDashboard(
       new NextRequest("http://localhost:25160/admin/donors", {
         headers: {
@@ -187,6 +199,7 @@ describe("the staff session's deadlines", () => {
         FRONT_STAMP_KEY_MISSIONARY: key,
       },
     );
+
     expect(response?.headers.get("x-middleware-rewrite")).toBe(
       "http://localhost:25161/admin/donors",
     );
@@ -208,6 +221,7 @@ describe("the staff session's deadlines", () => {
       "/login",
       "staff",
     );
+
     expect(response.headers.get(forwarded)).toBeNull();
   });
 });

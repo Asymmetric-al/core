@@ -45,10 +45,12 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 );
 
 type Doc = { id: string };
+
 type LockRow = Doc & {
   user?: { value?: Doc | string | number };
   document?: { relationTo?: string; value?: Doc | string | number };
 };
+
 type PayloadLike = {
   create(options: Record<string, unknown>): Promise<Doc>;
   delete(options: Record<string, unknown>): Promise<unknown>;
@@ -57,6 +59,7 @@ type PayloadLike = {
   collections: Record<string, unknown>;
   destroy(): Promise<void>;
 };
+
 type RouteHandler = (request: Request, args: unknown) => Promise<Response>;
 
 const LOCKS = "payload-locked-documents";
@@ -74,9 +77,11 @@ describe.skipIf(!ADMIN_URL)(
     const stamp = randomUUID().slice(0, 8);
     let payload: PayloadLike;
     let webStudioFormState: (args: Record<string, unknown>) => Promise<unknown>;
+
     let createPayloadRequest: (
       options: Record<string, unknown>,
     ) => Promise<unknown>;
+
     const created: Array<[string, Doc]> = [];
     let user: Record<string, unknown>;
     let documentOfB: Doc;
@@ -90,10 +95,12 @@ describe.skipIf(!ADMIN_URL)(
     let rest: Record<string, RouteHandler>;
     let createE2EAuthCookieValue: (session: unknown) => Promise<string>;
     let e2eCookieName: string;
+
     let webStudioTenantCookie: (selection: {
       tenantId: string;
       assignmentId: string;
     }) => Promise<{ name: string; value: string }>;
+
     let service: typeof import("../../../../apps/admin/src/cms/ports/service-port");
     const HOME = { label: "Home", href: "https://example.org/" };
 
@@ -112,6 +119,7 @@ describe.skipIf(!ADMIN_URL)(
         process.env.PAYLOAD_SECRET || "realstack-payload-secret",
       );
       await db.connect();
+
       const payloadModule =
         (await import("../../../../apps/admin/node_modules/payload/dist/index.js")) as unknown as {
           getPayload: (options: {
@@ -120,13 +128,18 @@ describe.skipIf(!ADMIN_URL)(
           }) => Promise<PayloadLike>;
           createPayloadRequest: typeof createPayloadRequest;
         };
+
       ({ createPayloadRequest } = payloadModule);
+
       // The form-state function the Payload layout dispatches.
       const { webStudioServerFunctions } =
         await import("../../../../apps/admin/src/cms/web-studio-server-functions");
+
       webStudioFormState = webStudioServerFunctions["form-state"] as never;
+
       const { default: config } =
         await import("../../../../apps/admin/payload.config");
+
       // The navigation form renders no custom component, so an empty import
       // map serves; the full one pulls Payload's stylesheets into Node.
       payload = await payloadModule.getPayload({ config, importMap: {} });
@@ -134,6 +147,7 @@ describe.skipIf(!ADMIN_URL)(
       service =
         await import("../../../../apps/admin/src/cms/ports/service-port");
       const store = payload as never;
+
       const make = async (
         collection: string,
         data: Record<string, unknown>,
@@ -142,19 +156,26 @@ describe.skipIf(!ADMIN_URL)(
           collection: collection as never,
           data,
         })) as unknown as Doc;
+
         created.push([collection, doc]);
+
         return doc;
       };
+
       const tenantA = randomUUID();
       const tenantB = randomUUID();
+
       const presentation = async (tenantId: string) => {
         const doc = (await service.createSitePresentation(store, {
           siteId: randomUUID(),
           tenantId,
         })) as unknown as Doc;
+
         created.push(["site-presentations", doc]);
+
         return doc;
       };
+
       const siteA = await presentation(tenantA);
       const siteB = await presentation(tenantB);
       documentOfB = await make("navigation", {
@@ -163,6 +184,7 @@ describe.skipIf(!ADMIN_URL)(
         label: `Locks ${stamp}`,
         items: [HOME],
       });
+
       const signedIn = async (
         key: string,
         tenantId: string,
@@ -172,7 +194,9 @@ describe.skipIf(!ADMIN_URL)(
           userId: randomUUID(),
           email: `locks-${key}-${stamp}@example.org`,
         })) as unknown as Doc;
+
         created.push(["principal-links", row]);
+
         return {
           ...row,
           collection: "principal-links",
@@ -182,6 +206,7 @@ describe.skipIf(!ADMIN_URL)(
           isTenantAdmin,
         };
       };
+
       user = await signedIn("first", tenantA);
 
       documentOfA = await make("navigation", {
@@ -211,6 +236,7 @@ describe.skipIf(!ADMIN_URL)(
           [[documentOfB?.id ?? randomUUID(), documentOfA?.id ?? randomUUID()]],
         )
         .catch(() => undefined);
+
       for (const [collection, doc] of created.reverse()) {
         await service
           ?.serviceDelete(payload as never, {
@@ -219,6 +245,7 @@ describe.skipIf(!ADMIN_URL)(
           })
           .catch(() => undefined);
       }
+
       await payload?.destroy().catch(() => undefined);
       await db.end();
       vi.unstubAllEnvs();
@@ -239,6 +266,7 @@ describe.skipIf(!ADMIN_URL)(
         payload,
         req: { headers: new Headers(), user },
       });
+
       await webStudioFormState({
         req,
         user,
@@ -259,6 +287,7 @@ describe.skipIf(!ADMIN_URL)(
         payload,
         req: { headers: new Headers(), user },
       });
+
       const attempt = await payload
         .create({
           collection: "payload-locked-documents",
@@ -274,6 +303,7 @@ describe.skipIf(!ADMIN_URL)(
           () => "created",
           () => "refused",
         );
+
       expect(await locksOnDocumentOfB()).toBe(0);
       expect(attempt).toBe("refused");
       // The schema keeps the collection: removing it needs a Payload migration.
@@ -355,12 +385,15 @@ describe.skipIf(!ADMIN_URL)(
           user: editorA2,
         }),
       );
+
       expect(outcome).toBe("Locked");
+
       const label = (
         await db.query("select label from cms.navigation where id = $1", [
           documentOfA.id,
         ])
       ).rows[0].label;
+
       expect(label).toBe(`Locks A ${stamp}`);
     });
 
@@ -449,6 +482,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(String(held[0]!.user_id)).toBe(idOf(editorB.id));
 
       const seen = await locksSeenBy(adminOfA, documentOfB);
+
       const takeOver = await settled(
         payload.update({
           collection: LOCKS,
@@ -458,6 +492,7 @@ describe.skipIf(!ADMIN_URL)(
           user: adminOfA,
         }),
       );
+
       const release = await settled(
         payload.delete({
           collection: LOCKS,
@@ -466,6 +501,7 @@ describe.skipIf(!ADMIN_URL)(
           user: adminOfA,
         }),
       );
+
       const refused = expect.not.stringMatching(/^done$/);
       expect({ seen, takeOver, release }).toEqual({
         seen: [],
@@ -509,10 +545,12 @@ describe.skipIf(!ADMIN_URL)(
             },
           ],
         });
+
         const selection = await webStudioTenantCookie({
           tenantId: tenant,
           assignmentId: assignment,
         });
+
         return new Request(`${ORIGIN}${path}`, {
           method,
           headers: {
@@ -544,6 +582,7 @@ describe.skipIf(!ADMIN_URL)(
           ),
           { params: Promise.resolve({ slug: ["principal-links", "me"] }) },
         );
+
         expect(me.status).toBe(200);
         expect(
           ((await me.json()) as { user?: { email?: string } }).user?.email,
@@ -566,6 +605,7 @@ describe.skipIf(!ADMIN_URL)(
           ),
           { params: Promise.resolve({ slug: [LOCKS] }) },
         );
+
         expect(created.status).toBe(403);
 
         const listed = await rest.GET!(
@@ -575,6 +615,7 @@ describe.skipIf(!ADMIN_URL)(
           ),
           { params: Promise.resolve({ slug: [LOCKS] }) },
         );
+
         expect(((await listed.json()) as { docs: unknown[] }).docs).toEqual([]);
 
         for (const method of ["PATCH", "DELETE"] as const) {
@@ -590,13 +631,16 @@ describe.skipIf(!ADMIN_URL)(
               params: Promise.resolve({ slug: [LOCKS, String(before[0]!.id)] }),
             },
           );
+
           expect(response.status, method).toBeGreaterThanOrEqual(400);
         }
+
         expect(await locksOn(documentOfA)).toEqual(before);
       });
 
       it("POST and GET to /web-studio/api/graphql through the REST catch-all answer 404 Route not found and touch no lock after WP6 part 2a retires GraphQL", async () => {
         const before = await locksOn(documentOfA);
+
         const postResponse = await rest.POST!(
           await fromOtherOrganization("POST", "/web-studio/api/graphql", {
             query:
@@ -608,6 +652,7 @@ describe.skipIf(!ADMIN_URL)(
           }),
           { params: Promise.resolve({ slug: ["graphql"] }) },
         );
+
         expect(postResponse.status).toBe(404);
         expect(await postResponse.json()).toEqual({
           message: 'Route not found "/web-studio/api/graphql"',
@@ -617,6 +662,7 @@ describe.skipIf(!ADMIN_URL)(
           await fromOtherOrganization("GET", "/web-studio/api/graphql"),
           { params: Promise.resolve({ slug: ["graphql"] }) },
         );
+
         expect(getResponse.status).toBe(404);
         expect(await getResponse.json()).toEqual({
           message: 'Route not found "/web-studio/api/graphql"',
@@ -653,10 +699,12 @@ describe.skipIf(!ADMIN_URL)(
               },
             ],
           });
+
           const selection = await webStudioTenantCookie({
             tenantId: sharedOrg,
             assignmentId,
           });
+
           return new Request(`${ORIGIN}${path}`, {
             method,
             headers: {
@@ -672,10 +720,12 @@ describe.skipIf(!ADMIN_URL)(
         }
 
         let lockedDocId: string | null = null;
+
         const sharedSite = (await service.createSitePresentation(
           payload as never,
           { siteId: randomUUID(), tenantId: sharedOrg },
         )) as unknown as Doc;
+
         try {
           const meOne = await rest.GET!(
             await asSharedEditor(
@@ -686,12 +736,15 @@ describe.skipIf(!ADMIN_URL)(
             ),
             { params: Promise.resolve({ slug: ["principal-links", "me"] }) },
           );
+
           expect(meOne.status).toBe(200);
+
           const userOne = (
             (await meOne.json()) as {
               user: Record<string, unknown>;
             }
           ).user;
+
           expect(userOne?.id).toBeTruthy();
 
           const meTwo = await rest.GET!(
@@ -703,6 +756,7 @@ describe.skipIf(!ADMIN_URL)(
             ),
             { params: Promise.resolve({ slug: ["principal-links", "me"] }) },
           );
+
           expect(meTwo.status).toBe(200);
 
           const createdNav = await rest.POST!(
@@ -719,6 +773,7 @@ describe.skipIf(!ADMIN_URL)(
             ),
             { params: Promise.resolve({ slug: ["navigation"] }) },
           );
+
           expect(createdNav.status).toBe(201);
           const lockedDoc = ((await createdNav.json()) as { doc: Doc }).doc;
           lockedDocId = lockedDoc.id;
@@ -752,6 +807,7 @@ describe.skipIf(!ADMIN_URL)(
                 }),
               },
             );
+
             expect(patchRes.status, `PATCH ${query}`).toBe(403);
             expect(
               patchRes.headers.get("cache-control"),
@@ -774,6 +830,7 @@ describe.skipIf(!ADMIN_URL)(
                 }),
               },
             );
+
             expect(deleteRes.status, `DELETE ${query}`).toBe(403);
             expect(
               deleteRes.headers.get("cache-control"),
@@ -791,6 +848,7 @@ describe.skipIf(!ADMIN_URL)(
           })) as unknown as {
             docs: Array<{ id: string; label: string }>;
           };
+
           expect(stored.docs).toHaveLength(1);
           expect(stored.docs[0]?.label).toBe(originalLabel);
           expect(await locksOn(lockedDoc)).toEqual(locksBefore);
@@ -810,6 +868,7 @@ describe.skipIf(!ADMIN_URL)(
               })
               .catch(() => undefined);
           }
+
           for (const id of [firstPerson, secondPerson]) {
             await service
               .serviceDelete(payload as never, {
@@ -818,6 +877,7 @@ describe.skipIf(!ADMIN_URL)(
               })
               .catch(() => undefined);
           }
+
           await service
             .serviceDelete(payload as never, {
               collection: "site-presentations" as never,

@@ -4,10 +4,12 @@ import { fileURLToPath } from "node:url";
 
 function isWorkspaceRoot(directory) {
   if (!fs.existsSync(path.join(directory, "turbo.json"))) return false;
+
   try {
     const { workspaces } = JSON.parse(
       fs.readFileSync(path.join(directory, "package.json"), "utf8"),
     );
+
     return (
       Array.isArray(workspaces) &&
       workspaces.length > 0 &&
@@ -31,6 +33,7 @@ function isWorkspaceRoot(directory) {
  */
 export function resolveMonorepoRoot(importMetaUrl) {
   const fromConfigDir = fileURLToPath(new URL(".", importMetaUrl));
+
   const seeds = [
     process.cwd(),
     fromConfigDir,
@@ -39,11 +42,14 @@ export function resolveMonorepoRoot(importMetaUrl) {
 
   for (const seed of seeds) {
     let dir = path.resolve(seed);
+
     for (let depth = 0; depth < 12; depth += 1) {
       if (isWorkspaceRoot(dir)) {
         return dir;
       }
+
       const parent = path.dirname(dir);
+
       if (parent === dir) break;
       dir = parent;
     }

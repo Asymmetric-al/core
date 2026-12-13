@@ -70,6 +70,7 @@ test.each(["api", "auth"])(
 
 test("only the reviewed boxed sub-role law keeps its two named exceptions", () => {
   const file = "packages/auth/tests/oracles/capability-grants.oracle.ts";
+
   const source = [
     "// oxlint-disable-next-line no-new-wrappers, unicorn/new-for-builtins -- The law exercises a boxed string AL-2728",
     'return unknownRow("staff", new String(entry.value));',

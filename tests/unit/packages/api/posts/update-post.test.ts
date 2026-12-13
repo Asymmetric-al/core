@@ -19,12 +19,14 @@ vi.mock("@asym/auth/context", async (orig) => ({
   ...(await orig<typeof AuthModule>()),
   getAuthContext: async () => s.auth,
 }));
+
 vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: () => {
     s.serviceKeyUsed();
     throw new Error("service-key client used");
   },
 }));
+
 vi.mock(
   "../../../../../packages/api/src/shared/request-session-client",
   async (original) => ({
@@ -33,28 +35,34 @@ vi.mock(
       rpc: s.rpc,
       from: (table: string) => {
         s.reads.push(["from", table]);
+
         const query = {
           select: (columns: string) => {
             s.reads.push(["select", columns]);
+
             return query;
           },
           eq: (column: string, value: unknown) => {
             s.reads.push(["eq", column, value]);
+
             return query;
           },
           maybeSingle: async () => ({ data: s.row, error: null }),
           single: async () => ({ data: s.row, error: null }),
         };
+
         return query;
       },
     }),
   }),
 );
+
 vi.mock("next/cache", () => ({ revalidateTag: vi.fn() }));
 
 const TENANT = "tenant-1";
 const version = "2026-11-11T12:00:00.000Z";
 const postId = "11111111-2222-4333-8444-555555555555";
+
 const body = {
   title: "Clinic opens",
   content: "<p>New draft text</p>",
@@ -63,6 +71,7 @@ const body = {
   status: "draft",
   media: [],
 };
+
 const request = (payload: Record<string, unknown>) =>
   new NextRequest(`http://localhost/api/posts/${postId}`, {
     method: "PATCH",
@@ -72,6 +81,7 @@ const request = (payload: Record<string, unknown>) =>
     },
     body: JSON.stringify(payload),
   });
+
 const params = { params: Promise.resolve({ postId }) };
 
 beforeEach(() => {
@@ -110,10 +120,12 @@ describe("PATCH /api/posts/[postId]: an edit goes through the own-ministry lane 
       data: { id: postId, revision: "2026-11-11T12:00:01.000Z" },
       error: null,
     });
+
     const response = await PATCH(
       request({ ...body, autosave: true, expected_updated_at: version }),
       params,
     );
+
     expect(response.status).toBe(200);
     expect(s.rpc).toHaveBeenCalledWith("save_ministry_update", {
       p_tenant_id: TENANT,
@@ -143,25 +155,31 @@ describe("PATCH /api/posts/[postId]: an edit goes through the own-ministry lane 
       data: { id: postId, revision: own },
       error: null,
     });
+
     for (const [label, row] of [
       ["the row as saved", { id: postId, updated_at: own }],
       ["a later write", { id: postId, updated_at: "2026-11-11T12:00:09.000Z" }],
       ["no row", null],
     ] as const) {
       s.row = row as Record<string, unknown> | null;
+
       const log = vi
         .spyOn(console, "error")
         .mockImplementation(() => undefined);
+
       const response = await PATCH(
         request({ ...body, expected_updated_at: version }),
         params,
       );
+
       log.mockRestore();
       expect(response.status, label).toBe(200);
+
       const answer = (await response.json()) as {
         post: { id: string };
         revision: string;
       };
+
       expect(answer.revision, label).toBe(own);
       expect(answer.post.id, label).toBe(postId);
     }
@@ -170,10 +188,12 @@ describe("PATCH /api/posts/[postId]: an edit goes through the own-ministry lane 
   it("WP7 1e: a command that committed but named no revision is still a save that went through: 200 with no revision, never a read-back's updated_at in its place", async () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
     s.rpc.mockResolvedValue({ data: postId, error: null });
+
     const response = await PATCH(
       request({ ...body, expected_updated_at: version }),
       params,
     );
+
     log.mockRestore();
     expect(response.status).toBe(200);
     const answer = (await response.json()) as Record<string, unknown>;
@@ -186,10 +206,12 @@ describe("PATCH /api/posts/[postId]: an edit goes through the own-ministry lane 
       data: { id: postId, revision: "2026-11-11T12:00:01.000Z" },
       error: null,
     });
+
     const response = await PATCH(
       request({ ...body, status: "published", expected_updated_at: null }),
       params,
     );
+
     expect(response.status).toBe(200);
     expect(s.rpc).toHaveBeenCalledWith(
       "save_ministry_update",
@@ -263,6 +285,7 @@ describe("PATCH /api/posts/[postId]: an edit goes through the own-ministry lane 
       data: { id: postId, revision: "2026-11-11T12:00:01.000Z" },
       error: null,
     });
+
     for (const title of ["", "   ", null]) {
       s.rpc.mockClear();
       const cleared = await PATCH(request({ ...body, title }), params);
@@ -291,6 +314,7 @@ describe("PATCH /api/posts/[postId]: an edit goes through the own-ministry lane 
       const response = await PATCH(request(payload), params);
       expect(response.status, JSON.stringify(payload)).toBe(400);
     }
+
     expect(s.rpc).not.toHaveBeenCalled();
   });
 });

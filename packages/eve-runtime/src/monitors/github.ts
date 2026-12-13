@@ -22,11 +22,13 @@ export function createEveMonitorGithubReader(installationId: number) {
 
 function stableRunId(dedupeKey: string): string {
   const hex = dedupeKey.slice(0, 32);
+
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 }
 
 function pullRequestNumber(finding: EveEngineeringFinding): number | null {
   const match = /^pull-request:(\d+)$/u.exec(finding.targetId);
+
   return match?.[1] ? Number(match[1]) : null;
 }
 
@@ -38,15 +40,19 @@ async function postDeduplicatedComment(input: {
   pullRequestNumber: number;
 }) {
   const root = `/repos/Asymmetric-al/core`;
+
   const pull = await eveGithubRequest<{ head?: { sha?: string } }>({
     installationId: input.installationId,
     method: "GET",
     path: `${root}/pulls/${input.pullRequestNumber}`,
   });
+
   if (pull.body.head?.sha !== input.headSha) {
     throw new Error("Engineering monitor comment target revision is stale.");
   }
+
   const marker = `<!-- eve:engineering-monitor:${input.dedupeKey} -->`;
+
   const comments = await eveGithubRequest<
     Array<{ body?: string; html_url?: string; id?: number }>
   >({
@@ -54,18 +60,22 @@ async function postDeduplicatedComment(input: {
     method: "GET",
     path: `${root}/issues/${input.pullRequestNumber}/comments?per_page=100`,
   });
+
   const existing = comments.body.find((comment) =>
     comment.body?.includes(marker),
   );
+
   if (existing?.id) {
     return { resourceId: String(existing.id), resourceUrl: existing.html_url };
   }
+
   const created = await eveGithubRequest<{ html_url?: string; id: number }>({
     body: { body: input.body },
     installationId: input.installationId,
     method: "POST",
     path: `${root}/issues/${input.pullRequestNumber}/comments`,
   });
+
   return {
     resourceId: String(created.body.id),
     resourceUrl: created.body.html_url,
@@ -84,6 +94,7 @@ export async function runEveEngineeringMonitorFollowup(input: {
   ) => Promise<EvePolicyConsultResult>;
 }) {
   const destination = input.config.destinationPolicy;
+
   if (
     destination.kind === "none" ||
     severityRank[input.finding.severity] <
@@ -94,6 +105,7 @@ export async function runEveEngineeringMonitorFollowup(input: {
       reason: "destination_policy_suppressed",
     } as const;
   }
+
   const identity = createGithubBotEveAuditIdentity({
     botId:
       process.env.EVE_GITHUB_APP_SLUG?.trim() ||
@@ -103,12 +115,16 @@ export async function runEveEngineeringMonitorFollowup(input: {
     initiatorType: "schedule",
     tenantId: input.config.tenantId,
   });
+
   const runId = stableRunId(input.finding.dedupeKey);
   const accountableTrigger = `schedule:${input.config.id}`;
+
   if (destination.kind === "comment") {
     const number = pullRequestNumber(input.finding);
+
     if (!number)
       return { executed: false, reason: "comment_target_is_not_pr" } as const;
+
     return publishEveGithubMonitorComment(
       {
         accountableTrigger,
@@ -138,6 +154,7 @@ export async function runEveEngineeringMonitorFollowup(input: {
       },
     );
   }
+
   return executeEveGithubOperation(
     {
       accountableTrigger,

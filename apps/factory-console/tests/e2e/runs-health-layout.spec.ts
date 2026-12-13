@@ -4,7 +4,9 @@ import { FIXTURE, panel } from "./helpers";
 
 async function position(locator: Locator) {
   const bounds = await locator.boundingBox();
+
   if (!bounds) throw new Error(`No visible bounds for ${locator}`);
+
   return { x: bounds.x, y: bounds.y, width: bounds.width };
 }
 
@@ -50,6 +52,7 @@ for (const view of [
       await page.goto(`/#${view.tab}`);
       const current = panel(page);
       const anchors = view.anchors(current);
+
       for (const anchor of anchors) await expect(anchor).toBeVisible();
       await expect(page.getByText("Connecting", { exact: true })).toBeVisible();
       await page.evaluate(() => document.fonts.ready);
@@ -74,9 +77,11 @@ test("active agent columns stay put while elapsed times update", async ({
 }) => {
   await page.clock.install();
   await page.goto("/#runs");
+
   const activeAgents = panel(page).getByRole("table", {
     name: "Nodes the engine reports running, with role, model and timing",
   });
+
   const duration = activeAgents.getByText(/so far$/).first();
   await expect(duration).toBeVisible();
   await page.getByRole("button", { name: "Pause live updates" }).click();

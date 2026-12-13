@@ -42,6 +42,7 @@ export function DeleteSavedViewConfirm({
     busyRef.current = true;
     setBusy(true);
     setError("");
+
     try {
       await deleteSavedView.mutateAsync({ id: view.id });
       toast.success("View deleted.");

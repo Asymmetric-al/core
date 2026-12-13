@@ -15,9 +15,11 @@ describe("Web Studio phone preview action", () => {
         publishedURL={null}
       />,
     );
+
     const link = screen.getByRole("link", {
       name: "Open preview (opens in a new tab)",
     });
+
     expect(link.getAttribute("href")).toBe("/web-studio/preview/pages/42");
     expect(link.getAttribute("target")).toBe("_blank");
     expect(screen.queryByRole("button")).toBeNull();
@@ -57,6 +59,7 @@ describe("Web Studio phone preview action", () => {
     const { container } = render(
       <DocumentPreviewMenu previewURL={null} publishedURL={null} />,
     );
+
     expect(container.innerHTML).toBe("");
   });
 });

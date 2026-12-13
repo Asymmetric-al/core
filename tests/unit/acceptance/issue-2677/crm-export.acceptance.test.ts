@@ -11,28 +11,36 @@ const { auditRpc, read, session, policy } = vi.hoisted(() => ({
   session: vi.fn(),
   policy: vi.fn(),
 }));
+
 vi.mock("@asym/lib/monitoring/sentry", () => ({ captureError: vi.fn() }));
+
 vi.mock("@asym/database/supabase/admin", () => ({
   createAdminClient: () => ({ rpc: auditRpc }),
 }));
+
 vi.mock("../../../../packages/api/src/shared/with-operation", () => ({
   withOperation: (handler: unknown) => handler,
 }));
+
 vi.mock("../../../../packages/api/src/shared/request-session-client", () => ({
   createRequestSessionClient: session,
 }));
+
 vi.mock("../../../../packages/api/src/field-policies/reader", () => ({
   loadFieldPolicies: policy,
 }));
+
 vi.mock("../../../../packages/api/src/admin/crm/reports/service", () => ({
   buildAdminCrmReport: read,
   buildAdminCrmExportGroups: read,
 }));
+
 vi.mock("../../../../packages/api/src/crm/auth/access", () => ({
   requireCrmAccess: () => ({ tenantId: "tenant-1", userId: "user-1" }),
 }));
 
 const caller = { kind: "caller" };
+
 function run(
   query: string,
   headers: Record<string, string> = { "sec-fetch-site": "same-origin" },
@@ -52,9 +60,11 @@ function run(
       isTenantAdmin: false,
     },
   };
+
   const request = new Request(`http://localhost/api/crm/export?${query}`, {
     headers,
   });
+
   return GET({
     auth,
     request,
@@ -68,6 +78,7 @@ describe("governed CRM report export", () => {
   it("refuses sync failures without a classified export reference", async () => {
     vi.clearAllMocks();
     expect((await run("slice=sync-failures")).status).toBe(422);
+
     for (const call of [session, policy, read, auditRpc])
       expect(call).not.toHaveBeenCalled();
   });
@@ -81,6 +92,7 @@ describe("governed CRM report export", () => {
       vi.clearAllMocks();
       const response = await run("", headers);
       expect(response.status).toBe(403);
+
       for (const call of [read, session, policy, auditRpc])
         expect(call).not.toHaveBeenCalled();
     },
@@ -137,11 +149,13 @@ describe("governed CRM report export", () => {
     "records a donor who chose anonymity only as a count (%s audience)",
     async (staffRole, named) => {
       vi.clearAllMocks();
+
       const completeness = {
         complete: true,
         donationLimit: 100,
         includedGiftCount: 2,
       };
+
       const group = (id: string, label: string, anonymous: boolean) => {
         const row = {
           id,
@@ -153,6 +167,7 @@ describe("governed CRM report export", () => {
           status: null,
           metadata: {},
         };
+
         return {
           anonymous,
           revision: reportGroupRevision({
@@ -169,6 +184,7 @@ describe("governed CRM report export", () => {
           row,
         };
       };
+
       read.mockResolvedValue({
         slice: "donors",
         search: null,
@@ -185,17 +201,21 @@ describe("governed CRM report export", () => {
         ]),
       );
       auditRpc.mockResolvedValue({ error: null });
+
       const response = await run(
         "slice=donors",
         { "sec-fetch-site": "same-origin" },
         staffRole,
       );
+
       expect(response.status).toBe(200);
       const csv = await response.text();
       expect(csv.includes("Quiet Giver")).toBe(named);
+
       const stored = auditRpc.mock.calls.at(-1)?.[1] as {
         p_details: Record<string, unknown>;
       };
+
       expect(JSON.stringify(stored)).not.toContain("donor-withheld-7f3c");
       expect(stored.p_details).toMatchObject({
         groupIds: ["donors:donor-named-1"],
@@ -209,6 +229,7 @@ describe("governed CRM report export", () => {
   // no success audit row, a logged 500.
   it("fails the whole export when a group fails its binding", async () => {
     vi.clearAllMocks();
+
     const row = {
       id: "fund-1",
       label: "General Fund",
@@ -219,6 +240,7 @@ describe("governed CRM report export", () => {
       status: null,
       metadata: {},
     };
+
     read.mockResolvedValue({
       slice: "funds",
       search: null,

@@ -18,6 +18,7 @@ vi.mock(
   "../../../../../../../apps/admin/features/mission-control/care/hooks/use-care",
   () => {
     const useMutation = () => ({ mutateAsync: vi.fn(), isPending: false });
+
     return {
       useCreateCareThreadPost: useMutation,
       useCreateCarePrivateNote: useMutation,
@@ -85,9 +86,11 @@ describe("Care Base UI controls", () => {
 
     const tablist = screen.getByRole("tablist", { name: "Personnel profile" });
     const overview = within(tablist).getByRole("tab", { name: "Overview" });
+
     const careThread = within(tablist).getByRole("tab", {
       name: "Care thread",
     });
+
     overview.focus();
     fireEvent.keyDown(overview, { key: "ArrowRight" });
     await waitFor(() => expect(document.activeElement).toBe(careThread));
@@ -123,9 +126,11 @@ describe("Care Base UI controls", () => {
     fireEvent.mouseDown(
       screen.getByRole("combobox", { name: "Profile section" }),
     );
+
     const option = await screen.findByRole("option", {
       name: "Private notes",
     });
+
     fireEvent.pointerDown(option, { pointerType: "mouse", buttons: 1 });
     fireEvent.click(option);
 
@@ -148,9 +153,11 @@ describe("Care Base UI controls", () => {
       />,
     );
     fireEvent.click(screen.getByRole("tab", { name: "Care plan" }));
+
     const days = await screen.findByRole("spinbutton", {
       name: "Every (days)",
     });
+
     fireEvent.change(days, { target: { value: "14" } });
     fireEvent.change(screen.getByRole("textbox", { name: "Note (optional)" }), {
       target: { value: "Fortnightly call while on furlough" },

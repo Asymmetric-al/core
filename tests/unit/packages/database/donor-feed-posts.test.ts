@@ -86,6 +86,7 @@ describe("postAuthorName", () => {
         author: { id: "p", avatar_url: null },
         post_author_public_name: name,
       });
+
       expect(postAuthorName(post)).toBe("Missionary");
     }
   });
@@ -104,6 +105,7 @@ describe("postInitials", () => {
       author: { id: "p", avatar_url: null },
       post_author_public_name: null,
     });
+
     expect(postInitials(post)).toBe("");
   });
 });
@@ -113,6 +115,7 @@ describe("postTitle", () => {
     const post = makePost({
       content: "<p>Clean water   is\nflowing.</p>",
     });
+
     expect(postTitle(post)).toBe("Clean water is flowing.");
   });
 
@@ -132,6 +135,7 @@ describe("postTitle", () => {
       title: "  Wells completed in Kajiado  ",
       content: "<p>Clean water is flowing in the northern village.</p>",
     });
+
     expect(postTitle(post)).toBe("Wells completed in Kajiado");
   });
 
@@ -144,9 +148,11 @@ describe("postTitle", () => {
 describe("postReadTime", () => {
   it("counts whitespace-separated words across paragraphs", () => {
     const paragraph = Array.from({ length: 250 }, () => "word").join(" ");
+
     const post = makePost({
       content: `<p>${paragraph}</p><p>${paragraph}</p><p>${paragraph}</p><p>${paragraph}</p>`,
     });
+
     // 1,000 words at about 200 words a minute.
     expect(postReadTime(post)).toBe("5 min read");
   });
@@ -174,6 +180,7 @@ describe("postImages", () => {
         { url: `/api/media/${PHOTO_C}?variant=w960`, type: "image" },
       ],
     });
+
     expect(postImages(post)).toEqual([
       `/api/media/${PHOTO_A}`,
       `/api/media/${PHOTO_C}?variant=w960`,
@@ -188,6 +195,7 @@ describe("postImages", () => {
         { url: `https://cdn.example/api/media/${PHOTO_C}`, type: "image" },
       ],
     });
+
     expect(postImages(post)).toEqual([`/api/media/${PHOTO_A}`]);
     expect(
       mapToRecentUpdate(
@@ -219,6 +227,7 @@ describe("mapToRecentUpdate", () => {
 
   it("WP7 2b: withholds a non-custody author photo address from RecentUpdate", () => {
     const now = new Date("2026-07-03T12:00:00.000Z");
+
     const update = mapToRecentUpdate(
       makePost({
         author: {
@@ -228,6 +237,7 @@ describe("mapToRecentUpdate", () => {
       }),
       now,
     );
+
     expect(update.authorAvatar).toBeUndefined();
   });
 
@@ -245,17 +255,20 @@ describe("fetchDonorFeedPosts", () => {
 
   it("requests /api/posts with the given params and returns the posts array", async () => {
     const posts = [makePost()];
+
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
       status: 200,
       json: async () => ({ posts }),
     });
+
     vi.stubGlobal("fetch", fetchMock);
 
     const options = {
       limit: 5,
       missionaryId: "missionary-9",
     };
+
     const result = await fetchDonorFeedPosts(options);
 
     const url = fetchMock.mock.calls[0][0] as string;
@@ -368,6 +381,7 @@ describe("TipTap JSON post content", () => {
         },
       ],
     });
+
     expect(postPlainText(content)).toBe("Clean water is flowing");
   });
 });

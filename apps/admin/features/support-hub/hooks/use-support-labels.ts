@@ -23,6 +23,7 @@ export function useSupportLabels(): {
         .labels,
     ...supportApiQueryDefaults,
   });
+
   return {
     data: query.data ?? [],
     isLoading: query.isLoading,

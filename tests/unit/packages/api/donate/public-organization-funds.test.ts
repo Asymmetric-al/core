@@ -111,6 +111,7 @@ describe("AL-2681 WP8d PR 1: host-resolved public organization-level funds reade
       data: null,
       error: { message: "boom" },
     }));
+
     expect(await listPublicOrganizationFundsForHost("   ", () => rpc)).toEqual(
       [],
     );

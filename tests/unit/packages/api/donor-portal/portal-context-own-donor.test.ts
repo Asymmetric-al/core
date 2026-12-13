@@ -6,11 +6,13 @@ import { strictTableClient } from "../../../../../packages/api/tests/fixtures/st
 type Row = Record<string, unknown>;
 
 const profile = (id: string, user_id: string) => ({ id, user_id });
+
 const link = (tenant_id: string, user_id: string, party_id: string) => ({
   tenant_id,
   user_id,
   party_id,
 });
+
 const donor = (
   id: string,
   tenant_id: string,
@@ -67,11 +69,13 @@ describe("resolveDonorPortalContext on the service key reads only the caller's o
       await expect(
         resolveDonorPortalContext(client as never, "profile-1", "tenant-1"),
       ).rejects.toMatchObject({ status: 404 });
+
       const owner = await resolveDonorPortalContext(
         client as never,
         "profile-2",
         "tenant-1",
       );
+
       expect(owner.donor).toMatchObject({ id: "donor-old" });
     },
   );

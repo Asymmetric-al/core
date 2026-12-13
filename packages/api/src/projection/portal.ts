@@ -47,16 +47,20 @@ export function projectPortalRow<Row extends Readonly<Record<string, unknown>>>(
     (typeof row.id === "string" && row.id.trim().length > 0
       ? row.id
       : assignment.assignmentId);
+
   const sourceRevision =
     typeof row.updated_at === "string" && row.updated_at.trim().length > 0
       ? row.updated_at
       : assignment.revision;
 
   const sanitizedRow: Record<string, unknown> = {};
+
   for (const [key, value] of Object.entries(row)) {
     if (key === "legal_entity_id") continue;
+
     if (value !== undefined) sanitizedRow[key] = value;
   }
+
   sanitizedRow.id = rawId;
   sanitizedRow.tenant_id = assignment.tenantId;
 
@@ -64,6 +68,7 @@ export function projectPortalRow<Row extends Readonly<Record<string, unknown>>>(
     contextRevision: assignment.revision,
     sourceRevision,
   };
+
   const binding = {
     ...current,
     contextRef: assignment.assignmentId,
@@ -132,6 +137,7 @@ export function projectPortalRow<Row extends Readonly<Record<string, unknown>>>(
   });
 
   if (resolved.kind !== "allowed") return {};
+
   return resolved.projection as Partial<Row>;
 }
 

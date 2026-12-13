@@ -34,6 +34,7 @@ type Entry = {
   tracePath?: string;
   videoPath?: string;
 };
+
 type Summary = {
   ok: boolean;
   failed: Entry[];
@@ -50,27 +51,36 @@ function summary(r: Run): Summary {
   expect(r.stderr, "child stdout goes to stderr").toContain(
     "FAKE-PLAYWRIGHT-STDOUT",
   );
+
   return s;
 }
+
 const wrapper = (step: Step, env?: Record<string, string>) =>
   run(WRAPPER, { e2e: [step] }, { env });
+
 const reportPath = (r: Run, dir = "playwright-report") =>
   path.join(r.cwd, dir, "results.json");
+
 function expectPass(r: Run) {
   const s = summary(r);
   expect([r.status, s.ok, s.failed], r.stderr).toEqual([0, true, []]);
+
   return s;
 }
+
 function expectFail(r: Run, test: string, message: string, exit = 1) {
   const s = summary(r);
   expect([r.status, s.ok], r.stdout).toEqual([exit, false]);
+
   const hit = s.failed.find(
     (f) => f.test === test && f.message.startsWith(message),
   );
+
   expect(
     hit,
     `${test} / ${message} in ${JSON.stringify(s.failed)}`,
   ).toBeDefined();
+
   return { s, hit: hit! };
 }
 
@@ -88,12 +98,15 @@ const failedAttempt = (
     },
     retry,
   );
+
 const UNEXPECTED = () =>
   report([spec("fails", test("unexpected", [failedAttempt("failed", 1)]))]);
+
 const UNEXPECTED_PASS = () =>
   report([
     spec("should fail", test("unexpected", [result("passed")], "failed")),
   ]);
+
 const RUNNER_ERROR = () =>
   report([], {
     errors: [
@@ -119,6 +132,7 @@ describe("#2223 criterion 2: the reproduced false successes now fail; O1 control
       spec("passes", test("expected", [result("passed")])),
       spec("skipped", test("skipped", [], "skipped")),
     ]);
+
     const r = wrapper({ report: json(rep), exit: 0 });
     expect(expectPass(r).artifacts).toEqual({ reportPath: reportPath(r) });
   });
@@ -131,11 +145,13 @@ describe("#2223 criteria 1, 3: outcome mapping O2-O13", () => {
       const rep = report([
         spec("fails", test("unexpected", [failedAttempt(status, 1)])),
       ]);
+
       const { s, hit } = expectFail(
         wrapper({ report: json(rep), exit: 1 }),
         titlePath("fails"),
         "boom 1",
       );
+
       expect(hit).toMatchObject({
         file: SPEC_FILE,
         line: SPEC_LINE,
@@ -154,6 +170,7 @@ describe("#2223 criteria 1, 3: outcome mapping O2-O13", () => {
       [result("failed", { message: "known bug" })],
       "failed",
     );
+
     expectPass(wrapper({ report: json(report([spec("known", t)])), exit: 0 }));
   });
   it.each([0, 1])(
@@ -171,6 +188,7 @@ describe("#2223 criteria 1, 3: outcome mapping O2-O13", () => {
       failedAttempt("failed", 1),
       result("passed", {}, 1),
     ]);
+
     const r = wrapper({ report: json(report([spec("flaky", t)])), exit: 0 });
     expectPass(r);
     expect(r.stderr).toContain("verify:e2e: 1 flaky test(s) passed on retry");
@@ -181,6 +199,7 @@ describe("#2223 criteria 1, 3: outcome mapping O2-O13", () => {
       failedAttempt("failed", 2, 1),
       failedAttempt("failed", 3, 2),
     ]);
+
     const r = wrapper({ report: json(report([spec("retried", t)])), exit: 1 });
     const { s, hit } = expectFail(r, titlePath("retried"), "boom 3");
     expect([hit.tracePath, hit.videoPath]).toEqual([
@@ -202,10 +221,12 @@ describe("#2223 criteria 1, 3: outcome mapping O2-O13", () => {
         { value: "thrown value" },
         { stack: "Error: from stack\n    at x" },
       ];
+
       const rep = report(
         [spec("passes", test("expected", [result("passed")]))],
         { errors },
       );
+
       const r = wrapper({ report: json(rep), exit });
       const { s } = expectFail(r, "playwright-runner", "globalSetup failed");
       const runner = s.failed.filter((f) => f.test === "playwright-runner");
@@ -216,8 +237,10 @@ describe("#2223 criteria 1, 3: outcome mapping O2-O13", () => {
       ]);
     },
   );
+
   const READ =
     "Failed to read JSON report. Check stderr for Playwright output.";
+
   it.each([
     ["missing report, exit 1", { exit: 1 }, 1],
     ["missing report, exit 0", { exit: 0 }, 1],
@@ -281,6 +304,7 @@ describe("#2223 criteria 1, 3: outcome mapping O2-O13", () => {
       "playwright-report",
       message,
     );
+
     expect(hit.message).toBe(message);
   });
   it.each([
@@ -318,13 +342,16 @@ describe("#2223 criteria 1, 3: outcome mapping O2-O13", () => {
         errors: [{ message: "setup broke" }, { value: "second error" }],
         stats: { expected: 0, unexpected: 1, flaky: 0, skipped: 0 },
       });
+
       const { s } = expectFail(
         wrapper({ report: json(rep), exit }),
         "playwright-runner",
         "setup broke",
       );
+
       const has = (t: string, m: string) =>
         s.failed.filter((f) => f.test === t && f.message.startsWith(m));
+
       expect(has("playwright-runner", "").map((f) => f.message)).toEqual([
         "setup broke",
         "second error",
@@ -347,11 +374,13 @@ describe("#2223 criteria 1, 3: outcome mapping O2-O13", () => {
     "O11: child exit %i with a clean passing report → playwright-process, exit 1",
     (code) => {
       const r = wrapper({ report: json(PASSING()), exit: code });
+
       const { s } = expectFail(
         r,
         "playwright-process",
         `Playwright exited with code ${code} but the report lists no failures`,
       );
+
       expect(s.failed).toHaveLength(1);
     },
   );
@@ -403,11 +432,13 @@ describe("#2223 criterion 4: a stale results.json is never read as this run's re
   ])("%s: stale passing report + child writes none → O7", (_l, dir, env) => {
     const files = { [`${dir}/results.json`]: json(PASSING()) };
     const r = run(WRAPPER, { e2e: [{ exit: 0 }] }, { env, files });
+
     const { s } = expectFail(
       r,
       "playwright-report",
       "Failed to read JSON report.",
     );
+
     expect(s.artifacts.reportPath).toBe(reportPath(r, dir));
   });
   it("PLAYWRIGHT_REPORT_DIR: the report Playwright writes there is the one read", () => {
@@ -415,6 +446,7 @@ describe("#2223 criterion 4: a stale results.json is never read as this run's re
       { report: json(PASSING()), exit: 0 },
       { PLAYWRIGHT_REPORT_DIR: "custom-report" },
     );
+
     expect(expectPass(r).artifacts.reportPath).toBe(
       reportPath(r, "custom-report"),
     );
@@ -428,6 +460,7 @@ describe("#2223 criterion 5: CLI and project selection unchanged", () => {
     "--project=chromium-donor",
     "--project=chromium-admin",
   ];
+
   it.each([
     ["unset", {}, ["run", "test:e2e", ...FOUR]],
     [

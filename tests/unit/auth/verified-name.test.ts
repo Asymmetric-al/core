@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@asym/database/supabase/config", () => ({
   getSupabasePublicConfig: () => ({ ...mocks.config, keyType: "publishable" }),
 }));
+
 vi.mock("@supabase/supabase-js", () => ({
   createClient: mocks.createClient,
 }));
@@ -42,16 +43,20 @@ function row(overrides: Record<string, unknown> = {}) {
 
 function fakeClient(answer: Answer | (() => Promise<Answer>)) {
   const calls: Array<{ fn: string; args: unknown; signal?: AbortSignal }> = [];
+
   const client = {
     rpc(fn: string, args: unknown) {
       const call: { fn: string; args: unknown; signal?: AbortSignal } = {
         fn,
         args,
       };
+
       calls.push(call);
+
       return {
         abortSignal(signal: AbortSignal) {
           call.signal = signal;
+
           return typeof answer === "function"
             ? answer()
             : Promise.resolve(answer);
@@ -59,6 +64,7 @@ function fakeClient(answer: Answer | (() => Promise<Answer>)) {
       };
     },
   };
+
   return { client, calls };
 }
 
@@ -213,6 +219,7 @@ describe("lookUpVerifiedName: unavailable", () => {
         throw new Error("socket");
       },
     };
+
     await expect(
       lookUpVerifiedName("x.localhost", "staff", throwing as never),
     ).resolves.toEqual({ kind: "unavailable" });
@@ -429,6 +436,7 @@ describe("lookUpVerifiedNameSurfaces: donor_account and website in one lookup", 
         throw new Error("socket");
       },
     };
+
     await expect(
       lookUpVerifiedNameSurfaces(
         "x.localhost",
@@ -464,11 +472,13 @@ describe("lookUpVerifiedNameSurfaces: donor_account and website in one lookup", 
 
     vi.useFakeTimers();
     const { client, calls } = fakeClient(() => new Promise<Answer>(() => {}));
+
     const pending = lookUpVerifiedNameSurfaces(
       "x.localhost",
       ["donor_account", "website"],
       client,
     );
+
     await vi.advanceTimersByTimeAsync(VERIFIED_NAME_TIMEOUT_MS);
     await expect(pending).resolves.toEqual({ kind: "unavailable" });
     expect(calls[0]!.signal!.aborted).toBe(true);
@@ -576,14 +586,17 @@ describe("G1: isLegacyPlatformHost (now isCoreName, N5 part 2) exempts loopback,
 
   it("refuses an attached non-active custom name like 127.example.org with 404 no-store", async () => {
     const { NextRequest } = await import("next/server");
+
     const req = new NextRequest("https://127.example.org/about", {
       headers: { host: "127.example.org" },
     });
+
     const res = await refuseInactiveCustomHost(
       req,
       customEnv,
       answering([row({ state: "claimed", is_home: false })]),
     );
+
     expect(res?.status).toBe(404);
     expect(res?.headers.get("cache-control")).toBe("no-store");
   });
@@ -598,14 +611,17 @@ describe("G1: isLegacyPlatformHost (now isCoreName, N5 part 2) exempts loopback,
       ["127.0.0.1.example.org", false],
       ["127.example.org.", false],
     ] as const;
+
     for (const [host, expected] of cases) {
       expect(isLegacyPlatformHost(host, customEnv), host).toBe(expected);
     }
 
     const { NextRequest } = await import("next/server");
+
     const req = new NextRequest("http://127.0.0.1/about", {
       headers: { host: "127.0.0.1." },
     });
+
     const res = await refuseInactiveCustomHost(req, customEnv, answering([]));
     expect(res).toBeNull();
   });

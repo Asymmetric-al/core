@@ -31,6 +31,7 @@ function Grid() {
     columns: COLUMNS,
     getRowId: (row) => row.id,
   });
+
   return (
     <DataGridPanel
       table={table}

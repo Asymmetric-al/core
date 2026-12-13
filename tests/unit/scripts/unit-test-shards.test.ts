@@ -18,12 +18,16 @@ import {
 } from "./support/vitest-selection";
 
 type Step = { name?: string; run?: string };
+
 const job = loadWorkflowJobs(".github/workflows/ci.yml")["test-unit"]!;
+
 const strategy = (job.strategy ?? {}) as {
   matrix?: Record<string, unknown>;
 };
+
 const shards = (strategy.matrix?.shard ?? []) as number[];
 const count = shards.length;
+
 const run =
   ((job.steps ?? []) as Step[]).find((step) => step.name === "Run unit tests")
     ?.run ?? "";
@@ -33,9 +37,11 @@ function shardArguments(shard: number): string[] {
   const command = run
     .replaceAll("${{ matrix.shard }}", String(shard))
     .replaceAll("${{ strategy.job-total }}", String(count));
+
   const [bun, verb, script, ...args] = command.trim().split(/\s+/);
   expect([bun, verb, script]).toEqual(["bun", "run", "test:unit"]);
   expect(command).not.toContain("${{");
+
   return args;
 }
 
@@ -65,6 +71,7 @@ describe("test-unit shards", () => {
         // test:unit before the acceptance directory moved: coverage only.
         ["run", "--coverage"],
       ]);
+
       unsharded = lists[0]!;
       perShard = lists.slice(1, 1 + count);
       acceptance = lists[1 + count]!;
@@ -73,6 +80,7 @@ describe("test-unit shards", () => {
 
     it("gives every shard files", () => {
       expect(perShard).toHaveLength(count);
+
       for (const files of perShard) expect(files.length).toBeGreaterThan(0);
     });
 

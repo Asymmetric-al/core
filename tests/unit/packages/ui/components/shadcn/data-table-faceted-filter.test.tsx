@@ -27,10 +27,13 @@ import {
 import type { ColumnDef } from "../../../../../../packages/ui/components/shadcn/data-table/tanstack";
 
 type Entry = { status: string };
+
 const data = [{ status: "a" }, { status: "a" }, { status: "p" }];
+
 const columns: ColumnDef<Entry>[] = [
   { accessorKey: "status", filterFn: "arrIncludesSome" },
 ];
+
 const options = [
   { value: "a", label: "Active" },
   { value: "p", label: "Pending" },
@@ -44,6 +47,7 @@ function Harness({ disabled = false }: { disabled?: boolean }) {
     initialState: { columnFilters: [{ id: "status", value: ["a"] }] },
     autoResetPageIndex: false,
   });
+
   return (
     <>
       <DataTableFacetedFilter
@@ -63,6 +67,7 @@ const scrollIntoViewDescriptor = Object.getOwnPropertyDescriptor(
   Element.prototype,
   "scrollIntoView",
 );
+
 beforeAll(() => {
   vi.stubGlobal(
     "ResizeObserver",
@@ -77,9 +82,12 @@ beforeAll(() => {
     value: vi.fn(),
   });
 });
+
 afterEach(cleanup);
+
 afterAll(() => {
   vi.unstubAllGlobals();
+
   if (scrollIntoViewDescriptor)
     Object.defineProperty(
       Element.prototype,
@@ -124,9 +132,11 @@ describe("table faceted filter", () => {
   it("returns focus to search when the focused clear button is removed", async () => {
     render(<Harness />);
     fireEvent.click(screen.getByRole("combobox", { name: "Status" }));
+
     const search = await screen.findByRole("combobox", {
       name: "Search status",
     });
+
     const clear = screen.getByRole("button", { name: "Clear filters" });
     act(() => clear.focus());
     expect(document.activeElement).toBe(clear);

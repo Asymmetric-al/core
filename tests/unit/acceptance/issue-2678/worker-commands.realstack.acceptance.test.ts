@@ -26,10 +26,13 @@ async function blockedOrSettled(
     () => (settled = true),
   );
   const end = Date.now() + ms;
+
   for (;;) {
     if (settled) return false;
     const r = await observer.query(BLOCKED, [waiter, holder]);
+
     if (r.rows[0].blocked) return true;
+
     if (Date.now() > end)
       throw new Error(`backend ${waiter} neither finished nor waited`);
     await new Promise((resolve) => setTimeout(resolve, 25));
@@ -62,6 +65,7 @@ describe.skipIf(!ADMIN_URL)(
         [user, tenant],
       );
       staff.push(user);
+
       return user;
     }
 
@@ -72,16 +76,19 @@ describe.skipIf(!ADMIN_URL)(
           [tenant, level, source],
         )
       ).rows[0].id as string;
+
       await admin.query(
         "insert into public.missionaries (tenant_id, party_id, legal_entity_id) values ($1, $2, $1)",
         [tenant, party],
       );
+
       return party;
     }
 
     async function session(user: string) {
       const c = new pg.Client({ connectionString: ADMIN_URL });
       await c.connect();
+
       try {
         const open = Object.assign(c, { pid: await backendPid(c) });
         opened.add(open);
@@ -94,6 +101,7 @@ describe.skipIf(!ADMIN_URL)(
                   set_config('request.jwt.claim.sub', '', true),
                   set_config('request.headers', '${JSON.stringify({ "x-asym-tenant": tenant })}', true);`,
         );
+
         return open;
       } catch (error) {
         await c.end().catch(() => undefined);
@@ -126,11 +134,13 @@ describe.skipIf(!ADMIN_URL)(
             message: e.message,
           }),
         );
+
     const lift = (c: pg.Client, party: string) =>
       c.query(
         "select public.lift_worker_restriction($1, $2, 'standard', false, 'Back home') as r",
         [tenant, party],
       );
+
     const state = async (party: string) =>
       (
         await admin.query(
@@ -138,6 +148,7 @@ describe.skipIf(!ADMIN_URL)(
           [party],
         )
       ).rows[0];
+
     const audits = async (party: string) =>
       (
         await admin.query(
@@ -166,10 +177,12 @@ describe.skipIf(!ADMIN_URL)(
             .catch(() => undefined);
           await c.end().catch(() => undefined);
         }
+
         await admin.query(
           "delete from private.party_restricted where tenant_id = $1",
           [tenant],
         );
+
         for (const table of [
           "audit_logs",
           "missionaries",
@@ -195,6 +208,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("issue 2835 item 10 (28 November): a confirm naming a Party that is not in the organization is refused P0002 by the confirm itself, under its own locks, never handed to restrict_worker_publication (red: the refusal is raised inside restrict)", async () => {
       const c = await session(await staffLogin());
+
       try {
         const failure = await c
           .query(
@@ -205,6 +219,7 @@ describe.skipIf(!ADMIN_URL)(
             () => null,
             (error: { code?: string; where?: string }) => error,
           );
+
         expect(failure?.code).toBe("P0002");
         expect(failure?.where ?? "").toContain(
           "tenant_guard.confirm_worker_security_level",
@@ -221,14 +236,17 @@ describe.skipIf(!ADMIN_URL)(
       const [first, second] = [await staffLogin(), await staffLogin()];
       const party = await worker("sensitive", "unreviewed_default");
       const lifter = await session(second);
+
       try {
         await lift(lifter, party);
         await lifter.query("commit");
       } finally {
         await finish(lifter);
       }
+
       const before = await audits(party);
       const confirmer = await session(first);
+
       try {
         const answer = await confirm(
           confirmer,
@@ -236,6 +254,7 @@ describe.skipIf(!ADMIN_URL)(
           "sensitive",
           "unreviewed_default",
         );
+
         await confirmer.query("commit").catch(() => undefined);
         expect(answer).toMatchObject({
           ok: false,
@@ -245,6 +264,7 @@ describe.skipIf(!ADMIN_URL)(
       } finally {
         await finish(confirmer);
       }
+
       expect(await state(party)).toEqual({
         security_level: "standard",
         security_level_source: "manual",
@@ -258,16 +278,19 @@ describe.skipIf(!ADMIN_URL)(
       const lifter = await session(second);
       let confirmer: (pg.Client & { pid: number }) | undefined;
       let pending: Promise<unknown> | undefined;
+
       try {
         await lift(lifter, party);
         confirmer = await session(first);
         pending = confirm(confirmer, party, "sensitive", "unreviewed_default");
+
         const waited = await blockedOrSettled(
           admin,
           pending,
           confirmer.pid,
           lifter.pid,
         );
+
         await lifter.query("commit");
         expect(await pending).toMatchObject({
           ok: false,
@@ -278,8 +301,10 @@ describe.skipIf(!ADMIN_URL)(
       } finally {
         await finish(lifter);
         await pending?.catch(() => undefined);
+
         if (confirmer) await finish(confirmer);
       }
+
       expect(await state(party)).toEqual({
         security_level: "standard",
         security_level_source: "manual",
@@ -322,6 +347,7 @@ describe.skipIf(!ADMIN_URL)(
             message: e.message,
           }),
         );
+
     const counts = async () =>
       (
         await admin.query(
@@ -338,12 +364,14 @@ describe.skipIf(!ADMIN_URL)(
       const before = await counts();
       const c = await session(user);
       let made: Awaited<ReturnType<typeof create>>;
+
       try {
         made = await create(c);
         await c.query("commit");
       } finally {
         await finish(c);
       }
+
       expect(made.ok, JSON.stringify(made)).toBe(true);
       const answer = (made as { r: Record<string, unknown> }).r;
       expect(JSON.stringify(answer)).not.toContain("Legal Heron");
@@ -377,6 +405,7 @@ describe.skipIf(!ADMIN_URL)(
         audits: before.audits + 2,
       });
       const c2 = await session(user);
+
       try {
         expect(
           (
@@ -414,6 +443,7 @@ describe.skipIf(!ADMIN_URL)(
         "insert into public.legal_entities (id, tenant_id, name, country_code, currency, legal_name) values ($1, $1, 'O', 'US', 'usd', 'O')",
         [other],
       );
+
       try {
         const cases: [string, Parameters<typeof create>[1], string][] = [
           ["blank display name", { display: "​  " }, "22023"],
@@ -421,25 +451,31 @@ describe.skipIf(!ADMIN_URL)(
           ["blank reason", { reason: " ​" }, "22023"],
           ["another organization's legal entity", { entity: other }, "P0002"],
         ];
+
         for (const [label, fields, code] of cases) {
           const before = await counts();
           const c = await session(user);
+
           try {
             const answer = await create(c, fields);
             expect(answer, label).toMatchObject({ ok: false, code });
           } finally {
             await finish(c);
           }
+
           expect(await counts(), label).toEqual(before);
         }
+
         const second = randomUUID();
         await admin.query(
           "insert into public.legal_entities (id, tenant_id, name, country_code, currency, legal_name) values ($1, $2, 'L2', 'US', 'usd', 'L2')",
           [second, tenant],
         );
+
         try {
           const before = await counts();
           const c = await session(user);
+
           try {
             expect(await create(c)).toMatchObject({
               ok: false,
@@ -449,12 +485,14 @@ describe.skipIf(!ADMIN_URL)(
           } finally {
             await finish(c);
           }
+
           expect(await counts()).toEqual(before);
         } finally {
           await admin.query("delete from public.legal_entities where id = $1", [
             second,
           ]);
         }
+
         const plain = await staffLogin();
         await admin.query(
           "update authz.memberships set is_tenant_admin = false, staff_role = 'member_care' where user_id = $1",
@@ -477,14 +515,17 @@ describe.skipIf(!ADMIN_URL)(
           "insert into authz.memberships (user_id, tenant_id, role, staff_role, is_tenant_admin) values ($1, $2, 'staff', 'development', true)",
           [outsider, other],
         );
+
         for (const who of [plain, outsider]) {
           const before = await counts();
           const c = await session(who);
+
           try {
             expect(await create(c)).toMatchObject({ ok: false, code: "42501" });
           } finally {
             await finish(c);
           }
+
           expect(await counts()).toEqual(before);
         }
       } finally {
@@ -506,6 +547,7 @@ describe.skipIf(!ADMIN_URL)(
       const changer = new pg.Client({ connectionString: ADMIN_URL });
       await changer.connect();
       const c = await session(user);
+
       try {
         await changer.query("begin");
         await changer.query(
@@ -518,6 +560,7 @@ describe.skipIf(!ADMIN_URL)(
         await changer.end();
         await finish(c);
       }
+
       expect(await counts()).toEqual(before);
     });
 
@@ -525,6 +568,7 @@ describe.skipIf(!ADMIN_URL)(
       const user = await staffLogin();
       const party = await worker("sensitive", "unreviewed_default");
       const c = await session(user);
+
       try {
         const answer = await confirm(
           c,
@@ -532,17 +576,20 @@ describe.skipIf(!ADMIN_URL)(
           "sensitive",
           "unreviewed_default",
         );
+
         expect(answer.ok, JSON.stringify(answer)).toBe(true);
         await c.query("commit");
       } finally {
         await finish(c);
       }
+
       expect(await state(party)).toEqual({
         security_level: "sensitive",
         security_level_source: "manual",
       });
       expect(await audits(party)).toHaveLength(1);
     });
+
     async function holdingRemoval(user: string) {
       const remover = new pg.Client({ connectionString: ADMIN_URL });
       await remover.connect();
@@ -552,6 +599,7 @@ describe.skipIf(!ADMIN_URL)(
         "update authz.memberships set is_tenant_admin = false, staff_role = 'member_care' where user_id = $1 and tenant_id = $2",
         [user, tenant],
       );
+
       return Object.assign(remover, { pid });
     }
 
@@ -565,15 +613,18 @@ describe.skipIf(!ADMIN_URL)(
         const remover = await holdingRemoval(user);
         let confirmer: (pg.Client & { pid: number }) | undefined;
         let pending: Promise<unknown> | undefined;
+
         try {
           confirmer = await session(user);
           pending = confirm(confirmer, party, level, "unreviewed_default");
+
           const waited = await blockedOrSettled(
             admin,
             pending,
             confirmer.pid,
             remover.pid,
           );
+
           await remover.query("commit");
           expect(await pending).toMatchObject({ ok: false, code: "42501" });
           expect(waited).toBe(true);
@@ -581,8 +632,10 @@ describe.skipIf(!ADMIN_URL)(
           await remover.query("rollback").catch(() => undefined);
           await remover.end();
           await pending?.catch(() => undefined);
+
           if (confirmer) await finish(confirmer);
         }
+
         expect(await state(party)).toEqual({
           security_level: "sensitive",
           security_level_source: "unreviewed_default",
@@ -604,15 +657,18 @@ describe.skipIf(!ADMIN_URL)(
       const remover = await holdingRemoval(user);
       let creator: (pg.Client & { pid: number }) | undefined;
       let pending: Promise<unknown> | undefined;
+
       try {
         creator = await session(user);
         pending = create(creator, { entity: other });
+
         const waited = await blockedOrSettled(
           admin,
           pending,
           creator.pid,
           remover.pid,
         );
+
         await remover.query("commit");
         expect(await pending).toMatchObject({ ok: false, code: "42501" });
         expect(waited).toBe(true);
@@ -620,6 +676,7 @@ describe.skipIf(!ADMIN_URL)(
         await remover.query("rollback").catch(() => undefined);
         await remover.end();
         await pending?.catch(() => undefined);
+
         if (creator) await finish(creator);
         await admin.query(
           "delete from public.legal_entities where tenant_id = $1",
@@ -627,6 +684,7 @@ describe.skipIf(!ADMIN_URL)(
         );
         await admin.query("delete from public.tenants where id = $1", [other]);
       }
+
       expect(await counts()).toEqual(before);
     });
 
@@ -636,6 +694,7 @@ describe.skipIf(!ADMIN_URL)(
       const confirmer = await session(first);
       let lifter: (pg.Client & { pid: number }) | undefined;
       let pending: Promise<unknown> | undefined;
+
       try {
         const confirmed = await confirm(
           confirmer,
@@ -643,15 +702,18 @@ describe.skipIf(!ADMIN_URL)(
           "sensitive",
           "unreviewed_default",
         );
+
         expect(confirmed.ok, JSON.stringify(confirmed)).toBe(true);
         lifter = await session(second);
         pending = lift(lifter, party);
+
         const waited = await blockedOrSettled(
           admin,
           pending,
           lifter.pid,
           confirmer.pid,
         );
+
         await confirmer.query("commit");
         await pending;
         await lifter.query("commit");
@@ -659,8 +721,10 @@ describe.skipIf(!ADMIN_URL)(
       } finally {
         await finish(confirmer);
         await pending?.catch(() => undefined);
+
         if (lifter) await finish(lifter);
       }
+
       expect(await state(party)).toEqual({
         security_level: "standard",
         security_level_source: "manual",
@@ -674,6 +738,7 @@ describe.skipIf(!ADMIN_URL)(
       const one = await session(first);
       let two: (pg.Client & { pid: number }) | undefined;
       let pending: Promise<unknown> | undefined;
+
       try {
         expect(
           (await confirm(one, party, "sensitive", "unreviewed_default")).ok,
@@ -691,8 +756,10 @@ describe.skipIf(!ADMIN_URL)(
       } finally {
         await finish(one);
         await pending?.catch(() => undefined);
+
         if (two) await finish(two);
       }
+
       expect(await state(party)).toEqual({
         security_level: "sensitive",
         security_level_source: "manual",

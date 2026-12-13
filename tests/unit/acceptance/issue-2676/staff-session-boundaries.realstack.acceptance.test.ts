@@ -40,6 +40,7 @@ describe.skipIf(!ADMIN_URL)(
       const res = await client.query<{ sid: string }>(
         "select current_setting('request.jwt.claims')::jsonb->>'session_id' as sid",
       );
+
       return res.rows[0]!.sid;
     }
 
@@ -47,7 +48,9 @@ describe.skipIf(!ADMIN_URL)(
       const role = (
         await client.query<{ role: string }>("select current_user as role")
       ).rows[0]!.role;
+
       await client.query("reset role");
+
       try {
         return await work();
       } finally {
@@ -60,6 +63,7 @@ describe.skipIf(!ADMIN_URL)(
         "select public.check_staff_session(null, $1)->>'state' as state",
         [touch],
       );
+
       return res.rows[0]!.state;
     }
 
@@ -68,8 +72,10 @@ describe.skipIf(!ADMIN_URL)(
       work: (sid: string) => Promise<T>,
     ): Promise<T> {
       await s1.query("begin");
+
       try {
         await w.asStaff(s1, org);
+
         return await work(await sessionOf(s1));
       } finally {
         await s1.query("rollback").catch(() => {});
@@ -90,6 +96,7 @@ describe.skipIf(!ADMIN_URL)(
         "insert into auth.sessions(id,user_id,created_at) values ($1,$2,clock_timestamp() - interval '13 hours')",
         [session, user],
       );
+
       return { user, membership, session };
     }
 
@@ -131,14 +138,17 @@ describe.skipIf(!ADMIN_URL)(
               [sid, minutes],
             ),
           );
+
         const lastSeen = () =>
           asOwner(s1, async () => {
             const res = await s1.query<{ minutes: number }>(
               "select extract(epoch from clock_timestamp() - last_seen_at)/60 as minutes from private.staff_sessions where session_id=$1",
               [sid],
             );
+
             return Number(res.rows[0]!.minutes);
           });
+
         await age(59);
         expect(await staffState(s1, false)).toBe("active");
         expect(await lastSeen()).toBeGreaterThan(58.9);
@@ -146,12 +156,14 @@ describe.skipIf(!ADMIN_URL)(
         expect(await lastSeen()).toBeLessThan(1);
         await age(61);
         expect(await staffState(s1, false)).toBe("expired");
+
         const ended = await asOwner(s1, () =>
           s1.query<{ ended: boolean }>(
             "select ended_at is not null as ended from private.staff_sessions where session_id=$1",
             [sid],
           ),
         );
+
         expect(ended.rows[0]!.ended).toBe(true);
         expect(await staffState(s1, true)).toBe("expired");
       });
@@ -184,6 +196,7 @@ describe.skipIf(!ADMIN_URL)(
       async (_label, kind) => {
         const org = await w.seedReady("proof");
         const other = await w.seedOrganization("proof-other");
+
         const attempt = (
           await w.inTx<{ result: { attempt: { id: string } } }>(
             s1,
@@ -192,6 +205,7 @@ describe.skipIf(!ADMIN_URL)(
             [org.tenantId, `www.${org.host}`, org.siteId],
           )
         ).result.attempt.id;
+
         const commands: Array<[string, unknown[]]> = [
           [
             "select public.start_domain_verification($1,$2,$3,array['website']::text[],'production')",
@@ -207,6 +221,7 @@ describe.skipIf(!ADMIN_URL)(
           ],
           ["select public.activate_domain($1,$2)", [org.tenantId, org.host]],
         ];
+
         for (const [sql, params] of commands) {
           await inStaffTx(org, async (sid) => {
             await asOwner(s1, async () => {
@@ -237,10 +252,12 @@ describe.skipIf(!ADMIN_URL)(
               }
             });
             await s1.query("savepoint refused");
+
             const refused = await s1
               .query(sql, params)
               .then(() => null)
               .catch((error: { code?: string; hint?: string }) => error);
+
             await s1.query("rollback to savepoint refused");
             expect(refused?.code, sql).toBe("42501");
             expect(refused?.hint, sql).toBe("FRESH_PROOF_REQUIRED");
@@ -258,6 +275,7 @@ describe.skipIf(!ADMIN_URL)(
         const org = await w.seedOrganization(`only-${role}`);
         const who = await person(org, role);
         await s1.query("begin");
+
         try {
           await s1.query("set local role authenticated");
           await s1.query(
@@ -275,15 +293,19 @@ describe.skipIf(!ADMIN_URL)(
             ],
           );
           expect(await staffState(s1, true)).toBe("unrestricted");
+
           const command = await s1.query<{ result: { role: string } }>(
             "select public.resolve_command_assignment($1) as result",
             [org.tenantId],
           );
+
           expect(command.rows[0]!.result.role).toBe(role);
+
           const reads = await s1.query<{ admitted: boolean }>(
             "select $1::uuid in (select authz.caller_tenant_ids()) as admitted",
             [org.tenantId],
           );
+
           expect(reads.rows[0]!.admitted).toBe(true);
         } finally {
           await s1.query("rollback").catch(() => {});

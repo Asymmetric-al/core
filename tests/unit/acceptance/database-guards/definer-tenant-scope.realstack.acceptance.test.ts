@@ -50,6 +50,7 @@ describe.skipIf(!ADMIN_URL)(
     async function twoOrganizations(): Promise<World> {
       const A = await seedTenant(db, "A");
       const B = await seedTenant(db, "B");
+
       return {
         A,
         B,
@@ -60,6 +61,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function createSite(side: Tenant, label: string) {
       await role(db, null);
+
       return (
         await db.query(
           "INSERT INTO public.sites (tenant_id, name) VALUES ($1, $2) RETURNING id",
@@ -78,6 +80,7 @@ describe.skipIf(!ADMIN_URL)(
          VALUES ($1, $2, $3, ARRAY['website'], 'donor', now(), now(), now(), now(), now(), now())`,
         [host, side.tenant, site],
       );
+
       return host;
     }
 
@@ -108,6 +111,7 @@ describe.skipIf(!ADMIN_URL)(
          SELECT tenant_id, site_id, doc_kind, doc_id, locale, 'live', path, id FROM inserted_release`,
         [side.tenant, site, doc, path, editor.user, editor.assignment],
       );
+
       return { site, doc, path };
     }
 
@@ -130,11 +134,13 @@ describe.skipIf(!ADMIN_URL)(
       it("returns tenant A's gift to tenant A staff, and nothing of it to tenant B staff who name its id", () =>
         inTx(db, async () => {
           const w = await twoOrganizations();
+
           const giftA = await insertPostedGift(db, w.A, {
             amount: 2500,
             anonymous: true,
             lines: [{ amount: 2500 }],
           });
+
           const giftB = await insertPostedGift(db, w.B, {
             amount: 1500,
             lines: [{ amount: 1500 }],
@@ -166,6 +172,7 @@ describe.skipIf(!ADMIN_URL)(
             [giftA],
             claiming(w.callerB, w.A.tenant),
           );
+
           expect(spoofed.ok, refusal(spoofed)).toBe(true);
           expect(
             spoofed.rows,
@@ -187,6 +194,7 @@ describe.skipIf(!ADMIN_URL)(
           [tenant],
           headers,
         );
+
       const hosts = (rows: Record<string, unknown>[]) =>
         rows.map((r) => r.host as string);
 
@@ -230,6 +238,7 @@ describe.skipIf(!ADMIN_URL)(
             w.A.tenant,
             claiming(w.callerB, w.A.tenant),
           );
+
           expect(spoofed.ok, refusal(spoofed)).toBe(true);
           expect(
             hosts(spoofed.rows),
@@ -286,6 +295,7 @@ describe.skipIf(!ADMIN_URL)(
             w.B.tenant,
             a.site,
           );
+
           expect(ownTenantForeignSite.ok, refusal(ownTenantForeignSite)).toBe(
             true,
           );
@@ -300,6 +310,7 @@ describe.skipIf(!ADMIN_URL)(
             a.site,
             claiming(w.callerB, w.A.tenant),
           );
+
           expect(spoofed.ok, refusal(spoofed)).toBe(true);
           expect(
             spoofed.rows,
@@ -337,6 +348,7 @@ describe.skipIf(!ADMIN_URL)(
           "UPDATE public.sites SET primary_domain = $3 WHERE tenant_id = $1 AND id = $2",
           [side.tenant, site, host],
         );
+
         return { site, host };
       }
 
@@ -368,6 +380,7 @@ describe.skipIf(!ADMIN_URL)(
             a.site,
             claiming(w.callerB, w.A.tenant),
           );
+
           expect(spoofed.ok, refusal(spoofed)).toBe(true);
           expect(spoofed.rows, "B naming A in the header").toEqual([]);
         }));
@@ -386,6 +399,7 @@ describe.skipIf(!ADMIN_URL)(
             [unproved.host],
           );
           const nameless = await createSite(w.A, "Nameless");
+
           for (const site of [inactive.site, unproved.site, nameless]) {
             const answer = await read(w.callerA, w.A.tenant, site);
             expect(answer.ok, refusal(answer)).toBe(true);
@@ -422,6 +436,7 @@ describe.skipIf(!ADMIN_URL)(
              FROM pg_catalog.pg_proc AS p
             WHERE p.oid = 'public.web_studio_site_live_host(uuid, uuid)'::regprocedure`,
         );
+
         expect(rows).toEqual([
           {
             prosecdef: true,
@@ -448,12 +463,14 @@ describe.skipIf(!ADMIN_URL)(
 
       async function createDefaultSiteWithHost(side: Tenant, label: string) {
         await role(db, null);
+
         const site = (
           await db.query(
             "INSERT INTO public.sites (tenant_id, name, is_default) VALUES ($1, $2, true) RETURNING id",
             [side.tenant, `Default site ${label}`],
           )
         ).rows[0].id as string;
+
         const host = `org-${label.toLowerCase()}-${side.tenant.slice(0, 8)}.guard.example.org`;
         await db.query(
           `INSERT INTO public.site_domains
@@ -466,6 +483,7 @@ describe.skipIf(!ADMIN_URL)(
           "UPDATE public.sites SET primary_domain = $3 WHERE tenant_id = $1 AND id = $2",
           [side.tenant, site, host],
         );
+
         return { site, host };
       }
 
@@ -476,6 +494,7 @@ describe.skipIf(!ADMIN_URL)(
       ): Promise<Staff> {
         await role(db, null);
         const userId = existingUserId ?? randomUUID();
+
         if (!existingUserId) {
           await db.query(
             `INSERT INTO auth.users
@@ -489,6 +508,7 @@ describe.skipIf(!ADMIN_URL)(
             ],
           );
         }
+
         const assignment = (
           await db.query(
             `INSERT INTO authz.memberships (user_id, tenant_id, role, is_active)
@@ -497,6 +517,7 @@ describe.skipIf(!ADMIN_URL)(
             [userId, side.tenant, membershipRole],
           )
         ).rows[0].id as string;
+
         return {
           user: userId,
           tenant: side.tenant,
@@ -513,6 +534,7 @@ describe.skipIf(!ADMIN_URL)(
           const donorA = await addMembershipWithRole(w.A, "donor");
           const missionaryA = await addMembershipWithRole(w.A, "missionary");
           const dualInA = await addMembershipWithRole(w.A, "donor");
+
           const dualInB = await addMembershipWithRole(
             w.B,
             "donor",
@@ -542,6 +564,7 @@ describe.skipIf(!ADMIN_URL)(
             w.callerB,
             claiming(w.callerB, w.A.tenant),
           );
+
           expect(spoofed.ok, refusal(spoofed)).toBe(true);
           expect(
             spoofed.rows,
@@ -637,6 +660,7 @@ describe.skipIf(!ADMIN_URL)(
                FROM pg_catalog.pg_proc AS p
               WHERE p.oid = 'public.organization_website_host()'::regprocedure`,
           );
+
           expect(rows).toEqual([
             {
               prosecdef: true,

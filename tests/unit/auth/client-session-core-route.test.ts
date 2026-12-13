@@ -13,15 +13,18 @@ const PERSON_A = {
   id: "0a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c5d",
   email: "ada@example.test",
 };
+
 const PERSON_B = {
   id: "9f8e7d6c-5b4a-4c3d-8e2f-1a0b9c8d7e6f",
   email: "bea@example.test",
 };
+
 const PROFILE_A = { user_id: PERSON_A.id, first_name: "Ada" };
 const PROFILE_B = { user_id: PERSON_B.id, first_name: "Bea" };
 
 async function signal(userId: string | null) {
   document.cookie = "asym-session=; max-age=0; path=/";
+
   if (userId === null) return;
   document.cookie = `asym-session=${signalOf(userId)}; path=/`;
 }
@@ -45,8 +48,10 @@ describe("AL-2671 N6 PR 1, invariant 3: the person and the profile come from Cor
   it("loads the person and the profile from Core's session route, and never makes the browser's data client", async () => {
     await signal(PERSON_A.id);
     answer(PERSON_A, PROFILE_A);
+
     const { subscribeToClientAuthState } =
       await import("../../../packages/auth/client-session");
+
     const states: unknown[] = [];
     const stop = subscribeToClientAuthState((state) => states.push(state));
     await vi.waitFor(() =>
@@ -64,12 +69,16 @@ describe("AL-2671 N6 PR 1, invariant 3: the person and the profile come from Cor
 
   it("asks the route for no profile when the caller needs none", async () => {
     answer(PERSON_A, PROFILE_A);
+
     const { subscribeToClientAuthState } =
       await import("../../../packages/auth/client-session");
+
     const states: Array<{ user: unknown; profile: unknown }> = [];
+
     const stop = subscribeToClientAuthState((state) => states.push(state), {
       includeProfile: false,
     });
+
     await vi.waitFor(() => expect(states.at(-1)?.user).toEqual(PERSON_A));
     expect(states.at(-1)?.profile).toBeNull();
     expect(h.ownApiFetch).toHaveBeenCalledWith("/api/auth/session", {
@@ -83,8 +92,10 @@ describe("AL-2671 N6 PR 1, invariant 3: the auth state follows the route and the
   it("another tab's sign-in rewrites the signal, and returning to the tab reloads the person from the route; an unchanged signal asks nothing", async () => {
     await signal(PERSON_A.id);
     answer(PERSON_A, PROFILE_A);
+
     const { subscribeToClientAuthState } =
       await import("../../../packages/auth/client-session");
+
     const states: Array<{ user: unknown; profile: unknown }> = [];
     const stop = subscribeToClientAuthState((state) => states.push(state));
     await vi.waitFor(() => expect(states.at(-1)?.user).toEqual(PERSON_A));
@@ -113,12 +124,15 @@ describe("AL-2671 N6 PR 1, invariant 3: the auth state follows the route and the
   it("signing out asks only the server, makes no provider call in the browser, and goes to sign-in", async () => {
     const { signOutClientSession } =
       await import("../../../packages/auth/client-session");
+
     const redirect = vi.fn();
+
     const result = await signOutClientSession({
       signOutOnServer: async () => ({ ok: true }),
       redirect,
       logger: { warn: vi.fn() },
     });
+
     expect(result).toEqual({ ok: true, redirected: true });
     expect(redirect).toHaveBeenCalledWith("/login");
   });

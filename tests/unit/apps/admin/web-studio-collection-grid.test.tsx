@@ -27,6 +27,7 @@ const BULK_ACTIONS_CSS = path.join(
 function cssRule(css: string, selectorEnd: string): string {
   const at = css.indexOf(selectorEnd);
   expect(at, `rule ending in ${selectorEnd}`).toBeGreaterThan(-1);
+
   return css.slice(at, css.indexOf("}", at));
 }
 
@@ -90,6 +91,7 @@ vi.mock(
     }),
   }),
 );
+
 vi.mock("../../../../apps/admin/src/cms-ui/web-studio/routing", () => ({
   Link: ({ href, ...props }: React.ComponentProps<"a">) => (
     <a href={href} {...props} />
@@ -118,11 +120,13 @@ beforeAll(() => {
 
 afterEach(() => {
   cleanup();
+
   // A column move announces through UI SDK's shared live region (an
   // assertive one is role="alert"), which lives on document.body.
   for (const region of document.querySelectorAll("[data-ui-sdk-announcer]")) {
     region.remove();
   }
+
   vi.clearAllMocks();
   fixture.selected = new Map();
   fixture.isTransitioning = false;
@@ -204,6 +208,7 @@ function setup({
     handleWhereChange: fixture.handleWhereChange,
     refineListData: fixture.refineListData,
   };
+
   return render(
     <NativeCollectionGrid
       title="Pages"
@@ -230,9 +235,11 @@ describe("NativeCollectionGrid", () => {
       view.container.querySelector('[data-slot="data-grid-panel"]'),
     ).toBeTruthy();
     expect(within(region).getByRole("table")).toBeTruthy();
+
     const first = within(region).getByRole("link", {
       name: "Year-End Giving",
     });
+
     expect(first.getAttribute("href")).toBe("/web-studio/collections/pages/1");
     expect(
       within(region)
@@ -280,9 +287,11 @@ describe("NativeCollectionGrid", () => {
   it("shows and hides Payload columns from the View menu", async () => {
     setup();
     fireEvent.click(screen.getByRole("button", { name: "View" }));
+
     const option = await screen.findByRole("checkbox", {
       name: "Updated at",
     });
+
     await act(async () => {
       fireEvent.click(option);
     });
@@ -319,7 +328,9 @@ describe("NativeCollectionGrid", () => {
         ],
       }),
     }));
+
     vi.stubGlobal("fetch", fetchMock);
+
     try {
       setup({
         fields: [
@@ -353,6 +364,7 @@ describe("NativeCollectionGrid", () => {
     const view = setup({
       bulk: { collection: { slug: "pages" }, hasDeletePermission: true },
     });
+
     const region = screen.getByRole("region", { name: "Pages" });
     // Each checkbox is named after its document.
     fireEvent.click(
@@ -385,12 +397,14 @@ describe("NativeCollectionGrid", () => {
 
   it("offers Payload's bulk Edit only where its drawer cannot publish: never on a collection with drafts, until WP7 (fix round F2)", () => {
     fixture.selected = new Map([[1, true]]);
+
     const drafts = setup({
       bulk: {
         collection: { slug: "pages", versions: { drafts: true } },
         hasDeletePermission: true,
       },
     });
+
     expect(
       within(screen.getByRole("group", { name: /selected/ })).queryByRole(
         "button",
@@ -422,9 +436,11 @@ describe("NativeCollectionGrid", () => {
     fireEvent.click(
       within(panel).getByRole("button", { name: "Move Slug down" }),
     );
+
     const saved = fixture.setColumns.mock.calls[0]?.[0] as Array<{
       accessor: string;
     }>;
+
     expect(saved.map((column) => column.accessor)).toEqual([
       "title",
       "layout",
@@ -437,9 +453,11 @@ describe("NativeCollectionGrid", () => {
     setup();
     fireEvent.click(screen.getByRole("button", { name: "View" }));
     const panel = await screen.findByRole("dialog", { name: "Columns" });
+
     const handle = within(panel).getByRole("button", {
       name: "Reorder Updated at",
     });
+
     handle.focus();
     fireEvent.keyDown(handle, { key: "Enter" });
     fireEvent.keyDown(handle, { key: "Home" });
@@ -447,9 +465,11 @@ describe("NativeCollectionGrid", () => {
     fireEvent.keyDown(handle, { key: "Enter" });
 
     expect(fixture.setColumns).toHaveBeenCalledTimes(1);
+
     const saved = fixture.setColumns.mock.calls[0]?.[0] as Array<{
       accessor: string;
     }>;
+
     expect(saved.map((column) => column.accessor)).toEqual([
       "title",
       "updatedAt",
@@ -465,6 +485,7 @@ describe("NativeCollectionGrid", () => {
 
   it("applies a complete filter to Payload's query after a pause", async () => {
     vi.useFakeTimers();
+
     try {
       setup();
       fireEvent.click(screen.getByRole("button", { name: /Filters/ }));
@@ -502,6 +523,7 @@ describe("NativeCollectionGrid", () => {
       query: { sort: "title", page: 1, limit: 10, groupBy: "_status" },
       groupedTable: <div data-testid="payload-grouped">Grouped tables</div>,
     });
+
     expect(view.getByTestId("payload-grouped")).toBeTruthy();
     expect(view.container.querySelector("table")).toBeNull();
     expect(
@@ -559,6 +581,7 @@ describe("NativeCollectionGrid", () => {
         },
       ],
     });
+
     expect(view.queryByTestId("payload-grouped")).toBeNull();
     const published = screen.getByRole("region", { name: /^Published/ });
     expect(within(published).getByText("1")).toBeTruthy();
@@ -609,10 +632,12 @@ describe("NativeCollectionGrid", () => {
     expect(
       heading.closest("[data-slot='data-grid-panel-toolbar']"),
     ).not.toBeNull();
+
     // Fixed layout: every group's columns take the same widths.
     for (const table of screen.getAllByRole("table")) {
       expect(table.className).toContain("table-fixed");
     }
+
     // The shared toolbar sits in a card, as it does above the flat list.
     const search = screen.getByRole("searchbox", { name: /search pages/i });
     expect(search.closest("[data-slot='card']")).not.toBeNull();
@@ -663,6 +688,7 @@ describe("NativeCollectionGrid", () => {
         }),
       })),
     );
+
     const fields = [
       { name: "title", type: "text", label: "Title" },
       {
@@ -672,6 +698,7 @@ describe("NativeCollectionGrid", () => {
         label: "Tenant",
       },
     ];
+
     const groupedData = [
       {
         heading: "Draft",
@@ -687,11 +714,13 @@ describe("NativeCollectionGrid", () => {
         },
       },
     ];
+
     const view = setup({
       query: { sort: "title", page: 1, limit: 10, groupBy: "_status" },
       fields,
       groupedData,
     });
+
     // Payload's rendered cells belong to the flat page, not grouped rows.
     fixture.columns = [
       column("title", "Title", "text", true, ["Flat row A", "Flat row B"]),
@@ -740,6 +769,7 @@ describe("NativeCollectionGrid", () => {
         }),
       })),
     );
+
     const fields = [
       { name: "title", type: "text", label: "Title" },
       {
@@ -749,6 +779,7 @@ describe("NativeCollectionGrid", () => {
         label: "Tenant",
       },
     ];
+
     const docs = [{ id: 1, title: "Home", tenant: "t-1", _status: "draft" }];
     const view = setup({ docs, totalDocs: 1, fields });
     // Payload's relationship cell fetches on its own and starts as
@@ -830,6 +861,7 @@ describe("NativeCollectionGrid", () => {
 
   it("edits an OR of AND groups group by group, as Payload's filter did", () => {
     vi.useFakeTimers();
+
     try {
       setup({
         query: {
@@ -847,9 +879,11 @@ describe("NativeCollectionGrid", () => {
       });
       const panel = screen.getByRole("group", { name: "Filter pages" });
       expect(panel.textContent).not.toContain("can't show");
+
       const groups = within(panel).getAllByRole("group", {
         name: /^Condition group/,
       });
+
       expect(groups).toHaveLength(2);
       expect(
         (
@@ -907,6 +941,7 @@ describe("NativeCollectionGrid", () => {
       docs: [],
       totalDocs: 0,
     });
+
     expect(screen.getByText("Trash is empty")).toBeTruthy();
     expect(screen.queryByRole("link", { name: "New page" })).toBeNull();
     expect(screen.queryByText("No pages yet")).toBeNull();
@@ -968,6 +1003,7 @@ describe("NativeCollectionGrid", () => {
       ],
       totalDocs: 1,
     });
+
     fixture.columns = [
       column("title", "Title", "text", true),
       column("missionaryId", "Missionary Id", "text", true, [
@@ -990,9 +1026,11 @@ describe("NativeCollectionGrid", () => {
     const region = screen.getByRole("region", { name: "Missionary Pages" });
     // Auto layout: columns take their content width instead of equal slices.
     expect(within(region).getByRole("table").className).toContain("table-auto");
+
     const name = within(region).getByText(
       "Financial Accountability and Annual Reporting",
     );
+
     expect(name.className).not.toContain("truncate");
 
     // Dates: a compact, one-line format with the full value on hover.
@@ -1007,9 +1045,11 @@ describe("NativeCollectionGrid", () => {
     // in a copy button keyboard and touch users can reach.
     const reference = within(region).getByText("33333333…3333");
     expect(reference.className).toContain("font-mono");
+
     const copy = within(region).getByRole("button", {
       name: "Copy Missionary ID 33333333-3333-3333-3333-333333333333",
     });
+
     expect(copy.tagName).toBe("BUTTON");
   });
 
@@ -1019,6 +1059,7 @@ describe("NativeCollectionGrid", () => {
       configurable: true,
       value: { writeText },
     });
+
     const view = setup({
       docs: [
         {
@@ -1034,6 +1075,7 @@ describe("NativeCollectionGrid", () => {
       ],
       totalDocs: 2,
     });
+
     fixture.columns = [
       column("title", "Title", "text", true),
       column("missionaryId", "Missionary Id", "text", true),
@@ -1173,9 +1215,11 @@ describe("NativeCollectionGrid", () => {
     ).toBe("false");
     // Order applies to a chosen field; neither direction claims the default.
     const ascending = screen.getByRole("menuitemradio", { name: "Ascending" });
+
     const descending = screen.getByRole("menuitemradio", {
       name: "Descending",
     });
+
     expect(ascending.getAttribute("aria-checked")).toBe("false");
     expect(descending.getAttribute("aria-checked")).toBe("false");
     expect(descending.getAttribute("aria-disabled")).toBe("true");
@@ -1209,6 +1253,7 @@ describe("NativeCollectionGrid", () => {
       configurable: true,
       value: 390,
     });
+
     const view = setup({
       docs: [
         {
@@ -1221,6 +1266,7 @@ describe("NativeCollectionGrid", () => {
       ],
       totalDocs: 1,
     });
+
     fixture.columns = [
       column("title", "Title", "text", true),
       column("slug", "Slug", "text", true, ["year-end-giving"]),
@@ -1245,6 +1291,7 @@ describe("NativeCollectionGrid", () => {
       configurable: true,
       value: 390,
     });
+
     const view = setup({
       docs: [
         {
@@ -1258,6 +1305,7 @@ describe("NativeCollectionGrid", () => {
       totalDocs: 1,
       query: { sort: "-updatedAt", page: 1, limit: 10 },
     });
+
     fixture.columns = [
       column("title", "Title", "text", true),
       column("slug", "Slug", "text", true, ["year-end-giving"]),
@@ -1278,11 +1326,13 @@ describe("NativeCollectionGrid", () => {
     expect(list.querySelector("time")?.getAttribute("dateTime")).toBe(
       "2026-11-07T21:06:00.000Z",
     );
+
     // A phone card wraps the value under its label rather than cutting the
     // date short.
     const value = list
       .querySelector("time")!
       .closest('[data-slot="card-meta-value"]')!;
+
     expect(value.className.split(" ")).not.toContain("truncate");
     expect(value.parentElement!.className.split(" ")).toContain("flex-wrap");
   });
@@ -1324,6 +1374,7 @@ describe("NativeCollectionGrid", () => {
       ],
       totalDocs: 2,
     });
+
     // Payload's own checkbox cell prints the raw value in code type.
     fixture.columns = [
       column("title", "Title", "text", true),
@@ -1352,6 +1403,7 @@ describe("NativeCollectionGrid", () => {
       docs: [{ id: 18, title: "", slug: null, _status: "draft" }],
       totalDocs: 1,
     });
+
     fixture.columns = [
       column("title", "Title", "text", true, ["<No Title>"]),
       column("slug", "Slug", "text", true, ["<No Slug>"]),
@@ -1401,6 +1453,7 @@ describe("NativeCollectionGrid", () => {
       ],
       totalDocs: 1,
     });
+
     fixture.columns = [
       column("title", "Title", "text", true),
       column("missionaryId", "Missionary Id", "text", true),
@@ -1421,9 +1474,11 @@ describe("NativeCollectionGrid", () => {
         fields={[]}
       />,
     );
+
     const headers = screen
       .getAllByRole("columnheader")
       .map((header) => header.textContent?.trim());
+
     expect(headers).toEqual(
       expect.arrayContaining([
         "Source ID",
@@ -1491,11 +1546,14 @@ describe("NativeCollectionGrid", () => {
     fireEvent.click(screen.getByRole("button", { name: "View" }));
     const panel = await screen.findByRole("dialog", { name: "Columns" });
     const rows = within(panel).getAllByRole("listitem");
+
     for (const row of rows) {
       expect(row.className.split(" ")).toContain("min-h-8");
     }
+
     const row = (label: string) =>
       rows.find((item) => item.querySelector("label")?.textContent === label)!;
+
     const title = row("Title");
     expect(title.textContent).toContain("Always shown");
     const slug = row("Slug");
@@ -1514,9 +1572,12 @@ describe("NativeCollectionGrid", () => {
           ],
         });
       }
+
       return new Response("unexpected", { status: 404 });
     });
+
     vi.stubGlobal("fetch", fetchMock);
+
     const view = setup({
       docs: [
         {
@@ -1532,6 +1593,7 @@ describe("NativeCollectionGrid", () => {
       ],
       totalDocs: 2,
     });
+
     fixture.columns = [
       column("title", "Title", "text", true),
       column("missionaryId", "Missionary Id", "text", true),
@@ -1560,12 +1622,14 @@ describe("NativeCollectionGrid", () => {
     ).toBeTruthy();
     // An ID the viewer's list does not name keeps its short form.
     expect(within(region).getByText("5b0c2a52…0a02")).toBeTruthy();
+
     // The cells show names, so the column is headed "Missionary", not
     // "Missionary ID". Payload sorts it by the stored ID, and that sort is
     // kept (round 8 offered it), labelled as an ID order once chosen.
     const headers = within(region)
       .getAllByRole("columnheader")
       .map((header) => header.textContent?.trim());
+
     expect(headers).toContain("Missionary");
     expect(headers).not.toContain("Missionary ID");
     expect(
@@ -1576,6 +1640,7 @@ describe("NativeCollectionGrid", () => {
 
   it("filters a reference column by the ID it stores, under the ID's own label", async () => {
     const grace = "5b0c2a52-8f1e-4d0f-9a51-6f3e2b1c0a01";
+
     const fetchMock = vi.fn(async (url: string) => {
       if (url.startsWith("/api/admin/missionaries")) {
         return Response.json({
@@ -1588,9 +1653,12 @@ describe("NativeCollectionGrid", () => {
           ],
         });
       }
+
       return new Response("unexpected", { status: 404 });
     });
+
     vi.stubGlobal("fetch", fetchMock);
+
     try {
       const view = setup({
         fields: [
@@ -1606,6 +1674,7 @@ describe("NativeCollectionGrid", () => {
         docs: [{ id: 1, title: "Grace - Give", missionaryId: grace }],
         totalDocs: 1,
       });
+
       fixture.columns = [
         column("title", "Title", "text", true),
         column("missionaryId", "Missionary ID", "text", true),
@@ -1658,9 +1727,12 @@ describe("NativeCollectionGrid", () => {
           ],
         });
       }
+
       return new Response("unexpected", { status: 404 });
     });
+
     vi.stubGlobal("fetch", fetchMock);
+
     try {
       // A saved preference or a link from before names showed.
       const view = setup({
@@ -1674,6 +1746,7 @@ describe("NativeCollectionGrid", () => {
         ],
         totalDocs: 1,
       });
+
       fixture.columns = [
         column("title", "Title", "text", true),
         column("missionaryId", "Missionary ID", "text", true),
@@ -1695,9 +1768,11 @@ describe("NativeCollectionGrid", () => {
       // the header says the order is by ID, since names would sort apart.
       await act(async () => {});
       expect(fixture.handleSortChange).not.toHaveBeenCalled();
+
       const missionary = within(region)
         .getAllByRole("columnheader")
         .find((header) => header.textContent?.trim() === "Missionary (by ID)")!;
+
       expect(missionary.getAttribute("aria-sort")).toBe("descending");
     } finally {
       vi.unstubAllGlobals();
@@ -1709,6 +1784,7 @@ describe("NativeCollectionGrid", () => {
       configurable: true,
       value: 390,
     });
+
     const fetchMock = vi.fn(async (url: string) => {
       if (url.startsWith("/api/admin/missionaries")) {
         return Response.json({
@@ -1720,9 +1796,12 @@ describe("NativeCollectionGrid", () => {
           ],
         });
       }
+
       return new Response("unexpected", { status: 404 });
     });
+
     vi.stubGlobal("fetch", fetchMock);
+
     try {
       const view = setup({
         query: { sort: "-missionaryId", page: 1, limit: 10 },
@@ -1735,6 +1814,7 @@ describe("NativeCollectionGrid", () => {
         ],
         totalDocs: 1,
       });
+
       fixture.columns = [
         column("title", "Title", "text", true),
         column("missionaryId", "Missionary ID", "text", true),
@@ -1756,9 +1836,11 @@ describe("NativeCollectionGrid", () => {
       const trigger = await screen.findByRole("button", { name: /^Sort/ });
       expect(trigger.textContent).toContain("by Missionary ID descending");
       fireEvent.click(trigger);
+
       const choice = await screen.findByRole("menuitemradio", {
         name: "Missionary ID",
       });
+
       expect(choice.getAttribute("aria-checked")).toBe("true");
       expect(
         screen.queryByRole("menuitemradio", { name: "Missionary" }),
@@ -1772,7 +1854,9 @@ describe("NativeCollectionGrid", () => {
     const fetchMock = vi.fn(
       async () => new Response("forbidden", { status: 403 }),
     );
+
     vi.stubGlobal("fetch", fetchMock);
+
     try {
       const view = setup({
         query: { sort: "missionaryId", page: 1, limit: 10 },
@@ -1785,6 +1869,7 @@ describe("NativeCollectionGrid", () => {
         ],
         totalDocs: 1,
       });
+
       fixture.columns = [
         column("title", "Title", "text", true),
         column("missionaryId", "Missionary ID", "text", true),
@@ -1802,9 +1887,11 @@ describe("NativeCollectionGrid", () => {
       await act(async () => {});
       expect(fixture.handleSortChange).not.toHaveBeenCalled();
       const region = screen.getByRole("region", { name: "Giving Pages" });
+
       const header = within(region)
         .getAllByRole("columnheader")
         .find((cell) => cell.textContent?.trim() === "Missionary ID")!;
+
       expect(header.getAttribute("aria-sort")).toBe("ascending");
     } finally {
       vi.unstubAllGlobals();
@@ -1826,6 +1913,7 @@ describe("NativeCollectionGrid", () => {
       },
       column("updatedAt", "Updated at", "date", true),
     ];
+
     const tenantFields = [
       { name: "title", type: "text", label: "Title" },
       {
@@ -1835,6 +1923,7 @@ describe("NativeCollectionGrid", () => {
         label: "Organization",
       },
     ];
+
     const tenants = (docs: Array<{ id: number; name: string }>) =>
       vi.fn(async () => ({ ok: true, json: async () => ({ docs }) }));
 
@@ -1844,10 +1933,12 @@ describe("NativeCollectionGrid", () => {
       vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
         width: 743,
       } as DOMRect);
+
       const view = setup({
         bulk: { collection: { slug: "pages" }, hasDeletePermission: true },
         fields: tenantFields,
       });
+
       fixture.columns = pagesColumns();
       view.rerender(
         <NativeCollectionGrid
@@ -1861,6 +1952,7 @@ describe("NativeCollectionGrid", () => {
       );
       await waitFor(() => expect(fetchMock).toHaveBeenCalled());
       await act(async () => {});
+
       return screen.getByRole("region", { name: "Pages" });
     }
 
@@ -1876,6 +1968,7 @@ describe("NativeCollectionGrid", () => {
           { id: 2, name: "Second Tenant" },
         ]),
       );
+
       // "Organization" with its sort button is wider than an organization's
       // name; counted, the five columns no longer fit 743px.
       expect(within(region).queryByRole("table")).toBeNull();
@@ -1886,10 +1979,13 @@ describe("NativeCollectionGrid", () => {
       const region = await renderPages(
         tenants([{ id: 1, name: "E2E Tenant" }]),
       );
+
       const table = within(region).getByRole("table");
+
       const headers = within(table)
         .getAllByRole("columnheader")
         .map((cell) => cell.textContent?.trim());
+
       expect(headers).toContain("Updated at");
       expect(headers).not.toContain("Organization");
       // Payload's saved columns still list it; toggling another column must
@@ -1903,9 +1999,11 @@ describe("NativeCollectionGrid", () => {
     const rect = vi
       .spyOn(HTMLElement.prototype, "getBoundingClientRect")
       .mockReturnValue({ width: 743 } as DOMRect);
+
     const view = setup({
       bulk: { collection: { slug: "pages" }, hasDeletePermission: true },
     });
+
     fixture.columns = [
       column("title", "Title", "text", true),
       column("slug", "Slug", "text", true),

@@ -119,9 +119,11 @@ function useDonorsPageView(): DonorsPageViewModel {
   // missionary donor query; do not switch this surface to a client-side live
   // collection of unredacted donor rows.
   const donorsQuery = useMissionaryDonorRows(profile?.id);
+
   const [selectedDonorId, setSelectedDonorId] = React.useState<string | null>(
     null,
   );
+
   const [searchTerm, setSearchTerm] = React.useState("");
   const [statusFilter, setStatusFilter] = React.useState<string>("All");
   const [tagFilter, setTagFilter] = React.useState<string[]>([]);
@@ -129,38 +131,48 @@ function useDonorsPageView(): DonorsPageViewModel {
   const [sortBy, setSortBy] = React.useState<SortOption>("last_gift");
   const [sortAsc, setSortAsc] = React.useState(false);
   const [activeTab, setActiveTab] = React.useState("overview");
+
   const [noteSession, setNoteSession] = React.useState<NoteSession | null>(
     null,
   );
+
   const [editDialogFor, setEditDialogFor] = React.useState<string | null>(null);
   const [isSavingNote, setIsSavingNote] = React.useState(false);
   const [refusedAt, setRefusedAt] = React.useState<number | null>(null);
   const { refetch: refetchDonors } = donorsQuery;
+
   const refusedNotSetUp = React.useCallback(() => {
     setRefusedAt(Date.now());
     void refetchDonors();
   }, [refetchDonors]);
+
   const firstReadRefused = isWorkerRecordNotSetUpError(donorsQuery.error);
+
   if (
     firstReadRefused &&
     (refusedAt === null || refusedAt < donorsQuery.dataUpdatedAt)
   )
     setRefusedAt(donorsQuery.dataUpdatedAt);
+
   const notSetUp =
     (refusedAt !== null && donorsQuery.dataUpdatedAt <= refusedAt) ||
     firstReadRefused;
+
   useAskAgainWhile(notSetUp, donorsQuery.refetchInBackground);
+
   const donors = React.useMemo(
     () =>
       (donorsQuery.data ?? []).map((row) => toPartnerSafeDonor(row as Donor)),
     [donorsQuery.data],
   );
+
   const error =
     donorsQuery.error instanceof Error
       ? donorsQuery.error.message
       : donorsQuery.error
         ? String(donorsQuery.error)
         : null;
+
   const handleRefreshDonors = React.useCallback(async () => {
     await Promise.all([
       invalidateSupabaseTableQuery(queryClient, "donors"),
@@ -205,16 +217,22 @@ function useDonorsPageView(): DonorsPageViewModel {
 
   const sessionDonorId =
     selectedDonor && !selectedDonor.is_anonymous ? selectedDonor.id : null;
+
   const isOpenFor = (donorId: string | null) =>
     donorId !== null && donorId === sessionDonorId;
+
   const [sessionsCheckedFor, setSessionsCheckedFor] = React.useState<
     string | null
   >(null);
+
   if (sessionsCheckedFor !== sessionDonorId) {
     setSessionsCheckedFor(sessionDonorId);
+
     if (noteSession && !isOpenFor(noteSession.donorId)) setNoteSession(null);
+
     if (editDialogFor && !isOpenFor(editDialogFor)) setEditDialogFor(null);
   }
+
   const activeNote =
     noteSession && isOpenFor(noteSession.donorId) ? noteSession : null;
 
@@ -249,6 +267,7 @@ function useDonorsPageView(): DonorsPageViewModel {
       const donorId = selectedDonor.id;
       setNoteSession((previous) => {
         const session = noteSessionFor(previous, donorId);
+
         return {
           ...session,
           open: true,
@@ -292,12 +311,14 @@ function useDonorsPageView(): DonorsPageViewModel {
     const { donorId, activityType, text } = activeNote;
 
     setIsSavingNote(true);
+
     try {
       const outcome = await insertDonorActivity({
         donorId,
         activityType,
         note: text.trim(),
       });
+
       if (outcome.ok) {
         toast.success("Activity logged successfully");
         setNoteSession((previous) =>
@@ -439,6 +460,7 @@ export function DonorsPageViewProvider({
   children: React.ReactNode;
 }) {
   const view = useDonorsPageView();
+
   return (
     <DonorsPageViewContext.Provider value={view}>
       {children}
@@ -448,10 +470,12 @@ export function DonorsPageViewProvider({
 
 export function useDonorsPageViewFields() {
   const view = React.use(DonorsPageViewContext);
+
   if (!view) {
     throw new Error(
       "useDonorsPageViewFields must be used within DonorsPageViewProvider",
     );
   }
+
   return view;
 }

@@ -32,17 +32,22 @@ import {
 
 const FR_INDEX = "packages/api/src/follower-requests/index.ts";
 const FR_REQUEST = "packages/api/src/follower-requests/request.ts";
+
 const T2269 =
   "tests/unit/acceptance/issue-2269/donations-embed.static.acceptance.test.ts";
+
 const T2678 =
   "tests/unit/acceptance/issue-2678/identity-keys.postgrest.acceptance.test.ts";
+
 /** The #2269 narrowed scope that #2370 replaces. */
 const NARROWED = [
   "packages/api/src/donations/index.ts",
   "packages/graphql/handler.ts",
   "packages/api/src/donations/select.ts",
 ];
+
 const EMBED = `const q = db.from("x").select("id, donor:${DONORS_EMBED}(id, name)");\n`;
+
 /** Shaped like the real follower-requests reads: the embed opens its own select line. */
 const READ = [
   'const { data } = await db.from("follower_requests").select(',
@@ -56,20 +61,25 @@ const READ = [
   ");",
   "",
 ].join("\n");
+
 /** A tree shaped like base: only the two allow-listed tests carry it. */
 const BASE: Record<string, string> = {
   [T2269]: READ,
   [T2678]: READ,
   "README.md": "fixture\n",
 };
+
 /** Runs `git` in `cwd`; throws on failure. */
 function git(cwd: string, ...args: string[]) {
   const r = spawnSync("git", args, { cwd, encoding: "utf8" });
+
   if (r.status !== 0) throw new Error(`git ${args[0]}: ${r.stderr}`);
+
   return r.stdout;
 }
 
 const roots: string[] = [];
+
 afterAll(() => {
   for (const r of roots) rmSync(r, { recursive: true, force: true });
 });
@@ -80,6 +90,7 @@ function write(root: string, files: Record<string, string>) {
     writeFileSync(join(root, f), body);
   }
 }
+
 /** A temp tree; in "git" mode `files` are staged and `untracked` are not. */
 function tree(
   mode: ScanMode,
@@ -89,24 +100,32 @@ function tree(
   const root = mkdtempSync(join(tmpdir(), "acc2370-"));
   roots.push(root);
   write(root, files);
+
   if (mode === "git") {
     git(root, "init", "-q");
     git(root, "add", "-A");
   }
+
   write(root, untracked);
+
   return root;
 }
+
 /** The check's verdict: hits outside the allow-list, and allow-listed reads no longer present. */
 function verdict(root: string) {
   const r = checkDonorsEmbed(root);
+
   return {
     violations: r.violations.map((h) => `${h.file}:${h.line}`),
     missing: r.missing,
   };
 }
+
 const PASS = { violations: [], missing: [] };
+
 function requiring(root: string, required: readonly string[]) {
   const r = checkDonorsEmbed(root, scanMode(root), required);
+
   return {
     violations: r.violations.map((h) => `${h.file}:${h.line}`),
     missing: r.missing,
@@ -159,6 +178,7 @@ describe.each(["git", "no-index"] as const)(
         ...BASE,
         "packages/api/src/donors/list.ts": EMBED,
       });
+
       expect({
         narrowed: grepRepo(root, DONORS_EMBED, { paths: NARROWED }),
         widened: verdict(root).violations,
@@ -199,16 +219,19 @@ describe.each(["git", "no-index"] as const)(
 
     it("C8: user color and column config does not change the verdict", () => {
       const root = tree(mode, { ...BASE, "docs/notes.md": `\n${EMBED}` });
+
       const config = {
         "color.ui": "always",
         "color.grep": "always",
         "grep.column": "true",
       };
+
       vi.stubEnv("GIT_CONFIG_COUNT", String(Object.keys(config).length));
       Object.entries(config).forEach(([k, v], i) => {
         vi.stubEnv(`GIT_CONFIG_KEY_${i}`, k);
         vi.stubEnv(`GIT_CONFIG_VALUE_${i}`, v);
       });
+
       try {
         const plain = spawnSync(
           "git",
@@ -223,6 +246,7 @@ describe.each(["git", "no-index"] as const)(
           ],
           { cwd: root, encoding: "utf8" },
         ).stdout;
+
         expect({
           configColorsPlainGrep: plain.includes("\u001b["),
           verdict: verdict(root),
@@ -289,7 +313,9 @@ describe("#2370 scan scope and failure handling", () => {
         ".gitignore": `${pattern}\n`,
         [path]: EMBED,
       });
+
       git(root, "add", "-f", "--", path);
+
       // Neither of the previous scan's greps lists a tracked file whose path is ignored.
       const previousScanListsIt = [
         "--untracked",
@@ -300,9 +326,11 @@ describe("#2370 scan scope and failure handling", () => {
           ["grep", "-l", ...scope.split(" "), "-F", "-e", DONORS_EMBED],
           { cwd: root, encoding: "utf8" },
         );
+
         // Status 0: the grep ran and found the follower-requests reads.
         return { status: r.status, lists: r.stdout.split("\n").includes(path) };
       });
+
       expect({
         trackedAndIgnored: git(
           root,
@@ -338,6 +366,7 @@ describe("#2370 scan scope and failure handling", () => {
       const root = tree(mode, { ...BASE, "docs/notes.md": EMBED });
       const unreadable = join(root, "docs/notes.md");
       chmodSync(unreadable, 0);
+
       try {
         expect(() => checkDonorsEmbed(root, mode)).toThrow(/reported errors/);
       } finally {

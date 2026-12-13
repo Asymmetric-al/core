@@ -5,7 +5,9 @@ import type { CommandRefusal } from "../../posts/command-client";
 
 export function launchRefusal(error: CommandRefusal | null): never {
   const staff = error ? staffRefusalError(error) : null;
+
   if (staff) throw staff;
+
   switch (error?.code) {
     case "42501":
       throw new ApiHttpError(

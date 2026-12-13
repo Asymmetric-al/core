@@ -28,6 +28,7 @@ export function BadgeCell<TData extends RowData>({
 }: BadgeCellProps<TData>) {
   const resolvedOption = useMemo(() => {
     if (!options || !value) return null;
+
     return options.find((opt) => opt.value === value);
   }, [options, value]);
 

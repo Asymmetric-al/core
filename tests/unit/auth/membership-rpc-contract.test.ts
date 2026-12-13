@@ -48,6 +48,7 @@ describe("edge membership read stays inside the Data API", () => {
       const source = read(file).replace(/\/\*[\s\S]*?\*\//g, "");
       expect(source, file).not.toMatch(/\.schema\(/);
     }
+
     for (const file of [
       "packages/auth/resolve-user-role.ts",
       "packages/auth/context.ts",

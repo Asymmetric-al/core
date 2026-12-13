@@ -29,7 +29,9 @@ const MENU_A = {
     { label: "Give", href: "/give" },
   ],
 };
+
 const MENU_A2 = { label: "Second", items: [{ label: "Home", href: "/" }] };
+
 const MENU_B = {
   label: "B menu",
   items: [{ label: "B only", href: "/b-only" }],
@@ -61,6 +63,7 @@ describe.skipIf(!ADMIN_URL)(
     const id = fixtureIds();
     const db = new pg.Client({ connectionString: ADMIN_URL });
     const notices: string[] = [];
+
     const hosts = {
       a: `a.${id.TA}.example.org`,
       a2: `a2.${id.TA}.example.org`,
@@ -69,19 +72,23 @@ describe.skipIf(!ADMIN_URL)(
       b: `b.${id.TB}.example.org`,
       unknown: `unknown.${id.TA}.example.org`,
     };
+
     const publisher = { user: id.UST, assignment: id.mST };
     const sites = { a: "", a2: randomUUID(), b: "" };
+
     const hidden = {
       restrictedParty: randomUUID(),
       restricted: randomUUID(),
       dnpParty: randomUUID(),
       dnp: randomUUID(),
     };
+
     const releases: Record<string, string> = {};
     let text = "";
 
     const attempt = async <T>(run: () => Promise<T[]>): Promise<Answer<T>> => {
       await db.query("savepoint attempt");
+
       try {
         return { rows: await run() };
       } catch (error) {
@@ -94,6 +101,7 @@ describe.skipIf(!ADMIN_URL)(
     const asAnon = <T>(sql: string, params: unknown[] = []) =>
       attempt<T>(async () => {
         await db.query("set local role anon");
+
         return (await db.query(sql, params)).rows as T[];
       });
 
@@ -103,12 +111,16 @@ describe.skipIf(!ADMIN_URL)(
       replica = false,
     ): Promise<T> => {
       await db.query("savepoint change");
+
       try {
         if (replica)
           await db.query("set local session_replication_role = replica");
+
         for (const statement of change) await db.query(statement);
+
         if (replica)
           await db.query("set local session_replication_role = origin");
+
         return await read();
       } finally {
         await db.query("rollback to savepoint change");
@@ -117,6 +129,7 @@ describe.skipIf(!ADMIN_URL)(
 
     const aside = async <T>(run: () => Promise<T>): Promise<T> => {
       await db.query("savepoint aside");
+
       try {
         return await run();
       } finally {
@@ -129,6 +142,7 @@ describe.skipIf(!ADMIN_URL)(
         "select name, navigation from public.read_public_site($1)",
         [host],
       );
+
     const pagePath = async (slug: string) =>
       (
         await db.query<{ path: string | null }>(
@@ -136,6 +150,7 @@ describe.skipIf(!ADMIN_URL)(
           [slug],
         )
       ).rows[0]!.path;
+
     const shape = async (signature: string) =>
       (
         await db.query(
@@ -170,7 +185,9 @@ describe.skipIf(!ADMIN_URL)(
               [tenant],
             )
           ).rows;
+
       const siteId = known ?? found[0]?.id ?? randomUUID();
+
       if (known || found.length === 0)
         await db.query(
           "insert into public.sites (id, tenant_id, name, is_default, status) values ($1, $2, $3, $4, 'active')",
@@ -186,6 +203,7 @@ describe.skipIf(!ADMIN_URL)(
         "update public.sites set primary_domain = $2 where id = $1",
         [siteId, host],
       );
+
       return siteId;
     };
 
@@ -235,6 +253,7 @@ describe.skipIf(!ADMIN_URL)(
           body,
         });
       };
+
       await place("a /", id.TA, sites.a, "/");
       await place("a menu", id.TA, sites.a, null, MENU_A);
       await place("a /about-us", id.TA, sites.a, "/about-us");
@@ -313,6 +332,7 @@ describe.skipIf(!ADMIN_URL)(
           () => site(hosts.a),
           true,
         );
+
         expect(answer).toEqual({
           rows: [{ name: "Hope A", navigation: null }],
         });
@@ -330,6 +350,7 @@ describe.skipIf(!ADMIN_URL)(
             () => site(hosts.a),
             true,
           );
+
           expect(answer).toEqual({
             rows: [{ name: "Hope A", navigation: null }],
           });
@@ -380,12 +401,14 @@ describe.skipIf(!ADMIN_URL)(
             hosts.a3,
             randomUUID(),
           );
+
           const openHome = await placeSite(
             id.TA,
             "Open home",
             hosts.a4,
             randomUUID(),
           );
+
           await insertRelease(db, publisher, {
             tenant: id.TA,
             site: hiddenHome,
@@ -399,8 +422,10 @@ describe.skipIf(!ADMIN_URL)(
             path: "/",
             kind: "page",
           });
+
           return { hidden: await site(hosts.a3), open: await site(hosts.a4) };
         });
+
         expect(answers).toEqual({
           hidden: { rows: [] },
           open: { rows: [{ name: "Open home", navigation: null }] },
@@ -415,12 +440,14 @@ describe.skipIf(!ADMIN_URL)(
              values ($1, $2, $2, 'Closed fund', false, 'organization', 'listed', null)`,
             [closed, id.TA],
           );
+
           const siteId = await placeSite(
             id.TA,
             "Closed fund Site",
             hosts.a3,
             randomUUID(),
           );
+
           await insertRelease(db, publisher, {
             tenant: id.TA,
             site: siteId,
@@ -435,8 +462,10 @@ describe.skipIf(!ADMIN_URL)(
             body: MENU_A,
             funds: [closed],
           });
+
           return site(hosts.a3);
         });
+
         expect(answer).toEqual({
           rows: [{ name: "Closed fund Site", navigation: null }],
         });
@@ -457,12 +486,14 @@ describe.skipIf(!ADMIN_URL)(
              from public.field_policies
             where tenant_id is null and record_type = 'sites' and field_key in ('name', 'primary_domain')`,
         );
+
         const flags = Object.fromEntries(
           rows.map((r) => [
             `${r.field_key} ${r.surface}`,
             `${r.category} ${r.visible ? "v" : "-"}${r.editable ? "e" : "-"}${r.exportable ? "x" : "-"}`,
           ]),
         );
+
         expect(flags).toEqual({
           "name mission_control": "public ve-",
           "name donor": "public ---",
@@ -486,6 +517,7 @@ describe.skipIf(!ADMIN_URL)(
               and surface <> 'mission_control'
               and (visible or editable or exportable)`,
         );
+
         expect(
           rows
             .map((r) => `${r.record_type}.${r.field_key} ${r.surface}`)
@@ -513,6 +545,7 @@ describe.skipIf(!ADMIN_URL)(
                                       and pg_catalog.has_column_privilege(r.oid, c.oid, col.attnum, p.privilege))))`,
           [[...BENEATH]],
         );
+
         expect(rows).toEqual([]);
       });
     });
@@ -539,9 +572,11 @@ describe.skipIf(!ADMIN_URL)(
         const { rows } = await db.query<{ definition: string }>(
           "select pg_catalog.pg_get_functiondef('private.normalize_site_page_path(text)'::regprocedure) as definition",
         );
+
         const list = /v_first = ANY \(ARRAY\[([\s\S]*?)\]\)/.exec(
           rows[0]!.definition,
         )?.[1];
+
         expect(list).toBeTruthy();
         expect(
           Array.from(list!.matchAll(/'([^']+)'/g), (m) => m[1]!).sort(),
@@ -562,6 +597,7 @@ describe.skipIf(!ADMIN_URL)(
              from pg_catalog.pg_proc as p
             where p.oid = 'private.normalize_site_page_path(text)'::regprocedure`,
         );
+
         expect(rows).toEqual([
           {
             owner: "postgres",
@@ -588,6 +624,7 @@ describe.skipIf(!ADMIN_URL)(
             "select page_paths from private.extract_core_links_from_body($1::uuid, pg_catalog.jsonb_build_object('href', $2::text))",
             [id.TA, href],
           );
+
           expect(rows[0]!.page_paths).toEqual(want);
           expect(readCoreLinkTargets(href, new Set()).pagePaths).toEqual(want);
         },
@@ -624,16 +661,21 @@ describe.skipIf(!ADMIN_URL)(
 
       it("its way back undoes it, leaving no field of a Site shown off Mission Control, and applying it again raises nothing and counts the live pages it frees and those it still refuses", async () => {
         await db.query("savepoint again");
+
         try {
           const drops = Array.from(
             text.matchAll(/^-- {3}(DROP FUNCTION .+;)$/gm),
             (m) => m[1]!,
           );
+
           expect(drops).toHaveLength(1);
+
           const restore = /^-- {3}(UPDATE public\.field_policies[\s\S]*?;)$/m
             .exec(text)?.[1]
             ?.replace(/\n--\s+/g, " ");
+
           expect(restore).toBeTruthy();
+
           const before =
             /CREATE OR REPLACE FUNCTION private\.normalize_site_page_path\(p_slug TEXT\)[\s\S]*?\n\$\$;/.exec(
               readFileSync(
@@ -641,6 +683,7 @@ describe.skipIf(!ADMIN_URL)(
                 "utf8",
               ),
             )![0];
+
           for (const statement of [
             ...drops,
             restore!,
@@ -652,6 +695,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(await shape(SITE_READ)).toEqual([]);
           expect(await pagePath("give")).toBeNull();
           expect(await pagePath("donate")).toBeNull();
+
           const shown = await db.query<{
             field_key: string;
             surface: string;
@@ -667,6 +711,7 @@ describe.skipIf(!ADMIN_URL)(
                 and (visible or editable or exportable)
               order by field_key, surface`,
           );
+
           expect(shown.rows).toEqual([
             {
               field_key: "footer_credit",
@@ -685,6 +730,7 @@ describe.skipIf(!ADMIN_URL)(
                 where status = 'live' and doc_kind = 'page'`,
             )
           ).rows[0]!;
+
           expect(counted.freed).toBeGreaterThanOrEqual(2);
           expect(counted.refused).toBeGreaterThanOrEqual(1);
 
@@ -692,9 +738,11 @@ describe.skipIf(!ADMIN_URL)(
           await db.query(
             text.replace(/^BEGIN;$/m, "").replace(/^COMMIT;$/m, ""),
           );
+
           const found = notices
             .map((message) => FREED_NOTICE.exec(message))
             .filter((match) => match !== null);
+
           expect(found, notices.join("\n")).toHaveLength(1);
           expect([Number(found[0]![1]), Number(found[0]![2])]).toEqual([
             counted.freed,
@@ -715,6 +763,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const inCase = async <T>(run: () => Promise<T>): Promise<T> => {
         await db.query("savepoint home_links");
+
         try {
           return await run();
         } finally {
@@ -759,6 +808,7 @@ describe.skipIf(!ADMIN_URL)(
           hosts.a3,
           randomUUID(),
         );
+
         const home = await insertRelease(db, publisher, {
           tenant: id.TA,
           site: siteId,
@@ -767,6 +817,7 @@ describe.skipIf(!ADMIN_URL)(
           reach: "link_only",
           workers: [hidden.restricted],
         });
+
         return { siteId, home };
       };
 
@@ -795,13 +846,16 @@ describe.skipIf(!ADMIN_URL)(
           text.matchAll(/^-- {3}(DROP FUNCTION .+;)$/gm),
           (m) => m[1]!,
         );
+
         const restore = /^-- {3}(UPDATE public\.field_policies[\s\S]*?;)$/m
           .exec(text)![1]!
           .replace(/\n--\s+/g, " ");
+
         const before =
           /CREATE OR REPLACE FUNCTION private\.normalize_site_page_path\(p_slug TEXT\)[\s\S]*?\n\$\$;/.exec(
             readFileSync(migration("_wp7_restriction_rescreen_linear"), "utf8"),
           )![0];
+
         for (const statement of [
           ...drops,
           restore,
@@ -811,6 +865,7 @@ describe.skipIf(!ADMIN_URL)(
           await db.query(statement);
         notices.length = 0;
         await db.query(text.replace(/^BEGIN;$/m, "").replace(/^COMMIT;$/m, ""));
+
         return notices
           .map((message) => WITHDRAWN_NOTICE.exec(message)?.[1])
           .filter((count) => count !== undefined)
@@ -823,14 +878,17 @@ describe.skipIf(!ADMIN_URL)(
             "update public.site_releases set referenced_worker_ids = array[$2::uuid] where id = $1",
             [releases["a2 /"], hidden.restricted],
           );
+
           const away = await linker(
             sites.a,
             "/to-second",
             `https://${hosts.a2}/`,
           );
+
           const own = await linker(sites.a, "/to-own-home", "/");
           const before = await live();
           const counted = await applyAgain();
+
           return {
             away: await status(away),
             own: await status(own),
@@ -839,6 +897,7 @@ describe.skipIf(!ADMIN_URL)(
             gone: before - (await live()),
           };
         });
+
         expect({
           away: result.away,
           own: result.own,
@@ -854,27 +913,33 @@ describe.skipIf(!ADMIN_URL)(
             "update public.site_releases set referenced_worker_ids = array[$2::uuid] where id = $1",
             [releases["a /"], hidden.restricted],
           );
+
           const away = await linker(
             sites.a,
             "/to-second",
             `https://${hosts.a2}/index`,
           );
+
           const own = await linker(sites.a, "/to-own-home", "/");
           await applyAgain();
+
           return { away: await status(away), own: await status(own) };
         });
+
         expect(result).toEqual({ away: "live", own: "withdrawn" });
       });
 
       it("withdraws a listed page and a menu that link to a home only a link may reach, on that home's own Site and from the organization's other Site, keeps the link-only pages that link there and the home, and counts them", async () => {
         const result = await inCase(async () => {
           const { siteId, home } = await linkOnlyHome();
+
           const other = await placeSite(
             id.TA,
             "Linking Site",
             hosts.a4,
             randomUUID(),
           );
+
           const linked = {
             ownListed: await linker(siteId, "/listed-home", "/index"),
             ownMenu: await menuTo(siteId, "/"),
@@ -892,15 +957,19 @@ describe.skipIf(!ADMIN_URL)(
               "link_only",
             ),
           };
+
           const admitted = await asAnon<{ release_id: string }>(
             "select release_id from public.admit_public_request($1, '/')",
             [hosts.a3],
           );
+
           const before = await live();
           const counted = await applyAgain();
           const statuses: Record<string, string | undefined> = {};
+
           for (const [key, release] of Object.entries(linked))
             statuses[key] = await status(release);
+
           return {
             admitted,
             home,
@@ -910,6 +979,7 @@ describe.skipIf(!ADMIN_URL)(
             gone: before - (await live()),
           };
         });
+
         expect(result.admitted).toEqual({
           rows: [{ release_id: result.home }],
         });
@@ -929,6 +999,7 @@ describe.skipIf(!ADMIN_URL)(
       it("leaves alone a link that names an outside site, a Core name or another organization's name, though the home it would name only a link may reach", async () => {
         const result = await inCase(async () => {
           const { siteId } = await linkOnlyHome();
+
           const kept = {
             outside: await linker(
               siteId,
@@ -946,12 +1017,16 @@ describe.skipIf(!ADMIN_URL)(
               },
             }),
           };
+
           await applyAgain();
           const statuses: Record<string, string | undefined> = {};
+
           for (const [key, release] of Object.entries(kept))
             statuses[key] = await status(release);
+
           return statuses;
         });
+
         expect(result).toEqual({
           outside: "live",
           core: "live",
@@ -975,24 +1050,30 @@ describe.skipIf(!ADMIN_URL)(
             [homeFund],
           );
           const own = await linker(sites.a, "/to-own-home", "/");
+
           const away = await linker(
             sites.a2,
             "/to-first",
             `https://${hosts.a}`,
           );
+
           await applyAgain();
+
           return { own: await status(own), away: await status(away) };
         });
+
         expect(result).toEqual({ own: "withdrawn", away: "withdrawn" });
       });
 
       it("holds a fund close, a party or worker change and a publication until it commits", async () => {
         const other = new pg.Client({ connectionString: ADMIN_URL });
         await other.connect();
+
         try {
           const tried = await inCase(async () => {
             await applyAgain();
             const answers: Record<string, string> = {};
+
             for (const [table, column] of [
               ["funds", "is_active"],
               ["parties", "do_not_publish"],
@@ -1011,8 +1092,10 @@ describe.skipIf(!ADMIN_URL)(
                 );
               await other.query("rollback");
             }
+
             return answers;
           });
+
           expect(tried).toEqual({
             funds: "55P03",
             parties: "55P03",

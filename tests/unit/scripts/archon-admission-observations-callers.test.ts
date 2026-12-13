@@ -19,6 +19,7 @@ vi.mock("node:fs", async (original) => ({
   writeFileSync: (file: string, data: string) =>
     state.writes.set(String(file), String(data)),
 }));
+
 vi.mock(
   "../../../scripts/archon-factory/pack/.shared/config.mjs",
   async (original) => ({
@@ -30,6 +31,7 @@ vi.mock(
     }),
   }),
 );
+
 vi.mock(
   "../../../scripts/archon-factory/pack/.shared/archon.mjs",
   async (original) => ({
@@ -37,10 +39,12 @@ vi.mock(
     createArchon: () => state.archon,
   }),
 );
+
 vi.mock("../../../scripts/archon-factory/pack/.shared/github.mjs", () => ({
   createGitHub: () => state.github,
   githubToken: async () => "fixture-token",
 }));
+
 vi.mock("../../../scripts/archon-factory/pack/.shared/identity.mjs", () => ({
   serviceNativeIdentity: () => state.events.push("owner"),
   ensureInitialRunIdentity: async () => {
@@ -48,12 +52,15 @@ vi.mock("../../../scripts/archon-factory/pack/.shared/identity.mjs", () => ({
     state.events.push("identity");
   },
 }));
+
 vi.mock("../../../scripts/archon-factory/pack/.shared/git.mjs", () => ({
   createGit: () => ({ git: async () => ({ code: 1, stdout: "" }) }),
 }));
+
 vi.mock("../../../scripts/archon-factory/pack/.shared/runctx.mjs", () => ({
   writeRunContext: vi.fn(),
 }));
+
 vi.mock(
   "../../../scripts/archon-factory/pack/select/scripts/intake-logic.mjs",
   async (original) => ({
@@ -109,6 +116,7 @@ function assigned(number: number, extra: Record<string, unknown> = {}) {
 
 function mergedPull(target: number, extra: Record<string, unknown> = {}) {
   const number = 1000 + target;
+
   return {
     number,
     body: `Closes #${target}`,
@@ -187,6 +195,7 @@ beforeEach(() => {
     ),
     list: vi.fn(async () => {
       state.events.push("list");
+
       return {
         documents: structuredClone(
           listing ??
@@ -201,6 +210,7 @@ beforeEach(() => {
     issue: vi.fn(async (number: number) => {
       if (!issues.has(number))
         throw Object.assign(new Error("Not found"), { status: 404 });
+
       return structuredClone(issues.get(number));
     }),
     issueComments: vi.fn(async (number: number) =>
@@ -212,6 +222,7 @@ beforeEach(() => {
     openPulls: vi.fn(async () => structuredClone(openPulls)),
     paginate: vi.fn(async (route: string) => {
       const target = Number(/issues\/(\d+)\//.exec(route)?.[1]);
+
       return structuredClone(
         (route.includes("/dependencies/blocked_by")
           ? dependencies
@@ -228,8 +239,10 @@ beforeEach(() => {
       const relative = decodeURIComponent(
         route.split("/contents/")[1]?.split("?")[0] ?? "",
       );
+
       if (!sources.has(relative))
         throw Object.assign(new Error("Not found"), { status: 404 });
+
       return {
         data: {
           type: "file",
@@ -245,6 +258,7 @@ beforeEach(() => {
   vi.spyOn(process, "stdout", "get").mockReturnValue({
     write: (text: string) => {
       output += text;
+
       return true;
     },
   } as any);
@@ -262,6 +276,7 @@ async function facts() {
   await expect(
     import("../../../scripts/archon-factory/pack/select/scripts/facts.ts"),
   ).rejects.toBe(EXIT);
+
   return JSON.parse(
     state.writes.get("/factory/runs/select-observations/eligibility.json")!,
   );
@@ -336,6 +351,7 @@ describe("selector admission observations through facts.ts", () => {
         "Dispatch prerequisites: #50\nQualification gate (does not gate admission): #51\nRelease gate (blocks admission): #52\nOptional: #53\nInformational: #54",
       ),
     );
+
     for (const number of [50, 51, 52, 53, 54])
       issues.set(number, issue(number));
     const ledger = await facts();
@@ -541,6 +557,7 @@ describe("selector admission observations through facts.ts", () => {
     state.github.paginate.mockImplementation(async (route: string) => {
       if (route.includes("/12/dependencies/blocked_by"))
         throw Object.assign(new Error("Endpoint unavailable"), { status: 404 });
+
       return actual(route);
     });
     const ledger = await facts();
@@ -629,6 +646,7 @@ async function observe(
 ) {
   const { observeAdmission } =
     await import("../../../scripts/archon-factory/pack/select/scripts/admission-observations.mjs");
+
   return observeAdmission({
     github: state.github,
     archon: state.archon,
@@ -645,15 +663,19 @@ describe("fresh admission observation contract", () => {
       const { createGitHub } = await vi.importActual<Record<string, any>>(
         "../../../scripts/archon-factory/pack/.shared/github.mjs",
       );
+
       const prefix = "/repos/Asymmetric-al/core";
+
       const calls: {
         pathname: string;
         ref: string | null;
         method: string;
         version: string;
       }[] = [];
+
       const unexpected: string[] = [];
       issues.set(50, issue(50, "", { state: "closed" }));
+
       const pages = new Map<string, { body: unknown; next?: string }>([
         [
           `${prefix}/pulls`,
@@ -737,6 +759,7 @@ describe("fresh admission observation contract", () => {
           },
         ],
       ]);
+
       state.github = createGitHub({
         token: "fixture-token",
         repo: "Asymmetric-al/core",
@@ -751,6 +774,7 @@ describe("fresh admission observation contract", () => {
             method: options.method!,
             version: headers.get("x-github-api-version")!,
           });
+
           if (
             unavailableNative &&
             url.pathname === `${prefix}/issues/12/dependencies/blocked_by`
@@ -761,14 +785,17 @@ describe("fresh admission observation contract", () => {
           const key = `${url.pathname}${url.searchParams.get("page") === "2" ? "?page=2" : ""}`;
           const page = pages.get(key);
           let body = page?.body;
+
           if (!page) {
             const match = new RegExp(
               `^${prefix}/issues/(\\d+)(/(?:comments|dependencies/blocked_by))?$`,
             ).exec(url.pathname);
+
             if (match && issues.has(Number(match[1])))
               body = match[2] ? [] : issues.get(Number(match[1]));
             else unexpected.push(key);
           }
+
           return new Response(JSON.stringify(body ?? []), {
             status: 200,
             headers: page?.next
@@ -791,6 +818,7 @@ describe("fresh admission observation contract", () => {
         ),
       ).toBe(true);
       expect(unexpected).toEqual([]);
+
       if (!unavailableNative) {
         expect(fresh.input.items["#50"].value.evidence).toContainEqual(
           expect.objectContaining({
@@ -921,6 +949,7 @@ describe("fresh admission observation contract", () => {
     const original = state.github.issue.getMockImplementation();
     state.github.issue.mockImplementation(async (target: number) => {
       if (target === 50) throw new Error("API unavailable");
+
       return original(target);
     });
     const unavailable = await observe();
@@ -1164,6 +1193,7 @@ describe("bounded admission observation", () => {
     const original = state.github.issue.getMockImplementation();
     state.github.issue.mockImplementation(async (target: number) => {
       now += 100;
+
       return original(target);
     });
     const fresh = await observe({}, { budgetMs: 50, clock: () => now });

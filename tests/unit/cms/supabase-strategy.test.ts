@@ -12,6 +12,7 @@ type Strategy = {
     user: Record<string, unknown> | null;
   }>;
 };
+
 type StrategyFactory = (dependencies?: Record<string, unknown>) => Strategy;
 
 const USER = "00000000-0000-4000-8000-0000000000a1";
@@ -42,15 +43,18 @@ beforeEach(() => {
 
 function supabaseFakes(email = "staff@example.org", userId = USER) {
   const calls = { getUser: 0, rpc: [] as string[], from: [] as string[] };
+
   const client = {
     auth: {
       getUser: vi.fn(async () => {
         calls.getUser += 1;
+
         return { data: { user: { id: userId, email } } };
       }),
     },
     rpc: vi.fn(async (fn: string) => {
       calls.rpc.push(fn);
+
       return {
         data: [
           {
@@ -71,7 +75,9 @@ function supabaseFakes(email = "staff@example.org", userId = USER) {
       throw new Error(`unexpected table read: ${table}`);
     }),
   };
+
   const createSupabaseClient = vi.fn(() => client);
+
   return { calls, createSupabaseClient };
 }
 
@@ -82,13 +88,17 @@ function payloadFake(
   ) => Promise<Record<string, unknown>>,
 ) {
   const finds = [...rows];
+
   const find = vi.fn(async (options: { collection: string }) => {
     if (options.collection !== "principal-links") {
       throw new Error(`unexpected collection ${options.collection}`);
     }
+
     const next = finds.length > 1 ? finds.shift() : finds[0];
+
     return { docs: next ? [next] : [] };
   });
+
   const create = vi.fn(
     async (options: { collection: string; data: Record<string, unknown> }) =>
       createImpl
@@ -99,6 +109,7 @@ function payloadFake(
             updatedAt: "2026-11-25T00:00:00.000Z",
           },
   );
+
   const update = vi.fn(
     async (options: { id: string; data: Record<string, unknown> }) => ({
       id: options.id,
@@ -107,6 +118,7 @@ function payloadFake(
       updatedAt: "2026-11-25T00:00:01.000Z",
     }),
   );
+
   return { find, create, update, findByID: vi.fn(), delete: vi.fn() };
 }
 
@@ -115,17 +127,21 @@ const request = (method = "GET") => ({ method, context: {} });
 describe("test 8: the Web Studio strategy reads Core once and links the login through the service port", () => {
   it("makes one getUser and one assignments read per REST request, reads no table and touches no service key", async () => {
     const supabase = supabaseFakes();
+
     const payload = payloadFake([
       { id: USER, email: "staff@example.org", createdAt: "x", updatedAt: "x" },
     ]);
+
     const strategy = createSupabaseAuthStrategy({
       createSupabaseClient: supabase.createSupabaseClient,
     });
+
     const { user } = await strategy.authenticate({
       headers: new Headers({ cookie: "sb-token=1" }),
       payload,
       req: request(),
     });
+
     expect(user).not.toBeNull();
     expect(supabase.calls.getUser).toBe(1);
     expect(supabase.calls.rpc).toEqual(["current_user_assignments"]);
@@ -142,12 +158,15 @@ describe("test 8: the Web Studio strategy reads Core once and links the login th
 
   it("signs the person in as their principal-links row with the assignment's tenant, row, sub-role and admin flag", async () => {
     const supabase = supabaseFakes();
+
     const payload = payloadFake([
       { id: USER, email: "staff@example.org", createdAt: "x", updatedAt: "x" },
     ]);
+
     const { user } = await createSupabaseAuthStrategy({
       createSupabaseClient: supabase.createSupabaseClient,
     }).authenticate({ headers: new Headers(), payload, req: request() });
+
     expect(user).toMatchObject({
       id: USER,
       collection: "principal-links",
@@ -182,21 +201,25 @@ describe("test 8: the Web Studio strategy reads Core once and links the login th
 
   it("re-reads and returns the row when the create meets a unique violation", async () => {
     const supabase = supabaseFakes();
+
     const row = {
       id: USER,
       email: "staff@example.org",
       createdAt: "x",
       updatedAt: "x",
     };
+
     const payload = payloadFake([null, row], async () => {
       throw Object.assign(new Error("The following field is invalid: id"), {
         name: "ValidationError",
         data: { errors: [{ path: "id", message: "Value must be unique" }] },
       });
     });
+
     const { user } = await createSupabaseAuthStrategy({
       createSupabaseClient: supabase.createSupabaseClient,
     }).authenticate({ headers: new Headers(), payload, req: request() });
+
     expect(payload.create).toHaveBeenCalledTimes(1);
     expect(payload.find).toHaveBeenCalledTimes(2);
     expect(user).toMatchObject({ id: USER, collection: "principal-links" });
@@ -205,9 +228,11 @@ describe("test 8: the Web Studio strategy reads Core once and links the login th
   it("signs in nobody, and reads and writes no principal-links row, for a login whose id is not a UUID (the row is keyed by the login UUID)", async () => {
     const supabase = supabaseFakes("demo@example.org", "e2e-admin-user");
     const payload = payloadFake([null]);
+
     const { user } = await createSupabaseAuthStrategy({
       createSupabaseClient: supabase.createSupabaseClient,
     }).authenticate({ headers: new Headers(), payload, req: request() });
+
     expect(user).toBeNull();
     expect(payload.find).not.toHaveBeenCalled();
     expect(payload.create).not.toHaveBeenCalled();
@@ -220,6 +245,7 @@ describe("test 8: the Web Studio strategy reads Core once and links the login th
     process.env.E2E_AUTH_SECRET = "cms-strategy-test-secret";
     process.env.E2E_AUTH_ALLOWED_SUPABASE_REFS = "example";
     process.env.PAYLOAD_SECRET = secret;
+
     const membership = {
       id: ASSIGNMENT,
       tenantId: TENANT,
@@ -227,10 +253,12 @@ describe("test 8: the Web Studio strategy reads Core once and links the login th
       staffRole: "development" as const,
       isTenantAdmin: true,
     };
+
     const selection = `${WEB_STUDIO_TENANT_COOKIE}=${await signWebStudioSelection(
       { tenantId: TENANT, assignmentId: ASSIGNMENT },
       secret,
     )}`;
+
     const signIn = async (userId: string) => {
       const e2e = `asym_e2e_auth_admin=${await createE2EAuthCookieValue({
         userId,
@@ -238,12 +266,15 @@ describe("test 8: the Web Studio strategy reads Core once and links the login th
         tenantId: TENANT,
         memberships: [membership],
       })}`;
+
       const payload = payloadFake([null]);
+
       const signedOut = {
         auth: { getUser: vi.fn(async () => ({ data: { user: null } })) },
         rpc: vi.fn(),
         from: vi.fn(),
       };
+
       const { user } = await createSupabaseAuthStrategy({
         createSupabaseClient: vi.fn(() => signedOut),
       }).authenticate({
@@ -254,6 +285,7 @@ describe("test 8: the Web Studio strategy reads Core once and links the login th
         payload,
         req: request(),
       });
+
       return { user, payload };
     };
 
@@ -272,9 +304,11 @@ describe("test 8: the Web Studio strategy reads Core once and links the login th
 
   it("updates the email only when it differs, and never deletes the row", async () => {
     const supabase = supabaseFakes("new@example.org");
+
     const payload = payloadFake([
       { id: USER, email: "old@example.org", createdAt: "x", updatedAt: "x" },
     ]);
+
     await createSupabaseAuthStrategy({
       createSupabaseClient: supabase.createSupabaseClient,
     }).authenticate({ headers: new Headers(), payload, req: request() });

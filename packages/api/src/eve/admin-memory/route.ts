@@ -49,13 +49,16 @@ async function requireVerifiedMemoryTenant(input: {
   // AL-2675 (NR-68): the profile must be the caller's own and their login a
   // live member of the request's tenant; the profile's tenant column is no authority.
   let bound = false;
+
   try {
     const directory = input.sessionClient as unknown as DirectoryLookupClient;
+
     const { data, error } = await directory
       .rpc("tenant_member_directory", { p_tenant_id: input.auth.tenantId })
       .eq("profile_id", input.auth.profileId)
       .eq("user_id", input.auth.userId)
       .limit(1);
+
     if (!error && Array.isArray(data)) {
       bound = z
         .array(memberRowSchema)
@@ -98,10 +101,12 @@ export const GET = withOperation(
     try {
       await requireVerifiedMemoryTenant({ auth, sessionClient });
       const url = new URL(request.url);
+
       const search = searchEveAdminMemorySchema.parse({
         includeDeleted: url.searchParams.get("includeDeleted") ?? undefined,
         query: url.searchParams.get("query") ?? undefined,
       });
+
       return NextResponse.json({
         ...(await view({ auth, sessionClient, ...search })),
         requestId,
@@ -121,14 +126,17 @@ export const POST = withOperation(
   async ({ auth, request, requestId, sessionClient }) => {
     try {
       await requireVerifiedMemoryTenant({ auth, sessionClient });
+
       const parsed = createEveAdminMemorySchema.parse(
         await ensureJsonBody(request),
       );
+
       const mutation = await createEveAdminMemory({
         auth,
         sessionClient,
         ...parsed,
       });
+
       return NextResponse.json(
         {
           ...(await view({ auth, sessionClient })),
@@ -152,9 +160,11 @@ export const PATCH = withOperation(
   async ({ auth, request, requestId, sessionClient }) => {
     try {
       await requireVerifiedMemoryTenant({ auth, sessionClient });
+
       const parsed = updateEveAdminMemorySchema.parse(
         await ensureJsonBody(request),
       );
+
       const mutation =
         parsed.action === "edit"
           ? await updateEveAdminMemory({ auth, sessionClient, ...parsed })
@@ -164,6 +174,7 @@ export const PATCH = withOperation(
               ...parsed,
             }),
             { stored: true as const });
+
       return NextResponse.json(
         {
           ...(await view({ auth, sessionClient })),
@@ -187,10 +198,13 @@ export const DELETE = withOperation(
   async ({ auth, request, requestId, sessionClient }) => {
     try {
       await requireVerifiedMemoryTenant({ auth, sessionClient });
+
       const parsed = deleteEveAdminMemorySchema.parse(
         await ensureJsonBody(request),
       );
+
       await deleteEveAdminMemory({ auth, sessionClient, ...parsed });
+
       return NextResponse.json({
         ...(await view({ auth, sessionClient })),
         mutation: { deleted: true },

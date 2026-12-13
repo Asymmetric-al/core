@@ -28,10 +28,13 @@ import {
 
 const FACTORY = "@asym/database/supabase/admin";
 const OP = 'import { withOperation } from "../shared/with-operation";\n';
+
 const PLATFORM =
   'import { withPlatformOperation } from "../shared/with-operation";\n';
+
 const FILE = "packages/api/src/admin/contribution-batches/route.ts";
 const KIND = "operation_admin_context";
+
 const lines = (text: string, file = "packages/api/src/admin/x.ts") =>
   scanSource(file, text).sites.map((s: { kind: string; line: number }) =>
     [s.kind, s.line].join(":"),
@@ -115,11 +118,14 @@ describe("AL-2910 (audit M-2, ruling D-2910): the visitor forwarding fetch and t
       kind: string;
       ruling?: string;
     }>;
+
     const under = (prefix: string) =>
       rows.filter((row) => row.file.startsWith(prefix));
+
     expect(
       under("packages/api/src/identity/").map((row) => [row.file, row.kind]),
     ).toEqual(IDENTITY.map((file) => [file, "admin_client"]));
+
     for (const file of [
       "packages/api/src/auth/doorway-password.ts",
       "packages/api/src/auth/password.ts",
@@ -132,12 +138,14 @@ describe("AL-2910 (audit M-2, ruling D-2910): the visitor forwarding fetch and t
         ),
         file,
       ).toMatchObject({ ruling: "D-2910" });
+
     for (const row of under("packages/api/src/identity/"))
       expect(row, row.file).toMatchObject({ ruling: "D-2910" });
   });
 
   it("still lets a caller operation import the identity module's guard", () => {
     const root = mkdtempSync(path.join(tmpdir(), "caller-identity-"));
+
     const files = {
       "packages/api/src/identity/tenant-guard.ts": `import {getAdminClient} from "${FACTORY}"; export const withTenant = () => getAdminClient();`,
       "packages/api/src/identity/index.ts":
@@ -145,11 +153,13 @@ describe("AL-2910 (audit M-2, ruling D-2910): the visitor forwarding fetch and t
       "packages/api/src/admin/example.ts":
         'import {withOperation as caller} from "../shared/with-operation";\nimport {withTenant} from "../identity"; export const GET = caller(withTenant);',
     };
+
     try {
       for (const [file, content] of Object.entries(files)) {
         mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
         writeFileSync(path.join(root, file), content);
       }
+
       spawnSync("git", ["init", "-q"], { cwd: root });
       expect(
         runServiceRoleClientGate({ root }).failures.filter((f: string) =>
@@ -173,6 +183,7 @@ describe("frozen ceiling", () => {
 
   it("rejects a direct privileged helper import in a caller operation", () => {
     const root = mkdtempSync(path.join(tmpdir(), "caller-lane-"));
+
     const files = {
       "packages/api/src/admin/member-care/mutations.ts": `import {getAdminClient} from "${FACTORY}"; export const helper = () => getAdminClient();`,
       "packages/api/src/admin/example.ts":
@@ -192,11 +203,13 @@ describe("frozen ceiling", () => {
         ],
       }),
     };
+
     try {
       for (const [file, content] of Object.entries(files)) {
         mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
         writeFileSync(path.join(root, file), content);
       }
+
       spawnSync("git", ["init", "-q"], { cwd: root });
       expect(runServiceRoleClientGate({ root }).failures).toContainEqual(
         expect.stringMatching(/^CALLER_PRIVILEGED_IMPORT .*example.ts:2/),
@@ -225,6 +238,7 @@ describe("frozen ceiling", () => {
     "rejects a transitive privileged helper re-export in a caller operation: %s",
     (_label, relay, callerImport) => {
       const root = mkdtempSync(path.join(tmpdir(), "caller-lane-"));
+
       const files = {
         "packages/api/src/admin/member-care/mutations.ts": `import {getAdminClient} from "${FACTORY}"; export const helper = () => getAdminClient();`,
         "packages/api/src/admin/relay/index.ts": relay,
@@ -244,11 +258,13 @@ describe("frozen ceiling", () => {
           ],
         }),
       };
+
       try {
         for (const [file, content] of Object.entries(files)) {
           mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
           writeFileSync(path.join(root, file), content);
         }
+
         spawnSync("git", ["init", "-q"], { cwd: root });
         expect(runServiceRoleClientGate({ root }).failures).toContainEqual(
           expect.stringMatching(/^CALLER_PRIVILEGED_IMPORT .*example.ts:2/),
@@ -260,6 +276,7 @@ describe("frozen ceiling", () => {
   );
   it("allows a withOperation file to import packages/api/src/storage/media-store (W6-R3 amended)", () => {
     const root = mkdtempSync(path.join(tmpdir(), "caller-media-ok-"));
+
     const files = {
       "packages/api/src/storage/media-store.ts": `import {getAdminClient} from "${FACTORY}"; export const issueSignedUpload = () => getAdminClient();`,
       "packages/api/src/cms/media/start.ts":
@@ -281,11 +298,13 @@ describe("frozen ceiling", () => {
         ],
       }),
     };
+
     try {
       for (const [file, content] of Object.entries(files)) {
         mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
         writeFileSync(path.join(root, file), content);
       }
+
       spawnSync("git", ["init", "-q"], { cwd: root });
       const result = runServiceRoleClientGate({ root });
       expect(result.failures).toEqual([]);
@@ -297,6 +316,7 @@ describe("frozen ceiling", () => {
 
   it("still rejects a withOperation file importing any other admin-client module beside media-store", () => {
     const root = mkdtempSync(path.join(tmpdir(), "caller-media-deny-"));
+
     const files = {
       "packages/api/src/storage/other-store.ts": `import {getAdminClient} from "${FACTORY}"; export const readOther = () => getAdminClient();`,
       "packages/api/src/cms/media/bad.ts":
@@ -306,11 +326,13 @@ describe("frozen ceiling", () => {
         entries: [],
       }),
     };
+
     try {
       for (const [file, content] of Object.entries(files)) {
         mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
         writeFileSync(path.join(root, file), content);
       }
+
       spawnSync("git", ["init", "-q"], { cwd: root });
       expect(runServiceRoleClientGate({ root }).failures).toContainEqual(
         expect.stringMatching(
@@ -350,16 +372,20 @@ describe("frozen ceiling", () => {
     expect(CALLER_MEDIA_STORE_ALLOWED_EXPORTS).not.toContain(
       "readPublicMediaVariant",
     );
+
     const store = readFileSync(
       "packages/api/src/storage/media-store.ts",
       "utf8",
     );
+
     expect(store).toMatch(/export async function readPublicMediaVariant\(/);
+
     const found = spawnSync(
       "git",
       ["grep", "-l", "-w", "readPublicMediaVariant", "--", "apps", "packages"],
       { encoding: "utf8" },
     );
+
     expect(
       found.stdout
         .split("\n")
@@ -395,8 +421,10 @@ describe("frozen ceiling", () => {
         'import {withOperation} from "../../shared/with-operation";\nexport const POST = withOperation(async () => (await import("../../storage/media-store")).unlistedHelper());',
       ],
     ];
+
     for (const [label, badSource] of cases) {
       const root = mkdtempSync(path.join(tmpdir(), "caller-media-export-"));
+
       const files = {
         "packages/api/src/storage/media-store.ts": `import {getAdminClient} from "${FACTORY}"; const admin = () => getAdminClient(); export const issueSignedUpload = () => admin(); export const unlistedHelper = () => admin(); export const readPublicMediaVariant = () => admin();`,
         "packages/api/src/cms/media/bad.ts": badSource,
@@ -415,11 +443,13 @@ describe("frozen ceiling", () => {
           ],
         }),
       };
+
       try {
         for (const [file, content] of Object.entries(files)) {
           mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
           writeFileSync(path.join(root, file), content);
         }
+
         spawnSync("git", ["init", "-q"], { cwd: root });
         const result = runServiceRoleClientGate({ root });
         expect(result.failures, label).toContainEqual(
@@ -453,8 +483,10 @@ describe("frozen ceiling", () => {
         'import { unlistedHelper } from "../storage/media-store";\nexport default (unlistedHelper);',
       ],
     ];
+
     for (const [label, wrapperSource] of reexportCases) {
       const root = mkdtempSync(path.join(tmpdir(), "media-reexport-"));
+
       const files = {
         "packages/api/src/storage/media-store.ts": `import {getAdminClient} from "${FACTORY}"; const admin = () => getAdminClient(); export const finalizeMediaUpload = () => admin(); export const unlistedHelper = () => admin();`,
         "packages/api/src/cms/barrel.ts": wrapperSource,
@@ -473,11 +505,13 @@ describe("frozen ceiling", () => {
           ],
         }),
       };
+
       try {
         for (const [file, content] of Object.entries(files)) {
           mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
           writeFileSync(path.join(root, file), content);
         }
+
         spawnSync("git", ["init", "-q"], { cwd: root });
         const result = runServiceRoleClientGate({ root });
         expect(result.failures, label).toContainEqual(
@@ -491,6 +525,7 @@ describe("frozen ceiling", () => {
     }
 
     const root = mkdtempSync(path.join(tmpdir(), "media-forward-"));
+
     const files = {
       "packages/api/src/storage/media-store.ts": `import {getAdminClient} from "${FACTORY}"; export const unlistedHelper = () => getAdminClient();`,
       "packages/api/src/cms/hop1.ts":
@@ -514,11 +549,13 @@ describe("frozen ceiling", () => {
         ],
       }),
     };
+
     try {
       for (const [file, content] of Object.entries(files)) {
         mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
         writeFileSync(path.join(root, file), content);
       }
+
       spawnSync("git", ["init", "-q"], { cwd: root });
       const result = runServiceRoleClientGate({ root });
       expect(result.failures).toContainEqual(
@@ -550,8 +587,10 @@ describe("frozen ceiling", () => {
         'import {withOperation} from "../../shared/with-operation";\nexport const POST = withOperation(async () => { const p = "../../storage/media-store"; return require(p); });',
       ],
     ];
+
     for (const [label, badSource] of cases) {
       const root = mkdtempSync(path.join(tmpdir(), "caller-dyn-import-"));
+
       const files = {
         "packages/api/src/cms/media/bad.ts": badSource,
         "docs/security/service-role-client-allowlist.json": JSON.stringify({
@@ -559,11 +598,13 @@ describe("frozen ceiling", () => {
           entries: [],
         }),
       };
+
       try {
         for (const [file, content] of Object.entries(files)) {
           mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
           writeFileSync(path.join(root, file), content);
         }
+
         spawnSync("git", ["init", "-q"], { cwd: root });
         const result = runServiceRoleClientGate({ root });
         expect(result.failures, label).toContainEqual(
@@ -584,9 +625,11 @@ describe("frozen ceiling", () => {
 
   it("holds no CRM handler in the allowlist or the ceiling once note creation moves", () => {
     const crm = "packages/api/src/admin/crm/";
+
     const { entries } = JSON.parse(
       readFileSync("docs/security/service-role-client-allowlist.json", "utf8"),
     ) as { entries: { file: string }[] };
+
     expect(entries.filter((entry) => entry.file.startsWith(crm))).toEqual([]);
     expect([...CEILING.keys()].filter((key) => key.startsWith(crm))).toEqual(
       [],
@@ -597,9 +640,11 @@ describe("frozen ceiling", () => {
     const isCare = (file: string) =>
       file.startsWith("packages/api/src/admin/member-care/") ||
       file === "packages/api/src/reads/member-care.ts";
+
     const { entries } = JSON.parse(
       readFileSync("docs/security/service-role-client-allowlist.json", "utf8"),
     ) as { entries: { file: string }[] };
+
     expect(entries.filter((entry) => isCare(entry.file))).toEqual([]);
     expect(
       [...CEILING.keys()].filter((key) => isCare(key.split(" ")[0]!)),
@@ -608,9 +653,11 @@ describe("frozen ceiling", () => {
 
   it("holds no legacy staged-gifts route module in the allowlist or the ceiling once WP8b 2b retires it", () => {
     const legacy = "packages/api/src/admin/contributions/staged-gifts.ts";
+
     const { entries } = JSON.parse(
       readFileSync("docs/security/service-role-client-allowlist.json", "utf8"),
     ) as { entries: { file: string }[] };
+
     expect(entries.filter((entry) => entry.file === legacy)).toEqual([]);
     expect(
       [...CEILING.keys()].filter((key) => key.split(" ")[0] === legacy),
@@ -627,9 +674,11 @@ describe("frozen ceiling", () => {
       "packages/api/src/admin/posts/index.ts",
       "packages/lib/monitoring/audit-scanner.ts",
     ]);
+
     const { entries } = JSON.parse(
       readFileSync("docs/security/service-role-client-allowlist.json", "utf8"),
     ) as { entries: { file: string }[] };
+
     expect(entries.filter((entry) => retired.has(entry.file))).toEqual([]);
     expect(
       [...CEILING.keys()].filter((key) => retired.has(key.split(" ")[0]!)),
@@ -644,6 +693,7 @@ describe("scanSource binding forms beyond the acceptance fixtures", () => {
       "withOperation(callback);",
       "withPlatformOperation(callback);",
     ].join("\n");
+
     expect(lines(code)).toEqual(["operation_admin_context:3"]);
   });
 
@@ -651,10 +701,12 @@ describe("scanSource binding forms beyond the acceptance fixtures", () => {
     const file = "packages/api/src/admin/plant.ts";
     const code = `${OP}import { getAdminClient } from "${FACTORY}";\nwithOperation(() => getAdminClient());`;
     const { sites } = scanSource(file, code);
+
     const result = evaluateServiceRoleClientGate(
       { sites: sites.map((site) => ({ ...site, file })), reexports: [] },
       { entries: [] },
     );
+
     expect(result.failures).toContainEqual(
       expect.stringContaining(`NEW_SITE admin_client ${file}`),
     );
@@ -719,6 +771,7 @@ describe("scanSource binding forms beyond the acceptance fixtures", () => {
   it("resolves relative paths to the tracked modules only", () => {
     const wrapper =
       'import { requireWorkflowAdminClient } from "../admin-client";\nrequireWorkflowAdminClient("x");';
+
     expect(lines(wrapper, "packages/api/src/workflows/functions/a.ts")).toEqual(
       ["workflow_admin_wrapper:2"],
     );
@@ -729,8 +782,10 @@ describe("scanSource binding forms beyond the acceptance fixtures", () => {
 const entry = (over: Record<string, unknown> = {}) => ({
   ...{ file: FILE, kind: KIND, count: 2, reason: "fx", ...over },
 });
+
 const sites = (n: number, file = FILE, kind = KIND) =>
   Array.from({ length: n }, (_, i) => ({ file, kind, line: 10 + i }));
+
 const evaluate = (
   found: { file: string; kind: string; line: number }[],
   allowlist: unknown,
@@ -751,9 +806,11 @@ describe("evaluateServiceRoleClientGate", () => {
 
   it("rejects restoring the retired follower-request sites even with their old allowlist entry", () => {
     const file = "packages/api/src/follower-requests/request.ts";
+
     const result = evaluate(sites(2, file, "admin_client"), [
       entry({ file, kind: "admin_client", count: 2 }),
     ]);
+
     expect(result.ok).toBe(false);
     expect(result.failures).toEqual([
       expect.stringContaining(`ALLOWLIST_GROWTH admin_client ${file}:`),
@@ -791,6 +848,7 @@ describe("evaluateServiceRoleClientGate", () => {
       [entry()],
       [{ file: FILE, kind: KIND, line: 1 }],
     );
+
     expect(result.failures).toEqual([
       expect.stringMatching(
         /^REEXPORT operation_admin_context .*contribution-batches\/route\.ts:1: .*never allowlisted/,
@@ -803,26 +861,31 @@ describe("test-path exclusions are anchored (review F2)", () => {
   it("flags nested tests/ dirs and dotted dir names; skips only test file names", () => {
     const root = mkdtempSync(path.join(tmpdir(), "srcg-f2-"));
     const site = `import { getAdminClient } from "${FACTORY}";\ngetAdminClient();\n`;
+
     const flaggedFiles = [
       "apps/admin/app/api/tests/route.ts",
       "apps/admin/app/example.test.com/route.ts",
     ];
+
     const skipped = [
       "tests/unit/root-fixture.ts",
       "apps/x/foo.test.ts",
       "apps/x/foo.spec.tsx",
       "apps/x/types.d.ts",
     ];
+
     for (const f of [...flaggedFiles, ...skipped]) {
       mkdirSync(path.dirname(path.join(root, f)), { recursive: true });
       writeFileSync(path.join(root, f), site);
     }
+
     mkdirSync(path.join(root, "docs/security"), { recursive: true });
     writeFileSync(
       path.join(root, "docs/security/service-role-client-allowlist.json"),
       '{"version":1,"entries":[]}',
     );
     spawnSync("git", ["init", "-q"], { cwd: root });
+
     try {
       const { ok, failures } = runServiceRoleClientGate({ root });
       expect(ok).toBe(false);
@@ -862,10 +925,13 @@ describe("type-only re-exports are not sites (review F3)", () => {
 const ceilingRows = (text: string) => {
   const parsed = parseCeilingRows(text);
   expect(parsed.problems).toEqual([]);
+
   return parsed.rows;
 };
+
 const growth = (base: string, head: string) =>
   ceilingGrowth(ceilingRows(base), ceilingRows(head));
+
 const A = "apps/a.ts admin_client";
 const B = "packages/b.ts service_role_key";
 
@@ -893,6 +959,7 @@ describe("ceiling growth against the base (D-18: AL-2671 ruling-pin-tax Q1)", ()
     expect(growth(`${A} 1`, `${A} 1\n${B} 2 ruling:W8-R10`)).toEqual([]);
     expect(growth(`${A} 1`, `${A} 4 ruling:W8-R10`)).toEqual([]);
     expect(growth(`${A} 1`, `${A} 4 ruling:D-16-Q1`)).toEqual([]);
+
     for (const token of [
       "ruling:W8R10",
       "ruling:",
@@ -924,6 +991,7 @@ describe("ceiling growth against the base (D-18: AL-2671 ruling-pin-tax Q1)", ()
       expect(problems, row).toHaveLength(1);
       expect(problems[0], row).toMatch(/^CEILING_MALFORMED /);
     }
+
     expect(parseCeilingRows(`\r\n${A} 1\r\n${B} 2\r\n`)).toEqual({
       rows: [
         { file: "apps/a.ts", kind: "admin_client", count: 1, ruling: null },
@@ -967,6 +1035,7 @@ describe("ceiling growth against the base (D-18: AL-2671 ruling-pin-tax Q1)", ()
 });
 
 const GATE_FILE = "scripts/verify/service-role-client-gate.mjs";
+
 const IDENTITY = [
   "-c",
   "user.name=Ceiling Gate",
@@ -977,7 +1046,9 @@ const IDENTITY = [
   "-c",
   "core.autocrlf=false",
 ];
+
 const ceilingRepos: string[] = [];
+
 const cleanEnv = () =>
   Object.fromEntries(
     Object.entries(process.env).filter(
@@ -985,15 +1056,19 @@ const cleanEnv = () =>
         !name.startsWith("GIT_") && !name.startsWith("SERVICE_ROLE_CEILING_"),
     ),
   ) as Record<string, string>;
+
 const repoGit = (root: string, ...args: string[]) => {
   const r = spawnSync("git", [...IDENTITY, ...args], {
     cwd: root,
     encoding: "utf8",
     env: cleanEnv(),
   });
+
   expect(r.status, `git ${args.join(" ")}: ${r.stderr}`).toBe(0);
+
   return r.stdout.trim();
 };
+
 const gateRepo = () => {
   const root = mkdtempSync(path.join(tmpdir(), "ceiling-gate-"));
   ceilingRepos.push(root);
@@ -1015,8 +1090,10 @@ const gateRepo = () => {
   repoGit(root, "init", "--quiet", "--initial-branch=feature");
   repoGit(root, "add", "--all");
   repoGit(root, "commit", "--quiet", "--message=base");
+
   return root;
 };
+
 const addCeilingRow = (root: string, row: string) => {
   const file = path.join(root, GATE_FILE);
   writeFileSync(
@@ -1028,9 +1105,12 @@ const addCeilingRow = (root: string, row: string) => {
   );
   repoGit(root, "commit", "--quiet", "--all", `--message=add ${row}`);
 };
+
 const NEW_FILE = "tooling/zzz/new.ts";
 const ROOM_FILE = "tooling/zzz/room.ts";
+
 type SiteState = { sites: number; listed: number; row: string | null };
+
 const commitSiteState = (
   root: string,
   file: string,
@@ -1080,6 +1160,7 @@ const commitSiteState = (
     `--message=${file}: ${sites} sites, ${listed} listed, row ${row}`,
   );
 };
+
 const runGate = (
   root: string,
   args: string[] = [],
@@ -1090,6 +1171,7 @@ const runGate = (
     encoding: "utf8",
     env: { ...cleanEnv(), ...env },
   });
+
   return { status: r.status, out: `${r.stdout}${r.stderr}` };
 };
 
@@ -1132,13 +1214,16 @@ describe("ceiling gate CLI base resolution (D-18: AL-2671 ruling-pin-tax Q1)", (
 
   it("fixture 7c: an unresolvable SERVICE_ROLE_CEILING_BASE fails with or without --require-base", () => {
     const root = gateRepo();
+
     for (const args of [[], ["--require-base"]]) {
       const r = runGate(root, args, {
         SERVICE_ROLE_CEILING_BASE: "origin/none",
       });
+
       expect(r.status, r.out).toBe(1);
       expect(r.out).toMatch(/^CEILING_BASE_UNRESOLVED origin\/none: /m);
     }
+
     const r = runGate(root, ["--base", "origin/none"]);
     expect(r.status, r.out).toBe(1);
     expect(r.out).toMatch(/^CEILING_BASE_UNRESOLVED origin\/none: /m);
@@ -1146,6 +1231,7 @@ describe("ceiling gate CLI base resolution (D-18: AL-2671 ruling-pin-tax Q1)", (
 
   it("fixture 7d: a missing, invalid or new-branch push revision with no earlier base exits 1", () => {
     const root = gateRepo();
+
     for (const value of ["1".repeat(40), "not-a-revision"]) {
       const r = runGate(root, [], { SERVICE_ROLE_CEILING_PUSHED_FROM: value });
       expect(r.status, `${value}: ${r.out}`).toBe(1);
@@ -1153,10 +1239,13 @@ describe("ceiling gate CLI base resolution (D-18: AL-2671 ruling-pin-tax Q1)", (
         new RegExp(`^CEILING_BASE_UNRESOLVED ${value}: `, "m"),
       );
     }
+
     repoGit(root, "update-ref", "refs/remotes/origin/develop", "HEAD");
+
     const r = runGate(root, [], {
       SERVICE_ROLE_CEILING_PUSHED_FROM: "0".repeat(40),
     });
+
     expect(r.status, r.out).toBe(1);
     expect(r.out).toMatch(/^CEILING_BASE_UNRESOLVED 0{40}: /m);
   });
@@ -1209,13 +1298,16 @@ describe("ceiling room: a row may not stand above the sites the gate finds (AL-2
   const roomRepo = (state: SiteState) => {
     const root = gateRepo();
     commitSiteState(root, ROOM_FILE, state);
+
     return root;
   };
+
   const roomLine = (detail: string) =>
     new RegExp(
       `^CEILING_ROOM tooling/zzz/room\\.ts admin_client: ${detail}$`,
       "m",
     );
+
   const againstBase = (root: string) =>
     runGate(root, ["--base", "HEAD~1", "--require-base"]);
 
@@ -1225,6 +1317,7 @@ describe("ceiling room: a row may not stand above the sites the gate finds (AL-2
       listed: 2,
       row: `${ROOM_FILE} admin_client 2 ruling:W8-R10`,
     });
+
     commitSiteState(root, ROOM_FILE, {
       sites: 1,
       listed: 1,
@@ -1244,6 +1337,7 @@ describe("ceiling room: a row may not stand above the sites the gate finds (AL-2
       listed: 1,
       row: `${ROOM_FILE} admin_client 1 ruling:W8-R10`,
     });
+
     commitSiteState(root, ROOM_FILE, {
       sites: 0,
       listed: 0,
@@ -1271,6 +1365,7 @@ describe("ceiling room: a row may not stand above the sites the gate finds (AL-2
       listed: 1,
       row: `${ROOM_FILE} admin_client 1 ruling:W8-R10`,
     });
+
     commitSiteState(raised, ROOM_FILE, {
       sites: 1,
       listed: 1,
@@ -1287,6 +1382,7 @@ describe("ceiling room: a row may not stand above the sites the gate finds (AL-2
       listed: 2,
       row: `${ROOM_FILE} admin_client 2 ruling:W8-R10`,
     });
+
     commitSiteState(lowered, ROOM_FILE, {
       sites: 1,
       listed: 1,
@@ -1301,6 +1397,7 @@ describe("ceiling room: a row may not stand above the sites the gate finds (AL-2
       listed: 1,
       row: `${ROOM_FILE} admin_client 1 ruling:W8-R10`,
     });
+
     commitSiteState(deleted, ROOM_FILE, { sites: 0, listed: 0, row: null });
     const s = againstBase(deleted);
     expect(s.status, s.out).toBe(0);
@@ -1308,6 +1405,7 @@ describe("ceiling room: a row may not stand above the sites the gate finds (AL-2
 
   it("every ceiling row on this checkout equals the count of sites the gate finds, so no row leaves room for a site to come back", () => {
     const found = new Map<string, number>();
+
     for (const site of runServiceRoleClientGate().found.sites as {
       file: string;
       kind: string;
@@ -1315,12 +1413,14 @@ describe("ceiling room: a row may not stand above the sites the gate finds (AL-2
       const key = `${site.file} ${site.kind}`;
       found.set(key, (found.get(key) ?? 0) + 1);
     }
+
     const room = [...CEILING]
       .filter(([key, count]) => count > (found.get(key) ?? 0))
       .map(
         ([key, count]) =>
           `${key}: ceiling ${count}, ${found.get(key) ?? 0} found`,
       );
+
     expect(room).toEqual([]);
   });
 });
@@ -1330,6 +1430,7 @@ const N9_OP = (file: string) =>
 
 function callerImportFailures(files: Record<string, string>) {
   const root = mkdtempSync(path.join(tmpdir(), "caller-reach-"));
+
   try {
     for (const [file, content] of Object.entries({
       ...files,
@@ -1341,7 +1442,9 @@ function callerImportFailures(files: Record<string, string>) {
       mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
       writeFileSync(path.join(root, file), content);
     }
+
     spawnSync("git", ["init", "-q"], { cwd: root });
+
     return runServiceRoleClientGate({ root }).failures.filter(
       (failure: string) => failure.startsWith("CALLER_PRIVILEGED_IMPORT"),
     );
@@ -1354,6 +1457,7 @@ describe("AL-2671 lane A3 (N9): transitive reach counts a forwarder of any privi
   const WITH_OPERATION = {
     "packages/api/src/shared/with-operation.ts": `import { getAdminClient } from "${FACTORY}";\nexport const withOperation = (f: unknown) => f;\nexport const withPlatformOperation = (f: (c: unknown) => unknown) => f(getAdminClient());`,
   };
+
   const MAIL_HUB = {
     "packages/api/src/email/sender-secrets.ts": `import { getAdminClient } from "${FACTORY}";\nexport const readSystemTenantSender = () => getAdminClient();\nexport const readTenantSenderKey = () => getAdminClient();\nexport const deliverAuthorizedTestSend = () => getAdminClient();`,
   };
@@ -1443,6 +1547,7 @@ describe("AL-2671 lane A3 (N9): transitive reach counts a forwarder of any privi
         string,
         unknown
       >;
+
     expect(gate.CALLER_REVIEWED_FORWARDING_EDGES).toEqual([
       {
         from: "packages/api/src/auth/auth-mail",

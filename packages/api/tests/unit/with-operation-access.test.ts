@@ -18,9 +18,11 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
   ...(await importOriginal<typeof AuthModule>()),
   getAuthContext: h.auth,
 }));
+
 vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: vi.fn(() => ({ client: {}, error: null })),
 }));
+
 vi.mock("@asym/lib/audit/logger", () => ({
   createAuditLogger: vi.fn(() => ({})),
 }));
@@ -47,6 +49,7 @@ function context(membership: Partial<AuthMembership> | null): AuthContext {
         },
       ]
     : [];
+
   return {
     userId: "00000000-0000-4000-8000-0000000000b1",
     email: null,
@@ -76,6 +79,7 @@ const request = () =>
   new NextRequest("https://admin.example.test/api/x", {
     headers: { cookie: "__Host-sb-127-auth-token=test-session" },
   });
+
 const ok = vi.fn(async () => NextResponse.json({ ok: true }));
 
 async function status(
@@ -83,6 +87,7 @@ async function status(
   auth: AuthContext,
 ) {
   h.auth.mockResolvedValue(auth);
+
   return (await withOperation(ok, options)(request())).status;
 }
 
@@ -126,6 +131,7 @@ describe("withOperation access options (AL-2675)", () => {
       userId: null,
       role: null,
     };
+
     for (const gate of [
       { capability: "admin.dashboard.access" as const },
       { tenantAdministrator: true as const },
@@ -133,6 +139,7 @@ describe("withOperation access options (AL-2675)", () => {
     ]) {
       expect(await status(gate, anonymous)).toBe(401);
     }
+
     expect(ok).not.toHaveBeenCalled();
   });
 });
@@ -143,6 +150,7 @@ describe("authenticated mutation admission", () => {
     async (surface) => {
       h.auth.mockResolvedValue(context({}));
       const origin = `https://${surface}.example.test`;
+
       const submit = (headers: Record<string, string>, body?: string) =>
         withOperation(ok)(
           new NextRequest(origin + "/api/example", {
@@ -151,6 +159,7 @@ describe("authenticated mutation admission", () => {
             body,
           }),
         );
+
       expect(
         (
           await submit(

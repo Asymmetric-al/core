@@ -27,6 +27,7 @@ function FilenameTrigger() {
 function Editor({ showLate = false }: { showLate?: boolean }) {
   const [root, setRoot] = useState<HTMLDivElement | null>(null);
   usePopupTriggerRoles(root);
+
   return (
     <div ref={setRoot}>
       <FilenameTrigger />

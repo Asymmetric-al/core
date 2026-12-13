@@ -16,9 +16,11 @@ const API = process.env.N4_SIGN_IN_IT_URL ?? "";
 const ANON = process.env.N4_SIGN_IN_IT_ANON_KEY ?? "";
 const SERVICE = process.env.N4_SIGN_IN_IT_SERVICE_KEY ?? "";
 const DB_URL = process.env.N4_SIGN_IN_IT_DATABASE_URL ?? "";
+
 const REQUIRED =
   process.env.N4_SIGN_IN_IT_REQUIRED === "1" ||
   process.env.GITHUB_JOB === "local-supabase";
+
 const READY = Boolean(API && ANON && SERVICE && DB_URL);
 
 it.runIf(REQUIRED && !READY)(
@@ -47,12 +49,14 @@ vi.mock("next/headers", () => ({
     },
   }),
 }));
+
 vi.mock("next/server", async (importActual) => ({
   ...(await importActual<Record<string, unknown>>()),
   after: (task: () => Promise<void>) => {
     h.tasks.push(task);
   },
 }));
+
 vi.mock(
   "../../../../packages/api/src/auth/auth-mail",
   async (importActual) => ({
@@ -65,6 +69,7 @@ vi.mock(
     }),
   }),
 );
+
 vi.mock("@asym/email", async (importActual) => ({
   ...(await importActual<Record<string, unknown>>()),
   sendEmail: async (
@@ -73,6 +78,7 @@ vi.mock("@asym/email", async (importActual) => ({
   ) => {
     h.sent.push({ to: options.to.email, text: options.text });
     h.messages += 1;
+
     return {
       success: true,
       messageId: `unsent-fixture-${h.messages}`,
@@ -81,6 +87,7 @@ vi.mock("@asym/email", async (importActual) => ({
     };
   },
 }));
+
 vi.mock(
   "../../../../packages/api/src/identity/auth-mail-store",
   async (importActual) => {
@@ -91,6 +98,7 @@ vi.mock(
         anchor: unknown,
       ) => Promise<unknown>;
     }>();
+
     return {
       ...actual,
       deliverAuthMail: async (
@@ -100,6 +108,7 @@ vi.mock(
       ) => {
         if (h.withdraw.has(request.recipient.email))
           await h.suppress(request.tenantId, request.recipient.email);
+
         return actual.deliverAuthMail(request, mail, anchor);
       },
     };
@@ -109,6 +118,7 @@ vi.mock(
 type Kind = "invitation" | "recovery" | "registration";
 
 const visitor = () => `198.19.${randomInt(0, 256)}.${randomInt(1, 255)}`;
+
 const SENDER = {
   apiKey: "re_never_used",
   fromEmail: "accounts@unsent.example.test",
@@ -123,6 +133,7 @@ describe.skipIf(!READY)(
       DB_URL.replace("postgresql://postgres:", "postgresql://supabase_admin:"),
       "n4-unsent",
     );
+
     let accountKey: typeof SignInAnswers.signInAccountKey;
     let issueRecovery: typeof RecoveryRequest.issueRecoveryLink;
     let register: typeof RegistrationRequest.POST;
@@ -146,6 +157,7 @@ describe.skipIf(!READY)(
           [tenant, email],
         );
       };
+
       ({ signInAccountKey: accountKey } =
         await import("../../../../packages/api/src/auth/sign-in-answers"));
       ({ issueRecoveryLink: issueRecovery } =
@@ -190,7 +202,9 @@ describe.skipIf(!READY)(
         "select id from auth.users where email = $1",
         [email],
       );
+
       const id = rows[0]?.id as string | undefined;
+
       if (id && !f.users.includes(id)) f.users.push(id);
     }
 
@@ -198,17 +212,21 @@ describe.skipIf(!READY)(
       const admin = createSupabase(API, SERVICE, {
         auth: { persistSession: false, autoRefreshToken: false },
       });
+
       const password = `unsent ${randomBytes(12).toString("base64url")}`;
+
       const { data, error } = await admin.auth.admin.createUser({
         email,
         email_confirm: true,
         password,
       });
+
       expect(error).toBeNull();
       f.users.push(data.user!.id);
       await f.member({ user: data.user!.id, email }, f.tenantA);
       f.trackWindowKey(accountKey(email));
       f.trackLeaseAccount(email);
+
       return { email, password };
     }
 
@@ -223,6 +241,7 @@ describe.skipIf(!READY)(
       vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
       const address = visitor();
       f.trackWindowKey(address);
+
       try {
         const answer = await askChange(
           new Request(`http://${f.core.staff}/admin/api/auth/email-change`, {
@@ -240,7 +259,9 @@ describe.skipIf(!READY)(
             }),
           }),
         );
+
         expect(answer.status, await answer.clone().text()).toBe(200);
+
         while (h.tasks.length) await h.tasks.shift()!();
       } finally {
         vi.stubEnv("CORE_APP_BASE_PATH", "");
@@ -250,9 +271,11 @@ describe.skipIf(!READY)(
     async function invitationFor(email: string, invitedBy: string) {
       const selector = randomBytes(24).toString("base64url");
       const verifier = randomBytes(32).toString("base64url");
+
       const digest = createHash("sha256")
         .update(`asym-membership-invitation:v1:${selector}:${verifier}`, "utf8")
         .digest();
+
       const { rows } = await f.admin.query(
         `insert into public.membership_invitations
            (tenant_id, email, role, staff_role, is_tenant_admin, purpose, delivery_mode,
@@ -262,6 +285,7 @@ describe.skipIf(!READY)(
          returning expires_at`,
         [f.tenantA, email, selector, digest, invitedBy],
       );
+
       return {
         selector,
         verifier,
@@ -277,11 +301,14 @@ describe.skipIf(!READY)(
           "insert into public.profiles(id,email) values ($1,$2) on conflict (id) do nothing",
           [inviter.user, inviter.email],
         );
+
         const profile = await f.admin.query(
           "select id from public.profiles where user_id=$1",
           [inviter.user],
         );
+
         expect(profile.rowCount).toBe(1);
+
         const outcome = await mailInvitation({
           tenantId: f.tenantA,
           inviterId: profile.rows[0].id,
@@ -291,17 +318,21 @@ describe.skipIf(!READY)(
           visitor: null,
           sender: SENDER,
         });
+
         await trackLogin(email);
+
         return outcome;
       },
       async recovery(email) {
         const site = f.sites[f.tenantA];
+
         if (!site)
           throw new Error("the fixture holds no Site for organization A");
         const address = visitor();
         f.trackWindowKey(accountKey(email));
         f.trackWindowKey(address);
         f.trackLeaseAccount(email);
+
         return issueRecovery({
           email,
           tenantId: f.tenantA,
@@ -318,6 +349,7 @@ describe.skipIf(!READY)(
         f.trackWindowKey(accountKey(email));
         f.trackWindowKey(address);
         f.trackLeaseAccount(email);
+
         const response = await register(
           new Request(`http://${f.core.donor_account}/api/auth/registration`, {
             method: "POST",
@@ -332,10 +364,13 @@ describe.skipIf(!READY)(
             body: JSON.stringify({ email }),
           }),
         );
+
         expect(response.status).toBe(200);
         const body = await response.json();
+
         while (h.tasks.length) await h.tasks.shift()!();
         await trackLogin(email);
+
         return body;
       },
     };
@@ -345,6 +380,7 @@ describe.skipIf(!READY)(
       recovery: () => "suppressed",
       registration: () => registrationSent,
     };
+
     const secondAnswer: Record<Kind, () => unknown> = {
       invitation: () => "sent",
       recovery: () => "sent",
@@ -375,14 +411,17 @@ describe.skipIf(!READY)(
       "%s: the send finds the address suppressed, nothing is mailed, the person is told what they were told before, and the record is not live; a second request then behaves as a first",
       async (kind) => {
         const email = `n4-unsent-${kind}-${randomUUID()}@example.test`;
+
         if (kind === "recovery") await staffMember(email);
 
         h.withdraw.add(email);
+
         try {
           expect(await asks[kind](email)).toEqual(firstAnswer[kind]());
         } finally {
           h.withdraw.delete(email);
         }
+
         expect(mailedSelectors(email)).toEqual([]);
         const [first, ...none] = await records(kind, email);
         expect(none).toEqual([]);
@@ -395,9 +434,11 @@ describe.skipIf(!READY)(
         expect(await asks[kind](email)).toEqual(secondAnswer[kind]());
         const mailed = mailedSelectors(email);
         expect(mailed).toHaveLength(1);
+
         const live = (await records(kind, email)).filter(
           (record) => record.status === "issued",
         );
+
         expect(live.map((record) => record.selector)).toEqual(mailed);
       },
     );
@@ -406,19 +447,24 @@ describe.skipIf(!READY)(
       const first = await staffMember(
         `n4-unsent-change-a-${randomUUID()}@example.test`,
       );
+
       const second = await staffMember(
         `n4-unsent-change-b-${randomUUID()}@example.test`,
       );
+
       const newEmail = `n4-unsent-change-new-${randomUUID()}@example.test`;
 
       h.withdraw.add(first.email);
+
       try {
         await askToChange(first, newEmail);
       } finally {
         h.withdraw.delete(first.email);
       }
+
       expect(mailedSelectors(first.email)).toEqual([]);
       expect(mailedSelectors(newEmail)).toEqual([]);
+
       for (const [kind, email] of [
         ["address_change_current", first.email],
         ["address_change_new", newEmail],
@@ -431,9 +477,11 @@ describe.skipIf(!READY)(
       await askToChange(second, newEmail);
       const mailed = mailedSelectors(newEmail);
       expect(mailed).toHaveLength(1);
+
       const live = (await records("address_change_new", newEmail)).filter(
         (record) => record.status === "issued",
       );
+
       expect(live.map((record) => record.selector)).toEqual(mailed);
     });
   },

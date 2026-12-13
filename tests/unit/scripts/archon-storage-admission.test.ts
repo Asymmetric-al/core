@@ -49,6 +49,7 @@ vi.mock("node:fs", async (original) => ({
     }),
   writeFileSync: (_file: string, data: string) => state.writes.push(data),
 }));
+
 vi.mock(
   "../../../scripts/archon-factory/pack/.shared/config.mjs",
   async (original) => ({
@@ -56,17 +57,20 @@ vi.mock(
     loadConfig: () => state.config,
   }),
 );
+
 vi.mock(
   "../../../scripts/archon-factory/pack/.shared/storage-policy.mjs",
   () => ({
     checkFactoryStorage: (...args: unknown[]) => state.guard(...args),
   }),
 );
+
 vi.mock("../../../scripts/archon-factory/pack/.shared/identity.mjs", () => ({
   NativeIdentityRefusal: class extends Error {},
   readRunIdentity: () => ({ owner: "conrad", profileDigest: "a".repeat(64) }),
   verifyNativeIdentity: (...args: unknown[]) => state.identity(...args),
 }));
+
 vi.mock(
   "../../../scripts/archon-factory/pack/.shared/archon.mjs",
   async (original) => ({
@@ -80,20 +84,25 @@ vi.mock(
     }),
   }),
 );
+
 vi.mock("../../../scripts/archon-factory/pack/.shared/round.mjs", () => ({
   policyRevision: () => ({ policyRevision: "c".repeat(64) }),
 }));
+
 vi.mock("../../../scripts/archon-factory/pack/.shared/github.mjs", () => ({
   githubToken: async () => "fixture-token",
   createGitHub: () => ({}),
 }));
+
 vi.mock(
   "../../../scripts/archon-factory/pack/select/scripts/admission-observations.mjs",
   () => ({ observeAdmission: (...args: unknown[]) => state.observe(...args) }),
 );
+
 vi.mock("../../../scripts/archon-factory/pack/.shared/webhook.mjs", () => ({
   fireRound: (...args: unknown[]) => state.fire(...args),
 }));
+
 vi.mock(
   "../../../scripts/archon-factory/pack/select/scripts/intake-logic.mjs",
   () => ({
@@ -102,6 +111,7 @@ vi.mock(
 );
 
 const EXIT = new Error("admission stopped");
+
 beforeEach(() => {
   vi.resetModules();
   vi.clearAllMocks();
@@ -117,10 +127,12 @@ beforeEach(() => {
   });
   state.guard.mockImplementation(async () => {
     state.events.push("storage");
+
     return { ok: true, code: "STORAGE_READY" };
   });
   state.identity.mockImplementation(async () => {
     state.events.push("identity");
+
     return { profileDigest: "a".repeat(64) };
   });
   state.put.mockImplementation(async () => {
@@ -132,6 +144,7 @@ beforeEach(() => {
   });
   vi.spyOn(process.stdout, "write").mockImplementation(() => true);
 });
+
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
@@ -143,6 +156,7 @@ const admit = () =>
 describe("storage at the actual selector assignment boundary", () => {
   it("awaits storage after native identity and immediately before assignment", async () => {
     let release: (value: unknown) => void = () => {};
+
     state.guard.mockImplementation(
       () =>
         new Promise((resolve) => {

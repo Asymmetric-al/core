@@ -53,6 +53,7 @@ const DRAG_TRANSITION: SortableTransition = {
   duration: DURATION_STANDARD * 1000,
   easing: `cubic-bezier(${EASE_OUT_SOFT.join(",")})`,
 };
+
 const DRAG_SENSORS = [
   PointerSensor.configure({
     activationConstraints: [
@@ -63,6 +64,7 @@ const DRAG_SENSORS = [
 ];
 
 type Columns = Record<TaskStatus, Task[]>;
+
 type BoardAnnouncements = {
   dragstart: (event: DragStartEvent) => string | undefined;
   dragover: (event: DragOverEvent) => string | undefined;
@@ -77,12 +79,15 @@ const SCREEN_READER_INSTRUCTIONS = {
 // The plugin announces before the board's own dragover handler runs; both
 // apply the same move once, whichever runs first.
 const movedByEvent = new WeakMap<DragOverEvent, Columns>();
+
 function moveOnce(columns: Columns, event: DragOverEvent): Columns {
   let next = movedByEvent.get(event);
+
   if (!next) {
     next = move(columns, event);
     movedByEvent.set(event, next);
   }
+
   return next;
 }
 
@@ -91,41 +96,52 @@ function boardAnnouncements(
 ): BoardAnnouncements {
   const titleOf = (id: unknown) =>
     view().tasks.find((task) => task.id === id)?.title;
+
   const placeOf = (columns: Columns, id: unknown) => {
     for (const column of COLUMNS) {
       const list = columns[column.id];
       const index = list.findIndex((task) => task.id === id);
+
       if (index !== -1) {
         return `${column.label}, position ${index + 1} of ${list.length}`;
       }
     }
+
     return undefined;
   };
+
   return {
     dragstart({ operation: { source } }) {
       const { committed, draft } = view();
       const title = titleOf(source?.id);
       const place = placeOf(draft ?? committed, source?.id);
+
       return title && place ? `Picked up ${title}. ${place}.` : undefined;
     },
     dragover(event) {
       const { source, target } = event.operation;
       const { draft } = view();
+
       if (!source || !target || source.id === target.id || !draft) return;
       const title = titleOf(source.id);
       const place = placeOf(moveOnce(draft, event), source.id);
+
       return title && place ? `${title} is in ${place}.` : undefined;
     },
     dragend({ operation: { source, target }, canceled }) {
       const { committed, draft } = view();
       const title = titleOf(source?.id);
+
       if (canceled || !target) {
         const place = placeOf(committed, source?.id);
+
         return title && place
           ? `Move cancelled. ${title} returned to ${place}.`
           : undefined;
       }
+
       const place = placeOf(draft ?? committed, source?.id);
+
       return title && place ? `Dropped ${title} in ${place}.` : undefined;
     },
   };
@@ -141,12 +157,14 @@ const boardPlugins =
       if (plugin === Feedback) {
         return Feedback.configure({ keyboardTransition: null });
       }
+
       if (plugin === Accessibility) {
         return Accessibility.configure({
           announcements,
           screenReaderInstructions: SCREEN_READER_INSTRUCTIONS,
         });
       }
+
       return plugin;
     });
 
@@ -193,10 +211,13 @@ export function taskDueState(
   const [year, month, date] = day.split("-").map(Number);
   const pretty = SHORT_DAY.format(new Date(year!, (month ?? 1) - 1, date ?? 1));
   const open = status !== "completed" && status !== "deferred";
+
   if (open && day < todayKey) {
     return { label: `Overdue · ${pretty}`, overdue: true };
   }
+
   if (open && day === todayKey) return { label: "Due today", overdue: false };
+
   return { label: `Due ${pretty}`, overdue: false };
 }
 
@@ -256,22 +277,28 @@ export function TaskKanbanBoard({
   const reducedMotion = useReducedMotion();
   const [keyboardInteraction, setKeyboardInteraction] = React.useState(false);
   const moveErrorToastId = React.useRef<string | number | undefined>(undefined);
+
   const [draftTasks, setDraftTasks] = React.useState<Record<
     TaskStatus,
     Task[]
   > | null>(null);
+
   const dragHandles = React.useRef(new Map<string, HTMLButtonElement>());
   const keyboardSourceId = React.useRef<string | null>(null);
   const restoreFocusId = React.useRef<string | null>(null);
+
   const movedFocus = React.useRef<{
     taskId: string;
     status: TaskStatus;
   } | null>(null);
+
   const completeButtons = React.useRef(new Map<string, HTMLButtonElement>());
+
   const completionFocus = React.useRef<{
     taskId: string;
     status: TaskStatus;
   } | null>(null);
+
   const registerHandle = React.useCallback(
     (taskId: string, element: HTMLButtonElement | null) => {
       if (element) dragHandles.current.set(taskId, element);
@@ -279,6 +306,7 @@ export function TaskKanbanBoard({
     },
     [],
   );
+
   const registerCompleteButton = React.useCallback(
     (taskId: string, element: HTMLButtonElement | null) => {
       if (element) completeButtons.current.set(taskId, element);
@@ -286,6 +314,7 @@ export function TaskKanbanBoard({
     },
     [],
   );
+
   const transition =
     reducedMotion || keyboardInteraction ? null : DRAG_TRANSITION;
 
@@ -328,11 +357,14 @@ export function TaskKanbanBoard({
   // focused button goes with them; focus the same button on the moved card.
   React.useLayoutEffect(() => {
     const pending = completionFocus.current;
+
     if (!pending) return;
     const task = tasks.find((candidate) => candidate.id === pending.taskId);
+
     if (task?.status === pending.status) return;
     completionFocus.current = null;
     const active = document.activeElement;
+
     if (active && active !== document.body && active.isConnected) return;
     (
       completeButtons.current.get(pending.taskId) ??
@@ -345,22 +377,27 @@ export function TaskKanbanBoard({
   // more; focus its handle there if that took focus away.
   React.useLayoutEffect(() => {
     const pending = movedFocus.current;
+
     if (!pending) return;
     const task = tasks.find((candidate) => candidate.id === pending.taskId);
+
     if (task && task.status !== pending.status) return;
     movedFocus.current = null;
     const active = document.activeElement;
+
     if (active && active !== document.body && active.isConnected) return;
     dragHandles.current.get(pending.taskId)?.focus();
   }, [tasks]);
 
   async function completeTask(task: Task) {
     completionFocus.current = { taskId: task.id, status: task.status };
+
     const forget = () => {
       if (completionFocus.current?.taskId === task.id) {
         completionFocus.current = null;
       }
     };
+
     try {
       if ((await onCompleteTask(task)) === false) forget();
     } catch (error) {
@@ -379,6 +416,7 @@ export function TaskKanbanBoard({
     const id = restoreFocusId.current;
     restoreFocusId.current = null;
     const handle = dragHandles.current.get(id);
+
     if (
       document.activeElement === document.body ||
       document.activeElement === handle
@@ -420,29 +458,41 @@ export function TaskKanbanBoard({
 
   async function handleDragEnd(event: DragEndEvent) {
     const { source, target } = event.operation;
+
     if (event.canceled || !source || !target || !isSortable(source)) {
       resetDraft();
+
       return;
     }
+
     const activeId = source.id;
     const activeTask = tasks.find((task) => task.id === activeId);
     const { draft } = drag.read();
+
     const status = COLUMNS.find((column) =>
       draft?.[column.id].some((task) => task.id === activeId),
     )?.id;
+
     if (typeof activeId !== "string" || !activeTask || !draft || !status) {
       resetDraft();
+
       return;
     }
+
     const index = draft[status].findIndex((task) => task.id === activeId);
+
     const originalIndex = tasksByStatus[activeTask.status].findIndex(
       (task) => task.id === activeId,
     );
+
     if (status === activeTask.status && index === originalIndex) {
       resetDraft();
+
       return;
     }
+
     const pending = event.suspend();
+
     try {
       if (!(await onMoveTask(activeId, status, index))) reportMoveError();
       else if (
@@ -501,6 +551,7 @@ export function TaskKanbanBoard({
       <DragOverlay dropAnimation={transition}>
         {(source) => {
           const task = tasks.find((candidate) => candidate.id === source.id);
+
           return task ? (
             <div
               inert
@@ -559,6 +610,7 @@ function KanbanColumn({
     accept: "task",
     collisionPriority: CollisionPriority.Low,
   });
+
   return (
     <section
       aria-label={title}
@@ -658,6 +710,7 @@ function SortableKanbanCard({
     transition,
     plugins: controlledSortablePlugins,
   });
+
   const setHandle = React.useCallback(
     (element: HTMLButtonElement | null) => {
       handleRef(element);
@@ -665,11 +718,13 @@ function SortableKanbanCard({
     },
     [handleRef, registerHandle, task.id],
   );
+
   const setCompleteButton = React.useCallback(
     (element: HTMLButtonElement | null) =>
       registerCompleteButton(task.id, element),
     [registerCompleteButton, task.id],
   );
+
   return (
     <div
       ref={ref}
@@ -689,6 +744,7 @@ function SortableKanbanCard({
 
 function DueBadge({ task }: { task: Task }) {
   const due = taskDueState(task.due_date!, task.status);
+
   return (
     <Badge variant={due.overdue ? "destructive-subtle" : "outline"}>
       <Calendar data-icon="inline-start" aria-hidden />

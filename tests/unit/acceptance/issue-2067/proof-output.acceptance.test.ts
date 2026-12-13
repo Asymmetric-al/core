@@ -43,6 +43,7 @@ import {
 vi.mock("@supabase/supabase-js", async (importOriginal) =>
   (await import("./fake-supabase")).mockSupabaseModule(await importOriginal()),
 );
+
 vi.mock("pg", async () => (await import("./fake-postgres")).mockPgModule());
 
 afterEach(() => {
@@ -81,6 +82,7 @@ describe("issue #2067 — DC1 append-only proof files under docs/ops/document-cu
       const proof = readProofFile(name);
       expect(match?.[2]).toBe(proof.proofId);
     }
+
     expect(
       readFileSync(path.join(PROOFS_DIR, firstName)).equals(firstBytes),
     ).toBe(true);
@@ -175,6 +177,7 @@ describe("issue #2067 — DC2 digest rule (addendum 2 item 2)", () => {
 describe("issue #2067 — spec §2 proof output: --out default and .gitignore", () => {
   it("proof files under docs/ops/document-cutover/proofs/ are not git-ignored (they are committed through a PR)", () => {
     let ignored = true;
+
     try {
       git([
         "check-ignore",
@@ -186,6 +189,7 @@ describe("issue #2067 — spec §2 proof output: --out default and .gitignore", 
       if ((error as { status?: number }).status !== 1) throw error;
       ignored = false;
     }
+
     expect(ignored).toBe(false);
   });
 });

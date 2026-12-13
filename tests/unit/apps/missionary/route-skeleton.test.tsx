@@ -20,6 +20,7 @@ import TasksLoading from "../../../../apps/missionary/app/tasks/loading";
 
 const TA = "00000000-0000-0000-0000-000000000001";
 const navigation = vi.hoisted(() => ({ pathname: "/" }));
+
 vi.mock("next/navigation", () => ({
   usePathname: () => navigation.pathname,
 }));

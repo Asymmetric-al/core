@@ -22,7 +22,9 @@ const state = vi.hoisted(() => ({
   set: [] as Array<Record<string, unknown>>,
   choices: {} as unknown,
 }));
+
 const loadDocument = vi.hoisted(() => vi.fn());
+
 const actions = vi.hoisted(() => ({
   choose: vi.fn(async () => undefined),
   chooseToLoad: vi.fn(async () => ({
@@ -31,30 +33,37 @@ const actions = vi.hoisted(() => ({
 }));
 
 vi.mock("server-only", () => ({}));
+
 vi.mock("@asym/auth/context", () => ({
   getSignedInAssignments: async () => state.signedIn,
 }));
+
 vi.mock("@asym/api/auth/organization-choices", () => ({
   loadWebStudioOrganizationChoices: async () => state.choices,
 }));
+
 vi.mock("next/server", () => ({ connection: async () => undefined }));
+
 vi.mock("next/headers", () => ({
   cookies: async () => ({
     set: (cookie: Record<string, unknown>) => state.set.push(cookie),
   }),
   headers: async () => state.headers,
 }));
+
 class RedirectError extends Error {
   constructor(public readonly target: string) {
     super(`NEXT_REDIRECT:${target}`);
   }
 }
+
 vi.mock("next/navigation", () => ({
   redirect: (target: string) => {
     throw new RedirectError(target);
   },
   unstable_rethrow: () => undefined,
 }));
+
 vi.mock(
   "../../../../packages/database/document-reload",
   async (importOriginal) => ({
@@ -62,6 +71,7 @@ vi.mock(
     loadDocument,
   }),
 );
+
 vi.mock(
   "../../../../apps/admin/app/(auth)/web-studio/organization/actions",
   () => ({
@@ -73,6 +83,7 @@ vi.mock(
 const real = await vi.importActual<Record<string, unknown>>(
   "../../../../apps/admin/app/(auth)/web-studio/organization/actions",
 );
+
 const { default: WebStudioOrganizationPage } =
   await import("../../../../apps/admin/app/(auth)/web-studio/organization/page");
 
@@ -90,7 +101,9 @@ function row(id: string, staffRole: string) {
 
 function form(fields: Record<string, string>) {
   const data = new FormData();
+
   for (const [key, value] of Object.entries(fields)) data.set(key, value);
+
   return data;
 }
 
@@ -108,9 +121,11 @@ async function openChooserPage(params: Record<string, string>) {
   const page = WebStudioOrganizationPage({
     searchParams: Promise.resolve(params),
   }) as ReactElement<{ children: ReactElement }>;
+
   const choices = page.props.children as ReactElement<object> & {
     type: (props: object) => Promise<ReactElement>;
   };
+
   return choices.type(choices.props);
 }
 
@@ -150,9 +165,11 @@ afterEach(() => {
 describe("on: the choice's action", () => {
   it("sets the cookie and answers the address to load, under the base path (base: no such action)", async () => {
     onName(true);
+
     const chooseToLoad = real.chooseWebStudioOrganizationToLoad as
       | ((state: unknown, data: FormData) => Promise<unknown>)
       | undefined;
+
     expect(typeof chooseToLoad).toBe("function");
     await expect(
       chooseToLoad!(
@@ -174,10 +191,12 @@ describe("on: the choice's action", () => {
 
   it("still answers a post without JavaScript with a redirect, a document load already", async () => {
     onName(false);
+
     const chooseToLoad = real.chooseWebStudioOrganizationToLoad as (
       state: unknown,
       data: FormData,
     ) => Promise<unknown>;
+
     expect(typeof chooseToLoad).toBe("function");
     await expect(
       chooseToLoad(
@@ -189,10 +208,12 @@ describe("on: the choice's action", () => {
 
   it("sets nothing for a row the person does not hold, and sends them back to the chooser", async () => {
     onName(true);
+
     const chooseToLoad = real.chooseWebStudioOrganizationToLoad as (
       state: unknown,
       data: FormData,
     ) => Promise<unknown>;
+
     expect(typeof chooseToLoad).toBe("function");
     await expect(
       chooseToLoad(

@@ -75,6 +75,7 @@ export function DataTableResponsive<TData extends RowData, TValue>({
         ? { searchColumnKey: searchColumnId ?? searchKey }
         : undefined;
     }
+
     return {
       ...urlState,
       searchColumnKey: urlState.searchColumnKey ?? searchColumnId ?? searchKey,

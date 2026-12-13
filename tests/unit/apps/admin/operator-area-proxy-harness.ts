@@ -49,11 +49,13 @@ export function supabaseSsrModule() {
       },
     ) => {
       state.clientsBuilt += 1;
+
       return {
         auth: {
           getUser: async () => {
             state.getUserCalls += 1;
             options.cookies.getAll();
+
             if (state.refresh) {
               options.cookies.setAll(
                 [
@@ -71,15 +73,19 @@ export function supabaseSsrModule() {
                 },
               );
             }
+
             return { data: { user: state.user }, error: null };
           },
         },
         rpc: async (fn: string) => {
           state.rpcCalls.push(fn);
+
           if (fn !== "caller_is_platform_operator") {
             return { data: [], error: null };
           }
+
           if (state.rpcThrows) throw new Error("network down");
+
           return state.listAnswer;
         },
       };
@@ -101,8 +107,10 @@ export const OPS = "ops.example:3130";
 export const TENANT = "00000000-0000-0000-0000-000000000001";
 export const USER = "00000000-0000-4000-8000-0000000000a1";
 export const PROTECTED_CACHE = "private, no-store, no-transform, max-age=0";
+
 export const SESSION_CACHE =
   "private, no-cache, no-store, must-revalidate, max-age=0";
+
 export const AREA_ONLY = [
   "cdn-cache-control",
   "vercel-cdn-cache-control",
@@ -110,6 +118,7 @@ export const AREA_ONLY = [
 ] as const;
 
 export type Mode = { name: "off" | "on"; base: string };
+
 export const MODES: Mode[] = [
   { name: "off", base: "" },
   { name: "on", base: "/admin" },
@@ -125,19 +134,23 @@ export function request(
   } = {},
 ) {
   const host = init.host ?? OPS;
+
   const req = new NextRequest(`http://${OPS}${mode.base}${path}`, {
     method: init.method ?? "GET",
     headers: { host, ...init.headers },
     ...(mode.base ? { nextConfig: { basePath: mode.base } } : {}),
   });
+
   const cookies = req.cookies;
   Object.defineProperty(req, "cookies", {
     configurable: true,
     get() {
       state.cookieReads += 1;
+
       return cookies;
     },
   });
+
   return req;
 }
 

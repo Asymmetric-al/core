@@ -47,6 +47,7 @@ export function createAuditLogger(
 ) {
   const ipAddress = (request ? visitorAddress(request) : null) || null;
   const userAgent = request?.headers.get("user-agent") || null;
+
   return {
     logExport: async (
       action: ExportAuditAction,
@@ -55,9 +56,12 @@ export function createAuditLogger(
       details?: Record<string, unknown>,
     ): Promise<void> => {
       const membershipId = context.assignment?.assignmentId;
+
       if (!membershipId) throw new Error(EXPORT_AUDIT_FAILED);
       const supabaseAdmin = createAdminClient();
+
       if (!supabaseAdmin) throw new Error(EXPORT_AUDIT_FAILED);
+
       const { error } = await supabaseAdmin.rpc("record_export_audit", {
         p_membership_id: membershipId,
         p_actor_user_id: context.userId,
@@ -68,6 +72,7 @@ export function createAuditLogger(
         p_ip_address: ipAddress,
         p_user_agent: userAgent,
       });
+
       if (error) throw new Error(EXPORT_AUDIT_FAILED);
     },
   };

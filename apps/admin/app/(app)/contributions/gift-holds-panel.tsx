@@ -65,9 +65,11 @@ async function resolveGiftHold(input: { holdId: string; reason: string }) {
     giftHoldResolutionAnswerSchema,
     { refused: "Could not resolve the hold." },
   );
+
   if (answer.result.holdId.toLowerCase() !== input.holdId.toLowerCase()) {
     throw new UnknownOutcomeError(UNKNOWN_CHANGE);
   }
+
   return answer.result;
 }
 
@@ -80,6 +82,7 @@ export function GiftHoldsPanel({
 }) {
   const headingId = useId();
   const openHolds = (holds ?? []).filter((hold) => hold.resolvedAt === null);
+
   if (openHolds.length === 0) {
     return null;
   }
@@ -162,11 +165,15 @@ function ResolveHoldForm({ holdId }: { holdId: string }) {
     if (resolution.isPending) {
       return;
     }
+
     const trimmed = reason.trim();
+
     if (trimmed.length < 3 || trimmed.length > 500) {
       setReasonError(REASON_REQUIRED);
+
       return;
     }
+
     setReasonError(null);
     resolution.mutate({ holdId, reason: trimmed });
   };

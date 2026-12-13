@@ -53,15 +53,18 @@ import {
 } from "./catalog-scan";
 
 const CATALOG_MODULE = path.join(REPO_ROOT, CATALOG_DIR, "catalog.ts");
+
 const SERIALIZATION_MODULE = path.join(
   REPO_ROOT,
   CATALOG_DIR,
   "serialization.ts",
 );
+
 const MUTATION_CONFIG = path.join(
   REPO_ROOT,
   "tests/unit/acceptance/issue-2068/mutation/vitest.mutation.config.mts",
 );
+
 const VITEST_CLI = path.join(REPO_ROOT, "node_modules/vitest/vitest.mjs");
 
 function pinnedLiterals(): string[] {
@@ -70,6 +73,7 @@ function pinnedLiterals(): string[] {
 
 function livePin(): string | undefined {
   const live = getDocumentPurposeCatalogDigest();
+
   return pinnedLiterals().find((literal) => literal === live);
 }
 
@@ -80,10 +84,13 @@ interface ChildRun {
 
 function runDigestTest(env: Record<string, string>): Promise<ChildRun> {
   const childEnv: NodeJS.ProcessEnv = {};
+
   for (const [key, value] of Object.entries(process.env)) {
     if (!/^(VITEST|TINYPOOL)/.test(key)) childEnv[key] = value;
   }
+
   Object.assign(childEnv, env, { CI: "1", FORCE_COLOR: "0", NO_COLOR: "1" });
+
   return new Promise((resolve, reject) => {
     const child = spawn(
       process.execPath,
@@ -97,6 +104,7 @@ function runDigestTest(env: Record<string, string>): Promise<ChildRun> {
       ],
       { cwd: REPO_ROOT, env: childEnv },
     );
+
     let output = "";
     child.stdout.on("data", (chunk) => (output += chunk));
     child.stderr.on("data", (chunk) => (output += chunk));
@@ -151,6 +159,7 @@ describe('issue #2068 done criterion 1: "Changing any one field of any entry ...
     const catalog = DOCUMENT_PURPOSE_CATALOG as Record<string, unknown>;
     const survivors: string[] = [];
     let checked = 0;
+
     for (const purposeId of Object.keys(catalog)) {
       for (const leaf of leafPaths(catalog[purposeId])) {
         const mutated = {
@@ -161,23 +170,30 @@ describe('issue #2068 done criterion 1: "Changing any one field of any entry ...
             mutatedLeaf(leaf.value),
           ),
         };
+
         vi.resetModules();
         vi.doMock(CATALOG_MODULE, async (importOriginal) => ({
           ...(await importOriginal<object>()),
           DOCUMENT_PURPOSE_CATALOG: mutated,
         }));
+
         const serialization = (await import(
           SERIALIZATION_MODULE
         )) as typeof import("../../../../packages/api/src/generated-documents/purpose-catalog/serialization");
+
         const digest = serialization.getDocumentPurposeCatalogDigest();
+
         const manifestDigest =
           serialization.buildDocumentPurposeCatalogManifest().digest;
+
         if (digest === pin || manifestDigest === pin) {
           survivors.push(`${purposeId} ${leaf.path.join(".")}`);
         }
+
         checked += 1;
       }
     }
+
     expect(checked).toBeGreaterThan(100);
     expect(
       survivors,
@@ -204,6 +220,7 @@ describe('issue #2068 done criterion 1: the pinned test "fail[s]" on a one-field
       leaf: ["access_policy", "portal"],
     },
   ];
+
   const serializerMutations = [
     "canonical_order",
     "serializer_version_bump",
@@ -225,6 +242,7 @@ describe('issue #2068 done criterion 1: the pinned test "fail[s]" on a one-field
         ACC_2068_MUTANT_PURPOSE: purpose,
         ACC_2068_MUTANT_PATH: JSON.stringify(leaf),
       });
+
       expectAssertionFailure(run, label);
     },
     120_000,
@@ -237,6 +255,7 @@ describe('issue #2068 done criterion 1: the pinned test "fail[s]" on a one-field
         ACC_2068_MUTANT_MODULE: "./serialization",
         ACC_2068_SERIALIZER_MUTATION: mutation,
       });
+
       expectAssertionFailure(run, mutation);
     },
     120_000,

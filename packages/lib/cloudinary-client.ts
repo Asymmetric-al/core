@@ -53,7 +53,9 @@ export async function uploadToCloudinary(
   formData.append("api_key", apiKey);
   formData.append("timestamp", timestamp);
   formData.append("signature", signature);
+
   if (folder) formData.append("folder", folder);
+
   if (context) formData.append("context", context);
 
   const uploadResponse = await fetch(

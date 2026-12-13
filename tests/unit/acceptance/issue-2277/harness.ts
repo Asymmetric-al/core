@@ -25,6 +25,7 @@ export const REPO_ROOT = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   "../../../..",
 );
+
 export const SPEC_BASE_SHA = "02bd6e661ad8a94ccaf97111942658982cb6fe78";
 export const MODULE_PATH = "scripts/release/release-blockers.mjs";
 export const PRODUCTION_PATH = "scripts/release/production.mjs";
@@ -33,34 +34,46 @@ export const REPO = "Asymmetric-al/core";
 /** §2.1: the two exact `gh` invocations, in order. */
 const LIST_PATH =
   "repos/Asymmetric-al/core/issues?state=open&labels=release-blocker&per_page=100";
+
 const JQ = ".[] | {number, title, html_url, state, pull_request}";
+
 export const LABEL_ARGS =
   "gh api repos/Asymmetric-al/core/labels/release-blocker".split(" ");
+
 export const LIST_ARGS = ["gh", "api", "--paginate", LIST_PATH, "--jq", JQ];
 
 /** §2.3 message texts. */
 export const refusedFirstLine = (n: number) =>
   `release:production refused: ${n} open release-blocker issue(s) in ${REPO}`;
+
 export const REFUSED_LAST_LINE =
   "Close the issue(s) or remove the release-blocker label, then re-run.";
+
 export const LABEL_MISSING_MESSAGE =
   "release:production refused: label release-blocker not found in Asymmetric-al/core. Create it (docs/ops/production-release.md#release-blockers) before releasing.";
+
 export const VERIFY_FAILED_RE =
   /^release:production refused: could not verify release blockers \(.+\)\. Check `gh auth status` and network, then re-run\.$/u;
+
 export const passLine = (stage: string) =>
   `==> release blockers (${stage}): none open`;
 
 export const read = (relativePath: string) => {
   const absolute = path.join(REPO_ROOT, relativePath);
+
   if (!existsSync(absolute)) throw new Error(`missing file: ${relativePath}`);
+
   return readFileSync(absolute, "utf8");
 };
 
 export type Blocker = { number: number; title: string; url: string };
+
 export type QueryResult =
   | { ok: true; blockers: Blocker[] }
   | { ok: false; reason: string };
+
 type Opts = { run: unknown; log?: (line: string) => void; stage?: string };
+
 export interface ReleaseBlockersModule {
   RELEASE_BLOCKER_LABEL: unknown;
   RELEASE_REPO: unknown;
@@ -74,7 +87,9 @@ export interface ReleaseBlockersModule {
 
 export async function loadModule(): Promise<ReleaseBlockersModule> {
   const absolute = path.join(REPO_ROOT, MODULE_PATH);
+
   if (!existsSync(absolute)) throw new Error(`missing module: ${MODULE_PATH}`);
+
   return (await import(pathToFileURL(absolute).href)) as ReleaseBlockersModule;
 }
 
@@ -96,12 +111,15 @@ export function item(
 }
 
 type Reply = Partial<SpawnSyncReturns<string>>;
+
 export const ok = (stdout = ""): Reply => ({ status: 0, stdout, stderr: "" });
+
 export const fail = (stderr: string, stdout = ""): Reply => ({
   status: 1,
   stdout,
   stderr,
 });
+
 const spawnError = (code: string, signal: NodeJS.Signals | null): Reply => ({
   status: null,
   signal,
@@ -109,11 +127,14 @@ const spawnError = (code: string, signal: NodeJS.Signals | null): Reply => ({
   stderr: "",
   error: Object.assign(new Error(`spawnSync gh ${code}`), { code }),
 });
+
 export const enoent = () => spawnError("ENOENT", null);
 export const timedOut = () => spawnError("ETIMEDOUT", "SIGTERM");
+
 export const LABEL_OK = ok(
   JSON.stringify({ name: "release-blocker", color: "b60205" }),
 );
+
 export const LABEL_404 = fail(
   'gh: Not Found (HTTP 404)\n{"message":"Not Found","status":"404"}',
 );
@@ -124,22 +145,30 @@ export const THROWS: Reply = {};
 /** Fake `run`: spawnSync-shaped replies; calls recorded as ["gh", ...args]. */
 export function fakeRun(replies: Reply[]) {
   const calls: string[][] = [];
+
   const run = (...callArgs: unknown[]) => {
     const [first, second] = callArgs;
+
     const args =
       typeof first === "string" && Array.isArray(second)
         ? [first, ...(second as string[])]
         : Array.isArray(first)
           ? (first as string[])
           : [String(first)];
+
     calls.push(args[0] === "gh" ? [...args] : ["gh", ...args]);
+
     // Unscripted calls succeed (label ok, no blockers): fail-open shows.
     const reply =
       replies[calls.length - 1] ?? [LABEL_OK, ok("")][calls.length - 1];
+
     if (!reply) throw new Error(`unexpected gh call #${calls.length}`);
+
     if (reply === THROWS) throw enoent().error;
+
     return { pid: 1, output: [], signal: null, error: undefined, ...reply };
   };
+
   return { run, calls };
 }
 
@@ -174,13 +203,16 @@ console.log("FAKE_BUN " + process.argv.slice(2).join(" "));
 function which(name: string): string {
   for (const dir of (process.env.PATH ?? "").split(path.delimiter)) {
     const candidate = path.join(dir, name);
+
     if (dir && existsSync(candidate)) return candidate;
   }
+
   throw new Error(`${name} not found on PATH`);
 }
 
 function cleanEnv(extra: Record<string, string>) {
   const env: Record<string, string> = {};
+
   for (const [key, value] of Object.entries(process.env)) {
     if (
       value !== undefined &&
@@ -189,6 +221,7 @@ function cleanEnv(extra: Record<string, string>) {
     )
       env[key] = value;
   }
+
   return { ...env, ...extra };
 }
 
@@ -208,13 +241,16 @@ export function makeSandbox(scenario: GhScenario | false) {
   symlinkSync(process.execPath, path.join(bin, "node"));
   writeFileSync(path.join(bin, "bun"), FAKE_BUN);
   chmodSync(path.join(bin, "bun"), 0o755);
+
   if (scenario) {
     writeFileSync(path.join(bin, "gh"), FAKE_GH);
     chmodSync(path.join(bin, "gh"), 0o755);
     writeFileSync(path.join(root, "scenario.json"), JSON.stringify(scenario));
   }
+
   const ghLog = path.join(root, "gh.log");
   const bunLog = path.join(root, "bun.log");
+
   const env = cleanEnv({
     PATH: bin,
     HOME: root,
@@ -224,11 +260,15 @@ export function makeSandbox(scenario: GhScenario | false) {
     ACC2277_GH_LOG: ghLog,
     ACC2277_BUN_LOG: bunLog,
   });
+
   const git = (cwd: string, ...args: string[]) => {
     const r = spawnSync("git", args, { cwd, env, encoding: "utf8" });
+
     if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
+
     return r.stdout.trim();
   };
+
   const id = ["-c", "user.name=acc", "-c", "user.email=acc@example.invalid"];
   git(root, "init", "-q", "--bare", origin);
   git(work, "init", "-q", "-b", "production");
@@ -249,6 +289,7 @@ export function makeSandbox(scenario: GhScenario | false) {
           .filter(Boolean)
           .map((l) => JSON.parse(l) as string[])
       : [];
+
   return {
     release(...args: string[]) {
       const r = spawnSync(
@@ -256,6 +297,7 @@ export function makeSandbox(scenario: GhScenario | false) {
         [path.join(REPO_ROOT, PRODUCTION_PATH), ...args],
         { cwd: work, env, encoding: "utf8", timeout: 60_000 },
       );
+
       return {
         status: r.status,
         output: `${r.stdout}\n${r.stderr}`,

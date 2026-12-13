@@ -42,10 +42,12 @@ function ToggleGroup({
   }) {
   const [uncontrolledValue, setUncontrolledValue] =
     React.useState(defaultValue);
+
   const groupValue = value !== undefined ? value : uncontrolledValue;
   // A single-select group behaves like a radio group, so its tab stop starts on
   // the pressed item; a multi-select group keeps starting on the first item.
   const activeValue = multiple || disabled ? undefined : groupValue?.[0];
+
   const contextValue = React.useMemo(
     () => ({ variant, size, spacing, activeValue }),
     [variant, size, spacing, activeValue],
@@ -66,17 +68,22 @@ function ToggleGroup({
     placedFor.current = activeValue;
     const fromPress = pressed.current === activeValue;
     pressed.current = undefined;
+
     if (fromPress || activeValue === undefined) return;
+
     const timer = window.setTimeout(() => {
       if (!rootRef.current?.contains(document.activeElement)) {
         setPlacement((count) => count + 1);
       }
     });
+
     return () => window.clearTimeout(timer);
   }, [activeValue]);
+
   const setRoot = React.useCallback(
     (node: HTMLDivElement | null) => {
       rootRef.current = node;
+
       if (typeof ref === "function") ref(node);
       else if (ref) ref.current = node;
     },
@@ -89,6 +96,7 @@ function ToggleGroup({
   ) => {
     pressed.current = nextValue[0];
     onValueChange?.(nextValue, eventDetails);
+
     if (!eventDetails.isCanceled) {
       setUncontrolledValue(nextValue);
     }
@@ -136,6 +144,7 @@ function ToggleGroupItem({
   ...props
 }: TogglePrimitive.Props & VariantProps<typeof toggleVariants>) {
   const context = React.use(ToggleGroupContext);
+
   const isActive =
     !disabled && value !== undefined && value === context.activeValue;
 

@@ -8,6 +8,7 @@ import {
 
 const TENANT = "11111111-1111-4111-8111-111111111111";
 const USER = "22222222-2222-4222-8222-222222222222";
+
 const UUID =
   "[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}";
 
@@ -52,6 +53,7 @@ describe("#2407a editor image key (B)", () => {
       userId: USER,
       type: "image/png" as const,
     };
+
     expect(editorImagePath(input)).not.toBe(editorImagePath(input));
   });
 });

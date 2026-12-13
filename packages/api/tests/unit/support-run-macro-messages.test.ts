@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   agents: vi.fn(),
   labels: vi.fn(),
 }));
+
 vi.mock("../../src/admin/support-hub/adapter", () => ({
   supportHubAdapter: {
     conversations: {
@@ -20,7 +21,9 @@ vi.mock("../../src/admin/support-hub/adapter", () => ({
     labels: { list: mocks.labels },
   },
 }));
+
 import { runSupportMacroOnServer } from "../../src/admin/support-hub/mutations/run-macro";
+
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.get.mockResolvedValue({ id: "conversation-secret" });
@@ -39,12 +42,14 @@ beforeEach(() => {
     },
   ]);
 });
+
 it("reports names and honest unavailable team assignment without IDs or implementation phases", async () => {
   const result = await runSupportMacroOnServer({
     conversationId: "conversation-secret",
     macroId: "macro-secret",
     authorAgentId: "author",
   });
+
   expect(result.outcomes.map((outcome) => outcome.message)).toEqual([
     "Assigned to Avery.",
     "Added label Receipts.",
@@ -52,13 +57,16 @@ it("reports names and honest unavailable team assignment without IDs or implemen
   ]);
   expect(result.outcomes[2]?.status).toBe("skipped");
 });
+
 it("does not leak adapter errors into action messages", async () => {
   mocks.assign.mockRejectedValue(new Error("unknown agent-secret in table"));
+
   const result = await runSupportMacroOnServer({
     conversationId: "conversation-secret",
     macroId: "macro-secret",
     authorAgentId: "author",
   });
+
   expect(result.outcomes[0]?.message).toBe(
     "Could not complete this action. Try again.",
   );

@@ -42,8 +42,10 @@ describe("AL-2681 P3 F3: the transport reports the attempts for a key that ended
 
     const send = vi.fn(async () => {
       expect(onProviderCall).toHaveBeenCalledOnce();
+
       return { data: { id: "fixture-message" }, error: null };
     });
+
     mockCreateResendClientInstance.mockReturnValue({ emails: { send } });
     expect(
       await sendEmail("re_test_key", BASE_SEND, onProviderCall),
@@ -53,6 +55,7 @@ describe("AL-2681 P3 F3: the transport reports the attempts for a key that ended
 
   it("a timeout, then a 401: the refusal reports the attempt that had no answer", async () => {
     vi.spyOn(AbortSignal, "timeout").mockReturnValueOnce(AbortSignal.abort());
+
     const send = vi
       .fn()
       .mockRejectedValueOnce(
@@ -61,6 +64,7 @@ describe("AL-2681 P3 F3: the transport reports the attempts for a key that ended
         }),
       )
       .mockResolvedValueOnce(refusal(401));
+
     mockCreateResendClientInstance.mockReturnValue({ emails: { send } });
 
     const result = await sendEmail("re_test_key", BASE_SEND);
@@ -92,6 +96,7 @@ describe("AL-2681 P3 F3: the transport reports the attempts for a key that ended
         },
       })
       .mockResolvedValueOnce(refusal(422));
+
     mockCreateResendClientInstance.mockReturnValue({ emails: { send } });
 
     const result = await sendEmail("re_test_key", BASE_SEND);
@@ -118,6 +123,7 @@ describe("AL-2681 P3 F3: the transport reports the attempts for a key that ended
         },
       })
       .mockResolvedValueOnce(refusal(422));
+
     mockCreateResendClientInstance.mockReturnValue({ emails: { send } });
 
     const result = await sendEmail("re_test_key", BASE_SEND);
@@ -144,6 +150,7 @@ describe("AL-2681 P3 F3: the transport reports the attempts for a key that ended
         },
       })
       .mockResolvedValueOnce(refusal(422));
+
     mockCreateResendClientInstance.mockReturnValue({ emails: { send } });
 
     const result = await sendEmail("re_test_key", BASE_SEND);

@@ -57,12 +57,14 @@ async function intakes(db: pg.Client, side: Side, count: number) {
     [ids, side.tenant, side.entity, side.fund],
   );
   await role(db, null);
+
   return ids;
 }
 
 async function observedPayment(db: pg.Client, side: Side, id: string) {
   const event = await storeEvent(db, side, { amount: 100 });
   await recordReference(db, id, event.pi);
+
   const inserted = await db.query(
     `INSERT INTO public.payment_observations
        (tenant_id, donation_id, event_id, provider_account_ref, livemode, payment_object_id,
@@ -70,6 +72,7 @@ async function observedPayment(db: pg.Client, side: Side, id: string) {
      VALUES ($1,$2,$3,$4,false,$5,'succeeded',now(),100,'usd')`,
     [side.tenant, id, event.id, side.account, event.pi],
   );
+
   expect(inserted.rowCount).toBe(1);
 }
 
@@ -87,6 +90,7 @@ describe.skipIf(!ADMIN_URL)(
     beforeAll(async () => {
       await db.connect();
       await db.query("BEGIN");
+
       try {
         fx = await seedTwoTenants(db);
         finance = await staff(db, fx.A, "finance");
@@ -102,10 +106,12 @@ describe.skipIf(!ADMIN_URL)(
         await observedPayment(db, fx.A, localIds[51]!);
         await observedPayment(db, fx.B, foreignId);
         await observedPayment(db, fx.A, localIds[1]!);
+
         const abandoned = await db.query(
           "UPDATE public.donations SET status='abandoned', abandoned_by='sweep' WHERE id=ANY($1::uuid[])",
           [[localIds[1], localIds[2]]],
         );
+
         expect(abandoned.rowCount).toBe(2);
         await db.query("COMMIT");
       } catch (error) {
@@ -117,6 +123,7 @@ describe.skipIf(!ADMIN_URL)(
     afterAll(async () => {
       try {
         if (fx) await removeTwoTenants(db, fx);
+
         for (const person of [finance, other, viewer]) {
           if (person)
             await db.query("DELETE FROM auth.users WHERE id=$1", [person.user]);
@@ -176,11 +183,13 @@ describe.skipIf(!ADMIN_URL)(
           outcome: "case_opened",
           kind: "paid_after_abandon",
         });
+
         const evidence = await db.query(
           `SELECT d.status, EXISTS(SELECT FROM public.payment_observations o WHERE o.donation_id=d.id) AS observed
         FROM public.donations d WHERE d.id=$1`,
           [intake.donationId],
         );
+
         expect(evidence.rows).toEqual([
           { status: "abandoned", observed: false },
         ]);
@@ -199,6 +208,7 @@ describe.skipIf(!ADMIN_URL)(
         const { A, B } = await seedTwoTenants(db),
           actor = await staff(db, A, "admin"),
           foreign = await staff(db, B, "admin");
+
         const intake = await giftIntake(db, A);
         const queued = await enqueue(db, A, intake.donationId);
         const op = queued.rows[0].id as string;
@@ -214,11 +224,13 @@ describe.skipIf(!ADMIN_URL)(
             retry_delay_seconds: 30,
           }),
         ).toMatchObject({ outcome: "parked" });
+
         const signed = await storeEvent(db, A, {
           pi: paymentIntent(),
           amount: intake.amount,
           metadata: { asym_operation: op, asym_intake: intake.donationId },
         });
+
         expect(await work(db, signed.id)).toMatchObject({
           outcome: "case_evidence",
           effect: "succeeded",
@@ -241,8 +253,10 @@ describe.skipIf(!ADMIN_URL)(
           const { A } = await seedTwoTenants(db);
           const caller = await staff(db, A, "finance");
           const intake = await giftIntake(db, A);
+
           const op = (await enqueue(db, A, intake.donationId)).rows[0]!
             .id as string;
+
           await claim(db, op);
           await report(db, op, 1, {
             result: "unknown",
@@ -260,29 +274,36 @@ describe.skipIf(!ADMIN_URL)(
             ).ok,
           ).toBe(true);
           const pi = paymentIntent();
+
           if (kind === "paid_after_abandon") {
             const abandoned = await db.query(
               "UPDATE public.donations SET status='abandoned', abandoned_by='staff' WHERE id=$1",
               [intake.donationId],
             );
+
             expect(abandoned.rowCount).toBe(1);
           }
+
           for (let i = 0; i < 2; i++) {
             const event = await storeEvent(db, A, {
               pi,
               amount: intake.amount,
               metadata: { asym_operation: op, asym_intake: intake.donationId },
             });
+
             expect(await work(db, event.id)).toMatchObject({
               outcome: "case_opened",
               kind,
             });
           }
+
           await role(db, null);
+
           const recorded = await db.query(
             "SELECT stripe_payment_intent_id FROM public.donations WHERE id=$1",
             [intake.donationId],
           );
+
           expect(recorded.rows).toEqual([{ stripe_payment_intent_id: null }]);
           expect(
             (await asCaller(db, caller, readPage, [null])).rows[0]?.page,
@@ -312,10 +333,12 @@ describe.skipIf(!ADMIN_URL)(
           checkedCounts: { paid: 1, staged: 1, posted: 0 },
           findings: [],
         });
+
         const revision = await db.query(
           "SELECT updated_at::text FROM public.staged_gifts WHERE id=$1",
           [gift!.id],
         );
+
         const posted = await asCaller(
           db,
           caller,
@@ -328,6 +351,7 @@ describe.skipIf(!ADMIN_URL)(
             "Checked local gift",
           ],
         );
+
         expect(posted.rows[0]?.result).toHaveProperty("posted_gift_id");
         const last = await asCaller(db, caller, readPage, [null]);
         expect(last.rows[0]?.page).toMatchObject({
@@ -349,6 +373,7 @@ describe.skipIf(!ADMIN_URL)(
         has_function_privilege('service_role',$1,'execute') AS service`,
           [signature],
         );
+
         expect(grants.rows).toEqual([
           { staff: true, anon: false, service: false },
         ]);
@@ -362,11 +387,13 @@ describe.skipIf(!ADMIN_URL)(
         VALUES ($1,$2,'staff','finance',true) RETURNING id`,
           [finance.user, fx.B.tenant],
         );
+
         const alsoB = {
           user: finance.user,
           tenant: fx.B.tenant,
           assignment: rows[0]!.id,
         };
+
         expect(
           (await asCaller(db, alsoB, readPage, [null])).rows[0]?.page,
         ).toMatchObject({
@@ -384,6 +411,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(await asCaller(db, finance, readPage, [foreignId])).toEqual(
           absent,
         );
+
         for (const cursor of [foreignId, randomUUID()]) {
           const denied = await asCaller(
             db,
@@ -391,6 +419,7 @@ describe.skipIf(!ADMIN_URL)(
             "SELECT tenant_guard.run_local_giving_reconciliation($1,$2)",
             [fx.B.tenant, cursor],
           );
+
           expect(denied).toMatchObject({ ok: false, code: "42501", rows: [] });
         }
       }));
@@ -408,11 +437,13 @@ describe.skipIf(!ADMIN_URL)(
           await pay(db, intake);
           const stage = await giftOf(db, intake.donationId);
           expect(stage?.id).toBeDefined();
+
           if (reason === "posted_gift_stage_mismatch") {
             const revision = await db.query(
               "SELECT updated_at::text FROM public.staged_gifts WHERE id=$1",
               [stage!.id],
             );
+
             const posted = await asCaller(
               db,
               caller,
@@ -425,9 +456,12 @@ describe.skipIf(!ADMIN_URL)(
                 "Verified payment",
               ],
             );
+
             expect(posted.rows[0]?.result).toHaveProperty("posted_gift_id");
           }
+
           await db.query("SET LOCAL session_replication_role = replica");
+
           const changed = await db.query(
             "UPDATE public.staged_gifts SET status=$2 WHERE id=$1",
             [
@@ -437,6 +471,7 @@ describe.skipIf(!ADMIN_URL)(
                 : "needs_review",
             ],
           );
+
           await db.query("SET LOCAL session_replication_role = origin");
           expect(changed.rowCount).toBe(1);
           expect(
@@ -460,23 +495,27 @@ describe.skipIf(!ADMIN_URL)(
         expect(own.rows[0]?.page).toMatchObject({
           findings: [{ donationId: foreignId, reason: "paid_not_staged" }],
         });
+
         const direct = await asCaller(
           db,
           finance,
           "SELECT tenant_guard.run_local_giving_reconciliation($1,$2)",
           [fx.B.tenant, foreignId],
         );
+
         expect(direct).toMatchObject({ ok: false, code: "42501", rows: [] });
         const missing = await asCaller(db, finance, readPage, [randomUUID()]);
         expect(missing.code).toBe("P0002");
         expect(await asCaller(db, finance, readPage, [foreignId])).toEqual(
           missing,
         );
+
         for (const cursor of [null, foreignId]) {
           expect((await asCaller(db, viewer, readPage, [cursor])).code).toBe(
             "42501",
           );
         }
+
         expect((await asCaller(db, finance, readPage, [null], null)).code).toBe(
           "42501",
         );
@@ -499,11 +538,13 @@ describe.skipIf(!ADMIN_URL)(
       async (state) =>
         inTx(db, async () => {
           const caller = await staff(db, fx.A, "admin");
+
           const session = await createProviderSession(
             db,
             caller.user,
             caller.tenant,
           );
+
           if (state === "expired session") {
             expect(
               (
@@ -532,6 +573,7 @@ describe.skipIf(!ADMIN_URL)(
               ).rowCount,
             ).toBe(1);
           }
+
           await db.query(
             "SELECT set_config('request.jwt.claims',$1,true),set_config('request.headers',$2,true)",
             [
@@ -547,23 +589,29 @@ describe.skipIf(!ADMIN_URL)(
             ],
           );
           await role(db, "authenticated");
+
           async function denial(sql: string, params: unknown[]) {
             await db.query("SAVEPOINT refused_read");
+
             try {
               await db.query(sql, params);
+
               return null;
             } catch (error) {
               const e = error as pg.DatabaseError;
+
               return { code: e.code, hint: e.hint };
             } finally {
               await db.query("ROLLBACK TO SAVEPOINT refused_read");
               await db.query("RELEASE SAVEPOINT refused_read");
             }
           }
+
           const expected = await denial(
             "SELECT public.set_auto_posting_enabled($1,false,'Review setting')",
             [caller.tenant],
           );
+
           expect(expected).toEqual({
             code: "42501",
             hint: state === "expired session" ? "SESSION_EXPIRED" : undefined,
@@ -575,6 +623,7 @@ describe.skipIf(!ADMIN_URL)(
     it("gives two simultaneous callers the same findings, without recording a second run", async () => {
       const second = new pg.Client({ connectionString: ADMIN_URL });
       await second.connect();
+
       const countRuns = async () =>
         (
           await db.query(
@@ -582,17 +631,22 @@ describe.skipIf(!ADMIN_URL)(
             [fx.A.tenant],
           )
         ).rows[0]!.n;
+
       try {
         const before = await countRuns();
+
         const pages = await Promise.all(
           [db, second].map(async (client) => {
             await client.query("BEGIN");
+
             try {
               const page = await asCaller(client, finance, readPage, [
                 localIds[49],
               ]);
+
               expect(page.ok).toBe(true);
               await client.query("COMMIT");
+
               return page.rows;
             } catch (error) {
               await client.query("ROLLBACK");
@@ -600,6 +654,7 @@ describe.skipIf(!ADMIN_URL)(
             }
           }),
         );
+
         expect(pages[0]).toEqual(pages[1]);
         expect(await countRuns()).toBe(before);
       } finally {

@@ -14,23 +14,28 @@ function onBlock(workflow: string): string {
   const afterOn = onStart === 0 ? 0 : onStart;
   const permissionsStart = workflow.indexOf("\npermissions:", afterOn);
   const jobsStart = workflow.indexOf("\njobs:", afterOn);
+
   const blockEnd = [permissionsStart, jobsStart]
     .filter((index) => index >= 0)
     .toSorted((left, right) => left - right)[0];
 
   expect(blockEnd).toBeGreaterThan(afterOn);
+
   return workflow.slice(afterOn, blockEnd);
 }
 
 function eventBlock(workflow: string, eventName: string): string {
   const triggerBlock = onBlock(workflow);
+
   const eventStart = triggerBlock.search(
     new RegExp(`(?:^|\\n)  ${eventName}:\\n`),
   );
+
   expect(eventStart).toBeGreaterThanOrEqual(0);
 
   const fromEvent = triggerBlock.slice(eventStart);
   const nextEvent = fromEvent.slice(1).search(/\n  [a-z_]+:\n/);
+
   return nextEvent === -1 ? fromEvent : fromEvent.slice(0, nextEvent + 1);
 }
 

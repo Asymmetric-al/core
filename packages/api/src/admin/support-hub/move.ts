@@ -38,12 +38,15 @@ const retrySchema = z
 
 function assertMoveCommand(error: { code?: string; message?: string } | null) {
   if (!error) return;
+
   if (error.code === "42501") {
     throw new ApiHttpError(403, "Forbidden");
   }
+
   if (error.code === "22023") {
     throw new ApiHttpError(400, "Invalid move request.");
   }
+
   throw new ApiHttpError(500, "Support move command failed.");
 }
 
@@ -60,6 +63,7 @@ export const POST = withOperation(
     const ctx = auth as AuthenticatedContext;
 
     const parsed = moveSchema.safeParse(await ensureJsonBody(request));
+
     if (!parsed.success) {
       return NextResponse.json(
         { error: "Invalid move request." },
@@ -77,12 +81,14 @@ export const POST = withOperation(
         p_confirm_resolved: parsed.data.confirmResolved ?? false,
       },
     );
+
     assertMoveCommand(error);
     const result = data as MoveConversationResult;
 
     if (result.status === "failed") {
       const statusCode =
         result.code === "resolved_confirmation_required" ? 409 : 400;
+
       return NextResponse.json(
         { status: result.status, code: result.code, error: result.message },
         { status: statusCode },
@@ -99,6 +105,7 @@ export const bulkMovePOST = withOperation(
     const ctx = auth as AuthenticatedContext;
 
     const parsed = bulkMoveSchema.safeParse(await ensureJsonBody(request));
+
     if (!parsed.success) {
       return NextResponse.json(
         { error: "Invalid bulk move request." },
@@ -116,7 +123,9 @@ export const bulkMovePOST = withOperation(
         p_confirm_resolved: parsed.data.confirmResolved ?? false,
       },
     );
+
     assertMoveCommand(error);
+
     return NextResponse.json(data as BulkMoveCommandResult);
   },
   { capability: "admin.dashboard.access" },
@@ -127,6 +136,7 @@ export const retryPOST = withOperation(
     const ctx = auth as AuthenticatedContext;
 
     const parsed = retrySchema.safeParse(await ensureJsonBody(request));
+
     if (!parsed.success) {
       return NextResponse.json(
         { error: "Invalid retry request." },
@@ -139,7 +149,9 @@ export const retryPOST = withOperation(
       p_batch_operation_id: parsed.data.batchOperationId,
       p_confirm_resolved: parsed.data.confirmResolved ?? false,
     });
+
     assertMoveCommand(error);
+
     return NextResponse.json(data as RetryFailedBulkMoveResult);
   },
   { capability: "admin.dashboard.access" },

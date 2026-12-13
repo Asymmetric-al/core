@@ -167,6 +167,7 @@ export function createDefaultEveModelPolicy(): EveModelPolicyDocument {
       },
       evalGate: specialist.evalGate,
     };
+
     return roles;
   }, {});
 

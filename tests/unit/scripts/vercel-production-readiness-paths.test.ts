@@ -16,6 +16,7 @@ describe("production readiness for serving under paths", () => {
     envTypes: Record<string, string> = {},
   ) {
     const project = PROJECTS.find((p) => p.key === app)!;
+
     return summarizeProjectReadiness({
       project,
       envValues: values,
@@ -27,6 +28,7 @@ describe("production readiness for serving under paths", () => {
       productionBranch: "production",
     });
   }
+
   it("validates the project's switch without including its value in errors", () => {
     expect(() =>
       inspect("admin", { CORE_SERVE_UNDER_PATHS: "private-invalid" }),
@@ -39,11 +41,13 @@ describe("production readiness for serving under paths", () => {
     expect(
       inspect(app, { CORE_SERVE_UNDER_PATHS: "0" }).missingEnv,
     ).not.toContain("FRONT_STAMP_KEY");
+
     const report = inspect(
       app,
       { CORE_SERVE_UNDER_PATHS: "1", FRONT_STAMP_KEY: "[SENSITIVE]" },
       { FRONT_STAMP_KEY: "sensitive" },
     );
+
     expect(report.unreadableEnv).toContain("FRONT_STAMP_KEY");
     expect(report.invalidEnv.map((v) => v.key)).not.toContain(
       "FRONT_STAMP_KEY",
@@ -53,12 +57,15 @@ describe("production readiness for serving under paths", () => {
     "%s needs the provider's secret key by name in both routing modes, because recovery, registration and invitations issue their links with it either way (AL-2671 N5 part 2 PR 1b)",
     (app) => {
       const key = ["SUPABASE", "SECRET", "KEY"].join("_");
+
       for (const mode of [{}, { CORE_SERVE_UNDER_PATHS: "0" }]) {
         expect(inspect(app, mode).missingEnv).toContain(key);
       }
+
       expect(
         inspect(app, { CORE_SERVE_UNDER_PATHS: "1" }).missingEnv,
       ).toContain(key);
+
       for (const mode of [{}, { CORE_SERVE_UNDER_PATHS: "1" }]) {
         expect(
           inspect(app, {
@@ -83,6 +90,7 @@ describe("production readiness for serving under paths", () => {
       FRONT_STAMP_KEY_ADMIN: "é".repeat(16),
       FRONT_STAMP_KEY_MISSIONARY: "x".repeat(31),
     };
+
     const report = inspect("donor", values);
     expect(report.invalidEnv.map((v) => v.key).sort()).toEqual([
       "FRONT_ADMIN_ORIGIN",
@@ -103,7 +111,9 @@ describe("production readiness for serving under paths", () => {
     const request = vi.fn(async (_url: string, _init?: RequestInit) =>
       Response.json({ status: "ok", release: { commit: "built" } }),
     );
+
     const admin = PROJECTS.find((p) => p.key === "admin")!;
+
     const health = await readHealth(
       admin,
       false,
@@ -111,6 +121,7 @@ describe("production readiness for serving under paths", () => {
       { VERCEL_ADMIN_AUTOMATION_BYPASS_SECRET: "fixture" },
       request,
     );
+
     expect(request).toHaveBeenCalledWith(
       "https://admin.asymmetric.al/admin/api/health/migrations",
       expect.objectContaining({
@@ -133,6 +144,7 @@ describe("readiness compares the switch state each app reports", () => {
     healthUrl: "https://donor.asymmetric.al/api/health",
     requiredEnv: [],
   };
+
   const onValues = {
     CORE_SERVE_UNDER_PATHS: "1",
     FRONT_ADMIN_ORIGIN: "https://admin.asymmetric.al",
@@ -182,6 +194,7 @@ describe("readiness compares the switch state each app reports", () => {
         release: { commit: "built", serveUnderPaths: false },
       }),
     );
+
     const project = PROJECTS.find((p) => p.key === "donor")!;
     const health = await readHealth(project, false, true, {}, request);
     expect(health?.serveUnderPaths).toBe(false);
@@ -206,10 +219,12 @@ describe("readiness compares the switch state each app reports", () => {
         ),
       ]) {
         expect(report.ready).toBe(false);
+
         const text = formatReadinessReport({
           commit: "built",
           reports: [report],
         });
+
         expect(text).toContain("Overall: BLOCKED (asym-donor)");
         expect(text).toContain(
           `Release health serveUnderPaths: ${reported ?? "absent"} (expected true)`,
@@ -232,6 +247,7 @@ describe("readiness compares the switch state each app reports", () => {
 
 const KEY = "k".repeat(32);
 const SECRET = "sb_secret_fixture";
+
 const PATH_VALUES: Record<string, Record<string, string>> = {
   admin: {
     CORE_SERVE_UNDER_PATHS: "1",
@@ -298,6 +314,7 @@ describe("#2845 item 6: readiness compares the switch across the three projects"
       projectReport("missionary", PATH_VALUES.missionary!),
       projectReport("donor", {}),
     ];
+
     expect(reports.every((report) => report.ready)).toBe(true);
     expect(crossProjectSwitchProblem(reports)).toBe(
       "CORE_SERVE_UNDER_PATHS differs across projects: admin on, missionary on, donor off",
@@ -318,6 +335,7 @@ describe("#2845 item 6: readiness compares the switch across the three projects"
     const reports = (["admin", "missionary", "donor"] as const).map((key) =>
       projectReport(key, values[key]!),
     );
+
     expect(crossProjectSwitchProblem(reports)).toBeNull();
     expect(formatReadinessReport({ commit: "built", reports })).toContain(
       "Overall: READY",
@@ -360,6 +378,7 @@ describe("#2845 item 8: in path mode the live commit must be the target commit",
         commit: "built",
         reports: [projectReport("admin", PATH_VALUES.admin!, commit)],
       });
+
       expect(text).toContain(line);
       expect(text).not.toContain("legacy-unknown");
     },

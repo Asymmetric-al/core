@@ -21,5 +21,6 @@ export function OrganizationChoiceForm({
   useEffect(() => {
     if (state?.load) loadDocument(state.load);
   }, [state]);
+
   return <form action={formAction}>{children}</form>;
 }

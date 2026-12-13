@@ -30,6 +30,7 @@ type Result = {
   outcome: "valid" | "invalid";
   diagnostics: Array<{ owner: string; token: string; code: string }>;
 };
+
 type Manifest = {
   schemaVersion: number;
   acceptanceRevision: string;
@@ -58,7 +59,9 @@ function git(root: string, args: string[]) {
     encoding: "utf8",
     shell: false,
   });
+
   expect(result.status, result.stderr).toBe(0);
+
   return result.stdout.trim();
 }
 
@@ -76,6 +79,7 @@ function commit(root: string) {
     "-m",
     "Proof fixture",
   ]);
+
   return git(root, ["rev-parse", "HEAD"]);
 }
 
@@ -83,23 +87,28 @@ function checkout() {
   const root = mkdtempSync(path.join(tmpdir(), "phase24-manifest-"));
   roots.push(root);
   const catalogPath = `${base}/phase-24-authority-contract.json`;
+
   const catalog = JSON.parse(
     readFileSync(path.join(repository, catalogPath), "utf8"),
   ) as {
     authorities: Record<string, string>;
   };
+
   const files = [
     catalogPath,
     "docs/ai/document-authority.md",
     ...Object.values(catalog.authorities),
   ];
+
   for (const name of readdirSync(path.join(repository, base))) {
     if (/^phase-24-.*\.md$/.test(name)) files.push(`${base}/${name}`);
   }
+
   for (const relative of files) {
     mkdirSync(path.dirname(path.join(root, relative)), { recursive: true });
     cpSync(path.join(repository, relative), path.join(root, relative));
   }
+
   for (const relative of [
     "scripts/cms",
     "scripts/verify",
@@ -110,9 +119,11 @@ function checkout() {
       recursive: true,
     });
   }
+
   // No node_modules, runtime applications, DB or env file exists in this
   // checkout. Success therefore proves the mode precedes runtime imports.
   git(root, ["init", "--quiet", "--initial-branch=acceptance-fixture"]);
+
   return { root, sha: commit(root) };
 }
 
@@ -156,11 +167,13 @@ function runConcurrent(root: string, sha: string) {
 
 function identity(root: string) {
   const files: string[] = [];
+
   function visit(relative: string) {
     for (const name of readdirSync(path.join(root, relative)).sort()) {
       if (!relative && name === ".git") continue;
       const next = path.join(relative, name);
       const absolute = path.join(root, next);
+
       if (lstatSync(absolute).isDirectory()) visit(next);
       else
         files.push(
@@ -168,7 +181,9 @@ function identity(root: string) {
         );
     }
   }
+
   visit("");
+
   return files;
 }
 
@@ -181,6 +196,7 @@ function failure(root: string, sha: string, token: string, script?: string) {
   expect(report.outcome).toBe("failed");
   expect(JSON.stringify(report.diagnostics)).toContain(token);
   expect(result.stdout).not.toContain(root);
+
   return report;
 }
 
@@ -205,11 +221,13 @@ describe("P24-01 approved repository-only proof through the existing runner", ()
       runtimeProof: false,
       outcome: "passed",
     });
+
     const source = spawnSync(
       process.execPath,
       [path.join(root, validator), "--json"],
       { cwd: root, env, encoding: "utf8", shell: false },
     );
+
     expect(source.status).toBe(0);
     const sourceResult = JSON.parse(source.stdout) as Result;
     expect(report.inputIdentity).toBe(sourceResult.inputIdentity);
@@ -240,6 +258,7 @@ describe("P24-01 approved repository-only proof through the existing runner", ()
     expect(first.status, first.stderr).toBe(0);
     expect(second.status, second.stderr).toBe(0);
     expect(second.stdout).toBe(first.stdout);
+
     for (const stdout of await Promise.all([
       runConcurrent(root, sha),
       runConcurrent(root, sha),
@@ -271,6 +290,7 @@ describe("P24-01 approved repository-only proof through the existing runner", ()
     const { root } = checkout();
     const filename = path.join(root, matrix);
     let count = 0;
+
     const changed = readFileSync(filename, "utf8")
       .split("\n")
       .map((line) => {
@@ -278,9 +298,11 @@ describe("P24-01 approved repository-only proof through the existing runner", ()
         count++;
         const cells = line.split("|");
         cells[6] = " An unresolvable P24-01 fixture scenario ";
+
         return cells.join("|");
       })
       .join("\n");
+
     expect(count).toBe(1);
     writeFileSync(filename, changed);
     const sha = commit(root);

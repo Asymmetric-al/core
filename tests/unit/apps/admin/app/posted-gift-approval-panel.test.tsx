@@ -14,6 +14,7 @@ import { PostedGiftApprovalPanel } from "../../../../../apps/admin/app/(app)/con
 const giftId = "10000000-0000-4000-8000-000000000001";
 const requestId = "10000000-0000-4000-8000-000000000002";
 const nextId = "10000000-0000-4000-8000-000000000003";
+
 const gift = {
   giftId,
   currency: "USD",
@@ -48,16 +49,20 @@ function show(write: () => Promise<Response>, read: unknown = gift) {
       ? write()
       : Response.json(read),
   );
+
   vi.stubGlobal("fetch", fetcher);
   render(panel(giftId));
+
   return fetcher;
 }
 
 function delayed() {
   let finish!: (value: Response) => void;
+
   const response = new Promise<Response>((resolve) => {
     finish = resolve;
   });
+
   return { write: vi.fn(() => response), finish };
 }
 
@@ -70,6 +75,7 @@ async function fillRequest() {
   fireEvent.click(
     screen.getByRole("checkbox", { name: "Confirm this request" }),
   );
+
   return screen.getByRole("button", { name: "Submit for approval" });
 }
 
@@ -130,13 +136,16 @@ it.each(["request", "decision"])(
   "shows an error for a malformed successful %s answer",
   async (kind) => {
     show(async () => Response.json({}));
+
     if (kind === "request") fireEvent.click(await fillRequest());
     else {
       await fillDecision();
       fireEvent.click(screen.getByRole("button", { name: "Approve request" }));
     }
+
     expect((await screen.findByRole("alert")).textContent).toBeTruthy();
     expect(screen.queryByText("Request recorded.")).toBeNull();
+
     if (kind === "request")
       expect(screen.getByLabelText("Request reason")).toHaveProperty(
         "value",
@@ -152,10 +161,12 @@ it.each([
   "refreshes the saved request and keeps the draft after a %i unconfirmed POST",
   async (status, message) => {
     const refresh = delayed();
+
     const read = vi
       .fn()
       .mockResolvedValueOnce(Response.json({ ...gift, requests: [] }))
       .mockImplementation(refresh.write);
+
     vi.stubGlobal("fetch", (_url: RequestInfo | URL, init?: RequestInit) =>
       init?.method === "POST"
         ? Promise.resolve(Response.json({}, { status }))
@@ -197,6 +208,7 @@ it("locks the draft and sends only once until the request settles", async () => 
   fireEvent.submit(form);
   await waitFor(() => expect(gate.write).toHaveBeenCalledTimes(1));
   const reason = screen.getByLabelText("Request reason");
+
   for (const field of [
     reason,
     screen.getByLabelText("Amount in cents"),
@@ -208,6 +220,7 @@ it("locks the draft and sends only once until the request settles", async () => 
         field.getAttribute("aria-disabled") === "true",
     ).toBe(true);
   }
+
   fireEvent.change(reason, { target: { value: "Different draft" } });
   expect(reason).toHaveProperty("value", "Check amount");
   fireEvent.submit(form);
@@ -222,18 +235,22 @@ it.each(["Approve request", "Refuse request"])(
   "sends only the first synchronous press on %s and unlocks after refusal",
   async (label) => {
     const gate = delayed();
+
     const write = vi
       .fn()
       .mockImplementationOnce(gate.write)
       .mockResolvedValueOnce(
         Response.json({ id: requestId, status: "approved" }),
       );
+
     show(write);
     await fillDecision();
     const first = screen.getByRole("button", { name: label });
+
     const other = screen.getByRole("button", {
       name: label === "Approve request" ? "Refuse request" : "Approve request",
     });
+
     await act(async () => {
       first.click();
       other.click();
@@ -259,6 +276,7 @@ it.each(["submit", "approve", "refuse"])(
     const gate = delayed();
     show(gate.write);
     let button;
+
     if (kind === "submit") button = await fillRequest();
     else {
       await fillDecision();
@@ -266,13 +284,16 @@ it.each(["submit", "approve", "refuse"])(
         name: kind === "approve" ? "Approve request" : "Refuse request",
       });
     }
+
     fireEvent.click(button);
+
     const pending =
       kind === "submit"
         ? /submitting/i
         : kind === "approve"
           ? /approving/i
           : /refusing/i;
+
     await waitFor(() => expect(button.textContent).toMatch(pending));
     expect(
       screen
@@ -295,21 +316,26 @@ it.each(["request", "decision"])(
   async (kind) => {
     const gate = delayed();
     const readOriginal = vi.fn(() => Response.json(gift));
+
     const readNext = vi.fn(() =>
       Response.json({ ...gift, giftId: nextId, requests: [] }),
     );
+
     vi.stubGlobal("fetch", (url: RequestInfo | URL, init?: RequestInit) => {
       if (init?.method === "POST" || init?.method === "PATCH")
         return gate.write();
+
       return String(url).includes(nextId) ? readNext() : readOriginal();
     });
 
     const view = render(panel(giftId));
+
     if (kind === "request") fireEvent.click(await fillRequest());
     else {
       await fillDecision();
       fireEvent.click(screen.getByRole("button", { name: "Approve request" }));
     }
+
     await waitFor(() => expect(gate.write).toHaveBeenCalledTimes(1));
     view.rerender(panel(nextId));
     await screen.findByText("No change requests.");

@@ -212,6 +212,7 @@ describe("realstackStepProblems (fixtures)", () => {
   // the matching files before vitest starts, so each match is a test path.
   describe("a Bash glob on the run line", () => {
     const GLOB = `${A}/issue-22[56]0/*.realstack.acceptance.test.ts`;
+
     const globProblems = (run: string, files: readonly string[]) =>
       realstackStepProblems(stepsWith(run), STEP, files, ENV);
 
@@ -263,6 +264,7 @@ describe("realstackStepProblems (fixtures)", () => {
 
   describe("a step that runs its files one at a time", () => {
     const SERIAL = `bun x vitest run ${ONE_FILE_AT_A_TIME} ${F2250} ${F2364}`;
+
     const serialProblems = (run: string, extra?: Partial<WorkflowStep>) =>
       realstackStepProblems(stepsWith(run, extra), STEP, [F2364], ENV, {
         oneFileAtATime: true,
@@ -320,6 +322,7 @@ function requiredDatabaseFiles(files = discovered()): string[] {
     throw new Error(
       `found ${files.length} real-database files; expected at least ${MINIMUM_REAL_DATABASE_FILES}`,
     );
+
   return files;
 }
 
@@ -336,6 +339,7 @@ it("rejects an incomplete discovery instead of silently dropping its per-file ch
 
 it("includes a new real-database file on disk even when no step claims it", () => {
   const directory = mkdtempSync(path.join(tmpdir(), "realstack-discovery-"));
+
   try {
     writeFileSync(path.join(directory, "new-unwired.realstack.test.ts"), "");
     const [orphan] = discovered(directory);
@@ -357,9 +361,11 @@ const withLocalImports = (
   seen = new Set<string>(),
 ): { file: string; text: string }[] => {
   const normalized = path.normalize(file);
+
   if (seen.has(normalized)) return [];
   seen.add(normalized);
   const text = readFileSync(file, "utf8");
+
   const local = [...text.matchAll(/\bfrom\s+["'](\.\.?\/[^"']+)["']/g)]
     .map((match) => path.join(path.dirname(file), `${match[1]!}.ts`))
     .filter(
@@ -367,6 +373,7 @@ const withLocalImports = (
         target.startsWith(`tests${path.sep}unit${path.sep}`) &&
         existsSync(target),
     );
+
   return [
     { file, text },
     ...local.flatMap((target) => withLocalImports(target, seen)),
@@ -383,6 +390,7 @@ const readDatabaseUrlVariables = (
 
   const visit = (node: ts.Node): void => {
     ts.forEachChild(node, visit);
+
     if (
       !ts.isPropertyAccessExpression(node) &&
       !ts.isElementAccessExpression(node)
@@ -391,6 +399,7 @@ const readDatabaseUrlVariables = (
     }
 
     const env = node.expression;
+
     if (
       !ts.isPropertyAccessExpression(env) ||
       env.name.text !== "env" ||
@@ -401,14 +410,17 @@ const readDatabaseUrlVariables = (
     }
 
     let name: string | undefined;
+
     if (ts.isPropertyAccessExpression(node)) name = node.name.text;
     else if (ts.isStringLiteralLike(node.argumentExpression)) {
       name = node.argumentExpression.text;
     }
+
     if (name && /^[A-Z_]*DATABASE_URL$/.test(name)) variables.push(name);
   };
 
   visit(source);
+
   return variables;
 };
 
@@ -464,6 +476,7 @@ describe("every real-database test file runs in a blocking migrate step (#2706)"
   const scheduled = migrationJobs().flatMap((job) =>
     (job.steps ?? []).flatMap((step) => {
       const paths = stepTestPaths(step);
+
       return paths.map((file) => ({
         file,
         job,
@@ -472,6 +485,7 @@ describe("every real-database test file runs in a blocking migrate step (#2706)"
       }));
     }),
   );
+
   it.each(requiredDatabaseFiles())("%s", (file) => {
     const matches = scheduled.filter((proof) => proof.file === file);
     expect(
@@ -483,6 +497,7 @@ describe("every real-database test file runs in a blocking migrate step (#2706)"
     expect(variables, "the database URL variables it reads").not.toHaveLength(
       0,
     );
+
     // DATABASE_URL comes from the job. Each other input comes from the step
     // and must point at the same migrated database.
     const env = Object.fromEntries(
@@ -490,6 +505,7 @@ describe("every real-database test file runs in a blocking migrate step (#2706)"
         .filter((variable) => variable !== "DATABASE_URL")
         .map((variable) => [variable, "${{ env.DATABASE_URL }}"]),
     );
+
     expect(
       realstackStepProblems(job.steps!, step.name!, [file], env, {
         oneFileAtATime: serial,
@@ -506,6 +522,7 @@ describe("required PostgREST suites run on the local Supabase stack (#2706)", ()
   const job = loadWorkflowJobs(".github/workflows/local-supabase.yml")[
     "local-supabase"
   ];
+
   it.each([
     "issue-2674/app-health",
     "issue-2675/missionary-handler-authority",
@@ -526,9 +543,11 @@ describe("required PostgREST suites run on the local Supabase stack (#2706)", ()
     (suite) => {
       const file = `${A}/${suite}.postgrest.acceptance.test.ts`;
       expect(discoverSuites().has(file)).toBe(true);
+
       const runs = job?.steps?.filter(
         (s) => s.run === "node scripts/github/run-local-stack-suites.mjs",
       );
+
       expect(runs).toHaveLength(1);
       expect(runs![0]!.if).toBe(SETUP_READY);
       expect(runs![0]).not.toHaveProperty("continue-on-error");
@@ -546,12 +565,14 @@ describe("#2714's real-stack steps (AL-2671 stage 1)", () => {
     "issues %s run exactly their files, one at a time",
     (range, pattern) => {
       const files = requiredDatabaseFiles().filter((f) => pattern.test(f));
+
       const step = expectRealstackStep(
         `Verify AL-2671 program suites, issues ${range} (real stack)`,
         files,
         { TENANT_GUARD_IT_ADMIN_DATABASE_URL: MIGRATED },
         { oneFileAtATime: true },
       );
+
       expect(stepTestPaths(step).sort()).toEqual(files.sort());
     },
   );

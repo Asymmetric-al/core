@@ -33,13 +33,17 @@ export function resolveEveLaunchRuntimeTarget(input: {
       process.env.VERCEL_GIT_COMMIT_SHA,
     ),
   };
+
   const parsed = eveLaunchTargetSchema.safeParse(candidate);
+
   if (!parsed.success || !input.activeModelPolicy) return undefined;
+
   if (
     parsed.data.policyVersion !== input.activeModelPolicy.version ||
     parsed.data.modelPolicyRevision !== input.activeModelPolicy.revision
   ) {
     return undefined;
   }
+
   return parsed.data;
 }

@@ -7,8 +7,10 @@ const REPO_ROOT = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   "../..",
 );
+
 const SCAN_ROOTS = ["apps", "packages"];
 const SCAN_EXTENSIONS = new Set([".tsx", ".css"]);
+
 const SKIP_DIRS = new Set([
   ".next",
   ".turbo",
@@ -16,8 +18,10 @@ const SKIP_DIRS = new Set([
   "dist",
   "node_modules",
 ]);
+
 const RAW_TOKEN_PATTERN =
   /(?:^|[\s"'`:{[(])((?:(?:[a-z-]+|data-\[[^\]]+\]|aria-\[[^\]]+\]):)*(?:bg|text|border)-(?:slate|zinc|gray)-\d{2,3}(?:\/\d{1,3})?)/g;
+
 const REPORT_LIMIT = 80;
 
 const ALLOWLISTS = [
@@ -70,6 +74,7 @@ function toPosix(value) {
 
 function listFiles(root) {
   const absoluteRoot = path.join(REPO_ROOT, root);
+
   if (!existsSync(absoluteRoot)) {
     return [];
   }
@@ -83,10 +88,12 @@ function listFiles(root) {
 
     for (const entry of entries) {
       const absolutePath = path.join(current, entry.name);
+
       if (entry.isDirectory()) {
         if (!SKIP_DIRS.has(entry.name)) {
           stack.push(absolutePath);
         }
+
         continue;
       }
 
@@ -105,6 +112,7 @@ function listFiles(root) {
 
 function allowlistLabel(finding) {
   const matched = ALLOWLISTS.find((allowlist) => allowlist.match(finding));
+
   return matched?.label ?? null;
 }
 
@@ -116,12 +124,14 @@ function scanFile(absolutePath) {
   text.split(/\r?\n/).forEach((line, index) => {
     for (const match of line.matchAll(RAW_TOKEN_PATTERN)) {
       const token = match[1];
+
       const finding = {
         file: relativePath,
         lineNumber: index + 1,
         line: line.trim(),
         token,
       };
+
       findings.push({
         ...finding,
         allowlist: allowlistLabel(finding),
@@ -161,18 +171,22 @@ function main() {
 
   if (allowedCounts.size > 0) {
     console.log("Allowlisted hits:");
+
     for (const [label, count] of [...allowedCounts.entries()].sort()) {
       console.log(`- ${label}: ${count}`);
     }
+
     console.log("");
   }
 
   if (reportable.length === 0) {
     console.log("No reportable raw slate/zinc/gray bg/text/border utilities.");
+
     return;
   }
 
   console.log(`First ${Math.min(REPORT_LIMIT, reportable.length)} hits:`);
+
   for (const finding of reportable.slice(0, REPORT_LIMIT)) {
     console.log(`- ${formatFinding(finding)}`);
   }
@@ -185,6 +199,7 @@ function main() {
     0,
     ...files.map((file) => statSync(file).size),
   );
+
   console.log("");
   console.log(`Largest scanned file: ${largestFileSize} bytes`);
 }

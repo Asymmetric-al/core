@@ -88,6 +88,7 @@ describe("N5 PR 1 operator domain onboarding panel", () => {
           omitted_rows: { domains: 0, attempts: 0 },
         });
       }
+
       if (init?.method === "POST" && url === "/api/operator/domains/attach") {
         return jsonResponse({
           domain: {
@@ -110,6 +111,7 @@ describe("N5 PR 1 operator domain onboarding panel", () => {
           },
         });
       }
+
       return jsonResponse({ ok: true });
     });
 
@@ -163,6 +165,7 @@ describe("N5 PR 1 operator domain onboarding panel", () => {
           omitted_rows: { domains: 0, attempts: 0 },
         });
       }
+
       return jsonResponse({ ok: true });
     });
 
@@ -206,6 +209,7 @@ describe("N5 PR 1 operator domain onboarding panel", () => {
           omitted_rows: { domains: 1, attempts: 0 },
         });
       }
+
       return jsonResponse({ ok: true });
     });
 
@@ -243,12 +247,14 @@ describe("N5 PR 1 operator domain onboarding panel", () => {
           omitted_rows: { domains: 0, attempts: 0 },
         });
       }
+
       if (
         (init?.method ?? "GET") === "GET" &&
         url === `/api/operator/domains?tenantId=${TENANT_B}`
       ) {
         return jsonResponse({ error: "Organization B not found." }, 404);
       }
+
       return jsonResponse({ ok: true });
     });
 
@@ -279,6 +285,7 @@ describe("N5 PR 1 operator domain onboarding panel", () => {
         url === `/api/operator/domains?tenantId=${TENANT_A}`
       ) {
         getCount += 1;
+
         return jsonResponse({
           onboarding_enabled: true,
           tenant_status: "active",
@@ -308,6 +315,7 @@ describe("N5 PR 1 operator domain onboarding panel", () => {
           omitted_rows: { domains: 0, attempts: 0 },
         });
       }
+
       if (init?.method === "POST" && url === "/api/operator/domains/check") {
         return jsonResponse({
           ok: false,
@@ -318,6 +326,7 @@ describe("N5 PR 1 operator domain onboarding panel", () => {
             "HTTPS certificate and front routing probe did not verify yet.",
         });
       }
+
       return jsonResponse({ ok: true });
     });
 
@@ -393,6 +402,7 @@ describe("N5 PR 1 operator domain onboarding panel", () => {
           omitted_rows: { domains: 0, attempts: 0 },
         });
       }
+
       return jsonResponse({ ok: true });
     });
 
@@ -433,6 +443,7 @@ describe("N5 PR 1 operator domain onboarding panel", () => {
           omitted_rows: { domains: 0, attempts: 0 },
         });
       }
+
       if (
         (init?.method ?? "GET") === "GET" &&
         url === `/api/operator/domains?tenantId=${TENANT_B}`
@@ -447,6 +458,7 @@ describe("N5 PR 1 operator domain onboarding panel", () => {
           omitted_rows: { domains: 0, attempts: 0 },
         });
       }
+
       return jsonResponse({ ok: true });
     });
 
@@ -523,6 +535,7 @@ describe("N5 PR 1 operator domain onboarding panel", () => {
           omitted_rows: { domains: 0, attempts: 0 },
         });
       }
+
       return jsonResponse({ ok: true });
     });
 
@@ -548,11 +561,14 @@ describe("N5 PR 1 operator domain onboarding panel", () => {
 describe("the operator domains panel reads its routes' answers through their schemas, and an unknown outcome holds only its act until a read (AL-2674)", () => {
   const HOST = "first.hope-missions.org";
   const OTHER_HOST = "give.hope-missions.org";
+
   const UNREAD =
     "The organization’s domains couldn’t be read. Select Load domains to try again.";
+
   const START_UNKNOWN = "The first challenge may have been started";
   const ATTACH_UNKNOWN = "The attachment may have been recorded";
   const CHECK_UNKNOWN = "The check may have been recorded";
+
   const ATTACHED = {
     attached_at: "2026-12-01T00:01:00Z",
     pointing: { visible: true, records: [] },
@@ -630,7 +646,9 @@ describe("the operator domains panel reads its routes' answers through their sch
         (init?.method ?? "GET") === "GET"
           ? reads[Math.min(read++, reads.length - 1)]
           : writes[url];
+
       if (!reply || reply === "offline") throw new TypeError("Failed to fetch");
+
       return jsonResponse(reply.body, reply.status ?? 200);
     });
   }
@@ -718,6 +736,7 @@ describe("the operator domains panel reads its routes' answers through their sch
         host: OTHER_HOST,
         generation: 52,
       });
+
       serve(
         [
           domainsRead([domainView(), other]),
@@ -921,6 +940,7 @@ describe("the operator domains panel reads its routes' answers through their sch
     const omitted = domainsRead([domainView()]) as {
       body: Record<string, unknown>;
     };
+
     serve(
       [
         domainsRead([domainView()]),
@@ -953,15 +973,18 @@ describe("the operator domains panel reads its routes' answers through their sch
       if ((init?.method ?? "GET") !== "GET") {
         throw new TypeError("Failed to fetch");
       }
+
       if (readsSent() === 1) {
         return jsonResponse(
           (domainsRead([domainView()]) as { body: unknown }).body,
         );
       }
+
       return new Promise((resolve) => {
         answers.push((body) => resolve(jsonResponse(body)));
       });
     });
+
     return answers;
   }
 

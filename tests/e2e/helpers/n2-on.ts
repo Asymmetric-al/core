@@ -31,9 +31,11 @@ export function proofReady(): boolean {
 
 function dbUrl(): string {
   const url = process.env.N2_ON_DB_URL ?? "";
+
   if (!isLoopbackDatabaseUrl(url)) {
     throw new Error("the proof's database must be on this machine");
   }
+
   return url;
 }
 
@@ -109,6 +111,7 @@ export function bumpGeneration(): number {
   sql(
     `UPDATE public.site_domains SET generation = DEFAULT WHERE host = '${NAME}'`,
   );
+
   return generation();
 }
 
@@ -170,7 +173,9 @@ export function recordOwnApi(page: Page): OwnApiCall[] {
   const byRequest = new Map<Request, OwnApiCall>();
   page.on("request", (request) => {
     const url = new URL(request.url());
+
     if (!url.pathname.startsWith("/admin/api/")) return;
+
     const call: OwnApiCall = {
       url: url.pathname + url.search,
       method: request.method(),
@@ -179,21 +184,25 @@ export function recordOwnApi(page: Page): OwnApiCall[] {
       refused: null,
       failure: null,
     };
+
     calls.push(call);
     byRequest.set(request, call);
   });
   page.on("response", (response) => {
     const call = byRequest.get(response.request());
+
     if (!call) return;
     call.status = response.status();
     call.refused = response.headers()["x-asym-scope-refused"] ?? null;
   });
   page.on("requestfailed", (request) => {
     const call = byRequest.get(request);
+
     if (call && call.status === null) {
       call.failure = request.failure()?.errorText ?? "unknown";
     }
   });
+
   return calls;
 }
 
@@ -202,6 +211,7 @@ export async function documentScope(
 ): Promise<{ prefix: string | null; assignment: string | null }> {
   const marker = page.locator("[data-tenant-scope]").first();
   await expect(marker).toBeAttached();
+
   return {
     prefix: await marker.getAttribute("data-tenant-scope"),
     assignment: await marker.getAttribute("data-tenant-assignment"),
@@ -233,6 +243,7 @@ export async function sendAs(
         },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       });
+
       return {
         status: response.status,
         refused: response.headers.get("x-asym-scope-refused"),
@@ -245,14 +256,17 @@ export async function sendAs(
 
 export function claimsOf(call: OwnApiCall): Record<string, string> {
   const claims: Record<string, string> = {};
+
   for (const name of [
     "x-asym-tenant",
     "x-asym-assignment",
     "x-asym-scope-generation",
   ]) {
     const value = call.headers[name];
+
     if (value !== undefined) claims[name] = value;
   }
+
   return claims;
 }
 
@@ -273,6 +287,7 @@ export async function recordReloadNotices(context: BrowserContext) {
         observer.disconnect();
       }
     };
+
     const observer = new MutationObserver(mark);
     document.addEventListener("DOMContentLoaded", () => {
       observer.observe(document.documentElement, {
@@ -292,6 +307,7 @@ export async function reloadNoticesSeen(page: Page): Promise<number> {
 
 export function addressCarriesNoScope(address: string): boolean {
   const url = new URL(address);
+
   return (
     !ORGANIZATION_ID.test(url.pathname + url.search) &&
     !url.pathname.includes("~")

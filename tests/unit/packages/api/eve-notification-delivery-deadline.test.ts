@@ -37,7 +37,9 @@ describe("Eve operator notification delivery: the time left and the budget windo
       ...answered,
       answeredAtMs: answered.answeredAtMs ?? answered.measuredFromMs,
     };
+
     let faultsLeft = lookupFaults;
+
     const failingLookup = {
       select: () => ({
         eq: () => ({
@@ -48,17 +50,21 @@ describe("Eve operator notification delivery: the time left and the budget windo
         }),
       }),
     };
+
     vi.stubEnv(
       "EVE_DISCORD_WEBHOOK_URL",
       "https://discord.com/api/webhooks/123/notification-test",
     );
     vi.stubEnv("EVE_GITHUB_TENANT_ID", tenantId);
     const insertAudit = vi.fn().mockResolvedValue({ error: null });
+
     const rpc = vi.fn(async (_name: string, args: Record<string, unknown>) => ({
       data: { tenant_id: tenantId, notification_id: args.p_notification_id },
       error: null,
     }));
+
     const fetchDiscord = vi.fn();
+
     const consultPolicy = vi.fn().mockResolvedValue({
       actionId: "engineering.notification.deliver",
       decision: "allow",
@@ -66,8 +72,10 @@ describe("Eve operator notification delivery: the time left and the budget windo
       trustZone: "engineering",
       writeClass: "operational",
     });
+
     const envelope = prepareEveNotificationEnvelope({ finding, now: NOW });
     const recordId = "bcdefabc-defa-4bcd-8efa-bcdefabcdefa";
+
     const deliver = () =>
       deliverEveNotificationRecord({
         config: {
@@ -104,10 +112,13 @@ describe("Eve operator notification delivery: the time left and the budget windo
         supabaseAdmin: {
           from: vi.fn((table: string) => {
             if (table === "eve_audit_events") return { insert: insertAudit };
+
             if (table === "eve_notification_records" && faultsLeft > 0) {
               faultsLeft -= 1;
+
               return failingLookup;
             }
+
             if (table === "eve_notification_records")
               return storedRecord(recordId, tenantId);
             throw new Error(`Unexpected table: ${table}`);
@@ -116,6 +127,7 @@ describe("Eve operator notification delivery: the time left and the budget windo
         } as unknown as AdminSupabaseClient,
         dependencies: { fetchDiscord },
       });
+
     return { consultPolicy, deliver, fetchDiscord, insertAudit, rpc };
   }
 
@@ -149,6 +161,7 @@ describe("Eve operator notification delivery: the time left and the budget windo
       secondsLeft: 600,
       measuredFromMs: performance.now(),
     });
+
     run.fetchDiscord.mockResolvedValue(
       new Response(JSON.stringify({ id: "provider-message" }), {
         headers: { "content-type": "application/json" },
@@ -156,6 +169,7 @@ describe("Eve operator notification delivery: the time left and the budget windo
       }),
     );
     vi.useFakeTimers({ toFake: ["Date"], now: new Date("2100-01-01") });
+
     try {
       await run.deliver();
     } finally {
@@ -173,13 +187,17 @@ describe("Eve operator notification delivery: the time left and the budget windo
       secondsLeft: 1,
       measuredFromMs: performance.now(),
     });
+
     const monotonic = performance.now.bind(performance);
     let elapsed = 0;
+
     const spy = vi
       .spyOn(performance, "now")
       .mockImplementation(() => monotonic() + elapsed);
+
     run.consultPolicy.mockImplementation(async () => {
       elapsed += 2_000;
+
       return {
         actionId: "engineering.notification.deliver",
         decision: "allow",
@@ -188,6 +206,7 @@ describe("Eve operator notification delivery: the time left and the budget windo
         writeClass: "operational",
       };
     });
+
     try {
       await run.deliver();
     } finally {
@@ -212,10 +231,12 @@ describe("Eve operator notification delivery: the time left and the budget windo
 
   it("late item 2: any spelling of EVE_GITHUB_TENANT_ID that turns the sweep on names the same organization for the Discord check: an uppercase id with spaces posts that organization's record", async () => {
     const tenant = "abcdef12-3456-4abc-8def-abcdefabcdef";
+
     const run = discordDelivery(
       { secondsLeft: 600, measuredFromMs: performance.now() },
       tenant,
     );
+
     vi.stubEnv("EVE_GITHUB_TENANT_ID", ` ${tenant.toUpperCase()} `);
     run.fetchDiscord.mockResolvedValue(
       new Response(JSON.stringify({ id: "provider-message" }), {
@@ -237,6 +258,7 @@ describe("Eve operator notification delivery: the time left and the budget windo
       secondsLeft: 3_600,
       measuredFromMs: performance.now(),
     });
+
     run.consultPolicy.mockResolvedValue({
       actionId: "engineering.notification.deliver",
       decision: "pause",
@@ -264,6 +286,7 @@ describe("Eve operator notification delivery: the time left and the budget windo
       secondsLeft: 3_600,
       measuredFromMs: performance.now(),
     });
+
     run.consultPolicy.mockResolvedValue({
       actionId: "engineering.notification.deliver",
       decision: "deny",
@@ -286,11 +309,13 @@ describe("Eve operator notification delivery: the time left and the budget windo
 
   it("AL-2681 late finding 3 and review note 3: a record whose countdown has run out while the database's deadline may still be ahead (its claim's ask took 20 s, its answer came at once, so up to 20 s may be left) is neither sent nor cancelled: it is deferred, with no attempt counted, for a one-second recheck, so a notice still inside its window is tried again inside it, not after it", async () => {
     const spy = vi.spyOn(performance, "now").mockImplementation(() => 10_000);
+
     const run = discordDelivery({
       secondsLeft: 20,
       measuredFromMs: -10_000,
       answeredAtMs: 9_990,
     });
+
     try {
       await run.deliver();
     } finally {
@@ -312,13 +337,16 @@ describe("Eve operator notification delivery: the time left and the budget windo
   it("AL-2681 late finding 3: the same holds when the countdown runs out during the policy consult, just before the send", async () => {
     let clock = 12_000;
     const spy = vi.spyOn(performance, "now").mockImplementation(() => clock);
+
     const run = discordDelivery({
       secondsLeft: 2.5,
       measuredFromMs: 10_000,
       answeredAtMs: 11_900,
     });
+
     run.consultPolicy.mockImplementation(async () => {
       clock += 1_200;
+
       return {
         actionId: "engineering.notification.deliver",
         decision: "allow",
@@ -327,6 +355,7 @@ describe("Eve operator notification delivery: the time left and the budget windo
         writeClass: "operational",
       };
     });
+
     try {
       await run.deliver();
     } finally {
@@ -344,6 +373,7 @@ describe("Eve operator notification delivery: the time left and the budget windo
 
   it("AL-2681 late finding 6: a send the provider accepted is recorded delivered once the failed lookup before it succeeds, with no second send; when the record still cannot be written, delivery says the send succeeded unrecorded, and a stale lease is not asked again", async () => {
     const answered = { secondsLeft: 600, measuredFromMs: performance.now() };
+
     const accepted = () =>
       new Response(JSON.stringify({ id: "provider-message" }), {
         headers: { "content-type": "application/json" },
@@ -417,6 +447,7 @@ describe("Eve operator notification delivery: the time left and the budget windo
       secondsLeft: 3_600,
       measuredFromMs: performance.now(),
     });
+
     budget.consultPolicy.mockResolvedValue({
       actionId: "engineering.notification.deliver",
       decision: "pause",
@@ -436,19 +467,23 @@ describe("Eve operator notification delivery: the time left and the budget windo
 
     const clock = 12_000;
     const spy = vi.spyOn(performance, "now").mockReturnValue(clock);
+
     try {
       const deadline = discordDelivery({
         secondsLeft: 1.5,
         measuredFromMs: 10_000,
         answeredAtMs: 11_900,
       });
+
       deadline.rpc.mockResolvedValueOnce({
         data: null,
         error: { message: "connection reset" },
       } as never);
+
       const deadlineError = await deadline
         .deliver()
         .catch((error: unknown) => error);
+
       expect(deadlineError).toBeInstanceOf(DeferralUnrecorded);
       expect(deadline.rpc).toHaveBeenCalledTimes(1);
       expect(deadline.rpc.mock.calls[0]![0]).toBe(
@@ -462,18 +497,23 @@ describe("Eve operator notification delivery: the time left and the budget windo
   it("AL-2681 carry 14: synchronous deadline deferral and expiry sample the clock once so crossing the boundary cannot cancel while the window may still be open", async () => {
     let phase: "gate" | "pre-send" = "gate";
     let preSendCalls = 0;
+
     const spy = vi.spyOn(performance, "now").mockImplementation(() => {
       if (phase === "gate") return 11_950;
       preSendCalls += 1;
+
       return preSendCalls === 1 ? 12_499.5 : 12_500.5;
     });
+
     const run = discordDelivery({
       secondsLeft: 2.5,
       measuredFromMs: 10_000,
       answeredAtMs: 11_900,
     });
+
     run.consultPolicy.mockImplementation(async () => {
       phase = "pre-send";
+
       return {
         actionId: "engineering.notification.deliver",
         decision: "allow",
@@ -488,6 +528,7 @@ describe("Eve operator notification delivery: the time left and the budget windo
         status: 200,
       }),
     );
+
     try {
       await run.deliver();
     } finally {

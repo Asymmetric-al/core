@@ -53,8 +53,10 @@ describe.skipIf(!ADMIN_URL)(
 
     async function inProbe<T>(sql: string, read: () => Promise<T>) {
       await db.query("begin");
+
       try {
         await db.query(sql);
+
         return await read();
       } finally {
         await db.query("rollback");
@@ -75,6 +77,7 @@ describe.skipIf(!ADMIN_URL)(
           (await queryTenantRlsCatalog(db, { rowMode: "array" })).rows[0][0],
         ),
       );
+
       return evaluateTenantRlsCatalog(
         snapshot,
         json(TENANT_RLS_EXCEPTIONS_PATH),
@@ -104,6 +107,7 @@ describe.skipIf(!ADMIN_URL)(
         "grant select (host) on public.site_domains to anon",
         async () => catalogProblems(manifest, await census()),
       );
+
       expect(
         problems.filter((problem: string) => problem.startsWith("ANON_READ")),
       ).toEqual([expect.stringMatching(/^ANON_READ site_domains\.host: /)]);
@@ -122,6 +126,7 @@ describe.skipIf(!ADMIN_URL)(
            using (review_state = 'approved' and status = 'published' and visibility = 'public' and not worker_withheld)`,
         catalogGate,
       );
+
       expect(
         failures
           .filter((failure) => failure.table === "posts")

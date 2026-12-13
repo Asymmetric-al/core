@@ -9,15 +9,19 @@ describe("checkpoint tracked diff", () => {
       (_, index) =>
         `apps/admin/app/(app)/records/[id]/long name ${index}/page.tsx`,
     );
+
     const calls: string[][] = [];
+
     const git = (args: string[]) => {
       if (args.join(" ").length > 12000) {
         throw Object.assign(new Error("spawnSync git ENAMETOOLONG"), {
           code: "ENAMETOOLONG",
         });
       }
+
       expect(args.slice(0, 4)).toEqual(["diff", "--binary", "base", "--"]);
       calls.push(args.slice(4));
+
       return args
         .slice(4)
         .map((path) => `patch:${path}\n`)

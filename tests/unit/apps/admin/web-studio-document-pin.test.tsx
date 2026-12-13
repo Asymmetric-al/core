@@ -39,20 +39,27 @@ function setup(
   save?: Promise<void>,
 ) {
   let items = stored;
+
   const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
     expect(url).toBe("/api/payload-preferences/pinned-documents");
+
     if (init?.method === "POST") {
       await save;
       items = (JSON.parse(String(init.body)) as { value: { items: [] } }).value
         .items;
+
       return Response.json({});
     }
+
     return Response.json({ value: { items } });
   });
+
   vi.stubGlobal("fetch", fetchMock);
+
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
+
   render(
     <QueryClientProvider client={client}>
       <TooltipProvider>
@@ -60,6 +67,7 @@ function setup(
       </TooltipProvider>
     </QueryClientProvider>,
   );
+
   return { fetchMock, items: () => items };
 }
 
@@ -121,15 +129,20 @@ it("sends Payload only each pinned document's id and collection", async () => {
   await waitFor(() => expect(toggle.hasAttribute("disabled")).toBe(false));
   fireEvent.click(toggle);
   await waitFor(() => expect(toggle.getAttribute("aria-pressed")).toBe("true"));
+
   const posts = fetchMock.mock.calls.filter(
     ([, init]) => init?.method === "POST",
   );
+
   expect(posts).toHaveLength(1);
+
   const body = JSON.parse(String(posts[0]![1]!.body)) as {
     value: { items: Array<Record<string, unknown>> };
   };
+
   expect(Object.keys(body)).toEqual(["value"]);
   expect(Object.keys(body.value)).toEqual(["items"]);
+
   for (const item of body.value.items) {
     expect(Object.keys(item).sort()).toEqual(["collectionSlug", "id"]);
   }

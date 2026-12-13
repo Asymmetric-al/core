@@ -10,6 +10,7 @@ afterEach(cleanup);
 it("retains the initiating save action as focusable while blocking repeat activation", () => {
   const onSave = vi.fn();
   const onCancel = vi.fn();
+
   const { rerender } = render(
     <SettingsToolbar
       isDirty
@@ -18,6 +19,7 @@ it("retains the initiating save action as focusable while blocking repeat activa
       onCancel={onCancel}
     />,
   );
+
   const save = screen.getByRole("button", { name: "Save changes" });
   save.focus();
   fireEvent.click(save);
@@ -40,9 +42,11 @@ it("retains the initiating save action as focusable while blocking repeat activa
 it("keeps focus on Save once the save completes and the form is clean", () => {
   const onSave = vi.fn();
   const props = { onSave, onCancel: vi.fn() };
+
   const { rerender } = render(
     <SettingsToolbar isDirty isSaving={false} {...props} />,
   );
+
   const save = screen.getByRole("button", { name: "Save changes" });
   save.focus();
   fireEvent.click(save);
@@ -59,9 +63,11 @@ it("keeps focus on Save once the save completes and the form is clean", () => {
 it("keeps focus on Discard after discarding the changes", () => {
   const onCancel = vi.fn();
   const props = { onSave: vi.fn(), onCancel };
+
   const { rerender } = render(
     <SettingsToolbar isDirty isSaving={false} {...props} />,
   );
+
   const discard = screen.getByRole("button", { name: "Discard" });
   discard.focus();
   fireEvent.click(discard);
@@ -76,9 +82,11 @@ it("keeps focus on Discard after discarding the changes", () => {
 
 it("announces the save status: saved, unsaved changes, then saving", () => {
   const props = { onSave: vi.fn(), onCancel: vi.fn() };
+
   const { rerender } = render(
     <SettingsToolbar isDirty={false} isSaving={false} {...props} />,
   );
+
   expect(screen.getByRole("status").textContent).toBe("Saved");
   rerender(<SettingsToolbar isDirty isSaving={false} {...props} />);
   expect(screen.getByRole("status").textContent).toBe(

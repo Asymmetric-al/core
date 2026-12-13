@@ -48,6 +48,7 @@ const VALID_APPROVAL_ARGS = [
 
 function withoutFlag(args: string[], flag: string): string[] {
   const index = args.indexOf(flag);
+
   return index < 0 ? args : [...args.slice(0, index), ...args.slice(index + 2)];
 }
 
@@ -64,10 +65,13 @@ const targetMigrations = vi.hoisted(() => ({
 
 vi.mock("@supabase/supabase-js", async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>();
+
   const realCreateClient = actual.createClient as (
     ...args: unknown[]
   ) => unknown;
+
   const { readOnlySupabaseClient } = await import("./migrations-read-mock");
+
   return {
     ...actual,
     createClient: (...args: unknown[]) =>
@@ -91,18 +95,21 @@ vi.mock("@supabase/supabase-js", async (importOriginal) => {
 vi.mock("pg", async () => {
   const { createFakePgModule, createFakePgState } =
     await import("../issue-2067/fake-postgres");
+
   const state = createFakePgState({
     schemaVersion: () => targetMigrations.version,
     userCount: () => 0,
     tableRows: () => [],
     mode: () => "happy",
   });
+
   return createFakePgModule(
     new Proxy(state, {
       get(target, prop, receiver) {
         if (prop === "refuseConnections") {
           return targetMigrations.version === null;
         }
+
         return Reflect.get(target, prop, receiver);
       },
     }),
@@ -129,15 +136,18 @@ describe("issue #2066 — minimal test seam (spec §2)", () => {
 describe("issue #2066 — --help (addendum item 3)", () => {
   it("--help exits 0, calls no detector and records no proof", async () => {
     const calls: string[] = [];
+
     const detectors = buildFixtureDetectors(
       new DocumentEnvironmentFixture(),
     ).map((detector) => ({
       ...detector,
       inspectSurface: async (surfaceId: string) => {
         calls.push(`${detector.detectorId}:${surfaceId}`);
+
         return detector.inspectSurface(surfaceId);
       },
     }));
+
     const store = new InMemoryDocumentCutoverProofStore();
 
     const result = await runCommand({
@@ -192,6 +202,7 @@ describe("issue #2066 — DC3 exit codes", () => {
 
   it("DC3: exits non-zero on indeterminate/incomplete evidence", async () => {
     const fixture = new DocumentEnvironmentFixture();
+
     const result = await runCommand({
       argv: [],
       env: LOCAL_TARGET_ENV,
@@ -224,6 +235,7 @@ describe("issue #2066 — DC3 exit codes", () => {
     "DC3: invalid approval — --decision go without %s exits non-zero and records no proof",
     async (missing) => {
       const store = new InMemoryDocumentCutoverProofStore();
+
       const result = await runCommand({
         argv: [
           "--decision",
@@ -242,6 +254,7 @@ describe("issue #2066 — DC3 exit codes", () => {
 
   it("DC3: assess-only (no --decision) on fully clean evidence exits non-zero and records no proof", async () => {
     const store = new InMemoryDocumentCutoverProofStore();
+
     const result = await runCommand({
       argv: [],
       env: LOCAL_TARGET_ENV,
@@ -272,6 +285,7 @@ describe("issue #2066 — DC3 exit codes", () => {
     const proof = await buildCleanProof(serverResolvedLocalIdentity(), {
       now: new Date("2020-01-01T00:00:00.000Z"),
     });
+
     const file = writeTempProofFile(serializeProof(proof));
 
     const result = await runCommand({
@@ -293,6 +307,7 @@ describe("issue #2066 — DC4 stopped output", () => {
     });
     fixture.seedStorageObject("acceptance-bucket/acceptance-object.bin");
     fixture.activeJobs = 1;
+
     return runCommand({
       argv: [],
       env: LOCAL_TARGET_ENV,

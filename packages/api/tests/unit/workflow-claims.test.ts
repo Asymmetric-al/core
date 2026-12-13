@@ -24,6 +24,7 @@ function fakeClaimsClient(result: {
     data: result.data ?? null,
     error: result.error ?? null,
   });
+
   return { client: { rpc } as never, rpc };
 }
 

@@ -64,6 +64,7 @@ describe("serializeSupportReportExport", () => {
       "csv",
       null,
     ).body.replace(/^\uFEFF/, "");
+
     const lines = csv.split("\r\n");
     expect(lines[0]).toBe('"key","label","value","secondary"');
     expect(lines).toHaveLength(4);
@@ -77,6 +78,7 @@ describe("serializeSupportReportExport", () => {
       "csv",
       null,
     ).body;
+
     expect(csv).toContain('"Day, two"');
     expect(csv).toContain('"Weird ""label"""');
   });
@@ -100,6 +102,7 @@ describe("serializeSupportReportExport", () => {
       "csv",
       null,
     ).body.replace(/^\uFEFF/, "");
+
     const lines = csv.split("\r\n");
     expect(lines).toHaveLength(2);
     expect(lines[1]).toContain(`"'=HYPERLINK(`);
@@ -113,6 +116,7 @@ describe("serializeSupportReportExport", () => {
       "json",
       null,
     );
+
     const parsed = JSON.parse(exported.body);
     expect(parsed.slice).toBe("volume");
     expect(parsed.buckets).toHaveLength(3);
@@ -132,6 +136,7 @@ describe("buildSupportReportExportUrl", () => {
       "csv",
       "America/New_York",
     );
+
     expect(url).toBe(
       "/api/admin/support/reports/export?slice=volume&format=csv&tz=America%2FNew_York",
     );

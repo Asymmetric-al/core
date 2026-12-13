@@ -88,6 +88,7 @@ describe("writes to /web-studio/api", () => {
 
   it("treats the two loopback names of a local server as one origin", async () => {
     const inner = handler();
+
     const response = await sameOriginWrites(inner)(
       new Request("http://localhost:3030/web-studio/api/pages", {
         method: "POST",
@@ -95,7 +96,9 @@ describe("writes to /web-studio/api", () => {
       }),
       {},
     );
+
     expect(response.status).toBe(200);
+
     const other = await sameOriginWrites(handler())(
       new Request("http://localhost:3030/web-studio/api/pages", {
         method: "POST",
@@ -103,6 +106,7 @@ describe("writes to /web-studio/api", () => {
       }),
       {},
     );
+
     expect(other.status).toBe(403);
   });
 
@@ -252,11 +256,14 @@ describe("writes to /web-studio/api", () => {
     "applies the single overrideLock query rule to %s across the spelling table without consuming the body",
     async (method) => {
       expect(OVERRIDE_LOCK_WRITE_MESSAGE).not.toBe(CROSS_ORIGIN_WRITE_MESSAGE);
+
       for (const [query, outcome, why] of OVERRIDE_LOCK_SPELLING_TABLE) {
         const inner = vi.fn(async (req: Request) => {
           expect(req.bodyUsed, `${method} ${query} (${why})`).toBe(false);
+
           return Response.json({ ok: true });
         });
+
         const request = new Request(
           `${ORIGIN}/web-studio/api/pages/7${query}`,
           {
@@ -268,10 +275,13 @@ describe("writes to /web-studio/api", () => {
             body: JSON.stringify({ title: "Updated" }),
           },
         );
+
         const response = await sameOriginWrites(inner)(request, {
           params: Promise.resolve({ slug: ["pages", "7"] }),
         });
+
         const label = `${method} ${query.slice(0, 64)} (${why})`;
+
         if (outcome === "refused") {
           expect(response.status, label).toBe(403);
           expect(response.headers.get("content-type"), label).toContain(
@@ -295,6 +305,7 @@ describe("writes to /web-studio/api", () => {
     const adminRequire = createRequire(path.resolve("apps/admin/package.json"));
     const payloadEntry = adminRequire.resolve("payload");
     const payloadRequire = createRequire(payloadEntry);
+
     const qs = payloadRequire("qs-esm") as {
       parse: (
         query: string,
@@ -306,17 +317,22 @@ describe("writes to /web-studio/api", () => {
         },
       ) => Record<string, unknown>;
     };
+
     const requestParserPath = path.join(
       path.dirname(payloadEntry),
       "utilities",
       "createPayloadRequestFromWebRequest.js",
     );
+
     const requestParserSource = readFileSync(requestParserPath, "utf8");
+
     const optionsMatch =
       /qs\.parse\(\s*queryToParse\s*,\s*(\{[\s\S]*?\})\s*\)/.exec(
         requestParserSource,
       );
+
     expect(optionsMatch, requestParserPath).not.toBeNull();
+
     const installedOptions = JSON.parse(
       optionsMatch![1]!.replace(/([a-zA-Z0-9_]+)\s*:/g, '"$1":'),
     ) as {
@@ -325,12 +341,14 @@ describe("writes to /web-studio/api", () => {
       depth: number;
       ignoreQueryPrefix: boolean;
     };
+
     const payloadQsOptions = {
       allowEmptyArrays: true,
       arrayLimit: 1000,
       depth: 10,
       ignoreQueryPrefix: true,
     };
+
     expect(installedOptions).toEqual(payloadQsOptions);
 
     expect(
@@ -347,6 +365,7 @@ describe("writes to /web-studio/api", () => {
     const suffixes = ["", "]", "%5D", "]]", "[0]", "[]", ".x", "b", "]a"];
     const values = ["true", "false", "1", ""];
     const generated: string[] = [];
+
     for (const prefix of prefixes) {
       for (const suffix of suffixes) {
         for (const value of values) {
@@ -357,9 +376,12 @@ describe("writes to /web-studio/api", () => {
 
     const encodeUpper = (ch: string) =>
       `%${ch.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0")}`;
+
     const encodeLower = (ch: string) =>
       `%${ch.charCodeAt(0).toString(16).toLowerCase().padStart(2, "0")}`;
+
     const keyName = "overrideLock";
+
     const encodedVariants = new Set<string>([
       Array.from(keyName, encodeUpper).join(""),
       Array.from(keyName, encodeLower).join(""),
@@ -374,10 +396,12 @@ describe("writes to /web-studio/api", () => {
           `${keyName.slice(0, index)}${encodeLower(ch)}${keyName.slice(index + 1)}`,
       ),
     ]);
+
     for (const variant of encodedVariants) {
       for (const value of values) {
         generated.push(`?${variant}=${value}`);
       }
+
       for (const [open, close] of [
         ["[", "]"],
         ["%5B", "%5D"],
@@ -393,18 +417,22 @@ describe("writes to /web-studio/api", () => {
       ...OVERRIDE_LOCK_SPELLING_TABLE.map(([query]) => query),
       ...generated,
     ];
+
     let checkedTopLevelOverrides = 0;
 
     for (const query of allQueries) {
       const parsed = qs.parse(query, installedOptions);
+
       if (
         !Object.prototype.hasOwnProperty.call(parsed, "overrideLock") ||
         parsed.overrideLock === "false"
       ) {
         continue;
       }
+
       checkedTopLevelOverrides += 1;
       const inner = handler();
+
       const request = new Request(`${ORIGIN}/web-studio/api/pages/7${query}`, {
         method: "PATCH",
         headers: {
@@ -413,9 +441,11 @@ describe("writes to /web-studio/api", () => {
         },
         body: JSON.stringify({ title: "Updated" }),
       });
+
       const response = await sameOriginWrites(inner)(request, {
         params: Promise.resolve({ slug: ["pages", "7"] }),
       });
+
       expect(response.status, `qs-esm pin for ${query}`).toBe(403);
       expect(
         response.headers.get("cache-control"),
@@ -445,12 +475,15 @@ describe("an anonymous refusal on a Web Studio REST call", () => {
       context: Record<string, unknown>;
       responseHeaders?: Headers;
     } = { context: {} };
+
     if (refusal) markWebStudioRefusal(req, refusal);
+
     const result = webStudioRefusalAfterError({
       error,
       req,
       context: req.context,
     } as never);
+
     return Object.assign({}, result, {
       header: req.responseHeaders?.get("x-asym-web-studio-refusal") ?? null,
     });
@@ -492,6 +525,7 @@ describe("an anonymous refusal on a Web Studio REST call", () => {
     const unauthorized = Object.assign(new Error("Unauthorized"), {
       name: "UnauthorizedError",
     });
+
     expect(refusalFor("scope_mismatch", unauthorized)).toMatchObject({
       status: 409,
       response: {

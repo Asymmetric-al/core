@@ -28,6 +28,7 @@ vi.mock("@asym/database/supabase/server", () => ({
   createAnonymousClient: () => ({
     rpc: async (fn: string, args: Record<string, unknown>) => {
       state.calls.push(fn);
+
       if (fn === "resolve_verified_host")
         return {
           data:
@@ -43,7 +44,9 @@ vi.mock("@asym/database/supabase/server", () => ({
               : [],
           error: null,
         };
+
       if (fn === "resolve_home_host") return { data: [], error: null };
+
       if (fn === "check_website_hand_off")
         return {
           data:
@@ -64,6 +67,7 @@ vi.mock("@asym/database/supabase/server", () => ({
     auth: {
       getUser: async () => {
         state.userReads += 1;
+
         return { data: { user: state.user } };
       },
     },
@@ -77,13 +81,18 @@ vi.mock("@asym/auth/tenant-server", async (original) => ({
 
 const { default: CheckoutPage } =
   await import("../../../../apps/donor/app/(public)/(solid)/checkout/page");
+
 const { CheckoutPageClient } =
   await import("../../../../apps/donor/app/(public)/(solid)/checkout/checkout-client");
+
 const { checkoutPath, giftHandOffHref } =
   await import("../../../../apps/donor/app/(public)/(solid)/checkout/checkout-targets");
+
 const { handOffGET } =
   await import("../../../../packages/api/src/auth/website-hand-off");
+
 const { safeNextParam } = await import("../../../../packages/auth/demo-login");
+
 const { SessionDocument } =
   await import("../../../../packages/database/document-scope");
 
@@ -98,28 +107,38 @@ function findSuspense(
   if (Array.isArray(node)) {
     for (const child of node) {
       const found = findSuspense(child);
+
       if (found) return found;
     }
+
     return undefined;
   }
+
   if (!isValidElement(node)) return undefined;
   const element = node as ReactElement<{ children: unknown }>;
+
   if (element.type === Suspense) return element;
+
   return findSuspense(element.props.children);
 }
 
 function suspenseIn(node: unknown): ReactElement<{ children: unknown }> {
   const found = findSuspense(node);
+
   if (!found) throw new Error("no Suspense element");
+
   return found;
 }
 
 async function page(host: string, params: Record<string, string>) {
   state.host = host;
+
   const body = suspenseIn(
     CheckoutPage({ searchParams: Promise.resolve(params) }),
   ).props.children as ReactElement<object>;
+
   const request = body.type as (props: object) => Promise<unknown>;
+
   return (await request(body.props)) as ReactElement<Props>;
 }
 
@@ -155,6 +174,7 @@ describe.each([
           frequency: "monthly",
           coverFees: "1",
         });
+
         expect(website.type).toBe(CheckoutPageClient);
         expect(website.props).toMatchObject({
           surface: "website",
@@ -173,6 +193,7 @@ describe.each([
           coverFees: true,
           sourceSiteId: null,
         })}`;
+
         const giveSignedIn = giftHandOffHref({
           accountOrigin: website.props.accountOrigin as string,
           siteId: website.props.siteId as string,
@@ -182,11 +203,13 @@ describe.each([
           coverFees: website.props.link.coverFees as boolean,
           returnUrl: publicReturn,
         });
+
         expect(new URL(giveSignedIn).host).toBe(CORE);
 
         const handed = await handOffGET(
           new Request(giveSignedIn, { headers: { host: CORE } }),
         );
+
         const location = handed.headers.get("location")!;
         expect(location).toBe(
           `/checkout?${key}=${target.id}&amount=25.00&frequency=monthly&coverFees=1&sourceSiteId=${SITE_A}&return=${encodeURIComponent(publicReturn)}`,
@@ -195,6 +218,7 @@ describe.each([
         state.calls = [];
         const signedOut = await page(CORE, paramsOf(location));
         expect(signedOut.type).toBe(CheckoutPageClient);
+
         const carried = {
           target,
           amountCents: 2500,
@@ -203,6 +227,7 @@ describe.each([
           sourceSiteId: SITE_A,
           returnUrl: publicReturn,
         };
+
         expect(signedOut.props).toMatchObject({
           surface: "donor_account",
           accountLinks: true,

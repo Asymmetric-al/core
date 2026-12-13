@@ -12,9 +12,11 @@ import { clearedWebStudioTenantCookie } from "@/src/cms/web-studio-tenant-cookie
  */
 export async function POST(request: Request) {
   const response = await signOutSession(request);
+
   if (response.ok) {
     response.cookies.set(clearedWebStudioTenantCookie());
     response.cookies.set(clipboardResetCookie());
   }
+
   return response;
 }

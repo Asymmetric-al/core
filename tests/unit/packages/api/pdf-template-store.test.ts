@@ -39,16 +39,19 @@ class FakeQuery {
 
   select(columns: string) {
     this.selected = columns;
+
     return this;
   }
 
   eq(column: string, value: unknown) {
     this.filters.push([column, value]);
+
     return this;
   }
 
   neq(column: string, value: unknown) {
     this.filters.push([`${column}:neq`, value]);
+
     return this;
   }
 
@@ -66,9 +69,11 @@ class FakeQuery {
 
   private resolve() {
     const next = this.responses.shift();
+
     if (!next) {
       throw new Error(`No fake Supabase response for ${this.table}`);
     }
+
     return Promise.resolve({
       data: next.data ?? null,
       error: next.error ?? null,
@@ -82,18 +87,21 @@ function createFakeSupabase(
 ) {
   const records: QueryRecord[] = [];
   const commands: Array<[string, Record<string, unknown>]> = [];
+
   const client = {
     from(table: string) {
       return new FakeQuery(table, responses, records);
     },
     rpc(name: string, args: Record<string, unknown>) {
       commands.push([name, args]);
+
       return Promise.resolve({
         data: commandResponse.data ?? null,
         error: commandResponse.error ?? null,
       });
     },
   };
+
   return { client: client as never, records, commands };
 }
 
@@ -132,17 +140,21 @@ describe("pdf template store", () => {
     "can read and resave a legacy category for %s without inventing a receipt category (D-18: AL-2677 WP4b Wave 3: template writes are tenant_guard commands on the caller's session)",
     async (engine) => {
       const legacy = { ...templateRow({ engine }), category: "receipt" };
+
       const { client, commands } = createFakeSupabase([{ data: legacy }], {
         data: templateRow({ engine, category: "custom" }),
       });
+
       const opened = await readPdfTemplate(client, "tenant_1", legacy.id);
       expect(opened?.category).toBe("custom");
+
       const saved = await updatePdfTemplate({
         client,
         tenantId: "tenant_1",
         templateId: legacy.id,
         patch: { category: opened!.category },
       });
+
       expect(saved.category).toBe("custom");
       expect(commands).toEqual([
         [
@@ -167,11 +179,14 @@ describe("pdf template store", () => {
         "briefing",
         "unrecognized",
       ].map((category) => ({ ...templateRow({ engine }), category }));
+
       const valid = templateRow({ engine, category: "tax_receipt" });
+
       const { client } = createFakeSupabase([
         { data: [...legacyRows, valid] },
         ...legacyRows.map((row) => ({ data: row })),
       ]);
+
       const listed = await listPdfTemplates(client, "tenant_1");
       expect(listed.map((row) => row.category)).toEqual([
         "custom",
@@ -180,6 +195,7 @@ describe("pdf template store", () => {
         "custom",
         "tax_receipt",
       ]);
+
       for (const row of legacyRows) {
         expect(await readPdfTemplate(client, "tenant_1", row.id)).toMatchObject(
           {
@@ -188,6 +204,7 @@ describe("pdf template store", () => {
           },
         );
       }
+
       expect(legacyRows[0]?.category).toBe("receipt");
     },
   );
@@ -249,6 +266,7 @@ describe("pdf template store", () => {
       migration_status: "rebuilt",
       native_schema_version: 1,
     });
+
     const { client, commands } = createFakeSupabase([], { data: row });
 
     const result = await createPdfTemplate({
@@ -283,6 +301,7 @@ describe("pdf template store", () => {
 
   it("updates through update_pdf_template with only the patched fields (D-18: AL-2677 WP4b Wave 3: template writes are tenant_guard commands on the caller's session)", async () => {
     const current = templateRow();
+
     const { client, records, commands } = createFakeSupabase([], {
       data: templateRow({ name: "Updated" }),
     });

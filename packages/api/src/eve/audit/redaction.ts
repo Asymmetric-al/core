@@ -7,6 +7,7 @@ const MAX_STRING_LENGTH = 2_000;
 
 const SENSITIVE_KEY_PATTERN =
   /(?:authorization|bearer|cookie|credential|password|secret|token|api.?key|private.?key|service.?role|otp|one.?time|passcode|verification.?code|cvv|cvc|card|routing|bank|account.?number|payment|email|phone|address|donor|customer|first.?name|last.?name|full.?name|raw.?reason|chain.?of.?thought|hidden.?reason|transcript|prompt|response|request.?body)/i;
+
 const AUTHORITATIVE_KEY_PATTERN =
   /^(?:actor|actorId|actor_id|identityMode|identity_mode|initiator|initiatorId|initiator_id|policy|result)$/i;
 
@@ -25,19 +26,24 @@ const SECRET_VALUE_PATTERNS: Array<[RegExp, string]> = [
   ],
   [/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, "[redacted-email]"],
 ];
+
 const NUMBER_VALUE_PATTERNS: Array<[RegExp, string]> = [
   [/\+?\d(?:[(). -]*\d){9,14}\b/g, "[redacted-phone]"],
   [/\b(?:\d[ -]*?){13,19}\b/g, "[redacted-payment-number]"],
 ];
+
 const IDENTIFIER_SHAPE_PATTERN =
   /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi;
+
 const IDENTIFIER_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
 const SENSITIVE_TEXT_SECTION_PATTERN =
   /(^|\r?\n)([ \t]*(?:prompt|response|transcript|request[ _-]?body|chain[ _-]?of[ _-]?thought|hidden[ _-]?reason|system|user|assistant|tool)[ \t]*[:=])[ \t]*[\s\S]*?(?=\r?\n[ \t]*(?:prompt|response|transcript|request[ _-]?body|chain[ _-]?of[ _-]?thought|hidden[ _-]?reason|system|user|assistant|tool)[ \t]*[:=]|$)/gi;
 
 function replaceNumbers(value: string): string {
   let sanitized = value;
+
   for (const [pattern, replacement] of NUMBER_VALUE_PATTERNS) {
     sanitized = sanitized.replace(pattern, replacement);
   }
@@ -48,6 +54,7 @@ function replaceNumbers(value: string): string {
 function replaceNumbersOutsideIdentifiers(value: string): string {
   let sanitized = "";
   let from = 0;
+
   for (const match of value.matchAll(IDENTIFIER_SHAPE_PATTERN)) {
     if (!IDENTIFIER_PATTERN.test(match[0])) {
       sanitized += replaceNumbers(
@@ -56,6 +63,7 @@ function replaceNumbersOutsideIdentifiers(value: string): string {
       from = match.index + match[0].length;
       continue;
     }
+
     sanitized += replaceNumbers(value.slice(from, match.index)) + match[0];
     from = match.index + match[0].length;
   }
@@ -65,6 +73,7 @@ function replaceNumbersOutsideIdentifiers(value: string): string {
 
 function replaceSensitiveStringValues(value: string): string {
   let sanitized = value;
+
   for (const [pattern, replacement] of SECRET_VALUE_PATTERNS) {
     sanitized = sanitized.replace(pattern, replacement);
   }
@@ -88,6 +97,7 @@ export function redactEveArtifactText(value: string): string {
     SENSITIVE_TEXT_SECTION_PATTERN,
     `$1$2 ${REDACTED}`,
   );
+
   return replaceSensitiveStringValues(redactedLabels);
 }
 
@@ -129,6 +139,7 @@ function redactEveValue(
     0,
     MAX_OBJECT_KEYS,
   );
+
   const messageObject =
     redactMessageBodies &&
     (insideMessages || Object.prototype.hasOwnProperty.call(value, "role"));
@@ -161,6 +172,7 @@ export function redactEveReplayValue(value: unknown): unknown {
 
 export function summarizeEveAuditValue(value: unknown): string {
   const redacted = redactEveAuditValue(value);
+
   if (typeof redacted === "string") {
     return redacted;
   }

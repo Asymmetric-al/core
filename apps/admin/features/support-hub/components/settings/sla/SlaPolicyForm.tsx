@@ -33,21 +33,27 @@ export function SlaPolicyForm({
   const businessHours = useSupportBusinessHours();
 
   const [name, setName] = React.useState(policy?.name ?? "");
+
   const [description, setDescription] = React.useState(
     policy?.description ?? "",
   );
+
   const [first, setFirst] = React.useState(() =>
     toDurationParts(policy?.firstResponseMinutes ?? 480),
   );
+
   const [next, setNext] = React.useState(() =>
     toDurationParts(policy?.nextResponseMinutes ?? 720),
   );
+
   const [resolution, setResolution] = React.useState(() =>
     toDurationParts(policy?.resolutionMinutes ?? 5 * 24 * 60),
   );
+
   const [businessHoursId, setBusinessHoursId] = React.useState<string | null>(
     policy?.businessHoursId ?? null,
   );
+
   const [isDefault, setIsDefault] = React.useState(policy?.isDefault ?? false);
 
   const isDirty = React.useMemo(
@@ -77,6 +83,7 @@ export function SlaPolicyForm({
     const firstMinutes = durationPartsToMinutes(first);
     const nextMinutes = durationPartsToMinutes(next);
     const resolutionMinutes = durationPartsToMinutes(resolution);
+
     if (
       !name.trim() ||
       firstMinutes === null ||
@@ -88,8 +95,10 @@ export function SlaPolicyForm({
           ?.querySelector<HTMLElement>('[aria-invalid="true"]')
           ?.focus(),
       );
+
       return;
     }
+
     try {
       await save.mutateAsync({
         id: policy?.id,

@@ -11,6 +11,7 @@ const base64url = (text: string) => Buffer.from(text).toString("base64url");
 
 function sessionCookie(tag: string): { value: string; token: string } {
   const exp = Math.floor(Date.now() / 1000) + 3600;
+
   const token = [
     base64url(JSON.stringify({ alg: "HS256", typ: "JWT" })),
     base64url(
@@ -24,6 +25,7 @@ function sessionCookie(tag: string): { value: string; token: string } {
     ),
     base64url(`signature-${tag}`),
   ].join(".");
+
   const session = {
     access_token: token,
     refresh_token: `refresh-${tag}`,
@@ -32,6 +34,7 @@ function sessionCookie(tag: string): { value: string; token: string } {
     expires_at: exp,
     user: { id: "0a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c5d" },
   };
+
   return { value: `base64-${base64url(JSON.stringify(session))}`, token };
 }
 
@@ -86,9 +89,11 @@ afterEach(() => {
 describe("AL-2671 N6 PR 1 addendum 1, A7: signing out always signs out", () => {
   it("(a) an unrelated cookie that cannot be decoded never stops the revocation or the clearing", async () => {
     const current = sessionCookie("current");
+
     const response = await signOutWith(
       `${CURRENT}=${current.value}; sibling=%E0%A4%A; other=%`,
     );
+
     expect(response.status).toBe(200);
     expect(revoked()).toEqual([`Bearer ${current.token}`]);
     expect(clearedNames(response)).toContain(CURRENT);
@@ -105,9 +110,11 @@ describe("AL-2671 N6 PR 1 addendum 1, A7: signing out always signs out", () => {
   it("(b) a pre-release cookie beside the current one: both sessions are revoked and both cookies cleared", async () => {
     const current = sessionCookie("current");
     const old = sessionCookie("pre-release");
+
     const response = await signOutWith(
       `${CURRENT}=${current.value}; ${PRE_RELEASE}=${old.value}`,
     );
+
     expect(response.status).toBe(200);
     expect(revoked().sort()).toEqual(
       [`Bearer ${current.token}`, `Bearer ${old.token}`].sort(),

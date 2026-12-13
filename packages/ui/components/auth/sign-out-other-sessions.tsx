@@ -25,15 +25,19 @@ export function SignOutOtherSessions() {
   const handleClick = async () => {
     if (readDocumentScopeForSend().kind === "retired") {
       setState("retired");
+
       return;
     }
+
     setState("working");
+
     const ended = await ownApiFetch("/api/auth/other-sessions", {
       method: "POST",
     }).then(
       (response) => response.ok,
       () => false,
     );
+
     setState(ended ? "done" : "error");
   };
 

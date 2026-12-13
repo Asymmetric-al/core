@@ -23,9 +23,11 @@ it("offers a way out that does not lead back to the portal that refused the pers
   render(<NoAccessPage />);
 
   expect(screen.getByRole("heading", { name: "No access" })).toBeTruthy();
+
   const hrefs = screen
     .queryAllByRole("link")
     .map((link) => link.getAttribute("href"));
+
   expect(hrefs).not.toContain("/donor-dashboard");
   expect(hrefs).not.toContain("/login");
   expect(hrefs).not.toContain("/");

@@ -46,6 +46,7 @@ export interface EditDonorDialogProps {
 
 async function updateDonor(donorId: string, value: EditDonorPatch) {
   const outcome = await updateDonorDetails({ donorId, value });
+
   if (!outcome.ok) {
     throw Object.assign(new Error(String(outcome.error)), {
       status: outcome.status,
@@ -68,10 +69,12 @@ export function EditDonorDialog({
     () => createInitialEditDonorFormValues(donor),
     [donor],
   );
+
   const [lastSave, setLastSave] = React.useState<{
     source: EditDonorFormValues;
     values: EditDonorFormValues;
   } | null>(null);
+
   const savedValues =
     lastSave?.source === initialValues ? lastSave.values : initialValues;
 
@@ -102,6 +105,7 @@ export function EditDonorDialog({
       onOpenChange={(nextOpen) => {
         if (!nextOpen) {
           handleClose();
+
           return;
         }
 
@@ -207,11 +211,13 @@ function EditDonorSaveButton({
   labelId: string;
 }) {
   const disabled = !canSubmit || isSubmitting;
+
   const saveRef = useParkedSubmit({
     formRef,
     disabled,
     pending: isSubmitting,
   });
+
   return (
     <Button
       ref={saveRef}
@@ -322,12 +328,15 @@ function useEditDonorForm(
     onSubmit: async ({ value, formApi }) => {
       if (!donor?.id) {
         toast.error("Select a partner first");
+
         return;
       }
 
       const patch = buildEditDonorPatch(savedValues, value);
+
       if (Object.keys(patch).length === 0) {
         onOpenChange(false);
+
         return;
       }
 
@@ -340,15 +349,20 @@ function useEditDonorForm(
         onSuccess?.();
       } catch (error: unknown) {
         console.error("Error updating partner:", error);
+
         if (onNotSetUp && isWorkerRecordNotSetUpError(error)) {
           onNotSetUp();
+
           return;
         }
+
         const message =
           error instanceof Error ? error.message : "Failed to update partner";
+
         toast.error(message);
       }
     },
   });
+
   return form;
 }

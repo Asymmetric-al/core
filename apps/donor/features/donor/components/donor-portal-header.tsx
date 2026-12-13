@@ -99,11 +99,13 @@ export function DonorPortalHeader() {
   const signOutInFlight = useRef(false);
 
   const email = donor?.email ?? profile?.email ?? user?.email ?? "";
+
   const name =
     donor?.displayName ||
     [profile?.first_name, profile?.last_name].filter(Boolean).join(" ") ||
     email ||
     "Your account";
+
   const avatarUrl = donor ? donor.avatarUrl : profile?.avatar_url;
   const settingsActive = isSectionActive(pathname, SETTINGS_HREF);
 
@@ -141,6 +143,7 @@ export function DonorPortalHeader() {
           >
             {SECTIONS.map((section) => {
               const active = isSectionActive(pathname, section.href);
+
               return (
                 <Link
                   key={section.href}

@@ -25,6 +25,7 @@ function parseWriteFileInput(input: unknown): WriteFileInput | null {
   ) {
     return { content: input.content, filePath: input.filePath };
   }
+
   return null;
 }
 
@@ -35,6 +36,7 @@ export function createEveWriteFileTool(
     ...writeFile,
     approval({ toolInput }) {
       const input = parseWriteFileInput(toolInput);
+
       if (!input) {
         return { type: "denied", reason: "Invalid sandbox file input." };
       }
@@ -43,6 +45,7 @@ export function createEveWriteFileTool(
         content: input.content,
         path: input.filePath,
       });
+
       if (hasBlockingSandboxFinding(scan)) {
         return {
           type: "denied",
@@ -50,10 +53,12 @@ export function createEveWriteFileTool(
             "Secrets, environment files, keys, and production dumps may not enter the sandbox.",
         };
       }
+
       return scan.requiresApproval ? "user-approval" : "not-applicable";
     },
     async execute(rawInput, ctx) {
       const input = parseWriteFileInput(rawInput);
+
       if (!input) {
         throw new Error("Invalid sandbox file input.");
       }
@@ -62,6 +67,7 @@ export function createEveWriteFileTool(
         content: input.content,
         path: input.filePath,
       });
+
       if (hasBlockingSandboxFinding(scan)) {
         throw new Error(
           "Sandbox paused: forbidden sensitive material detected.",
@@ -73,17 +79,21 @@ export function createEveWriteFileTool(
         rootSessionId: ctx.session.parent?.rootSessionId,
         sessionId: ctx.session.id,
       });
+
       // Writes are authorized by the write decision, not the egress decision: a
       // file write touches only /workspace and cannot exfiltrate on its own.
       const decision = await resolveEveSandboxWriteDecision(clientCtx);
+
       if (!decision.allowed) {
         throw new Error(`Sandbox paused: ${decision.reason}.`);
       }
 
       const runId = crypto.randomUUID();
+
       const findings = scan.findings.map(
         (finding) => `${finding.kind}:${finding.rule}`,
       );
+
       const auditStarted = await recordEveSandboxAction({
         ...clientCtx,
         action: "write_file",
@@ -94,6 +104,7 @@ export function createEveWriteFileTool(
         sessionId: ctx.session.id,
         target: input.filePath,
       });
+
       if (!auditStarted) {
         throw new Error("Sandbox paused: file audit is unavailable.");
       }
@@ -110,6 +121,7 @@ export function createEveWriteFileTool(
           sessionId: ctx.session.id,
           target: input.filePath,
         });
+
         return output;
       } catch (error) {
         await recordEveSandboxAction({

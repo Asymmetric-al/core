@@ -13,35 +13,47 @@ import { expect } from "vitest";
  */
 export const MIGRATION =
   "supabase/migrations/20261025090000_account_claim_and_invitation_tables.sql";
+
 /** Spec §2 In 5: the rollback is `rollback_` + the migration's file name. */
 export const ROLLBACK = MIGRATION.replace(/([^/]+)$/, "rollback_$1");
+
 /** Spec §2 In 6. */
 export const DOC = "docs/security/identity-claim-tables.md";
+
 export const CI_STEP_FILE =
   "tests/unit/acceptance/issue-2255/claim-tables.realstack.acceptance.test.ts";
+
 /** Samson's CI-step ruling: #2255's own migrate step (#2706: its position is not pinned). */
 export const CI_STEP = {
   name: "Verify claim tables (real stack)",
   env: { TENANT_GUARD_IT_ADMIN_DATABASE_URL: "${{ env.DATABASE_URL }}" },
 };
+
 export const CLAIMS = "account_claim_requests";
 export const INVITES = "legacy_account_invitations";
 export const TABLES = [CLAIMS, INVITES] as const;
+
 /** Spec §1 access contract: [table, policy], all FOR SELECT TO authenticated. */
 export const AL2678_D18 =
   "D-18, AL-2678 (WP5 part 1, rulings W5-R4 and W5-R5): the requester's own read is dropped and a claimant reads only the status and dates of their own requests through public.account_claim_status; the claim gains its token's SHA-256, expiry, redemption time and the donor's email at issue, and the guard's isolation policy for the claim commands";
+
 export const AL2678_STATUS_D18 =
   "D-18, AL-2678 (ruling D-16 on WP5 review finding B4): the status function shows a requester only the requests whose token they redeemed, in the organization the request's x-asym-tenant names, so a request is visible only after its address is proved";
+
 export const AL2681_SERVICE_ROLE_D18 =
   "D-18, AL-2681 (issue 2841): 20261126190000 later revokes TRUNCATE, REFERENCES, TRIGGER and MAINTAIN from service_role on every table in public, and this file's GRANT ALL gives the four back to its two tables when it runs again";
+
 export const AL2678_PROOF_D18 =
   "D-18, AL-2678 (WP5 claim A): the claim gains the donor's address revision at the token step, donor_email_revision_at_issue, with the guard's UPDATE of it, which is not this file's";
+
 export const AL2678_ID_INDEX_D18 =
   "D-18, AL-2678 (WP5 review finding B9): the worker wrapper public.issue_account_claim_token finds a claim by id alone, so the claim table gains a plain index on id, which is not this file's";
+
 export const POLICIES: [string, string][] = [
   [CLAIMS, "account_claim_requests_staff_select"],
   [INVITES, "legacy_account_invitations_staff_select"],
 ];
+
 export const CLAIM_STATUSES = [
   "pending",
   "verified",
@@ -49,11 +61,14 @@ export const CLAIM_STATUSES = [
   "denied",
   "expired",
 ];
+
 export const INVITE_STATUSES = ["sent", "accepted", "expired", "revoked"];
 
 /** Spec §1 column contract: name, type, NOT NULL, default (pg_get_expr), generated expr. */
 type Col = [string, string, boolean, string | null, string | null];
+
 const TS = "timestamp with time zone";
+
 const common = (head: Col[], tail: Col[]): Col[] => [
   ["tenant_id", "uuid", true, null, null],
   ["id", "uuid", true, "gen_random_uuid()", null],
@@ -64,6 +79,7 @@ const common = (head: Col[], tail: Col[]): Col[] => [
   ["created_at", TS, true, "now()", null],
   ["updated_at", TS, true, "now()", null],
 ];
+
 export const COLUMNS: Record<string, Col[]> = {
   [CLAIMS]: common(
     [["donor_id", "uuid", false, null, null]],
@@ -95,6 +111,7 @@ export const COLUMNS: Record<string, Col[]> = {
     ],
   ),
 };
+
 /** Spec §1 indexes, as `pg_get_indexdef` text after the index name. */
 export const INDEXES: Record<string, string[]> = {
   [CLAIMS]: [
@@ -117,13 +134,17 @@ export const INDEXES: Record<string, string[]> = {
 
 export const read = (p: string) =>
   existsSync(p) ? readFileSync(p, "utf8") : "";
+
 /** SQL with `--` line comments removed. */
 export const code = (sql: string) => sql.replace(/--[^\n]*/g, "");
+
 /** Reads a pinned file after asserting it exists, so no scan passes on a missing file. */
 export function sqlFile(p: string): string {
   expect(existsSync(p), `${p} must exist`).toBe(true);
+
   return read(p);
 }
+
 /** The statements between the file's `BEGIN;` and `COMMIT;` lines, for re-application inside a test transaction. */
 export function body(p: string): string {
   const lines = sqlFile(p).split("\n");
@@ -131,5 +152,6 @@ export function body(p: string): string {
   const b = trimmed.indexOf("BEGIN;");
   const c = trimmed.lastIndexOf("COMMIT;");
   expect(b >= 0 && c > b, `${p}: BEGIN; ... COMMIT; lines`).toBe(true);
+
   return lines.slice(b + 1, c).join("\n");
 }

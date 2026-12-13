@@ -92,6 +92,7 @@ export async function runGovernedEveAction<Value>(input: {
       initiatedByProfileId: input.initiatedByProfileId,
       accountableTrigger: input.accountableTrigger,
     });
+
     return { executed: false, reason: "governance_unavailable" };
   }
 
@@ -99,6 +100,7 @@ export async function runGovernedEveAction<Value>(input: {
     domain: input.domain,
     approvalGranted: input.approvalGranted,
   });
+
   if (!evaluation.allowed) {
     await tryRecordBlockedDecision(input.store, {
       id: runId,
@@ -111,6 +113,7 @@ export async function runGovernedEveAction<Value>(input: {
       initiatedByProfileId: input.initiatedByProfileId,
       accountableTrigger: input.accountableTrigger,
     });
+
     return { executed: false, reason: evaluation.reason };
   }
 
@@ -133,6 +136,7 @@ export async function runGovernedEveAction<Value>(input: {
   }
 
   let value: Value;
+
   try {
     value = await input.effect();
   } catch (error) {

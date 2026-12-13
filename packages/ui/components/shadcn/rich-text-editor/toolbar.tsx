@@ -118,6 +118,7 @@ export interface EditorToolbarProps {
 }
 
 type EditorToolbarState = typeof DEFAULT_TOOLBAR_STATE;
+
 type EditorToolbarSectionId =
   | "formatting"
   | "headings"
@@ -134,6 +135,7 @@ function editorToolbarEnabledTools(
     tools ??
       ALL_TOOLS.filter((tool) => {
         if (tool !== "image") return true;
+
         return Boolean(onImageUpload || onImageClick);
       }),
   );
@@ -143,6 +145,7 @@ function editorToolbarSectionIds(
   enabledTools: Set<ToolbarTool>,
 ): EditorToolbarSectionId[] {
   const ids: EditorToolbarSectionId[] = [];
+
   if (
     enabledTools.has("bold") ||
     enabledTools.has("italic") ||
@@ -150,18 +153,23 @@ function editorToolbarSectionIds(
   ) {
     ids.push("formatting");
   }
+
   if (enabledTools.has("heading") || enabledTools.has("blockquote")) {
     ids.push("headings");
   }
+
   if (enabledTools.has("bulletList") || enabledTools.has("orderedList")) {
     ids.push("lists");
   }
+
   if (enabledTools.has("link") || enabledTools.has("image")) {
     ids.push("media");
   }
+
   if (enabledTools.has("undo") || enabledTools.has("redo")) {
     ids.push("history");
   }
+
   return ids;
 }
 
@@ -177,6 +185,7 @@ function EditorToolbarFormattingSection({
   toolbarState,
 }: SectionProps) {
   const disabled = !toolbarState.isEditable;
+
   return (
     <div className="flex items-center gap-0.5">
       {enabledTools.has("bold") && (
@@ -222,6 +231,7 @@ function EditorToolbarHeadingsSection({
   toolbarState,
 }: SectionProps) {
   const disabled = !toolbarState.isEditable;
+
   return (
     <div className="flex items-center gap-0.5">
       {enabledTools.has("heading") && (
@@ -271,6 +281,7 @@ function EditorToolbarListsSection({
   toolbarState,
 }: SectionProps) {
   const disabled = !toolbarState.isEditable;
+
   return (
     <div className="flex items-center gap-0.5">
       {enabledTools.has("bulletList") && (
@@ -310,6 +321,7 @@ function EditorToolbarMediaSection({
   onImageClick?: () => void;
 }) {
   const disabled = !toolbarState.isEditable;
+
   return (
     <div className="flex items-center gap-0.5">
       {enabledTools.has("link") && (
@@ -383,6 +395,7 @@ function EditorToolbarSectionList({
   onImageClick?: () => void;
 }) {
   const sectionProps = { editor, enabledTools, toolbarState };
+
   const sections: Record<EditorToolbarSectionId, React.ReactNode> = {
     formatting: <EditorToolbarFormattingSection {...sectionProps} />,
     headings: <EditorToolbarHeadingsSection {...sectionProps} />,
@@ -428,6 +441,7 @@ export function EditorToolbar({
 }: EditorToolbarProps) {
   const ctx = useOptionalEditorContext();
   const editor = editorProp ?? ctx?.editor ?? null;
+
   const toolbarState =
     useEditorState({
       editor,
@@ -458,6 +472,7 @@ export function EditorToolbar({
   // A read-only editor shows content only: formatting controls would be noise,
   // but the caller's actions row (word count, save state) stays.
   const readOnly = ctx?.readOnly ?? false;
+
   if (!editor || (readOnly && !actions)) return null;
 
   const enabledTools = editorToolbarEnabledTools(
@@ -541,6 +556,7 @@ function ShortcutToolbarButton(
   props: ToolbarButtonProps & { shortcut: string },
 ) {
   const { ariaKeyshortcuts } = useShortcutHint(props.shortcut);
+
   return <ToolbarButtonView {...props} ariaKeyshortcuts={ariaKeyshortcuts} />;
 }
 
@@ -610,6 +626,7 @@ function LinkButton({
         setUrl(existingHref ?? "");
         setError(null);
       }
+
       setOpen(nextOpen);
     },
     [existingHref],
@@ -633,13 +650,18 @@ function LinkButton({
   const handleSubmit = (event: React.FormEvent) => {
     event.preventDefault();
     const typed = url.trim();
+
     if (!typed) {
       removeLink();
+
       return;
     }
+
     const href = getUrlFromString(typed);
+
     if (!href) {
       setError("Enter a web address, like https://example.org");
+
       return;
     }
 
@@ -657,6 +679,7 @@ function LinkButton({
     } else {
       editor.chain().focus().extendMarkRange("link").setLink({ href }).run();
     }
+
     setOpen(false);
   };
 
@@ -753,9 +776,11 @@ function ImageButton({
 
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+
     if (!file) return;
 
     setIsUploading(true);
+
     try {
       const url = await onUpload(file);
       editor.chain().focus().setImage({ src: url }).run();
@@ -765,6 +790,7 @@ function ImageButton({
       );
     } finally {
       setIsUploading(false);
+
       if (fileInputRef.current) fileInputRef.current.value = "";
     }
   };

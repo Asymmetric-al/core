@@ -79,6 +79,7 @@ export function createDefaultExtensions(
         if (node.type.name === "heading") {
           return `Heading ${node.attrs.level}`;
         }
+
         return placeholderText;
       },
       includeChildren: true,

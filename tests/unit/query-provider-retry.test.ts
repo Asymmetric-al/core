@@ -6,9 +6,11 @@ type RetryFunction = (failureCount: number, error: unknown) => boolean;
 
 function getRetryFunction(): RetryFunction {
   const retry = getQueryClient().getDefaultOptions().queries?.retry;
+
   if (typeof retry !== "function") {
     throw new Error("Expected queries.retry to be a function.");
   }
+
   return retry as RetryFunction;
 }
 

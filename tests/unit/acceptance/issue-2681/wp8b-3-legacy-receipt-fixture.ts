@@ -44,6 +44,7 @@ export async function sendPriorBuildReceipt(
 ) {
   const request = await prepareStagedGiftReceipt(input);
   const { receiptPayload: _storedFile, ...priorRequest } = request;
+
   return receiptAnswer(
     await deliverMail(
       mailClient(input.supabaseAdmin),
@@ -73,47 +74,59 @@ export async function sendLegacySnapshotReceiptFixture(input: {
     .eq("tenant_id", input.tenantId)
     .eq("id", input.stagedGiftId)
     .maybeSingle();
+
   if (
     giftRow &&
     giftRow.receipt_status !== "sent" &&
     giftRow.status === "refunded"
   ) {
     const client = mailClient(input.supabaseAdmin);
+
     const prior = await client.rpc("correction_receipt_latest_attempt", {
       p_tenant_id: input.tenantId,
       p_snapshot_id: input.snapshotId,
     });
+
     const attempt = Array.isArray(prior.data)
       ? (prior.data[0] as { id?: string; status?: string } | undefined)
       : undefined;
+
     if (attempt?.status === "submitting" || attempt?.status === "unknown") {
       return { sendLogId: attempt.id ?? null, status: "unknown" };
     }
+
     const accepted = await client.rpc("receipt_donor_has_accepted", {
       p_tenant_id: input.tenantId,
       p_gift_id: input.stagedGiftId,
       p_donor_id: giftRow.donor_id,
     });
+
     if (accepted.data !== true) {
       return { sendLogId: null, status: "withheld" };
     }
   }
+
   const base = await prepareStagedGiftReceipt({
     supabaseAdmin: input.supabaseAdmin,
     tenantId: input.tenantId,
     stagedGiftId: input.stagedGiftId,
   });
+
   const formattedAmount = formatMoney(
     input.content.effective.amountCents,
     input.content.currencyCode,
     "en-US",
   );
+
   const subject = `Updated donation receipt for ${formattedAmount}`;
+
   const notice =
     "This updated receipt replaces any earlier receipt for this gift.";
+
   const text = `${subject}\n${notice}\nAmount: ${formattedAmount}`;
   const html = `<p>${subject}</p><p>${notice}</p><p>${formattedAmount}</p>`;
   const deps = input.mail ?? defaultMailDependencies(input.supabaseAdmin);
+
   const outcome = await deliverMail(
     mailClient(input.supabaseAdmin),
     {
@@ -139,6 +152,7 @@ export async function sendLegacySnapshotReceiptFixture(input: {
     },
     deps,
   );
+
   if (
     outcome.withdrawn ||
     (outcome.status === "not_sent" &&
@@ -147,6 +161,7 @@ export async function sendLegacySnapshotReceiptFixture(input: {
   ) {
     return { sendLogId: outcome.recordId || null, status: "superseded" };
   }
+
   if (
     !outcome.called &&
     outcome.errorCode === "gift_refunded" &&
@@ -154,5 +169,6 @@ export async function sendLegacySnapshotReceiptFixture(input: {
   ) {
     return { sendLogId: outcome.recordId || null, status: "withheld" };
   }
+
   return receiptAnswer(outcome, "row");
 }

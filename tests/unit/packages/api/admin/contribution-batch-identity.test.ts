@@ -22,10 +22,12 @@ function batchesTable(rows: Row[]) {
     from(table: string) {
       expect(table).toBe("contribution_operation_batches");
       const filters: Record<string, unknown> = {};
+
       const query = {
         select: () => query,
         eq(column: string, value: unknown) {
           filters[column] = value;
+
           return query;
         },
         maybeSingle: async () => ({
@@ -38,6 +40,7 @@ function batchesTable(rows: Row[]) {
           error: null,
         }),
       };
+
       return query;
     },
   } as never;
@@ -165,10 +168,12 @@ describe("contribution batch identity", () => {
 
   it("replays a saved uppercase staged gift ID after request normalization, but refuses a different staged gift", async () => {
     const stagedGiftId = "ab000000-0000-4000-8000-000000000001";
+
     const record = {
       id: SEEDED_GIFT,
       stagedGiftId: stagedGiftId.toUpperCase(),
     };
+
     const retry = (id: string | null) =>
       replayContributionBatch({
         supabaseAdmin: batchesTable([
@@ -199,8 +204,10 @@ describe("contribution batch identity", () => {
     ).resolves.toBeNull();
   });
 });
+
 it("rejects a replay whose posted refund amount or confirmed reason changes", async () => {
   const record = { id: SEEDED_GIFT, payload: { amount: 3500 } };
+
   const base = {
     supabaseAdmin: batchesTable([
       storedBatch({
@@ -217,6 +224,7 @@ it("rejects a replay whose posted refund amount or confirmed reason changes", as
     records: [record],
     reason: "Verified gift",
   };
+
   expect(await replayContributionBatch(base)).not.toBeNull();
   await expect(
     replayContributionBatch({
@@ -228,8 +236,10 @@ it("rejects a replay whose posted refund amount or confirmed reason changes", as
     replayContributionBatch({ ...base, reason: "Another reason" }),
   ).rejects.toThrow(/different batch/);
 });
+
 it("calls the selected staff session once per posted batch item with the same key on retry", async () => {
   const calls: Array<Record<string, unknown>> = [];
+
   const send = async (
     input: Parameters<typeof executePostedBatchItem>[0],
     guess: string | null = BATCH_ID,
@@ -242,10 +252,12 @@ it("calls the selected staff session once per posted batch item with the same ke
         rpc: async (name: string, args: Record<string, unknown>) => {
           expect(name).toBe("apply_posted_gift_item");
           calls.push(args);
+
           return { data: { id: BATCH_ID, status: "queued" }, error: null };
         },
       }),
     );
+
   const input = {
     tenantId: TENANT,
     actorProfileId: ACTOR,
@@ -256,6 +268,7 @@ it("calls the selected staff session once per posted batch item with the same ke
     reason: "Reviewed gift",
     payload: { amount: 5000, revision: 2 },
   };
+
   await expect(send({ ...input, payload: { amount: 5000 } })).rejects.toThrow(
     /revision/i,
   );
@@ -287,12 +300,14 @@ it("calls the selected staff session once per posted batch item with the same ke
 
 it("executes the previewed fund transfer when the designation is whitespace", async () => {
   const payload = { designation: " \t ", fundId: BATCH_ID, revision: 0 };
+
   const plan = createContributionBatchPreview({
     actionType: "designation_correction",
     records: [
       { id: SEEDED_GIFT, stagedGiftId: null, receiptStatus: null, payload },
     ],
   });
+
   expect(plan.affectedRecords).toHaveLength(1);
   const sent: Record<string, unknown>[] = [];
   await executePostedBatchItem(
@@ -311,6 +326,7 @@ it("executes the previewed fund transfer when the designation is whitespace", as
     async () => ({
       rpc: async (_name, args) => {
         sent.push(args);
+
         return { data: { id: BATCH_ID, status: "applied" }, error: null };
       },
     }),

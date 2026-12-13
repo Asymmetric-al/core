@@ -101,6 +101,7 @@ export function getNavGroups(role: UserRole): NavGroup[] {
 /** Every destination, flat (search and the current-section label). */
 export function getNavItems(role: UserRole): NavItem[] {
   const items = getNavGroups(role).flatMap((group) => group.items);
+
   return role === "missionary"
     ? [
         ...items,

@@ -44,10 +44,12 @@ describe.skipIf(!ADMIN_URL)(
       const entity = randomUUID();
       const feeCover = randomUUID();
       const general = randomUUID();
+
       const editor = {
         sub: "UDEV",
         headers: { "x-asym-tenant": id.TA!, "x-asym-assignment": id.mDev! },
       };
+
       const session: CoreSession = {
         tenantId: id.TA!,
         client: {
@@ -59,11 +61,13 @@ describe.skipIf(!ADMIN_URL)(
               throw new Error(
                 `the fund reader called ${fn}(${Object.keys(args).join(", ")}), not web_studio_fund_subject(p_tenant_id, p_fund_id)`,
               );
+
             const answer = await queryAs(
               "authenticated",
               editor,
               `select * from public.web_studio_fund_subject(p_tenant_id => '${args.p_tenant_id}', p_fund_id => '${args.p_fund_id}')`,
             );
+
             return {
               data: answer.code ? null : answer.rows,
               error: answer.code ? { message: answer.message } : null,
@@ -71,7 +75,9 @@ describe.skipIf(!ADMIN_URL)(
           },
         } as unknown as CoreSession["client"],
       };
+
       await db.query("begin");
+
       try {
         await db.query(fixtureSql(id));
         await db.query(
@@ -82,10 +88,12 @@ describe.skipIf(!ADMIN_URL)(
           "insert into public.funds(id,tenant_id,legal_entity_id,name,fund_kind,system_purpose,public_visibility) values ($1,$3,$4,'Fee Cover','system','fee_cover','hidden'),($2,$3,$4,'General Fund','organization',null,'listed')",
           [feeCover, general, id.TA, entity],
         );
+
         const kinds = await db.query(
           "select id, fund_kind from public.funds where id = any($1::uuid[]) order by name",
           [[feeCover, general]],
         );
+
         expect(kinds.rows).toEqual([
           { id: feeCover, fund_kind: "system" },
           { id: general, fund_kind: "organization" },

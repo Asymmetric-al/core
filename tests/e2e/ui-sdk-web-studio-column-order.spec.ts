@@ -22,9 +22,11 @@ import { waitForOverlayOpen } from "./helpers/overlay";
 const root = process.cwd();
 const rootRequire = createRequire(path.join(root, "package.json"));
 const tailwindPostcss = rootRequire("@tailwindcss/postcss");
+
 const postcss = createRequire(rootRequire.resolve("@tailwindcss/postcss"))(
   "postcss",
 );
+
 const fixture = "tests/e2e/fixtures/ui-sdk-web-studio-column-order.tsx";
 let temporaryDirectory: string;
 let javascript: string;
@@ -90,6 +92,7 @@ const webMcpStandIn = () => {
         options?.signal?.addEventListener("abort", () =>
           tools.delete(tool.name),
         );
+
         return Promise.resolve();
       },
     },
@@ -108,19 +111,25 @@ async function mount(page: Page, { webMcp = false } = {}) {
     `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Web Studio column order</title></head><body><div id="root">${serverHtml}</div></body></html>`,
   );
   await page.addStyleTag({ content: css });
+
   if (webMcp) await page.evaluate(webMcpStandIn);
   await page.addScriptTag({ content: javascript });
   await expect(page.locator("html")).toHaveAttribute("data-hydrated", "true");
+
   return errors;
 }
 
 const view = (page: Page) => page.getByRole("button", { name: "View" });
 const popover = (page: Page) => page.getByRole("dialog", { name: "Columns" });
+
 const columnList = (page: Page) =>
   page.getByRole("list", { name: "Column order" });
+
 const handle = (page: Page, name: string) =>
   page.getByRole("button", { name: `Reorder ${name}`, exact: true });
+
 const saved = (page: Page) => page.getByRole("status", { name: "Saved order" });
+
 const shownOrder = (page: Page) =>
   columnList(page)
     .getByRole("listitem")
@@ -129,6 +138,7 @@ const shownOrder = (page: Page) =>
         (row) => row.querySelector("label span.truncate")?.textContent ?? "",
       ),
     );
+
 const pinnedOrder = (page: Page) =>
   page
     .getByRole("list", { name: "Pinned pages" })
@@ -193,9 +203,11 @@ test("saves a keyboard move and keeps focus on the handle", async ({
   ]);
 
   await waitForOverlayOpen(popover(page));
+
   const results = await new AxeBuilder({ page })
     .include('[role="dialog"]')
     .analyze();
+
   expect(results.violations.map((violation) => violation.id)).toEqual([]);
   expect(errors).toEqual([]);
 });
@@ -208,12 +220,14 @@ test("saves a pointer drag inside the popover", async ({ page }) => {
   expect(from && to).toBeTruthy();
   await page.mouse.move(from!.x + from!.width / 2, from!.y + from!.height / 2);
   await page.mouse.down();
+
   for (let step = 1; step <= 12; step += 1) {
     await page.mouse.move(
       from!.x + from!.width / 2,
       from!.y + ((to!.y + to!.height * 0.75 - from!.y) * step) / 12,
     );
   }
+
   await page.mouse.up();
   await expect(saved(page)).toHaveText("layout,slug,updatedAt");
   await expect(popover(page)).toBeVisible();
@@ -235,6 +249,7 @@ test("lets an agent move a column through WebMCP (stand-in) under Web Studio's g
       ),
     )
     .toEqual(["act", "query", "snapshot"]);
+
   const call = (name: string, input: unknown) =>
     page.evaluate(
       ([toolName, toolInput]) =>
@@ -246,12 +261,14 @@ test("lets an agent move a column through WebMCP (stand-in) under Web Studio's g
 
   // The list exists only while the View popover is open.
   await openView(page);
+
   type Listed = {
     ref: string;
     label?: string;
     actions: string[];
     items?: { value: string; label: string }[];
   };
+
   const entries = (await call("snapshot", {})) as Listed[];
   const snapshot = entries.find((entry) => entry.label === "Column order");
   expect(snapshot?.items?.map((item) => item.label)).toEqual([
@@ -270,6 +287,7 @@ test("lets an agent move a column through WebMCP (stand-in) under Web Studio's g
       steps: [{ ref: "Column order", action: "move", args: ["Updated At", 0] }],
     }),
   );
+
   expect(moved).toContain('"ok":true');
   await expect(saved(page)).toHaveText("updatedAt,slug,layout");
   expect(await shownOrder(page)).toEqual(["Updated At", "Slug", "Layout"]);
@@ -279,6 +297,7 @@ test("lets an agent move a column through WebMCP (stand-in) under Web Studio's g
   const refused = await call("act", {
     steps: [{ ref: "Pinned pages", action: "move", args: ["Contact", 0] }],
   });
+
   expect(refused).toMatchObject({
     ok: false,
     error: { step: 0, message: `The app refused move on ${pinned?.ref}.` },

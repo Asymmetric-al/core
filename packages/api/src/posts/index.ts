@@ -49,15 +49,19 @@ async function withPostAuthors<T extends FeedPostRow>(
 ) {
   if (posts.length === 0) return [];
   const rpcClient = sessionClient as unknown as PostAuthorRpcClient;
+
   const { data, error: readError } = await rpcClient.rpc("feed_post_authors", {
     p_post_ids: posts.map((post) => post.id),
   });
+
   if (readError) throw readError;
   const parsedRows = feedPostAuthorsSchema.parse(data ?? []);
   const authors = new Map(parsedRows.map((row) => [row.post_id, row]));
+
   return posts.map((post) => {
     const row =
       post.worker_withheld === true ? undefined : authors.get(post.id);
+
     return {
       ...post,
       author: row?.author_id
@@ -74,6 +78,7 @@ async function withPostAuthors<T extends FeedPostRow>(
 export const GET = withOperation(async ({ sessionClient, auth, request }) => {
   const ctx = auth as AuthenticatedContext;
   const { searchParams } = new URL(request.url);
+
   const { limit, offset, status, id } = postsQuerySchema.parse({
     limit: searchParams.get("limit") ?? "10",
     offset: searchParams.get("offset") ?? "0",
@@ -82,9 +87,11 @@ export const GET = withOperation(async ({ sessionClient, auth, request }) => {
   });
 
   const ownDrafts = status !== "published";
+
   if (ownDrafts && !hasContextRoleClass(ctx, "missionary")) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
+
   const workerId = ownDrafts
     ? await resolveWorkspaceWorker(sessionClient, missionaryScope(ctx))
     : null;
@@ -96,20 +103,24 @@ export const GET = withOperation(async ({ sessionClient, auth, request }) => {
     .eq("status", status)
     .order("created_at", { ascending: false })
     .range(offset, offset + limit - 1);
+
   if (workerId) {
     query = query
       .eq("ministry_assignment_id", workerId)
       .eq("author_user_id", ctx.userId);
   }
+
   if (id) query = query.eq("id", id);
 
   const { data, error } = await query;
+
   if (error) throw error;
 
   const posts = await withPostAuthors(
     sessionClient,
     (data ?? []) as unknown as FeedPostRow[],
   );
+
   if (posts.length === 0) {
     return NextResponse.json({ posts: [] }, { headers: NO_STORE });
   }
@@ -119,6 +130,7 @@ export const GET = withOperation(async ({ sessionClient, auth, request }) => {
     ctx.userId,
     posts.map((post) => post.id),
   );
+
   const { likedPostIds, prayedPostIds, firedPostIds } =
     toUserPostInteractionSets(interactionRows);
 
@@ -136,6 +148,7 @@ export const POST = withOperation(
   async ({ sessionClient, auth, request }) => {
     const ctx = auth as AuthenticatedContext;
     const parsed = postWriteSchema.safeParse(await readJsonBodyOrNull(request));
+
     if (!parsed.success) {
       return NextResponse.json(
         { error: parsed.error.issues[0]?.message ?? "Invalid update" },
@@ -148,6 +161,7 @@ export const POST = withOperation(
       auth: ctx,
       input: parsed.data,
     });
+
     if (!result.ok) {
       return NextResponse.json(
         result.code
@@ -162,6 +176,7 @@ export const POST = withOperation(
       author: null,
       post_author_public_name: null,
     };
+
     const post = await withPostAuthors(sessionClient, [result.post]).then(
       ([named]) => named ?? unnamed,
       (error: unknown) => {
@@ -169,9 +184,11 @@ export const POST = withOperation(
           "[posts] naming a submitted update's author failed",
           error,
         );
+
         return unnamed;
       },
     );
+
     return NextResponse.json(
       result.revision ? { post, revision: result.revision } : { post },
       { status: 201 },

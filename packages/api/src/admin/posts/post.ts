@@ -7,6 +7,7 @@ export const GET = withOperation<{ params: Promise<{ postId: string }> }>(
   async ({ auth: ctx, sessionClient }, routeContext) => {
     const resolved = await routeContext?.params;
     const postId = resolved?.postId;
+
     if (!postId) {
       return NextResponse.json({ error: "Post not found" }, { status: 404 });
     }
@@ -25,6 +26,7 @@ export const GET = withOperation<{ params: Promise<{ postId: string }> }>(
     const [named] = await withStaffPostAuthors(sessionClient, [
       post as unknown as { id: string },
     ]);
+
     return NextResponse.json(
       { post: named },
       { headers: { "Cache-Control": "private, no-store" } },

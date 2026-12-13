@@ -39,8 +39,11 @@ const SIGNED_OUT: SessionRead = { state: "signed_out" };
 
 function serviceFailed(error: { name?: string; status?: number } | null) {
   if (!error) return false;
+
   if (error.name === "AuthRetryableFetchError") return true;
+
   if (error.name === "AuthUnknownError") return true;
+
   return (
     typeof error.status !== "number" ||
     error.status === 429 ||
@@ -51,14 +54,18 @@ function serviceFailed(error: { name?: string; status?: number } | null) {
 
 async function readSession(): Promise<SessionRead> {
   await connection();
+
   try {
     const supabase = await createClient(null);
+
     const {
       data: { user },
       error,
     } = await supabase.auth.getUser();
+
     if (user?.email && user.id)
       return { state: "signed_in", email: user.email, userId: user.id };
+
     return serviceFailed(error) ? { state: "unavailable" } : SIGNED_OUT;
   } catch {
     return { state: "unavailable" };
@@ -88,11 +95,13 @@ async function CheckoutRequest({ searchParams }: CheckoutPageProps) {
   const siteId = coreName ? null : await readWebsiteSiteId(host);
   const session = coreName ? await readSession() : SIGNED_OUT;
   const email = session.state === "signed_in" ? session.email : null;
+
   const entry = email
     ? await readEntrySite(
         new Request("http://localhost/checkout", { headers: requestHeaders }),
       )
     : null;
+
   const checkout = (
     <CheckoutPageClient
       link={link}
@@ -107,5 +116,6 @@ async function CheckoutRequest({ searchParams }: CheckoutPageProps) {
       sessionUnavailable={session.state === "unavailable"}
     />
   );
+
   return email ? bindSignedInDocument(checkout) : checkout;
 }

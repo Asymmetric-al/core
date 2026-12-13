@@ -85,7 +85,9 @@ export function summarizeWorkflowRuns(
     runs.filter((run) =>
       (STATE_BUCKETS[bucket] as readonly string[]).includes(run.state),
     ).length;
+
   const known = Object.values(STATE_BUCKETS).flat() as readonly string[];
+
   return {
     inProgress: inBucket("inProgress"),
     waitingOnStaff: inBucket("waitingOnStaff"),
@@ -96,6 +98,7 @@ export function summarizeWorkflowRuns(
 }
 
 export type WorkflowStatusFilter = "all" | "urgent" | StateBucket;
+
 type StatusFilter = WorkflowStatusFilter;
 
 const STATUS_FILTER_LABELS: Record<StatusFilter, string> = {
@@ -135,7 +138,9 @@ export function isUrgentWorkflowRun(
 
 function matchesStatus(run: WorkflowSummaryRow, filter: StatusFilter) {
   if (filter === "all") return true;
+
   if (filter === "urgent") return isUrgentWorkflowRun(run);
+
   return (STATE_BUCKETS[filter] as readonly string[]).includes(run.state);
 }
 
@@ -153,6 +158,7 @@ export function workflowRecordHref(
   subjectId: string,
 ): string | null {
   const id = encodeURIComponent(subjectId);
+
   switch (subjectType) {
     case "donation":
       return `/contributions?gift=${id}`;
@@ -168,6 +174,7 @@ export function workflowRecordHref(
 function RecordName({ run }: { run: WorkflowSummaryRow }) {
   const href = workflowRecordHref(run.subjectType, run.subjectId);
   const label = recordLabel(run.subjectType);
+
   return href ? (
     <Link
       href={href}
@@ -191,8 +198,10 @@ const RECORD_LABELS: Record<string, string> = {
 
 function recordLabel(subjectType: string) {
   const known = RECORD_LABELS[subjectType];
+
   if (known) return known;
   const words = subjectType.replaceAll("_", " ");
+
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
@@ -235,8 +244,10 @@ export function workflowStateRank(state: string): number {
 
 const RECORD_ID_HEAD = 8;
 const RECORD_ID_TAIL = 4;
+
 /** The short form ("donation…4200") is head + ellipsis + tail long. */
 const RECORD_ID_SHORT_LENGTH = RECORD_ID_HEAD + 1 + RECORD_ID_TAIL;
+
 /** Shorten only when it saves at least this many characters. */
 const RECORD_ID_MIN_SAVING = 8;
 
@@ -260,16 +271,20 @@ export function shortWorkflowRecordId(id: string): string {
  */
 function WorkflowRecordId({ id }: { id: string }) {
   const short = shortWorkflowRecordId(id);
+
   if (short === id) return <span className="font-mono">{id}</span>;
+
   const copy = () => {
     const written =
       navigator.clipboard?.writeText(id) ??
       Promise.reject(new Error("Clipboard unavailable"));
+
     void written.then(
       () => toast.success("Record ID copied"),
       () => toast.error("Couldn't copy to the clipboard."),
     );
   };
+
   return (
     <span className="inline-flex items-center gap-0.5 align-middle">
       <span className="font-mono">{short}</span>
@@ -311,21 +326,26 @@ const WORKFLOW_LABELS: Record<string, string> = {
   "email/inbound-email.process.requested": "Incoming email",
   "workflows/smoke.requested": "Workflow connection check",
 };
+
 const AREA_LABELS: Record<string, string> = {
   donations: "Contributions",
   giving: "Giving",
   email: "Email",
   support: "Support",
 };
+
 const ERROR_LABELS: Record<string, string> = {
   workflow_dispatch_failed: "Could not start the workflow",
   workflow_execution_failed: "Workflow could not finish",
 };
+
 function identifierLabel(labels: Record<string, string>, value: string) {
   return Object.hasOwn(labels, value) ? labels[value] : value;
 }
+
 function WorkflowName({ name }: { name: string }) {
   const label = identifierLabel(WORKFLOW_LABELS, name);
+
   return (
     <span title={name}>
       {label}
@@ -333,8 +353,10 @@ function WorkflowName({ name }: { name: string }) {
     </span>
   );
 }
+
 function WorkflowError({ code }: { code: string }) {
   const label = identifierLabel(ERROR_LABELS, code);
+
   return (
     <span className="flex min-w-0 flex-col">
       <span>{label}</span>
@@ -391,6 +413,7 @@ const COLUMNS: DataGridColumnDef<WorkflowSummaryRow>[] = [
     ),
     cell: ({ row }) => {
       const tone = workflowStateTone(row.original.state);
+
       return (
         <span className="flex min-w-0 flex-col items-start gap-1">
           <Badge variant={tone.variant}>{tone.label}</Badge>
@@ -446,6 +469,7 @@ const COLUMNS: DataGridColumnDef<WorkflowSummaryRow>[] = [
     ),
     cell: ({ row }) => {
       const nextStep = heldRunNextStep(row.original);
+
       if (isUrgentWorkflowRun(row.original)) {
         return (
           <span className="flex min-w-0 flex-col items-start gap-1">
@@ -456,6 +480,7 @@ const COLUMNS: DataGridColumnDef<WorkflowSummaryRow>[] = [
           </span>
         );
       }
+
       if (nextStep) {
         return (
           <span className="flex min-w-0 flex-col items-start gap-1">
@@ -466,6 +491,7 @@ const COLUMNS: DataGridColumnDef<WorkflowSummaryRow>[] = [
           </span>
         );
       }
+
       return <span className="text-sm text-muted-foreground">None</span>;
     },
     size: 220,
@@ -477,6 +503,7 @@ function WorkflowRunMobileRow({ run }: { run: WorkflowSummaryRow }) {
   const tone = workflowStateTone(run.state);
   const urgent = isUrgentWorkflowRun(run);
   const nextStep = heldRunNextStep(run);
+
   return (
     <Item variant="outline" size="sm" render={<div />}>
       <ItemContent className="min-w-0 gap-2">
@@ -555,11 +582,13 @@ export function WorkflowSummariesTable({
   const [sorting, setSorting] = useState<SortingState>([
     { id: "attention", desc: false },
   ]);
+
   const [search, setSearch] = useState("");
   const [localStatus, setLocalStatus] = useState<StatusFilter>("all");
   const status = controlledStatus ?? localStatus;
   const setStatus = onStatusChange ?? setLocalStatus;
   const query = search.trim().toLowerCase();
+
   const rows = summaries.filter(
     (run) =>
       matchesStatus(run, status) &&
@@ -568,7 +597,9 @@ export function WorkflowSummariesTable({
           .toLowerCase()
           .includes(query)),
   );
+
   const filtered = query !== "" || status !== "all";
+
   const table = useTable({
     features: dataGridFeatures,
     // No pager: every row renders (the paginated row model would

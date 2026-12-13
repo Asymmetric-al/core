@@ -215,6 +215,7 @@ export function getCrmIdentityConcept(
   id: CrmIdentityConceptId,
 ): CrmIdentityConcept {
   const concept = CRM_IDENTITY_CONCEPTS.find((item) => item.id === id);
+
   if (!concept) {
     throw new Error(`Unknown CRM identity concept: ${id}`);
   }

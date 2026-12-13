@@ -5,6 +5,7 @@ const TENANT = "00000000-0000-4000-8000-0000000000a1";
 const OTHER_TENANT = "00000000-0000-4000-8000-0000000000b2";
 const HOLD = "00000000-0000-4000-8000-00000000c001";
 const GIFT = "00000000-0000-4000-8000-00000000c002";
+
 const RAW_DATABASE_TEXT =
   'tenant_guard: relation "public.staged_gift_holds" leaked internals';
 
@@ -191,10 +192,12 @@ describe("AL-2681: caller-token gift hold and large-gift threshold commands", ()
 
     it("refuses an assignment without contributions.apply_corrections before reaching the database", async () => {
       h.auth.mockResolvedValue(makeAuth("development"));
+
       const res = await resolveHold({
         holdId: HOLD,
         reason: "Confirmed the large gift",
       });
+
       expect(res.status).toBe(403);
       expect(rpc).not.toHaveBeenCalled();
       expect(h.serviceKeyUsed).not.toHaveBeenCalled();
@@ -261,10 +264,12 @@ describe("AL-2681: caller-token gift hold and large-gift threshold commands", ()
       async (_, error, status, message) => {
         h.auth.mockResolvedValue(makeAuth("finance"));
         rpc.mockResolvedValueOnce({ data: null, error });
+
         const res = await resolveHold({
           holdId: HOLD,
           reason: "Confirmed the large gift",
         });
+
         expect(res.status).toBe(status);
         const body = await bodyOf(res);
         expect(body.error).toBe(message);
@@ -283,10 +288,12 @@ describe("AL-2681: caller-token gift hold and large-gift threshold commands", ()
           hint: "SESSION_EXPIRED",
         },
       });
+
       const res = await resolveHold({
         holdId: HOLD,
         reason: "Confirmed the large gift",
       });
+
       expect(res.status).toBe(401);
       expect(await bodyOf(res)).toMatchObject({ code: "SESSION_EXPIRED" });
     });
@@ -297,10 +304,12 @@ describe("AL-2681: caller-token gift hold and large-gift threshold commands", ()
         data: null,
         error: { code: "XX000", message: RAW_DATABASE_TEXT },
       });
+
       const res = await resolveHold({
         holdId: HOLD,
         reason: "Confirmed the large gift",
       });
+
       expect(res.status).toBe(500);
       const body = await bodyOf(res);
       expect(body.error).toBe("Failed to resolve gift hold.");
@@ -315,10 +324,12 @@ describe("AL-2681: caller-token gift hold and large-gift threshold commands", ()
     it("answers a non-leaking 500 when the database call throws", async () => {
       h.auth.mockResolvedValue(makeAuth("finance"));
       rpc.mockRejectedValueOnce(new Error(RAW_DATABASE_TEXT));
+
       const res = await resolveHold({
         holdId: HOLD,
         reason: "Confirmed the large gift",
       });
+
       expect(res.status).toBe(500);
       expect(JSON.stringify(await bodyOf(res))).not.toContain(
         RAW_DATABASE_TEXT,
@@ -328,10 +339,12 @@ describe("AL-2681: caller-token gift hold and large-gift threshold commands", ()
     it("answers 500 rather than a success when the database's answer has an unexpected shape", async () => {
       h.auth.mockResolvedValue(makeAuth("finance"));
       rpc.mockResolvedValueOnce({ data: { hold_id: HOLD }, error: null });
+
       const res = await resolveHold({
         holdId: HOLD,
         reason: "Confirmed the large gift",
       });
+
       expect(res.status).toBe(500);
       expect((await bodyOf(res)).error).toBe("Failed to resolve gift hold.");
     });
@@ -349,10 +362,12 @@ describe("AL-2681: caller-token gift hold and large-gift threshold commands", ()
           data: { tenant_id: TENANT, large_gift_threshold_cents: answered },
           error: null,
         });
+
         const res = await setThreshold({
           thresholdCents,
           reason: " Board set a new review level ",
         });
+
         expect(res.status).toBe(200);
         expect(rpc).toHaveBeenCalledWith("set_large_gift_threshold", {
           p_tenant_id: TENANT,
@@ -372,10 +387,12 @@ describe("AL-2681: caller-token gift hold and large-gift threshold commands", ()
       "refuses %s before reaching the database",
       async (_, staffRole) => {
         h.auth.mockResolvedValue(makeAuth(staffRole, false));
+
         const res = await setThreshold({
           thresholdCents: 100_000,
           reason: "Board set a new review level",
         });
+
         expect(res.status).toBe(403);
         expect(rpc).not.toHaveBeenCalled();
       },
@@ -433,10 +450,12 @@ describe("AL-2681: caller-token gift hold and large-gift threshold commands", ()
       async (error, status, message) => {
         h.auth.mockResolvedValue(makeAuth("finance", true));
         rpc.mockResolvedValueOnce({ data: null, error });
+
         const res = await setThreshold({
           thresholdCents: 100_000,
           reason: "Board set a new review level",
         });
+
         expect(res.status).toBe(status);
         const body = await bodyOf(res);
         expect(body.error).toBe(message);
@@ -450,10 +469,12 @@ describe("AL-2681: caller-token gift hold and large-gift threshold commands", ()
         data: null,
         error: { code: "XX000", message: RAW_DATABASE_TEXT },
       });
+
       const res = await setThreshold({
         thresholdCents: 100_000,
         reason: "Board set a new review level",
       });
+
       expect(res.status).toBe(500);
       const body = await bodyOf(res);
       expect(body.error).toBe("Failed to update the large-gift threshold.");

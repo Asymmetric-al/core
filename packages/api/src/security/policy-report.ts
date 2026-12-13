@@ -63,27 +63,37 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 async function readBounded(request: Request): Promise<string | null> {
   const declared = Number(request.headers.get("content-length") ?? "0");
+
   if (!(declared <= POLICY_REPORT_MAX_BYTES)) return null;
+
   if (!request.body) return "";
   const reader = request.body.getReader();
   const chunks: Uint8Array[] = [];
   let size = 0;
+
   for (;;) {
     const { done, value } = await reader.read();
+
     if (done) break;
     size += value.byteLength;
+
     if (size > POLICY_REPORT_MAX_BYTES) {
       await reader.cancel().catch(() => undefined);
+
       return null;
     }
+
     chunks.push(value);
   }
+
   const bytes = new Uint8Array(size);
   let offset = 0;
+
   for (const chunk of chunks) {
     bytes.set(chunk, offset);
     offset += chunk.byteLength;
   }
+
   return new TextDecoder().decode(bytes);
 }
 
@@ -94,7 +104,9 @@ function directiveName(effective: unknown, violated: unknown): string {
       : typeof violated === "string"
         ? (violated.trim().split(/\s+/, 1)[0] ?? "")
         : "";
+
   const lower = named.toLowerCase();
+
   return DIRECTIVES.has(lower) ? lower : "other";
 }
 
@@ -102,17 +114,22 @@ function blockedSource(value: unknown): string {
   if (typeof value !== "string" || value.trim() === "") return "unknown";
   const trimmed = value.trim();
   const lower = trimmed.toLowerCase();
+
   if (KEYWORDS.has(lower)) return lower;
+
   if (BARE_SCHEMES.has(lower)) return `${lower}:`;
   let url: URL;
+
   try {
     url = new URL(trimmed);
   } catch {
     return "other";
   }
+
   if (ORIGIN_SCHEMES.has(url.protocol)) {
     return url.origin.length <= MAX_ORIGIN_LENGTH ? url.origin : "other";
   }
+
   return SCHEME.test(url.protocol) ? url.protocol : "other";
 }
 
@@ -120,6 +137,7 @@ function readViolations(type: string, parsed: unknown): Violation[] | null {
   if (type === "application/csp-report") {
     if (!isRecord(parsed) || !isRecord(parsed["csp-report"])) return null;
     const body = parsed["csp-report"];
+
     return [
       {
         directive: directiveName(
@@ -130,7 +148,9 @@ function readViolations(type: string, parsed: unknown): Violation[] | null {
       },
     ];
   }
+
   if (!Array.isArray(parsed)) return null;
+
   return parsed.flatMap((entry: unknown) =>
     isRecord(entry) && entry.type === "csp-violation" && isRecord(entry.body)
       ? [
@@ -151,31 +171,41 @@ function reportLine(app: PolicyReportApp, violations: Violation[]): string {
       ),
     ),
   ];
+
   const shown = pairs.slice(0, MAX_PAIRS).join(", ");
   const more = pairs.length - MAX_PAIRS;
+
   return `[csp-report] ${app} ${shown}${more > 0 ? ` (+${more} more)` : ""}`;
 }
 
 export function createPolicyReportHandler(app: PolicyReportApp) {
   return async function POST(request: Request): Promise<Response> {
     const type = mutationMediaType(request);
+
     if (!isPolicyReportMediaType(type)) return answer(415);
     let text: string | null;
+
     try {
       text = await readBounded(request);
     } catch {
       return answer(400);
     }
+
     if (text === null) return answer(413);
     let parsed: unknown;
+
     try {
       parsed = JSON.parse(text);
     } catch {
       return answer(400);
     }
+
     const violations = readViolations(type, parsed);
+
     if (violations === null) return answer(400);
+
     if (violations.length > 0) console.warn(reportLine(app, violations));
+
     return answer(204);
   };
 }

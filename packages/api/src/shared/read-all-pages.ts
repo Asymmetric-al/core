@@ -14,12 +14,16 @@ export async function readAllPages<T>(
   pageSize = READ_ALL_PAGE_SIZE,
 ): Promise<T[]> {
   const rows: T[] = [];
+
   for (let pages = 0; pages < MAX_PAGES; pages += 1) {
     const { data, error } = await page(rows.length, rows.length + pageSize - 1);
+
     if (error) throw new Error(error.message);
+
     if (!data || data.length === 0) return rows;
     rows.push(...data);
   }
+
   throw new Error(
     `readAllPages: more than ${MAX_PAGES} pages; is the query ranged?`,
   );

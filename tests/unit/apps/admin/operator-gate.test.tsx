@@ -26,6 +26,7 @@ const state = vi.hoisted(() => ({
 vi.mock("next/headers", () => ({
   headers: async () => {
     state.order.push("headers");
+
     return state.headers;
   },
 }));
@@ -39,14 +40,17 @@ vi.mock("next/server", () => ({
 vi.mock("@asym/database/supabase/server", () => ({
   createClient: async (scope: unknown) => {
     state.scopes.push(scope);
+
     if (state.clientError) throw state.clientError;
     state.clients += 1;
+
     return {
       auth: {
         getUser: async () => ({ data: { user: state.user }, error: null }),
       },
       rpc: async (fn: string) => {
         state.rpcCalls.push(fn);
+
         return state.list;
       },
     };
@@ -70,20 +74,25 @@ vi.mock(
 
 const page =
   await import("../../../../apps/admin/app/(operator)/operator/page");
+
 const { readOperatorAdmission } =
   await import("../../../../packages/auth/operator-area-server");
+
 const { redirect } =
   await vi.importActual<typeof Navigation>("next/navigation");
 
 const OPS = "ops.example:3130";
 const TENANT = "00000000-0000-0000-0000-000000000001";
 const ROUTE_DIR = "apps/admin/app/(operator)";
+
 const read = (file: string) =>
   readFileSync(path.join(process.cwd(), file), "utf8");
 
 function filesUnder(dir: string): string[] {
   const absolute = path.join(process.cwd(), dir);
+
   if (!existsSync(absolute)) return [];
+
   return readdirSync(absolute, { withFileTypes: true, recursive: true })
     .filter((entry) => entry.isFile())
     .map((entry) =>
@@ -128,6 +137,7 @@ describe("AL-2675 WP2c part 2a, T3: the operator page's own check", () => {
     expect(source).toMatch(/^export const instant = false;$/m);
     const files = filesUnder(ROUTE_DIR);
     expect(files.length).toBeGreaterThan(0);
+
     for (const file of files) {
       const text = read(file);
       expect(text, file).not.toMatch(/["']use cache/);
@@ -136,6 +146,7 @@ describe("AL-2675 WP2c part 2a, T3: the operator page's own check", () => {
       );
       expect(path.basename(file), file).not.toMatch(/^loading\./);
     }
+
     expect(filesUnder("apps/admin/app/(app)/operator")).toEqual([]);
   });
 
@@ -244,11 +255,13 @@ describe("AL-2675 WP2c part 2a, T3: the operator page's own check", () => {
 
   it("lets Next.js control flow thrown by a request read pass through", async () => {
     let signal: unknown;
+
     try {
       redirect("/login");
     } catch (error) {
       signal = error;
     }
+
     state.clientError = signal;
     await expect(readOperatorAdmission()).rejects.toBe(signal);
   });

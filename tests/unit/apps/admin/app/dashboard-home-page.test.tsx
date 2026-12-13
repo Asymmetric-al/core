@@ -23,6 +23,7 @@ vi.mock("../../../../../apps/admin/app/(app)/dashboard-stats-loader", () => {
       this.name = "DashboardAuthorizationError";
     }
   }
+
   return {
     DashboardAuthorizationError,
     loadDashboardStats: loadMock,
@@ -53,6 +54,7 @@ describe("apps/admin/app/(app)/page", () => {
       tenantId: "tenant-1",
       role: "staff",
     };
+
     const stats = {
       crmRecordCount: 10,
       totalMissionaries: 3,
@@ -67,6 +69,7 @@ describe("apps/admin/app/(app)/page", () => {
         months: [],
       },
     };
+
     authMock.mockResolvedValue(auth);
     loadMock.mockResolvedValue(stats);
 
@@ -84,6 +87,7 @@ describe("apps/admin/app/(app)/page", () => {
       tenantId: "tenant-1",
       role: "staff",
     };
+
     authMock.mockResolvedValue(auth);
     loadMock.mockResolvedValue(null);
 
@@ -108,6 +112,7 @@ describe("apps/admin/app/(app)/page", () => {
       tenantId: "tenant-1",
       role: "donor",
     };
+
     authMock.mockResolvedValue(wrongRole);
     loadMock.mockRejectedValue(new DashboardAuthorizationError(wrongRole));
 

@@ -5,6 +5,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 const repoRoot = process.cwd();
+
 const hookRelativePaths = [
   ".agents/skills/git-guardrails-claude-code/scripts/block-dangerous-git.sh",
   ".claude/skills/git-guardrails-claude-code/scripts/block-dangerous-git.sh",
@@ -85,6 +86,7 @@ describe("git-guardrails Claude hook", () => {
     const status = runHook(
       JSON.stringify({ tool_input: { command: "git status --short" } }),
     );
+
     expect(status.status, status.stderr).toBe(0);
     expect(status.stderr).toBe("");
 

@@ -5,6 +5,7 @@ const { rpc, auth } = vi.hoisted(() => ({
   rpc: vi.fn(),
   auth: { grants: new Set<string>() },
 }));
+
 vi.mock("@asym/auth/context", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@asym/auth/context")>()),
   requireCapability: (ctx: typeof auth, capability: string) => {
@@ -12,6 +13,7 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
       throw new Error("Forbidden: requires " + capability);
   },
 }));
+
 vi.mock("../../../../../../packages/api/src/shared/with-operation", () => ({
   withOperation:
     (
@@ -33,6 +35,7 @@ vi.mock("../../../../../../packages/api/src/shared/with-operation", () => ({
           })
         : Response.json({ error: "Forbidden" }, { status: 403 }),
 }));
+
 beforeEach(() => {
   rpc.mockReset();
   auth.grants = new Set([
@@ -42,6 +45,7 @@ beforeEach(() => {
     "contributions.request_corrections",
   ]);
 });
+
 import {
   postedChangesGET,
   postedChangesPOST,
@@ -68,13 +72,16 @@ it.each([
       data: null,
       error: { code: "42501", hint, message: "private diagnostic" },
     });
+
     const reply = await postedChangesGET(
       new NextRequest(
         "http://localhost/api/admin/contribution-operations/posted-changes?giftId=10000000-0000-4000-8000-000000000001",
       ),
     );
+
     expect(reply.status).toBe(status);
     expect(await reply.json()).toEqual(body);
+
     if (status === 401)
       expect(reply.headers.get("cache-control")).toContain("no-store");
   },
@@ -83,7 +90,9 @@ it.each([
 it("uses the staff session for an explicit execution and keeps the original key and reviewed revision", async () => {
   const giftId = "10000000-0000-4000-8000-000000000001",
     key = "10000000-0000-4000-8000-000000000002";
+
   rpc.mockResolvedValue({ data: { id: key, status: "queued" }, error: null });
+
   const res = await postedChangesPOST(
     new NextRequest(
       "http://localhost/api/admin/contribution-operations/posted-changes",
@@ -103,6 +112,7 @@ it("uses the staff session for an explicit execution and keeps the original key 
       },
     ),
   );
+
   expect(res.status).toBe(200);
   expect(rpc).toHaveBeenLastCalledWith("apply_posted_gift_item", {
     p_gift_id: giftId,
@@ -127,6 +137,7 @@ it.each([
   async (action, execute, grant, status) => {
     auth.grants = new Set(["admin.gifts.manage", grant]);
     rpc.mockResolvedValue({ data: {}, error: null });
+
     const res = await postedChangesPOST(
       new NextRequest(
         "http://localhost/api/admin/contribution-operations/posted-changes",
@@ -146,7 +157,9 @@ it.each([
         },
       ),
     );
+
     expect(res.status).toBe(status);
+
     if (status === 403) expect(rpc).not.toHaveBeenCalled();
     else
       expect(rpc.mock.calls[0]?.[0]).toBe(
@@ -159,6 +172,7 @@ it.each([false, true])(
   "refuses an unreviewed posted change before its RPC (execute=%s)",
   async (execute) => {
     rpc.mockResolvedValue({ data: {}, error: null });
+
     const body = {
       giftId: "10000000-0000-4000-8000-000000000001",
       key: "10000000-0000-4000-8000-000000000002",
@@ -168,6 +182,7 @@ it.each([false, true])(
       reason: "Reviewed visibility",
       confirmed: true,
     };
+
     const req = (fields: object) =>
       new NextRequest(
         "http://localhost/api/admin/contribution-operations/posted-changes",
@@ -177,6 +192,7 @@ it.each([false, true])(
           body: JSON.stringify(fields),
         },
       );
+
     expect((await postedChangesPOST(req(body))).status).toBe(400);
     expect(rpc).not.toHaveBeenCalled();
     expect(

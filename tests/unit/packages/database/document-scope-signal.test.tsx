@@ -3,6 +3,7 @@ import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const reloadDocument = vi.hoisted(() => vi.fn());
+
 vi.mock(
   "../../../../packages/database/document-reload",
   async (importOriginal) => ({
@@ -15,6 +16,7 @@ vi.mock(
 const TENANT = "00000000-0000-0000-0000-000000000001";
 const SIGNAL_A = "session-a-signal-000001";
 const SIGNAL_B = "session-b-signal-000002";
+
 const SCOPE = {
   userId: "00000000-0000-4000-8000-0000000000a1",
   tenantId: TENANT,
@@ -22,12 +24,14 @@ const SCOPE = {
   addressPrefix: `/${TENANT}`,
   sessionSignal: SIGNAL_A,
 };
+
 const PERSON_B = "00000000-0000-4000-8000-0000000000b2";
 const SESSION_COOKIE = `sb-${new URL(process.env.NEXT_PUBLIC_SUPABASE_URL!).hostname.split(".")[0]}-auth-token`;
 const SIGNAL = "asym-session";
 
 function signalFor(value: string | null) {
   document.cookie = `${SIGNAL}=; max-age=0; path=/`;
+
   if (value !== null) document.cookie = `${SIGNAL}=${value}; path=/`;
 }
 
@@ -42,6 +46,7 @@ async function renderPage() {
     </mod.DocumentScopeProvider>,
   );
   expect(screen.getByText("rows of the first organization")).toBeTruthy();
+
   return mod;
 }
 
@@ -62,10 +67,13 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+
   for (const pair of document.cookie.split(";")) {
     const name = pair.trim().split("=")[0];
+
     if (name) document.cookie = `${name}=; max-age=0; path=/`;
   }
+
   window.history.replaceState(null, "", "/");
 });
 

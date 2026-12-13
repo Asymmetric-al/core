@@ -45,6 +45,7 @@ export function useSupportReport(
       supportApiGet("/api/admin/support/reports", supportReportsAnswer),
     ...supportApiQueryDefaults,
   });
+
   const labels = useSupportLabels();
   const businessHours = useSupportBusinessHours();
   const teams = useSupportTeams();
@@ -56,6 +57,7 @@ export function useSupportReport(
       (businessHours.data ?? []).find((row) => row.isDefault) ??
       (businessHours.data ?? [])[0] ??
       null;
+
     return buildReportSeries(request, {
       conversations: query.data?.conversations ?? [],
       messages: query.data?.messages ?? [],
@@ -77,11 +79,13 @@ export function useSupportReport(
     labels.isLoading ||
     businessHours.isLoading ||
     (teamScope && (teams.isLoading || !teamSelected));
+
   const isReady =
     query.isSuccess &&
     labels.isReady &&
     businessHours.isReady &&
     (!teamScope || (teams.isReady && teamSelected));
+
   const isError =
     query.isError ||
     labels.isError ||
@@ -95,5 +99,6 @@ export function useSupportReport(
       ...(businessHours.isError ? [businessHours.refetch()] : []),
       ...(teamScope && teams.isError ? [teams.refetch()] : []),
     ]);
+
   return { data, isLoading, isReady, isError, refetch };
 }

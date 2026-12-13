@@ -32,6 +32,7 @@ describe("CRM list URL state", () => {
       sorting: [{ id: "lifetimeGiving", desc: false }],
       view: "kanban" as const,
     };
+
     const params = writeCrmUrlState(new URLSearchParams(), state);
 
     expect(params.get("q")).toBe("hale");

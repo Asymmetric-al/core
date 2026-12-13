@@ -38,6 +38,7 @@ function isHermeticPlaceholderSupabaseUrl(
   supabaseUrl: string | undefined,
 ): boolean {
   if (!supabaseUrl) return false;
+
   try {
     return (
       new URL(supabaseUrl).hostname.toLowerCase() === "example.supabase.co"
@@ -66,6 +67,7 @@ function isAuthoritativeAccessError(error: {
   message?: string | null;
 }): boolean {
   if (error.status === 401 || error.status === 403) return true;
+
   if (
     error.code === "42501" ||
     error.code === "PGRST301" ||
@@ -73,6 +75,7 @@ function isAuthoritativeAccessError(error: {
   ) {
     return true;
   }
+
   return /\bpermission denied\b/i.test(error.message ?? "");
 }
 
@@ -100,6 +103,7 @@ export async function requireAdminAccess(pathname: string) {
     auth,
     `/login?next=${encodeURIComponent(pathname)}`,
   );
+
   if (refused || !auth.userId) {
     return redirectInTenant(refused ?? "/no-access");
   }
@@ -125,11 +129,13 @@ export async function getTenantShell(pathname: string): Promise<{
 }> {
   const { auth, tenantId, userId } = await requireAdminAccess(pathname);
   const scope = await readDocumentScope(auth);
+
   if (!scope) {
     return redirectInTenant(
       `${CHOOSER_PATH}?next=${encodeURIComponent(pathname)}`,
     );
   }
+
   return { scope, shellState: await loadShellState(auth, tenantId, userId) };
 }
 
@@ -161,12 +167,15 @@ async function loadShellState(
   }
 
   let profile: AdminShellProfile | null = null;
+
   let profileError: {
     code?: string | null;
     status?: number | null;
     message?: string | null;
   } | null = null;
+
   let tenantRows: unknown = null;
+
   let tenantError: {
     code?: string | null;
     status?: number | null;
@@ -175,6 +184,7 @@ async function loadShellState(
 
   try {
     const serverClient = await createClient(requestScopeOf(auth));
+
     const [profileResult, tenantResult] = await Promise.all([
       serverClient
         .from("profiles")
@@ -183,6 +193,7 @@ async function loadShellState(
         .maybeSingle<AdminShellProfile>(),
       serverClient.rpc("current_tenant_shell"),
     ]);
+
     profile = profileResult.data;
     profileError = profileResult.error;
     tenantRows = tenantResult.data;
@@ -198,10 +209,12 @@ async function loadShellState(
     ) {
       return redirectInTenant("/no-access");
     }
+
     throw new AdminShellUnavailableError();
   }
 
   const parsedTenants = adminShellTenantResponseSchema.safeParse(tenantRows);
+
   const tenant =
     parsedTenants.success && parsedTenants.data.length === 1
       ? parsedTenants.data[0]

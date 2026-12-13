@@ -16,7 +16,9 @@ function field(collection: CollectionConfig, name: string): SourceField {
   const found = (collection.fields as SourceField[]).find(
     (entry) => entry.name === name,
   );
+
   expect(found, `${collection.slug}.${name}`).toBeDefined();
+
   return found as SourceField;
 }
 
@@ -36,6 +38,7 @@ describe("A giving or project page's source ID in the Studio editor (D-18: WP6 p
       const source = field(Pages, name) as SourceField & {
         admin?: { condition?: (data: unknown) => boolean };
       };
+
       expect(source.admin?.position).toBe("sidebar");
       expect(source.admin?.readOnly).toBe(true);
       expect(source.admin?.condition?.({ family })).toBe(true);

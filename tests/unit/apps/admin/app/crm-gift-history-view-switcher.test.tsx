@@ -73,14 +73,17 @@ describe("crm gift history view switcher", () => {
 
   it("offers management actions for the active view only", async () => {
     const active = makeView();
+
     const other = makeView({
       id: "22222222-2222-4222-8222-222222222222",
       name: "Lapsed donors",
     });
+
     const view = renderSwitcher({
       views: [active, other],
       activeViewId: active.id,
     });
+
     await openMenu(view);
 
     // Management targets the active view by name; the non-active view is
@@ -97,6 +100,7 @@ describe("crm gift history view switcher", () => {
       views: [makeView()],
       activeViewId: null,
     });
+
     await openMenu(view);
 
     expect(view.getByText("Save current as view…")).toBeTruthy();
@@ -121,10 +125,12 @@ describe("crm gift history view switcher", () => {
 
   it("hides Set as default when the active view is already the default", async () => {
     const active = makeView({ isDefault: true });
+
     const view = renderSwitcher({
       views: [active],
       activeViewId: active.id,
     });
+
     await openMenu(view);
 
     expect(view.queryByText("Set as default")).toBeNull();

@@ -8,6 +8,7 @@ vi.mock("@asym/ui/components/ministry-update", () => ({
   MinistryUpdateMediaUnavailable: () => <div>Photo unavailable</div>,
   ReactionBar: () => <button type="button">Love 0</button>,
 }));
+
 vi.mock("@asym/ui/components/shadcn/rich-text-editor", async () => ({
   PostContent: (
     await import("../../../../../../packages/ui/components/shadcn/rich-text-editor/post-content")
@@ -34,6 +35,7 @@ beforeEach(() => {
     removeListener: vi.fn(),
     dispatchEvent: () => false,
   }));
+
   for (const name of ["ResizeObserver", "IntersectionObserver"]) {
     vi.stubGlobal(
       name,

@@ -23,12 +23,14 @@ export const PATCH = withOperation<CommentContext>(
       }),
       { notFound: NOT_FOUND, fallback: "Failed to update comment" },
     );
+
     if (!comment)
       return NextResponse.json({ error: NOT_FOUND }, { status: 404 });
 
     const authors = comment.user_id
       ? await readCommentAuthors(sessionClient, [comment.user_id])
       : new Map();
+
     return NextResponse.json({
       comment: {
         ...comment,
@@ -51,6 +53,7 @@ export const DELETE = withOperation<CommentContext>(
       }),
       { notFound: NOT_FOUND, fallback: "Failed to delete comment" },
     );
+
     return NextResponse.json({ success: true });
   },
   { capability: "admin.dashboard.access" },

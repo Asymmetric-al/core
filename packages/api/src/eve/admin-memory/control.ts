@@ -25,6 +25,7 @@ function createMemoryAuditIdentity(auth: AuthenticatedContext) {
 
 function identityParams(auth: AuthenticatedContext) {
   const identity = createMemoryAuditIdentity(auth);
+
   return {
     p_actor_id: identity.actorId,
     p_actor_profile_id: identity.actorProfileId,
@@ -37,35 +38,43 @@ function identityParams(auth: AuthenticatedContext) {
 
 function mapMemoryError(error: { message?: string } | null): never {
   const message = error?.message ?? "eve_admin_memory_mutation_failed";
+
   if (message.includes("owner_tenant_mismatch"))
     throw new ApiHttpError(
       403,
       "Private memory ownership could not be verified.",
     );
+
   if (message.includes("missing_eve_admin_memory"))
     throw new ApiHttpError(404, "Memory entry was not found.");
+
   if (message.includes("stale_eve_admin_memory"))
     throw new ApiHttpError(
       409,
       "Memory changed. Refresh and retry deliberately.",
     );
+
   if (message.includes("deleted_eve_admin_memory"))
     throw new ApiHttpError(409, "Deleted memory cannot be edited again.");
+
   if (message.includes("tenant_operational_memory_disabled"))
     throw new ApiHttpError(
       409,
       "Tenant operational memory is schema-ready but disabled.",
     );
+
   if (message.includes("auto_save_governance_blocked"))
     throw new ApiHttpError(
       409,
       "Automatic memory remains blocked by Eve governance.",
     );
+
   if (message.includes("auto_save_disabled"))
     throw new ApiHttpError(
       409,
       "Automatic saves are disabled for this category.",
     );
+
   if (
     message.includes("excluded") ||
     message.includes("invalid_eve_admin_memory")
@@ -84,12 +93,15 @@ async function rejectExcluded(input: {
   supabaseAdmin?: AdminSupabaseClient;
 }): Promise<EveAdminMemoryWriteResult | null> {
   const exclusions = classifyEveAdminMemoryExclusions(input.candidate);
+
   if (exclusions.length === 0) return null;
+
   const store = input.sessionClient
     ? createSessionEveAuditStore(input.sessionClient, input.auth.tenantId)
     : input.supabaseAdmin
       ? createEveAuditStore(input.supabaseAdmin)
       : null;
+
   if (!store) throw new Error("Eve admin memory store client is unavailable.");
   await traceEveAuditEvent({
     store,
@@ -115,6 +127,7 @@ async function rejectExcluded(input: {
       },
     },
   });
+
   return { stored: false, exclusions };
 }
 
@@ -131,7 +144,9 @@ export async function createEveAdminMemory(input: {
     ...input,
     candidate: `${input.title}\n${input.content}`,
   });
+
   if (rejected) return rejected;
+
   const { data, error } = input.sessionClient
     ? await commandClient(input.sessionClient).rpc(
         "create_eve_admin_memory_entry",
@@ -159,10 +174,14 @@ export async function createEveAdminMemory(input: {
           data: null,
           error: { message: "Eve admin memory store client is unavailable." },
         };
+
   if (error) return mapMemoryError(error);
+
   if (data === null)
     return mapMemoryError({ message: "eve_admin_memory_excluded" });
+
   if (typeof data !== "string") return mapMemoryError(null);
+
   const entry = await loadEveAdminMemoryEntryById({
     entryId: data,
     tenantId: input.auth.tenantId,
@@ -170,7 +189,9 @@ export async function createEveAdminMemory(input: {
     sessionClient: input.sessionClient,
     supabaseAdmin: input.supabaseAdmin,
   });
+
   if (!entry) throw new Error("created_eve_admin_memory_missing");
+
   return { stored: true, entry };
 }
 
@@ -188,7 +209,9 @@ export async function updateEveAdminMemory(input: {
     ...input,
     candidate: `${input.title}\n${input.content}`,
   });
+
   if (rejected) return rejected;
+
   const { data, error } = input.sessionClient
     ? await commandClient(input.sessionClient).rpc(
         "update_eve_admin_memory_entry",
@@ -216,8 +239,11 @@ export async function updateEveAdminMemory(input: {
           data: null,
           error: { message: "Eve admin memory store client is unavailable." },
         };
+
   if (error) mapMemoryError(error);
+
   if (data === null) mapMemoryError({ message: "eve_admin_memory_excluded" });
+
   const entry = await loadEveAdminMemoryEntryById({
     entryId: input.entryId,
     tenantId: input.auth.tenantId,
@@ -225,7 +251,9 @@ export async function updateEveAdminMemory(input: {
     sessionClient: input.sessionClient,
     supabaseAdmin: input.supabaseAdmin,
   });
+
   if (!entry) throw new Error("updated_eve_admin_memory_missing");
+
   return { stored: true, entry };
 }
 
@@ -254,6 +282,7 @@ export async function deleteEveAdminMemory(input: {
           ...identityParams(input.auth),
         })
       : { error: { message: "Eve admin memory store client is unavailable." } };
+
   if (error) mapMemoryError(error);
 }
 
@@ -282,5 +311,6 @@ export async function setEveAdminMemoryAutoSave(input: {
           ...identityParams(input.auth),
         })
       : { error: { message: "Eve admin memory store client is unavailable." } };
+
   if (error) mapMemoryError(error);
 }

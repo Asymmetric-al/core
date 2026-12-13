@@ -19,8 +19,10 @@ export default defineDynamic({
       const auth = ctx.session.auth.current;
       const repository = auth?.attributes.repository;
       const installation = auth?.attributes.installation_id;
+
       const installationId =
         typeof installation === "string" ? Number(installation) : Number.NaN;
+
       if (
         auth?.authenticator !== "github-webhook" ||
         repository !== "Asymmetric-al/core" ||
@@ -29,6 +31,7 @@ export default defineDynamic({
       ) {
         return null;
       }
+
       return defineTool({
         description:
           "Evaluate and immediately merge an issue-first Eve PR only when strict protected-branch policy, checks, human reviews, clean mergeability, and protected-area rules all pass at the expected head SHA. Otherwise escalate without merging.",
@@ -38,14 +41,18 @@ export default defineDynamic({
         },
         execute(request, toolCtx) {
           const delivery = auth.attributes.delivery_id;
+
           const deliveryId =
             typeof delivery === "string" ? delivery : toolCtx.session.turn.id;
+
           const login = auth.attributes.user_login;
+
           const verifiedRequest = {
             ...request,
             accountableLogin:
               typeof login === "string" ? login : "verified-github-sender",
           };
+
           return runEveStrictAutoMergeTool({
             accountablePrincipalId: auth.principalId,
             accountableTrigger: `${auth.principalId}:delivery:${deliveryId}`,

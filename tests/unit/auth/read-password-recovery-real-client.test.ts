@@ -11,6 +11,7 @@ vi.mock("@asym/database/supabase/config", () => ({
     keyType: "anon",
   }),
 }));
+
 vi.mock("next/headers", () => ({
   headers: async () => new Headers({ host: "localhost:3000" }),
   cookies: async () => ({
@@ -20,10 +21,12 @@ vi.mock("next/headers", () => ({
     },
   }),
 }));
+
 vi.mock("next/server", async (importActual) => ({
   ...(await importActual<Record<string, unknown>>()),
   connection: async () => undefined,
 }));
+
 vi.mock("next/navigation", () => ({
   redirect: (url: string) => {
     throw new Error(`redirect:${url}`);
@@ -36,14 +39,17 @@ const USER_ID = "0d7c5e3a-1b2f-4c6d-8e9a-0b1c2d3e4f5a";
 const EMAIL = "recover@example.test";
 let kid = "";
 const now = () => Math.floor(Date.now() / 1000);
+
 const part = (value: unknown) =>
   Buffer.from(JSON.stringify(value)).toString("base64url");
+
 const keys = generateKeyPairSync("ec", { namedCurve: "P-256" });
 
 function token(alg: "ES256" | "HS256") {
   const header = part(
     alg === "ES256" ? { alg, typ: "JWT", kid } : { alg, typ: "JWT" },
   );
+
   const payload = part({
     sub: USER_ID,
     email: EMAIL,
@@ -53,6 +59,7 @@ function token(alg: "ES256" | "HS256") {
     exp: now() + 3600,
     amr: [{ method: "recovery", timestamp: now() - 30 }],
   });
+
   const signature =
     alg === "ES256"
       ? sign("sha256", Buffer.from(`${header}.${payload}`), {
@@ -60,6 +67,7 @@ function token(alg: "ES256" | "HS256") {
           dsaEncoding: "ieee-p1363",
         }).toString("base64url")
       : Buffer.from("fixture-signature").toString("base64url");
+
   return `${header}.${payload}.${signature}`;
 }
 
@@ -72,6 +80,7 @@ function withRecoverySession(alg: "ES256" | "HS256") {
     refresh_token: "fixture-refresh",
     user: { id: USER_ID, email: EMAIL, aud: "authenticated" },
   };
+
   jar.set(
     "sb-recovery-fixture-auth-token",
     `base64-${Buffer.from(JSON.stringify(session)).toString("base64url")}`,
@@ -94,6 +103,7 @@ beforeEach(() => {
   jar.clear();
   kid = `fixture-signing-key-${Math.random().toString(36).slice(2)}`;
 });
+
 afterEach(() => {
   vi.unstubAllGlobals();
 });
@@ -124,6 +134,7 @@ describe("reading a recovery session through the real client (fix round R3)", ()
     const asked: string[] = [];
     provider((url) => {
       asked.push(url);
+
       return url.includes("/.well-known/jwks.json")
         ? Response.json(
             { code: 404, error_code: "not_found", msg: "Not found" },

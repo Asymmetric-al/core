@@ -32,22 +32,29 @@ import {
 
 const MIGRATION =
   "supabase/migrations/20261224010000_eve_retention_human_commands.sql";
+
 const MAPPING_BEFORE =
   "supabase/migrations/20261126200200_wp5_rest_add_partner.sql";
+
 const SHA = "ab".repeat(32);
 const ADDED_ROW = "      ('tenant_administration', 'eve.manage'),";
 const KEPT_MARK = "PARALLEL SAFE";
+
 const MARK_BEFORE =
   "supabase/migrations/20261220030000_n6_assignment_capabilities_parallel_safe.sql";
 
 function mappingText(file: string) {
   const text = readFileSync(file, "utf8");
+
   const start = text.indexOf(
     "CREATE OR REPLACE FUNCTION authz.assignment_capabilities(",
   );
+
   const end = text.indexOf("\n$$;\n", start);
+
   if (start < 0 || end < 0)
     throw new Error(`${file} replaces no capability mapping`);
+
   return text.slice(start, end + "\n$$;".length);
 }
 
@@ -79,6 +86,7 @@ describe.skipIf(!ADMIN_URL)(
     async function world() {
       const A = await eveOrg(db, "A");
       const B = await eveOrg(db, "B");
+
       return {
         A,
         B,
@@ -88,8 +96,10 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     const own = (who: Caller) => ({ tenant: who.tenant, profile: who.user });
+
     const answer = (a: Answer) => {
       if (!a.ok) throw new Error(`refused: ${a.code} ${a.message}`);
+
       return a.rows[0]!.r as Record<string, unknown>;
     };
 
@@ -106,6 +116,7 @@ describe.skipIf(!ADMIN_URL)(
         [run, kind],
         headers,
       );
+
     const complete = (who: Caller, id: string) =>
       asCaller(
         db,
@@ -113,6 +124,7 @@ describe.skipIf(!ADMIN_URL)(
         "SELECT public.complete_eve_replay_artifact($1::uuid, 'application/json', 42, $2) AS r",
         [id, SHA.toUpperCase()],
       );
+
     const abandon = (who: Caller, id: string) =>
       asCaller(
         db,
@@ -120,6 +132,7 @@ describe.skipIf(!ADMIN_URL)(
         "SELECT public.abandon_eve_replay_artifact($1::uuid) AS r",
         [id],
       );
+
     const setHold = (who: Caller, scope: string, target: string) =>
       asCaller(
         db,
@@ -127,6 +140,7 @@ describe.skipIf(!ADMIN_URL)(
         "SELECT public.set_eve_retention_hold('legal', $1, $2, '  Kept for review  ') AS r",
         [scope, target],
       );
+
     const clearHold = (who: Caller, id: string) =>
       asCaller(
         db,
@@ -150,11 +164,13 @@ describe.skipIf(!ADMIN_URL)(
           expect(debug.storagePath).toBe(
             `${A}/${adminA.user}/${String(debug.artifactId)}.txt`,
           );
+
           const row = await rowOf(
             db,
             "eve_replay_artifacts",
             json.artifactId as string,
           );
+
           expect(row).toMatchObject({
             tenant_id: A,
             owner_profile_id: adminA.user,
@@ -173,8 +189,10 @@ describe.skipIf(!ADMIN_URL)(
               )
             )?.run_id,
           ).toBe(run);
+
           const days =
             (Date.parse(String(json.expiresAt)) - Date.now()) / 86_400_000;
+
           expect(days).toBeGreaterThan(179.9);
           expect(days).toBeLessThan(180.1);
           expect(await lifecycleOf(db, [json.artifactId as string])).toEqual([
@@ -245,6 +263,7 @@ describe.skipIf(!ADMIN_URL)(
           const run = await runSummary(db, adminA.user);
 
           const ids: string[] = [];
+
           for (const [scope, target] of [
             ["artifact", artifact],
             ["category", "audit_record"],
@@ -265,6 +284,7 @@ describe.skipIf(!ADMIN_URL)(
               set_by_profile_id: adminA.user,
             });
           }
+
           expect(
             await setHold(adminA, "category", "audit_record"),
           ).toMatchObject({ ok: false, code: "23505" });
@@ -300,10 +320,12 @@ describe.skipIf(!ADMIN_URL)(
       it("keeps the hold's checks: an unknown category, and an artifact whose deletion began less than fifteen minutes ago, are refused", () =>
         inTx(db, async () => {
           const { adminA } = await world();
+
           const deleting = await replayArtifact(db, own(adminA), {
             status: "delete_pending",
             deletionStartedIn: -60,
           });
+
           const before = await retentionState(db, adminA.tenant);
 
           expect(
@@ -322,8 +344,10 @@ describe.skipIf(!ADMIN_URL)(
       it("clears a hold only with a reason: a missing or blank reason is refused and the hold stays active", () =>
         inTx(db, async () => {
           const { A, adminA } = await world();
+
           const held = answer(await setHold(adminA, "category", "audit_record"))
             .holdId as string;
+
           const before = await retentionState(db, A);
 
           for (const reason of [null, "", "   "])
@@ -351,9 +375,12 @@ describe.skipIf(!ADMIN_URL)(
         inTx(db, async () => {
           const { A, adminA } = await world();
           const replay = answer(await prepare(adminA)).artifactId as string;
+
           const debug = answer(await prepare(adminA, null, "debug"))
             .artifactId as string;
+
           const before = await retentionState(db, A);
+
           const completeWith = (
             id: string,
             type: string | null,
@@ -414,6 +441,7 @@ describe.skipIf(!ADMIN_URL)(
             message: "eve_replay_artifact_held",
           });
           expect(await retentionState(db, A)).toEqual(before);
+
           for (const kept of [byArtifact, byCategory])
             expect(await rowOf(db, "eve_replay_artifacts", kept)).toMatchObject(
               { tenant_id: A, status: "upload_pending" },
@@ -459,9 +487,11 @@ describe.skipIf(!ADMIN_URL)(
       it("names B's artifact, run, record or hold from A: each answers as missing, and nothing changes in A or B", () =>
         inTx(db, async () => {
           const { A, B, adminA, adminB } = await world();
+
           const pendingB = await replayArtifact(db, own(adminB), {
             status: "upload_pending",
           });
+
           const availableB = await replayArtifact(db, own(adminB));
           const runB = await runSummary(db, adminB.user);
           const eventB = await auditEvent(db, B);
@@ -499,17 +529,21 @@ describe.skipIf(!ADMIN_URL)(
         const B = await eveOrg(db, "B, locked");
         const adminA = await caller(db, A, "admin");
         const adminB = await caller(db, B, "admin");
+
         const pendingB = await replayArtifact(db, own(adminB), {
           status: "upload_pending",
         });
+
         const availableB = await replayArtifact(db, own(adminB));
         const runB = await runSummary(db, adminB.user);
         const eventB = await auditEvent(db, B);
         const holdB = await hold(db, own(adminB), "category", "audit_record");
         const holder = new pg.Client({ connectionString: ADMIN_URL });
         await holder.connect();
+
         try {
           await holder.query("BEGIN");
+
           for (const [table, id] of [
             ["eve_replay_artifacts", pendingB],
             ["eve_replay_artifacts", availableB],
@@ -527,11 +561,14 @@ describe.skipIf(!ADMIN_URL)(
             const beforeA = await retentionState(db, A);
             const beforeB = await retentionState(db, B);
             const absent = randomUUID();
+
             const timed = async (ask: () => Promise<Answer>) => {
               const started = performance.now();
               const { ok, code, message } = await ask();
+
               return { ok, code, message, ms: performance.now() - started };
             };
+
             const asks = [
               ["complete", (id: string) => complete(adminA, id), pendingB],
               ["abandon", (id: string) => abandon(adminA, id), pendingB],
@@ -574,6 +611,7 @@ describe.skipIf(!ADMIN_URL)(
                 waited: Math.max(viaForeign.ms, viaAbsent.ms) > 2_000,
               }).toEqual({ label, waited: false });
             }
+
             expect(await retentionState(db, A)).toEqual(beforeA);
             expect(await retentionState(db, B)).toEqual(beforeB);
           });
@@ -591,9 +629,11 @@ describe.skipIf(!ADMIN_URL)(
         inTx(db, async () => {
           const { A, adminA } = await world();
           const colleague = await caller(db, A, "admin");
+
           const theirs = await replayArtifact(db, own(colleague), {
             status: "upload_pending",
           });
+
           const theirRun = await runSummary(db, colleague.user);
           const before = await retentionState(db, A);
 
@@ -659,6 +699,7 @@ describe.skipIf(!ADMIN_URL)(
         (_label, kind) =>
           inTx(db, async () => {
             const { A, adminA } = await world();
+
             const who =
               kind === "revoked" || kind === "suspended"
                 ? await verifiedOperator(db, A)
@@ -667,20 +708,25 @@ describe.skipIf(!ADMIN_URL)(
                     A,
                     kind === "staff" || kind === "operator" ? "staff" : "donor",
                   );
+
             if (kind === "operator") {
               await onOperatorList(db, who);
               who.aal = "aal2";
             }
+
             const theirs = await replayArtifact(db, own(who), {
               status: "upload_pending",
             });
+
             const held = await hold(
               db,
               own(adminA),
               "category",
               "audit_record",
             );
+
             if (kind === "revoked") await revoke(db, who);
+
             if (kind === "suspended") await suspend(db, A);
             const before = await retentionState(db, A);
 
@@ -784,6 +830,7 @@ describe.skipIf(!ADMIN_URL)(
               ],
             ],
           );
+
           expect(gone.rows[0].present).toBeNull();
         }));
     });
@@ -798,6 +845,7 @@ describe.skipIf(!ADMIN_URL)(
               "pg_temp.assignment_capabilities_before(",
             ),
           );
+
           const shapes: Array<[string, string | null, boolean, boolean]> = [
             ["donor", null, false, true],
             ["missionary", null, false, true],
@@ -820,13 +868,16 @@ describe.skipIf(!ADMIN_URL)(
             ),
             ["staff", "finance", false, false],
           ];
+
           let compared = 0;
+
           for (const [roleName, staffRole, flag, live] of shapes) {
             const user = (
               await db.query(
                 "INSERT INTO auth.users (id) VALUES (gen_random_uuid()) RETURNING id",
               )
             ).rows[0].id as string;
+
             const assignment = (
               await db.query(
                 `INSERT INTO authz.memberships (user_id, tenant_id, role, staff_role, is_tenant_admin, is_active, revoked_at)
@@ -834,11 +885,13 @@ describe.skipIf(!ADMIN_URL)(
                 [user, tenant, roleName, staffRole, flag, live],
               )
             ).rows[0].id as string;
+
             const { rows } = await db.query(
               `SELECT authz.assignment_capabilities($1) AS now,
                       pg_temp.assignment_capabilities_before($1) AS before`,
               [assignment],
             );
+
             const now = rows[0].now as string[];
             const before = rows[0].before as string[];
             const label = `${roleName}:${staffRole ?? "-"}${flag ? "+admin" : ""}${live ? "" : " revoked"}`;
@@ -846,6 +899,7 @@ describe.skipIf(!ADMIN_URL)(
             expect(now.includes("eve.manage"), label).toBe(false);
             compared += 1;
           }
+
           expect(compared).toBe(shapes.length);
         }));
     });

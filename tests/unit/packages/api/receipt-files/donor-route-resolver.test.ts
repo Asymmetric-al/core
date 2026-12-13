@@ -20,12 +20,15 @@ const row = (id: string, role: string, staffRole: string | null) => ({
   is_tenant_admin: false,
   updated_at: "2026-12-01T00:00:00Z",
 });
+
 const STAFF_ONLY = [
   row("44444444-4444-4444-8444-444444444444", "staff", "finance"),
 ];
+
 const WORKER_ONLY = [
   row("55555555-5555-4555-8555-555555555555", "missionary", null),
 ];
+
 const DONOR_ONLY = [row("66666666-6666-4666-8666-666666666666", "donor", null)];
 
 const h = vi.hoisted(() => ({
@@ -38,13 +41,16 @@ const h = vi.hoisted(() => ({
 }));
 
 vi.mock("@supabase/ssr", () => ({ createServerClient: h.createServerClient }));
+
 vi.mock("@supabase/supabase-js", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   createClient: h.createClient,
 }));
+
 vi.mock("@asym/database/supabase/config", () => ({
   getSupabasePublicConfig: h.getSupabasePublicConfig,
 }));
+
 vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: () => ({
     client: {
@@ -66,6 +72,7 @@ function callerClient(input: {
       ...(input.profile ? [{ id: PROFILE, user_id: USER }] : []),
     ],
   }).from("profiles");
+
   return {
     auth: {
       getUser: async (token?: string) =>
@@ -78,6 +85,7 @@ function callerClient(input: {
     },
     from: (table: string) => {
       if (table !== "profiles") throw new Error(`unexpected table ${table}`);
+
       return profiles;
     },
     rpc: async (fn: string) =>
@@ -93,18 +101,23 @@ function adminReads() {
 
 async function throughDonorProxy() {
   const { proxy } = await import("../../../../../apps/donor/proxy");
+
   const response = await proxy({
     headers: new Headers({ authorization: `Bearer ${TOKEN}` }),
     nextUrl: new URL(URL_OF_GIFT),
     cookies: { getAll: () => [], set: vi.fn(), get: vi.fn() },
   } as never);
+
   const names = response.headers.get("x-middleware-override-headers");
   expect(names, "the donor proxy hands the request on").not.toBeNull();
   const forwarded = new Headers();
+
   for (const name of names!.split(",")) {
     const value = response.headers.get(`x-middleware-request-${name}`);
+
     if (value !== null) forwarded.set(name, value);
   }
+
   return forwarded;
 }
 
@@ -112,8 +125,10 @@ async function download(caller: ReturnType<typeof callerClient>) {
   h.createClient.mockImplementation(() => caller);
   const headers = await throughDonorProxy();
   expect(headers.get(ROLE_CLASS_HEADER)).toBe("donor");
+
   const { GET } =
     await import("../../../../../apps/donor/app/api/donor/receipt-files/[postedGiftId]/route");
+
   return GET(new NextRequest(URL_OF_GIFT, { headers }), {
     params: Promise.resolve({ postedGiftId: GIFT }),
   });
@@ -129,6 +144,7 @@ beforeEach(() => {
   h.createServerClient.mockReturnValue({
     auth: { getUser: async () => ({ data: { user: null } }) },
   });
+
   const tables = strictTableClient({
     profiles: [
       { id: PROFILE, user_id: USER },
@@ -142,6 +158,7 @@ beforeEach(() => {
       { id: "other-donor", tenant_id: TENANT, party_id: "another-party" },
     ],
   });
+
   h.adminFrom.mockImplementation((table: string) => tables.from(table));
 });
 
@@ -185,6 +202,7 @@ describe("AL-2681 P4b the donor receipt-file route through the real resolver (no
 
 it("refuses a bookmarked PDF of the donor's own gift while its successor is pending, before any Storage access", async () => {
   const own = "00000000-0000-4000-8000-000000000009";
+
   const tables = strictTableClient({
     profiles: [{ id: PROFILE, user_id: USER }],
     account_links: [{ tenant_id: TENANT, user_id: USER, party_id: "my-party" }],
@@ -208,10 +226,13 @@ it("refuses a bookmarked PDF of the donor's own gift while its successor is pend
       },
     ],
   });
+
   h.adminFrom.mockImplementation((table: string) => tables.from(table));
+
   const response = await download(
     callerClient({ rows: DONOR_ONLY, profile: true }),
   );
+
   expect(response.status).toBe(409);
   expect((await response.json()).code).toBe("receipt_awaiting_safe_reissue");
   expect(h.adminStorage).not.toHaveBeenCalled();

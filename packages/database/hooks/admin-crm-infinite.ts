@@ -31,6 +31,7 @@ function useDebouncedValue<T>(value: T, delayMs: number) {
 
 function mapSortField(sorting: SortingState) {
   const primary = sorting[0];
+
   if (!primary) {
     return { dir: "desc" as const, sort: "updatedAt" };
   }
@@ -79,11 +80,13 @@ function buildCrmSearchParams({
   searchParams.set("dir", sort.dir);
 
   const nameSearch = getColumnFilterValue(columnFilters, "displayName");
+
   if (typeof nameSearch === "string" && nameSearch.trim()) {
     searchParams.set("q", nameSearch.trim());
   }
 
   const recordTypes = getColumnFilterValue(columnFilters, "recordType");
+
   if (Array.isArray(recordTypes)) {
     for (const t of recordTypes) {
       searchParams.append("recordType", String(t));
@@ -91,6 +94,7 @@ function buildCrmSearchParams({
   }
 
   const statuses = getColumnFilterValue(columnFilters, "lifecycleStatus");
+
   if (Array.isArray(statuses)) {
     for (const s of statuses) {
       searchParams.append("status", String(s));
@@ -98,6 +102,7 @@ function buildCrmSearchParams({
   }
 
   const tags = getColumnFilterValue(columnFilters, "tags");
+
   if (Array.isArray(tags)) {
     for (const tag of tags) {
       searchParams.append("tag", String(tag));
@@ -105,8 +110,10 @@ function buildCrmSearchParams({
   }
 
   const portal = getColumnFilterValue(columnFilters, "portalAccessLabel");
+
   if (Array.isArray(portal) && portal.length === 1) {
     const v = String(portal[0]);
+
     if (v === "linked") {
       searchParams.set("hasPortal", "true");
     } else if (v === "none") {
@@ -137,6 +144,7 @@ async function fetchCrmPage({
     sorting,
     after,
   });
+
   const response = await ownApiFetch(`/api/admin/crm/records?${searchParams}`, {
     credentials: "same-origin",
     headers: {
@@ -149,6 +157,7 @@ async function fetchCrmPage({
     const payload = (await response.json().catch(() => null)) as {
       error?: string;
     } | null;
+
     throw new Error(
       payload?.error || `Failed to load CRM records (${response.status})`,
     );
@@ -167,10 +176,13 @@ export function useAdminCrmRecordsInfiniteGrid(
   const [sorting, setSorting] = React.useState<SortingState>(
     () => options.initialSorting ?? [{ id: "lastTouchAt", desc: true }],
   );
+
   const [columnFilters, setColumnFilters] = React.useState<ColumnFiltersState>(
     () => options.initialColumnFilters ?? [],
   );
+
   const debouncedFilters = useDebouncedValue(columnFilters, 250);
+
   const collectionFingerprint = React.useMemo(
     () => JSON.stringify({ filters: debouncedFilters, sorting }),
     [debouncedFilters, sorting],
@@ -207,12 +219,15 @@ export function useAdminCrmRecordsInfiniteGrid(
 
   const flattenedRows = React.useMemo(() => {
     let offset = 0;
+
     return (infiniteQuery.data?.pages ?? []).flatMap((page) => {
       const mappedRows = page.rows.map((row, index) => ({
         ...row,
         sortPosition: offset + index,
       }));
+
       offset += page.rows.length;
+
       return mappedRows;
     });
   }, [infiniteQuery.data?.pages]);
@@ -221,6 +236,7 @@ export function useAdminCrmRecordsInfiniteGrid(
     // Reconcile against the Collection itself, not a rendered snapshot, so a
     // replayed effect (StrictMode, remount over cached pages) stays harmless.
     const nextIds = new Set(flattenedRows.map((row) => row.id));
+
     const removedIds = [...loadedCollection.keys()].filter(
       (id) => !nextIds.has(id),
     );

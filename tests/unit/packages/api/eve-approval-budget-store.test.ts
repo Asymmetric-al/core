@@ -10,6 +10,7 @@ function createQuery(
   resultValue: { data: unknown[]; error: null } = emptyResult,
 ) {
   const result = Promise.resolve(resultValue);
+
   const query = {
     eq: vi.fn(),
     gt: vi.fn(),
@@ -18,11 +19,13 @@ function createQuery(
     select: vi.fn(),
     then: result.then.bind(result),
   };
+
   query.eq.mockReturnValue(query);
   query.gt.mockReturnValue(query);
   query.limit.mockReturnValue(query);
   query.order.mockReturnValue(query);
   query.select.mockReturnValue(query);
+
   return query;
 }
 
@@ -45,6 +48,7 @@ describe("Eve approval and budget store", () => {
       ],
       error: null,
     };
+
     const supabaseAdmin = {
       from: vi.fn((table: string) => {
         if (table === "eve_action_policy_catalog") {
@@ -56,6 +60,7 @@ describe("Eve approval and budget store", () => {
             }),
           };
         }
+
         if (
           table === "eve_approval_policies" ||
           table === "eve_operational_budgets"
@@ -66,6 +71,7 @@ describe("Eve approval and budget store", () => {
             }),
           };
         }
+
         if (table === "eve_budget_usage_windows") {
           return {
             select: vi.fn().mockReturnValue({
@@ -75,6 +81,7 @@ describe("Eve approval and budget store", () => {
             }),
           };
         }
+
         if (table === "eve_budget_emergency_overrides") {
           return {
             select: vi.fn().mockReturnValue({
@@ -84,6 +91,7 @@ describe("Eve approval and budget store", () => {
             }),
           };
         }
+
         if (
           table === "eve_action_approvals" ||
           table === "eve_policy_decisions"
@@ -98,6 +106,7 @@ describe("Eve approval and budget store", () => {
             }),
           };
         }
+
         throw new Error(`Unexpected table: ${table}`);
       }),
     } as unknown as AdminSupabaseClient;
@@ -117,10 +126,12 @@ describe("Eve approval and budget store", () => {
 
   it("loads tenant-owned budget usage and overrides only", async () => {
     const queries = new Map<string, ReturnType<typeof createQuery>>();
+
     const client = {
       from: vi.fn((table: string) => {
         const query = createQuery();
         queries.set(table, query);
+
         return query;
       }),
     } as unknown as AdminSupabaseClient;
@@ -141,6 +152,7 @@ describe("Eve approval and budget store", () => {
 
   it("names each active emergency override on its budget, so a read can show a grant that was asked for (R1)", async () => {
     const budgetId = "22222222-2222-4222-8222-222222222222";
+
     const rows: Record<string, unknown[]> = {
       eve_operational_budgets: [
         {
@@ -173,6 +185,7 @@ describe("Eve approval and budget store", () => {
         },
       ],
     };
+
     const client = {
       from: vi.fn((table: string) =>
         createQuery({ data: rows[table] ?? [], error: null }),
@@ -212,6 +225,7 @@ describe("Eve approval and budget store", () => {
       ],
       error: null,
     };
+
     const client = {
       from: vi.fn((table: string) =>
         createQuery(

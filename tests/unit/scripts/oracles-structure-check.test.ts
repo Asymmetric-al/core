@@ -24,6 +24,7 @@ afterEach(() => {
 
 const CONTRACT_BODY =
   "Parsing MUST preserve exact units.\n\nA refund MUST name its gift.";
+
 const CONTRACT_ID = contractDigest("money", "Units Stay Exact", CONTRACT_BODY);
 const UNBOUND_BODY = "Nothing binds this section.";
 const UNBOUND_ID = contractDigest("money", "Proposed Only", UNBOUND_BODY);
@@ -124,6 +125,7 @@ type Files = Record<string, string>;
 function repository(overrides: Files = {}, removed: string[] = []) {
   const root = mkdtempSync(path.join(os.tmpdir(), "oracle-structure-"));
   roots.push(root);
+
   const files: Files = {
     "openspec/specs/money/spec.md": SPEC,
     "openspec/contracts/money.md": `# money normative contract clauses\n\n${contractSection(CONTRACT_ID, "Units Stay Exact", CONTRACT_BODY)}\n${contractSection(UNBOUND_ID, "Proposed Only", UNBOUND_BODY)}`,
@@ -144,12 +146,15 @@ function repository(overrides: Files = {}, removed: string[] = []) {
     "packages/p/tests/oracles/money.oracle.md": COMPANION,
     ...overrides,
   };
+
   for (const file of removed) delete files[file];
+
   for (const [file, content] of Object.entries(files)) {
     const target = path.join(root, file);
     mkdirSync(path.dirname(target), { recursive: true });
     writeFileSync(target, content);
   }
+
   return root;
 }
 
@@ -169,6 +174,7 @@ describe("a law's citation must lead to accepted text that still holds its quote
     const root = withAuthority(
       '`openspec/specs/money/spec.md § Units Stay Exact :: "checked integer minor units and MUST NOT round silently"`',
     );
+
     expect(await problemsOf(root)).toEqual([]);
   });
 
@@ -176,6 +182,7 @@ describe("a law's citation must lead to accepted text that still holds its quote
     const root = withAuthority(
       '`openspec/specs/money/spec.md § Units Stay Exact :: "A refund MUST name its gift."`',
     );
+
     expect(await problemsOf(root)).toEqual([]);
   });
 
@@ -183,6 +190,7 @@ describe("a law's citation must lead to accepted text that still holds its quote
     const root = withAuthority(
       `[\`openspec/contracts/money.md#contract-${CONTRACT_ID} :: "Parsing MUST preserve exact units."\`, \`docs/adr/0001-units.md :: "Parsing must preserve exact units."\`].join("\\n")`,
     );
+
     expect(await problemsOf(root)).toEqual([]);
   });
 
@@ -194,6 +202,7 @@ describe("a law's citation must lead to accepted text that still holds its quote
     const root = withAuthority(
       `"Decision by A. Owner (GitHub a-owner), 2026-12-04, recorded in ${record}: units stay exact."`,
     );
+
     expect(await problemsOf(root)).toEqual([]);
   });
 
@@ -318,6 +327,7 @@ describe("an oracle file must be complete enough to follow", () => {
         statement: "The parser works.",
       }),
     });
+
     expect(await problemsOf(root)).toEqual([
       'packages/p/tests/oracles/money.oracle.ts: money.parse.exact: the law must start "For every"',
     ]);
@@ -329,6 +339,7 @@ describe("an oracle file must be complete enough to follow", () => {
         owns: '["src/gone.ts#parse"]',
       }),
     });
+
     expect(await problemsOf(root)).toEqual([
       "packages/p/tests/oracles/money.oracle.ts: money.parse.exact: owned file does not exist: src/gone.ts",
     ]);
@@ -351,6 +362,7 @@ describe("an oracle file must be complete enough to follow", () => {
     const root = repository({
       "packages/p/tests/oracles/money.oracle.ts": ORACLE({ owns }),
     });
+
     expect(await problemsOf(root)).toEqual([
       `packages/p/tests/oracles/money.oracle.ts: money.parse.exact: ${message}`,
     ]);
@@ -361,6 +373,7 @@ describe("an oracle file must be complete enough to follow", () => {
       "packages/p/tests/oracles/second.oracle.ts": ORACLE(),
       "packages/p/tests/oracles/second.oracle.md": COMPANION,
     });
+
     expect(await problemsOf(root)).toContain(
       "packages/p/tests/oracles/second.oracle.ts: money.parse.exact: property id is already used by packages/p/tests/oracles/money.oracle.ts",
     );
@@ -377,6 +390,7 @@ describe("an oracle file must be complete enough to follow", () => {
     const root = repository({
       "packages/p/tests/oracles/money.oracle.ts": "export const nothing = 1;\n",
     });
+
     expect(await problemsOf(root)).toContain(
       "packages/p/tests/oracles/money.oracle.ts: no oracleProperty call",
     );
@@ -386,6 +400,7 @@ describe("an oracle file must be complete enough to follow", () => {
 describe("the check reads the law the tool is given, not one a later value replaces", () => {
   const PROPOSED =
     '`openspec/changes/add-rounding/specs/money/spec.md § Units Stay Exact :: "The platform MUST round."`';
+
   const oracleWith = (edit: (text: string) => string) =>
     repository({ "packages/p/tests/oracles/money.oracle.ts": edit(ORACLE()) });
 
@@ -396,6 +411,7 @@ describe("the check reads the law the tool is given, not one a later value repla
     const root = oracleWith((text) =>
       text.replace(field, `${field}\n    ${key}: ${PROPOSED},`),
     );
+
     expect(await problemsOf(root)).toEqual([
       `packages/p/tests/oracles/money.oracle.ts: line 8: a computed key in ${where} can replace a validated field; use a literal key`,
     ]);
@@ -407,6 +423,7 @@ describe("the check reads the law the tool is given, not one a later value repla
         .replace("  law: {", '  "law": {')
         .replace("    authority:", '    "authority":'),
     );
+
     expect(await problemsOf(root)).toEqual([]);
   });
 
@@ -423,12 +440,14 @@ describe("the check reads the law the tool is given, not one a later value repla
     async (key, value, replacement) => {
       const field = `  ${key}: ${value},\n`;
       const spread = `  ...{ ${key}: ${replacement} },\n`;
+
       const withOrder = (fields: string) =>
         oracleWith((text) =>
           text
             .replace(field, "")
             .replace("oracleProperty({\n", `oracleProperty({\n${fields}`),
         );
+
       expect(await problemsOf(withOrder(field + spread))).toEqual([
         `packages/p/tests/oracles/money.oracle.ts: line 8: a spread follows ${key} in the oracleProperty options and can replace it; put every spread before it`,
       ]);
@@ -448,6 +467,7 @@ describe("the check reads the law the tool is given, not one a later value repla
           "  check: checkUnits,\n  ...later,\n",
         ),
     );
+
     expect(await problemsOf(root)).toEqual([
       "packages/p/tests/oracles/money.oracle.ts: line 9: a spread follows id, law, owns, histories, model, driver, check in the oracleProperty options and can replace them; put every spread before them",
     ]);
@@ -465,6 +485,7 @@ describe("the check reads the law the tool is given, not one a later value repla
           '    limits: "Listed currencies only.",\n    ...proposed,\n',
         ),
     );
+
     expect(await problemsOf(root)).toEqual([
       "packages/p/tests/oracles/money.oracle.ts: line 9: a spread follows statement, authority, limits in law and can replace them; put every spread before them",
     ]);
@@ -479,6 +500,7 @@ describe("the check reads the law the tool is given, not one a later value repla
         )
         .replace("oracleProperty({\n", "oracleProperty({\n  ...shared,\n"),
     );
+
     expect(await problemsOf(root)).toEqual([]);
   });
 
@@ -489,6 +511,7 @@ describe("the check reads the law the tool is given, not one a later value repla
         `    limits: "Listed currencies only.",\n    authority: ${PROPOSED},\n`,
       ),
     );
+
     const problems = await problemsOf(root);
     expect(problems).toHaveLength(1);
     expect(problems[0]).toContain(
@@ -505,14 +528,17 @@ describe("the check reads the law the tool is given, not one a later value repla
         `let citation = 'docs/adr/0001-units.md :: "Parsing must preserve exact units."';\ncitation = ${PROPOSED};\nconst owedUnits`,
       ),
     });
+
     expect(await problemsOf(root)).toEqual([
       "packages/p/tests/oracles/money.oracle.ts: line 10: law.authority must be a non-empty string the check can read (a literal, a joined list of literals, or a top-level constant)",
     ]);
   });
 
   const ACCEPTED_CONSTANT = `const citation = 'docs/adr/0001-units.md :: "Parsing must preserve exact units."';\nconst owedUnits`;
+
   const UNREADABLE_AUTHORITY =
     /^packages\/p\/tests\/oracles\/money\.oracle\.ts: line \d+: law\.authority must be a non-empty string the check can read/;
+
   const wrapped = (open: string, close: string) =>
     repository({
       "packages/p/tests/oracles/money.oracle.ts": ORACLE({
@@ -546,6 +572,7 @@ describe("the check reads the law the tool is given, not one a later value repla
         `const elsewhere = () => {\n  const citation = ${PROPOSED};\n  return citation;\n};\n${ACCEPTED_CONSTANT}`,
       ),
     });
+
     expect(await problemsOf(root)).toEqual([]);
   });
 });
@@ -565,6 +592,7 @@ describe("the companion file carries the prose the comment ban keeps out of the 
         "## Notes",
       ),
     });
+
     expect(await problemsOf(root)).toEqual([
       'packages/p/tests/oracles/money.oracle.md: missing heading "## Limits"',
     ]);
@@ -577,6 +605,7 @@ describe("the companion file carries the prose the comment ban keeps out of the 
         "The law",
       ),
     });
+
     expect(await problemsOf(root)).toEqual([
       'packages/p/tests/oracles/money.oracle.md: "## Laws" does not name `money.parse.exact`',
     ]);
@@ -594,6 +623,7 @@ describe("the companion file carries the prose the comment ban keeps out of the 
         plain,
       ),
     });
+
     expect(await problemsOf(root)).toEqual([
       `packages/p/tests/oracles/money.oracle.md: "## ${heading}" does not name ${name}`,
     ]);
@@ -603,6 +633,7 @@ describe("the companion file carries the prose the comment ban keeps out of the 
 describe("the gap ledger is checked for form and for laws that exist", () => {
   const ledger = (entry: Record<string, unknown>) =>
     JSON.stringify({ version: 1, gaps: [entry] });
+
   const entry = {
     key: "src/money.ts#parse:binary-swap:x",
     operator: "binary-swap",
@@ -619,6 +650,7 @@ describe("the gap ledger is checked for form and for laws that exist", () => {
     const root = repository({
       "packages/p/tests/oracles/money.oracle.gaps.json": ledger(entry),
     });
+
     expect(await problemsOf(root)).toEqual([]);
   });
 
@@ -630,6 +662,7 @@ describe("the gap ledger is checked for form and for laws that exist", () => {
         replacement: "",
       }),
     });
+
     expect(await problemsOf(root)).toEqual([]);
   });
 
@@ -648,6 +681,7 @@ describe("the gap ledger is checked for form and for laws that exist", () => {
         [field]: " ",
       }),
     });
+
     expect(await problemsOf(root)).toContain(
       `packages/p/tests/oracles/money.oracle.gaps.json: gap 1: ${field} must be a non-empty string`,
     );
@@ -660,6 +694,7 @@ describe("the gap ledger is checked for form and for laws that exist", () => {
         replacement: null,
       }),
     });
+
     expect(await problemsOf(root)).toEqual([
       "packages/p/tests/oracles/money.oracle.gaps.json: gap 1: replacement must be a string",
     ]);
@@ -672,6 +707,7 @@ describe("the gap ledger is checked for form and for laws that exist", () => {
         gaps: [entry, entry],
       }),
     });
+
     expect(await problemsOf(root)).toEqual([
       "packages/p/tests/oracles/money.oracle.gaps.json: gap 2: duplicate key",
     ]);
@@ -695,6 +731,7 @@ describe("the gap ledger is checked for form and for laws that exist", () => {
       "packages/p/tests/oracles/money.oracle.gaps.json":
         JSON.stringify(content),
     });
+
     expect(await problemsOf(root)).toEqual([
       `packages/p/tests/oracles/money.oracle.gaps.json: ${message}`,
     ]);
@@ -704,6 +741,7 @@ describe("the gap ledger is checked for form and for laws that exist", () => {
     const root = repository({
       "packages/p/tests/oracles/gone.oracle.gaps.json": ledger(entry),
     });
+
     expect(await problemsOf(root)).toEqual([
       "packages/p/tests/oracles/gone.oracle.gaps.json: no oracle file beside this ledger",
     ]);
@@ -714,6 +752,7 @@ describe("the gap ledger is checked for form and for laws that exist", () => {
       "packages/q/package.json": '{ "name": "q" }\n',
       "packages/q/tests/oracles/gone.oracle.gaps.json": ledger(entry),
     });
+
     expect(await problemsOf(root)).toContain(
       "packages/q/tests/oracles/gone.oracle.gaps.json: no oracle file beside this ledger",
     );
@@ -726,6 +765,7 @@ describe("the gap ledger is checked for form and for laws that exist", () => {
         class: "redundant-code",
       }),
     });
+
     expect(await problemsOf(root)).toEqual([
       "packages/p/tests/oracles/money.oracle.gaps.json: gap 1: a redundant-code entry must name the issue that tracks its removal",
     ]);
@@ -745,6 +785,7 @@ describe("the gap ledger is checked for form and for laws that exist", () => {
           reference,
         }),
       });
+
       expect(await problemsOf(root)).toEqual([]);
     },
   );
@@ -756,6 +797,7 @@ describe("the gap ledger is checked for form and for laws that exist", () => {
         class: "equivalent",
       }),
     });
+
     expect(await problemsOf(root)).toEqual([
       "packages/p/tests/oracles/money.oracle.gaps.json: gap 1: class must be one of allowed-alternative, tool-limitation, owner-question, outside-limits, redundant-code",
     ]);
@@ -768,6 +810,7 @@ describe("the gap ledger is checked for form and for laws that exist", () => {
         class: "owner-question",
       }),
     });
+
     expect(await problemsOf(root)).toEqual([
       "packages/p/tests/oracles/money.oracle.gaps.json: gap 1: an owner-question entry must name the issue that asks it",
     ]);
@@ -780,6 +823,7 @@ describe("the gap ledger is checked for form and for laws that exist", () => {
         law: "money.gone",
       }),
     });
+
     expect(await problemsOf(root)).toEqual([
       "packages/p/tests/oracles/money.oracle.gaps.json: gap 1: no property money.gone in packages/p/tests/oracles/money.oracle.ts",
     ]);
@@ -807,6 +851,7 @@ describe("the listing and the notes for a reviewer", () => {
       "openspec/specs/money/spec.md",
       "packages/p/src/money.ts",
     ]);
+
     expect(notes).toContain(
       "money.parse.exact cites openspec/specs/money/spec.md, which this diff changes: confirm the law still reads it correctly",
     );
@@ -823,14 +868,19 @@ describe("the listing and the notes for a reviewer", () => {
 describe("the diff under review comes from a flag, or from the environment CI sets", () => {
   const NOTE =
     "money.parse.exact cites openspec/specs/money/spec.md, which this diff changes: confirm the law still reads it correctly";
+
   const recorder = () => {
     const bases: string[] = [];
+
     const changed = (_root: string, base: string) => {
       bases.push(base);
+
       return ["openspec/specs/money/spec.md"];
     };
+
     return { bases, changed };
   };
+
   const logged = () => vi.spyOn(console, "log").mockImplementation(() => {});
 
   it("reads the base from ORACLE_REVIEW_BASE when no flag names one", async () => {
@@ -864,10 +914,12 @@ describe("the diff under review comes from a flag, or from the environment CI se
   it("prints each note as a notice on the run when GitHub Actions runs it", async () => {
     const log = logged();
     const { changed } = recorder();
+
     const env = {
       ORACLE_REVIEW_BASE: "origin/develop",
       GITHUB_ACTIONS: "true",
     };
+
     expect(await main([], repository(), { env, changed })).toBe(0);
     expect(log.mock.calls.flat()).toContain(
       `::notice title=Oracle law to read again::${NOTE}`,
@@ -877,17 +929,22 @@ describe("the diff under review comes from a flag, or from the environment CI se
   it("lists what this side changed since it left the base, committed or not, and nothing the base changed since", () => {
     const root = mkdtempSync(path.join(os.tmpdir(), "oracle-review-base-"));
     roots.push(root);
+
     const git = (...args: string[]) => {
       const run = spawnSync(
         "git",
         ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args],
         { cwd: root, encoding: "utf8" },
       );
+
       expect(run.status, `git ${args.join(" ")}: ${run.stderr}`).toBe(0);
     };
+
     const write = (file: string, text: string) =>
       writeFileSync(path.join(root, file), text);
+
     git("init", "--quiet", "--initial-branch=base");
+
     for (const file of ["spec.md", "adr.md", "base-only.md"])
       write(file, "one\n");
     git("add", "--all");

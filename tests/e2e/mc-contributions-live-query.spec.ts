@@ -31,12 +31,14 @@ async function loginAsAdminDemo(page: Page, protectedPath: string) {
           timeout: 120_000,
         },
       );
+
       return;
     }
   }
 
   const adminEmail =
     process.env.E2E_ADMIN_EMAIL ?? process.env.DEMO_ADMIN_EMAIL ?? "";
+
   const adminPassword =
     process.env.E2E_ADMIN_PASSWORD ?? process.env.DEMO_PASSWORD ?? "";
 
@@ -48,6 +50,7 @@ async function loginAsAdminDemo(page: Page, protectedPath: string) {
   await page.getByLabel("Email", { exact: true }).fill(adminEmail);
   await page.getByLabel("Password", { exact: true }).fill(adminPassword);
   await page.getByRole("button", { name: "Sign In" }).click();
+
   // The named organization's address for the page, exactly, and the page
   // rendered in that organization: not any tenant prefix (council round 1,
   // A24). The demo admin's organization unless E2E_ADMIN_TENANT_ID names
@@ -56,6 +59,7 @@ async function loginAsAdminDemo(page: Page, protectedPath: string) {
     process.env.E2E_ADMIN_TENANT_ID ?? DEMO_TENANT_ID,
     null,
   );
+
   await page.waitForURL((url) => url.pathname === `${prefix}${protectedPath}`, {
     timeout: 120_000,
   });
@@ -110,12 +114,14 @@ test("retains a refused retry and submits the reviewed generation on confirmatio
     async (route) => {
       if (route.request().method() === "POST") {
         decisions.push(route.request().postDataJSON());
+
         return route.fulfill(
           decisions.length === 1
             ? { status: 409, json: { error: "Review the current evidence." } }
             : { json: { outcome: "retried" } },
         );
       }
+
       return route.fulfill({
         json: {
           items:
@@ -162,12 +168,14 @@ test("retains a refused retry and submits the reviewed generation on confirmatio
     }),
   );
 });
+
 test("adopts only when staff allocations equal the verified partial capture", async ({
   page,
 }) => {
   const id = "00000000-0000-4000-8000-000000000312",
     eventId = "00000000-0000-4000-8000-000000000420",
     fundId = "00000000-0000-4000-8000-000000000530";
+
   const decisions: unknown[] = [];
   await page.route("**/api/admin/funds?*", (route) =>
     route.fulfill({
@@ -176,16 +184,21 @@ test("adopts only when staff allocations equal the verified partial capture", as
   );
   await page.route("**/api/admin/contribution-operations/parked*", (route) => {
     const lookup = new URL(route.request().url()).searchParams;
+
     if (lookup.get("target") === "fund") {
       expect(lookup.get("id")).toBe(id);
       expect(lookup.get("event")).toBe(eventId);
       expect(lookup.get("candidates")).toBe(fundId);
+
       return route.fulfill({ json: [fundId] });
     }
+
     if (route.request().method() === "POST") {
       decisions.push(route.request().postDataJSON());
+
       return route.fulfill({ json: { outcome: "adopted" } });
     }
+
     return route.fulfill({
       json: {
         items: decisions.length
@@ -240,17 +253,21 @@ test("adopts only when staff allocations equal the verified partial capture", as
     },
   ]);
 });
+
 test("retires a dead-lettered cancel when the signed payment succeeded", async ({
   page,
 }) => {
   const id = "00000000-0000-4000-8000-000000000991",
     eventId = "00000000-0000-4000-8000-000000000992";
+
   let sent: unknown;
   await page.route("**/api/admin/contribution-operations/parked*", (route) => {
     if (route.request().method() === "POST") {
       sent = route.request().postDataJSON();
+
       return route.fulfill({ json: { outcome: "abandoned" } });
     }
+
     return route.fulfill({
       json: {
         items: sent

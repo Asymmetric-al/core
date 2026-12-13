@@ -36,14 +36,19 @@ const IS_BLANK_OR_COMMENT = /^[ \t]*(?:#.*)?$/;
 function hasNativeFalsePolicy(metadata: string): boolean {
   const lines = metadata.split(/\r?\n/);
   const start = lines.findIndex((line) => /^policy:[ \t]*(?:#.*)?$/.test(line));
+
   if (start < 0) return false;
   const children: string[] = [];
+
   for (const line of lines.slice(start + 1)) {
     if (/^[^\s#]/.test(line)) break;
+
     if (!IS_BLANK_OR_COMMENT.test(line)) children.push(line);
   }
+
   const indentOf = (line: string) => /^[ \t]*/.exec(line)![0].length;
   const indent = children.length > 0 ? indentOf(children[0]) : 0;
+
   return children.some(
     (line, index) =>
       indentOf(line) === indent &&
@@ -55,11 +60,13 @@ function hasNativeFalsePolicy(metadata: string): boolean {
 
 function explicitOnlySkills(root: string): string[] {
   const absoluteRoot = join(REPO_ROOT, root);
+
   return readdirSync(absoluteRoot, { withFileTypes: true })
     .filter((entry) => entry.isDirectory())
     .map((entry) => entry.name)
     .filter((name) => {
       const entrypoint = join(absoluteRoot, name, "SKILL.md");
+
       return (
         existsSync(entrypoint) &&
         isExplicitOnly(readFileSync(entrypoint, "utf8"))
@@ -78,6 +85,7 @@ describe("explicit-only skill policy", () => {
 
       const missing = skills.filter((name) => {
         const metadataPath = join(REPO_ROOT, root, name, "agents/openai.yaml");
+
         return (
           !existsSync(metadataPath) ||
           !hasNativeFalsePolicy(readFileSync(metadataPath, "utf8"))

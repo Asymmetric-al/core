@@ -52,6 +52,7 @@ describe.skipIf(!ADMIN_URL)(
         [site, id.TA],
       );
       await db.query(claimSql({ host, tenant: id.TA, site }));
+
       for (const asset of Object.values(assets))
         await db.query(
           `insert into public.media_assets
@@ -71,6 +72,7 @@ describe.skipIf(!ADMIN_URL)(
 
     const inSavepoint = async (body: () => Promise<void>) => {
       await db.query("savepoint republish");
+
       try {
         await body();
       } finally {
@@ -84,6 +86,7 @@ describe.skipIf(!ADMIN_URL)(
       media: string[],
     ): Promise<string> => {
       const version = randomUUID();
+
       const request = await writeAs(
         "authenticated",
         publisher,
@@ -92,8 +95,10 @@ describe.skipIf(!ADMIN_URL)(
            ${lit(slug)}, 'standard', null::uuid, null::uuid, '{}'::uuid[], '{}'::uuid[],
            null::uuid, null::timestamptz, 'listed', 'en') as res`,
       );
+
       expect(request.code, request.message).toBeNull();
       const intent = (request.rows[0]!.res as { intent_id: string }).intent_id;
+
       const fulfil = await writeAs(
         "service_role",
         {},
@@ -103,12 +108,16 @@ describe.skipIf(!ADMIN_URL)(
            '{}'::uuid[], '{}'::uuid[], null::uuid, null::timestamptz, null::jsonb,
            ${lit(sha256(`${doc}:${version}`))}) as res`,
       );
+
       expect(fulfil.code, fulfil.message).toBeNull();
+
       const out = fulfil.rows[0]!.res as {
         page_release_id: string;
         already_fulfilled: boolean;
       };
+
       expect(out.already_fulfilled).toBe(false);
+
       return out.page_release_id;
     };
 
@@ -118,7 +127,9 @@ describe.skipIf(!ADMIN_URL)(
         {},
         `select tenant_id::text from public.admit_public_media(${lit(host)}, ${lit(asset)}::uuid)`,
       );
+
       expect(r.code, r.message).toBeNull();
+
       return r.rows.map((row) => row.tenant_id);
     };
 
@@ -143,10 +154,12 @@ describe.skipIf(!ADMIN_URL)(
     it("refuses the image a republish of the same page dropped, keeps admitting the image it kept, and keeps the older release and its use", () =>
       inSavepoint(async () => {
         const page = randomUUID();
+
         const first = await publish(page, "republish-one", [
           assets.x,
           assets.y,
         ]);
+
         expect(await admitted(assets.x)).toEqual([id.TA]);
         expect(await admitted(assets.y)).toEqual([id.TA]);
 

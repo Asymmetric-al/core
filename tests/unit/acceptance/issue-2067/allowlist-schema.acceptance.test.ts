@@ -53,11 +53,13 @@ const scripted = vi.hoisted(() => ({
 vi.mock("@supabase/supabase-js", async (importOriginal) =>
   (await import("./fake-supabase")).mockSupabaseModule(await importOriginal()),
 );
+
 vi.mock("pg", async () => (await import("./fake-postgres")).mockPgModule());
 
 function isScriptedAllowlist(target: unknown): boolean {
   if (scripted.text === null) return false;
   const value = target instanceof URL ? target.pathname : String(target ?? "");
+
   return value.replaceAll("\\", "/").endsWith(scripted.suffix);
 }
 
@@ -66,11 +68,13 @@ function encodeAs(text: string, options: unknown): string | Buffer {
     typeof options === "string"
       ? options
       : (options as { encoding?: string } | undefined)?.encoding;
+
   return encoding ? text : Buffer.from(text, "utf8");
 }
 
 vi.mock("node:fs", async (importOriginal) => {
   const actual = await importOriginal<typeof NodeFs>();
+
   const wrapped: Record<string, unknown> = {
     ...actual,
     existsSync: (target: unknown) =>
@@ -84,11 +88,13 @@ vi.mock("node:fs", async (importOriginal) => {
             options,
           ),
   };
+
   return { ...wrapped, default: wrapped };
 });
 
 vi.mock("node:fs/promises", async (importOriginal) => {
   const actual = await importOriginal<typeof NodeFsPromises>();
+
   const wrapped: Record<string, unknown> = {
     ...actual,
     readFile: async (target: unknown, options?: unknown) =>
@@ -99,6 +105,7 @@ vi.mock("node:fs/promises", async (importOriginal) => {
             options,
           ),
   };
+
   return { ...wrapped, default: wrapped };
 });
 
@@ -125,6 +132,7 @@ const tempDir = mkdtempSync(
 function tempAllowlist(name: string, text: string): string {
   const file = path.join(tempDir, `${name.replace(/\W+/g, "-")}.json`);
   writeFileSync(file, text);
+
   return file;
 }
 
@@ -144,6 +152,7 @@ describe("issue #2067 — addendum 3: suite reader rejects bad nonProductionProj
       "valid",
       allowlistText(["acceptance2067refa", "acceptance2067refb"]),
     );
+
     expect(readAllowlist(file).nonProductionProjects).toEqual([
       "acceptance2067refa",
       "acceptance2067refb",
@@ -166,11 +175,13 @@ describe("issue #2067 — addendum 3: the command's allowlist loader rejects bad
     scripted.text = text;
     cleanTarget();
     const store = new InMemoryDocumentCutoverProofStore();
+
     const result = await runCommand({
       argv: decisionArgs("go", MOCK_OWNER),
       env: LOCAL_TARGET_ENV,
       store,
     });
+
     return { result, proofs: await store.list() };
   }
 
@@ -178,6 +189,7 @@ describe("issue #2067 — addendum 3: the command's allowlist loader rejects bad
     const { result, proofs } = await goWithScriptedAllowlist(
       allowlistText(["acceptance2067refa"]),
     );
+
     expect(result.exitCode).toBe(0);
     expect(proofs).toHaveLength(1);
   });
@@ -188,6 +200,7 @@ describe("issue #2067 — addendum 3: the command's allowlist loader rejects bad
       const { result, proofs } = await goWithScriptedAllowlist(
         allowlistText(entries),
       );
+
       expect(result.exitCode).toBe(1);
       expect(proofs).toEqual([]);
     },
@@ -208,6 +221,7 @@ describe("issue #2067 addendum 4 m4 — DC11 with a populated nonProductionProje
       store,
     });
     const [proof] = await store.list();
+
     return proof?.environment?.productionClassification;
   }
 

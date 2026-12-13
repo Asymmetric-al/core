@@ -18,10 +18,12 @@ test("Ledger record metadata stays put when an age gains a digit", async ({
   });
 
   await ready(page, "/#history");
+
   const record = panel(page)
     .getByRole("list", { name: "History records" })
     .getByRole("listitem")
     .filter({ hasText: "Hold #107" });
+
   const author = record.getByText("By conrad", { exact: true });
   const issue = record.getByRole("button", { name: "#107", exact: true });
   const age = record.locator("time").last();
@@ -34,6 +36,7 @@ test("Ledger record metadata stays put when an age gains a digit", async ({
 
   const positions = () =>
     Promise.all([author.boundingBox(), issue.boundingBox()]);
+
   await page.clock.setFixedTime(new Date(recordedAt + 1_000));
   await expect(age).toHaveText("1s ago");
   const before = await positions();

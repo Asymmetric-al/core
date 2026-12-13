@@ -1,4 +1,5 @@
 "use client";
+
 import { toast } from "sonner";
 
 import { useSetSupportConversationStatus } from "./use-support-mutations";
@@ -8,6 +9,7 @@ import type { SupportConversation } from "../types";
 
 export function useResolveSupportConversation() {
   const setStatus = useSetSupportConversationStatus();
+
   return async (conversation: SupportConversation | undefined) => {
     if (
       !conversation ||
@@ -15,11 +17,13 @@ export function useResolveSupportConversation() {
       setStatus.isPending
     )
       return;
+
     const previous = {
       conversationId: conversation.id,
       status: conversation.status,
       snoozedUntil: conversation.snoozedUntil,
     };
+
     try {
       await setStatus.mutateAsync({
         conversationId: conversation.id,

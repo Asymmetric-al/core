@@ -109,11 +109,15 @@ const checkAnswerSchema = z.object({
 });
 
 export type DomainView = z.infer<typeof domainViewSchema>;
+
 export type AttemptView = z.infer<typeof attemptViewSchema>;
+
 export type DomainOnboardingList = z.infer<typeof domainOnboardingListSchema>;
+
 export type HostingProviderVerification = z.infer<
   typeof hostingProviderVerificationSchema
 >;
+
 export type DomainCheckAnswer = z.infer<typeof checkAnswerSchema>;
 
 export class DomainOnboardingError extends Error {
@@ -148,7 +152,9 @@ async function sendDomainRequest<T>(
     body: init.body === undefined ? undefined : JSON.stringify(init.body),
     signal: init.signal,
   });
+
   const payload: unknown = await response.json().catch(() => null);
+
   if (!response.ok) {
     const err = z
       .object({
@@ -159,6 +165,7 @@ async function sendDomainRequest<T>(
           hostingProviderVerificationSchema.optional(),
       })
       .safeParse(payload);
+
     throw new DomainOnboardingError(
       response.status,
       err.success ? (err.data.code ?? null) : null,
@@ -168,10 +175,13 @@ async function sendDomainRequest<T>(
       err.success ? err.data.hostingProviderVerification : undefined,
     );
   }
+
   const parsed = schema.safeParse(payload);
+
   if (!parsed.success) {
     throw new DomainOnboardingError(response.status, null, UNAVAILABLE_MESSAGE);
   }
+
   return parsed.data;
 }
 

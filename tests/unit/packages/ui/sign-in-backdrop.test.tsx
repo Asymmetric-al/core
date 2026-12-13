@@ -15,6 +15,7 @@ import { SignInBackdrop } from "../../../../packages/ui/components/auth/SignInBa
 const STILLS = { narrow: "/still-narrow.webp", wide: "/still-wide.webp" };
 const FRAME_MS = 1000 / 30;
 const MUTED = "rgb(242, 243, 245)";
+
 const PAINTABLE: Record<string, readonly number[]> = {
   transparent: [0, 0, 0, 0],
   [MUTED]: [242, 243, 245, 255],
@@ -23,10 +24,12 @@ const PAINTABLE: Record<string, readonly number[]> = {
 function deferred<T>() {
   let resolve!: (value: T) => void;
   let reject!: (error: unknown) => void;
+
   const promise = new Promise<T>((done, fail) => {
     resolve = done;
     reject = fail;
   });
+
   return { promise, resolve, reject };
 }
 
@@ -34,11 +37,14 @@ function createFakeGpu() {
   const lost = deferred<{ reason: string; message: string }>();
   const errorListeners = new Set<(event: unknown) => void>();
   const uniforms: number[][] = [];
+
   const readback = {
     pixel: [244, 236, 250, 255],
     held: null as ReturnType<typeof deferred<undefined>> | null,
   };
+
   let destroyed = false;
+
   const probe = {
     mapAsync: vi.fn(() => {
       if (destroyed) {
@@ -46,23 +52,27 @@ function createFakeGpu() {
           new DOMException("Device destroyed", "AbortError"),
         );
       }
+
       return readback.held?.promise ?? Promise.resolve(undefined);
     }),
     getMappedRange: vi.fn(() => new Uint8Array(readback.pixel).buffer),
     unmap: vi.fn(),
     destroy: vi.fn(),
   };
+
   const pass = {
     setPipeline: vi.fn(),
     setBindGroup: vi.fn(),
     draw: vi.fn(),
     end: vi.fn(),
   };
+
   const encoder = {
     beginRenderPass: vi.fn(() => pass),
     copyTextureToBuffer: vi.fn<GPUCommandEncoder["copyTextureToBuffer"]>(),
     finish: vi.fn(() => ({})),
   };
+
   const device = {
     limits: { maxTextureDimension2D: 8192 },
     lost: lost.promise,
@@ -96,18 +106,22 @@ function createFakeGpu() {
       submit: vi.fn(),
     },
   };
+
   const adapter = { requestDevice: vi.fn(() => Promise.resolve(device)) };
+
   const gpu = {
     requestAdapter: vi.fn((): Promise<typeof adapter | null> =>
       Promise.resolve(adapter),
     ),
     getPreferredCanvasFormat: vi.fn(() => "bgra8unorm"),
   };
+
   const context = {
     configure: vi.fn<GPUCanvasContext["configure"]>(),
     unconfigure: vi.fn(),
     getCurrentTexture: vi.fn(() => ({ createView: () => ({}) })),
   };
+
   return {
     gpu,
     adapter,
@@ -122,7 +136,9 @@ function createFakeGpu() {
     loseDevice: () => lost.resolve({ reason: "unknown", message: "gone" }),
     raiseUncapturedError: () => {
       const event = { preventDefault: vi.fn(), error: { message: "bad" } };
+
       for (const listener of errorListeners) listener(event);
+
       return event;
     },
   };
@@ -157,6 +173,7 @@ function runUntilSettled(container: HTMLElement, stepMs = FRAME_MS) {
     if (backdropLayer(container).dataset.state !== "animating") return index;
     runFrames(1, stepMs);
   }
+
   throw new Error("The backdrop never settled.");
 }
 
@@ -184,7 +201,9 @@ function backdropLayer(container: HTMLElement) {
   const layer = container.querySelector<HTMLElement>(
     '[data-slot="sign-in-backdrop"]',
   );
+
   if (!layer) throw new Error("The backdrop layer is missing.");
+
   return layer;
 }
 
@@ -208,6 +227,7 @@ async function renderRevealedBackdrop() {
   runFrames(1);
   await flush();
   expect(backdropLayer(view.container).dataset.state).toBe("animating");
+
   return view;
 }
 
@@ -230,6 +250,7 @@ beforeEach(() => {
     const id = nextFrameId;
     nextFrameId += 1;
     frames.set(id, callback);
+
     return id;
   });
   vi.stubGlobal("cancelAnimationFrame", (id: number) => {
@@ -260,6 +281,7 @@ beforeEach(() => {
     vi.fn((query: string) => {
       const ultrawideQuery = query.includes("aspect-ratio >");
       const listeners = ultrawideQuery ? ultrawideListeners : motionListeners;
+
       return {
         get matches() {
           return ultrawideQuery ? ultrawide : prefersReducedMotion;
@@ -283,6 +305,7 @@ beforeEach(() => {
   ) => {
     if (type === "2d") {
       let fill = "transparent";
+
       return {
         get fillStyle() {
           return fill;
@@ -296,6 +319,7 @@ beforeEach(() => {
         }),
       };
     }
+
     return type === "webgpu" ? fake.context : null;
   }) as unknown as HTMLCanvasElement["getContext"]);
 });
@@ -335,6 +359,7 @@ describe("SignInBackdrop", () => {
     const { container } = render(
       <SignInBackdrop stills={STILLS}>{child}</SignInBackdrop>,
     );
+
     const wrapper = backdropLayer(container).parentElement;
     const shell = container.querySelector('[data-slot="auth-shell"]');
 
@@ -454,6 +479,7 @@ describe("SignInBackdrop", () => {
 
     expect(data[3]).toBe(1);
     const muted = [242, 243, 245].map((channel) => channel / 255);
+
     for (const [index, channel] of muted.entries()) {
       expect(data[4 + index]).toBeCloseTo(channel, 5);
       expect(data[8 + index]).toBeCloseTo(channel, 5);
@@ -681,6 +707,7 @@ describe("SignInBackdrop", () => {
   it("reveals nothing when unmounted while the first frame is read back", async () => {
     fake.readback.held = deferred<undefined>();
     const onRender = vi.fn();
+
     const { container, unmount } = render(
       <Profiler id="backdrop" onRender={onRender}>
         <SignInBackdrop stills={STILLS}>
@@ -688,6 +715,7 @@ describe("SignInBackdrop", () => {
         </SignInBackdrop>
       </Profiler>,
     );
+
     await vi.waitFor(() => expect(fake.context.configure).toHaveBeenCalled());
     runFrames(1);
     const layer = backdropLayer(container);
@@ -708,6 +736,7 @@ describe("SignInBackdrop", () => {
         </SignInBackdrop>
       </StrictMode>,
     );
+
     await vi.waitFor(() => expect(fake.context.configure).toHaveBeenCalled());
     runFrames(1);
     await flush();

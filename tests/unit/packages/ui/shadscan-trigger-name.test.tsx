@@ -29,6 +29,7 @@ it("passes the trigger's accessible name to its actual icon-only render Button",
       </DropdownMenuContent>
     </DropdownMenu>,
   );
+
   const trigger = view.getByRole("button", { name: "Open actions" });
   expect(trigger.textContent?.trim()).toBe("");
   expect(trigger.getAttribute("aria-label")).toBe("Open actions");

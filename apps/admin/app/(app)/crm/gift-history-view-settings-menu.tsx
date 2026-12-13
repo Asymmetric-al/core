@@ -95,6 +95,7 @@ export function GiftHistoryViewSettingsMenu({
                 CrmGiftHistoryFiltersSortSettings["sortField"],
                 CrmGiftHistoryFiltersSortSettings["sortDirection"],
               ];
+
               onPatch({
                 filtersSort: {
                   ...settings.filtersSort,
