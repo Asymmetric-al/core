@@ -73,7 +73,7 @@ describe("admin/contribution-operations/receipt-delivery", () => {
         policy,
         viewerCapabilities: ["contributions.view_detail"],
       }),
-    ).toThrowError(/manage_receipts/);
+    ).toThrow(/manage_receipts/);
   });
 });
 

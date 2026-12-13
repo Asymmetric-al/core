@@ -42,16 +42,16 @@ describe("assertReceiptSnapshotPdfCapability", () => {
         policy,
         viewerCapabilities: ["contributions.view_detail"],
       }),
-    ).toThrowError(/manage_receipts/);
+    ).toThrow(/manage_receipts/);
   });
 });
 
 describe("assertProductionReceiptRenderMode", () => {
   it("refuses vendor test mode for compliance receipts", () => {
-    expect(() => assertProductionReceiptRenderMode("test")).toThrowError(
+    expect(() => assertProductionReceiptRenderMode("test")).toThrow(
       /production mode/i,
     );
-    expect(() => assertProductionReceiptRenderMode(null)).toThrowError(
+    expect(() => assertProductionReceiptRenderMode(null)).toThrow(
       /production mode/i,
     );
     expect(() => assertProductionReceiptRenderMode("production")).not.toThrow();

@@ -79,7 +79,7 @@ describe("Eve shared run context", () => {
       validWrite({ relationship: "supports", relatedClaimIds: [] }),
     ],
   ])("rejects malformed attribution: %s", (_label, write) => {
-    expect(() => prepare(write)).toThrowError(EveSharedContextValidationError);
+    expect(() => prepare(write)).toThrow(EveSharedContextValidationError);
   });
 
   it.each([
@@ -101,7 +101,7 @@ describe("Eve shared run context", () => {
   ])(
     "rejects forbidden sensitive content before persistence: %s",
     (_label, value) => {
-      expect(() => prepare(validWrite({ value }))).toThrowError(
+      expect(() => prepare(validWrite({ value }))).toThrow(
         expect.objectContaining({ code: "forbidden_sensitive_content" }),
       );
     },
@@ -156,7 +156,7 @@ describe("Eve shared run context", () => {
         }),
         [foreign],
       ),
-    ).toThrowError(EveSharedContextValidationError);
+    ).toThrow(EveSharedContextValidationError);
   });
 
   it("blocks unresolved high-risk conflicts but not resolved or low-risk ones", () => {

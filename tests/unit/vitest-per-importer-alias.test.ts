@@ -114,7 +114,7 @@ describe("discoverAtAliasWorkspaces", () => {
       "apps/broken": '{ "compilerOptions": { "paths": { "@/*": ["./*"] }',
     });
 
-    expect(() => discoverAtAliasWorkspaces(fixtureRoot)).toThrowError(
+    expect(() => discoverAtAliasWorkspaces(fixtureRoot)).toThrow(
       /Cannot parse .*apps[\\/]broken[\\/]tsconfig\.json/,
     );
   });
