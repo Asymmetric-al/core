@@ -42,8 +42,8 @@ function toBase64Url(bytes: ArrayBuffer): string {
   }
 
   return btoa(binary)
-    .replace(/\+/g, "-")
-    .replace(/\//g, "_")
+    .replaceAll("+", "-")
+    .replaceAll("/", "_")
     .replace(/=+$/, "");
 }
 
@@ -52,7 +52,7 @@ function fromBase64Url(text: string): Uint8Array<ArrayBuffer> | null {
     return null;
   }
 
-  const binary = atob(text.replace(/-/g, "+").replace(/_/g, "/"));
+  const binary = atob(text.replaceAll("-", "+").replaceAll("_", "/"));
   const bytes = new Uint8Array(new ArrayBuffer(binary.length));
 
   for (let index = 0; index < binary.length; index += 1) {
@@ -77,13 +77,13 @@ function normalizeHost(raw: string | null | undefined): string | null {
     return null;
   }
 
-  const trimmed = raw.replace(/^[ \t]+|[ \t]+$/g, "");
+  const trimmed = raw.replaceAll(/^[ \t]+|[ \t]+$/g, "");
 
   if (!trimmed || /[\s\r\n]/.test(trimmed)) {
     return null;
   }
 
-  return trimmed.replace(/[A-Z]/g, (c) =>
+  return trimmed.replaceAll(/[A-Z]/g, (c) =>
     String.fromCharCode(c.charCodeAt(0) + 32),
   );
 }

@@ -8,7 +8,7 @@ const repoRoot = process.cwd();
 const skillDir = "docs/ai/skills/ui-sdk";
 
 const read = (file: string) =>
-  readFileSync(path.join(repoRoot, file), "utf-8").replace(/\r\n/g, "\n");
+  readFileSync(path.join(repoRoot, file), "utf-8").replaceAll("\r\n", "\n");
 
 // The SDK installs only for packages/ui (Bun isolated linker), so its bundled
 // docs and skill resolve from there, not from the repository root.
@@ -224,7 +224,7 @@ describe("ui-sdk agent skill", () => {
 
         // The scanner trims table padding before the closing pipe.
         const words = (text: string) =>
-          text.replace(scannerMarker, "").replace(/\s+/g, " ").trim();
+          text.replace(scannerMarker, "").replaceAll(/\s+/g, " ").trim();
 
         expect(words(line), `${file}:${index + 1}`).toBe(
           words(upstreamLines[index]!),

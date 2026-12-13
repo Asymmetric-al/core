@@ -246,7 +246,7 @@ describe("UI SDK cascade layer", () => {
     expect(firstNonCommentLine(globals)).toBe("@layer ui-sdk;");
 
     const statements = globals
-      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .replaceAll(/\/\*[\s\S]*?\*\//g, "")
       .split("\n")
       .map((line) => line.trim())
       .filter(Boolean);

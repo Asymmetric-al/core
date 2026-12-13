@@ -51,7 +51,7 @@ const GITHUB_2067: [string, string[]][] = [
   ["docs/ops/document-cutover/proofs/2026-10-23T00-00-00.000Z-x.json", [BLAKE]],
 ];
 
-const flat = (s: string) => s.replace(/\s+/g, " ");
+const flat = (s: string) => s.replaceAll(/\s+/g, " ");
 
 const section = (md: string, heading: RegExp) => {
   const lines = md.split("\n");

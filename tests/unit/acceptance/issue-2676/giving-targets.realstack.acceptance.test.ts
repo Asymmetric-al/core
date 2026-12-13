@@ -547,7 +547,7 @@ describe.skipIf(!ADMIN_URL)(`giving target integrity (${D18})`, () => {
 
     const opening = migration
       .slice(0, start)
-      .replace(/--.*$/gm, "")
+      .replaceAll(/--.*$/gm, "")
       .split(";")
       .map((statement) => statement.trim().split(/\s+/).slice(0, 2).join(" "))
       .filter(Boolean);
@@ -556,7 +556,7 @@ describe.skipIf(!ADMIN_URL)(`giving target integrity (${D18})`, () => {
 
     const lock = migration
       .slice(0, start)
-      .replace(/--.*$/gm, "")
+      .replaceAll(/--.*$/gm, "")
       .match(/LOCK TABLE ([^;]+) IN SHARE ROW EXCLUSIVE MODE;/);
 
     expect(

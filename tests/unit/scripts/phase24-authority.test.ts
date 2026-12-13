@@ -315,7 +315,7 @@ describe("Phase 24 authority through the public read-only CLI", () => {
 
   it("accepts the equivalent traceability matrix with CRLF line endings", () => {
     const root = checkout();
-    edit(root, matrix, (text) => text.replace(/\r?\n/g, "\r\n"));
+    edit(root, matrix, (text) => text.replaceAll(/\r?\n/g, "\r\n"));
     const result = run(root);
     expect(result.status, result.stderr || result.stdout).toBe(0);
   });

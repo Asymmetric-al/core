@@ -97,7 +97,7 @@ export function factoryFixtureLabel(
   env: Record<string, string | undefined> = process.env,
 ) {
   return (
-    env.FACTORY_FIXTURE_LABEL?.replace(/[\u0000-\u001f\u007f]/g, " ")
+    env.FACTORY_FIXTURE_LABEL?.replaceAll(/[\u0000-\u001f\u007f]/g, " ")
       .trim()
       .slice(0, 160) || null
   );

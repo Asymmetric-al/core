@@ -52,8 +52,8 @@ describe("#2257 criterion 10: ADR-0001 Phase 9 re-confirm", () => {
   it("the Phase 9 PRD keeps the AL-2645 Twenty-retirement corrections", () => {
     // Visible text only: a correction moved into an HTML comment is gone.
     const prd = read(`${PRD}9-full-crm-depth-relationship-graph.md`)
-      .replace(/<!--[\s\S]*?-->/g, " ")
-      .replace(/\s+/g, " ");
+      .replaceAll(/<!--[\s\S]*?-->/g, " ")
+      .replaceAll(/\s+/g, " ");
 
     for (const correction of [
       "re-groom #603 completed 2026-07-07",

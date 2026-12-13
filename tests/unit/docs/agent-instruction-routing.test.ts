@@ -124,7 +124,7 @@ function findAgentsFilesWithoutClaudeImport(
 
     return (
       !existsSync(claudePath) ||
-      readFileSync(claudePath, "utf-8").replace(/\r\n/g, "\n") !==
+      readFileSync(claudePath, "utf-8").replaceAll("\r\n", "\n") !==
         "@AGENTS.md\n"
     );
   });
@@ -143,7 +143,7 @@ function parseApplyTo(source: string): string | undefined {
     return undefined;
   }
 
-  return apply[1].trim().replace(/^["']|["']$/g, "");
+  return apply[1].trim().replaceAll(/^["']|["']$/g, "");
 }
 
 function countOccurrences(haystack: string, needle: string): number {
@@ -709,7 +709,7 @@ describe("agent instruction routing fixtures", () => {
       "**Resend CLI** (`docs/ai/skills/resend-cli/`)",
     );
     expect(
-      readRepoFile("packages/eve-runtime/AGENTS.md").replace(/\s+/g, " "),
+      readRepoFile("packages/eve-runtime/AGENTS.md").replaceAll(/\s+/g, " "),
     ).toContain("Do not expose the full repository development skill library");
     expect(readRepoFile("supabase/AGENTS.md")).toContain(
       "docs/ai/skills/supabase/SKILL.md",

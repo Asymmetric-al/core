@@ -86,7 +86,7 @@ function fixture(route = "review") {
 
   const root = realpathSync(
     mkdtempSync(path.join(os.tmpdir(), "archon-freeze-caller-")),
-  ).replace(/\\/g, "/");
+  ).replaceAll("\\", "/");
 
   roots.push(root);
   const repo = `${root}/issue/repo`;

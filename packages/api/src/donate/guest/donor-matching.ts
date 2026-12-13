@@ -115,8 +115,8 @@ function phoneExact(
   a: string | null | undefined,
   b: string | null | undefined,
 ): boolean {
-  const da = (a ?? "").replace(/\D/g, "");
-  const db = (b ?? "").replace(/\D/g, "");
+  const da = (a ?? "").replaceAll(/\D/g, "");
+  const db = (b ?? "").replaceAll(/\D/g, "");
 
   return da.length >= 7 && da === db;
 }

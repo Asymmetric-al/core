@@ -30,7 +30,7 @@ const count = (s: string, re: RegExp) => (s.match(re) ?? []).length;
 const DOLLAR = /\$(\w*)\$[\s\S]*?\$\1\$/g;
 
 /** Executable SQL outside DO-block bodies. */
-const topLevel = () => sql().replace(DOLLAR, "$$$$");
+const topLevel = () => sql().replaceAll(DOLLAR, "$$$$");
 
 /** DO-block bodies (pre/post-asserts and the catalog-driven drop). */
 const doBodies = () => sql().match(DOLLAR) ?? [];
@@ -164,7 +164,7 @@ describe("#2312 migration text (criterion 4)", () => {
     ).exec(body);
 
     expect(m, "follows policy").not.toBeNull();
-    const p = m![0].replace(/\s+/g, " ");
+    const p = m![0].replaceAll(/\s+/g, " ");
 
     for (const s of [
       /tenant_id IS NOT NULL AND tenant_id = \( ?SELECT authz\.current_tenant_id\(\) ?\)/i,
@@ -221,7 +221,7 @@ describe("#2312 migration text (criterion 4)", () => {
   it("4 (In 1.6): nothing but BEGIN/COMMIT, DO blocks, REVOKE, GRANT and CREATE POLICY", () => {
     const top = topLevel()
       .split(";")
-      .map((s) => s.trim().replace(/\s+/g, " "))
+      .map((s) => s.trim().replaceAll(/\s+/g, " "))
       .filter(Boolean);
 
     expect(

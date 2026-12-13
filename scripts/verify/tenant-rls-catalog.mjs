@@ -351,7 +351,7 @@ export const POSTED_IMMUTABILITY_SCAN_LIMIT =
 
 const normalizePostedBody = (body) =>
   String(body ?? "")
-    .replace(/\r\n/g, "\n")
+    .replaceAll("\r\n", "\n")
     .trim();
 
 const quoted = (names) => names.map((s) => `'${s}'`).join(", ");
@@ -1248,7 +1248,7 @@ function outerBlockHasHandler(main) {
   for (const [, word] of main.matchAll(
     /\b(BEGIN|CASE|END(?:\s+(?:IF|LOOP|CASE)\b)?|EXCEPTION\s+WHEN)\b/gi,
   )) {
-    const w = word.toUpperCase().replace(/\s+/g, " ");
+    const w = word.toUpperCase().replaceAll(/\s+/g, " ");
 
     if (w === "BEGIN" || w === "CASE") {
       open.push(w);
@@ -1285,7 +1285,7 @@ export function laneCheckProblem({ schema, language, body }) {
   // the outer EXCEPTION section nor fake the start of the body.
   const text = stripComments(String(body ?? ""), {
     blankStrings: true,
-  }).replace(/"(?:[^"]|"")*"/g, (quoted) => "_".repeat(quoted.length));
+  }).replaceAll(/"(?:[^"]|"")*"/g, (quoted) => "_".repeat(quoted.length));
 
   const begin = text.search(/\bBEGIN\b/i);
 
@@ -1329,7 +1329,7 @@ function entryStatement(body) {
   const masked = stripComments(raw, {
     blankStrings: true,
     preserveWidth: true,
-  }).replace(/"(?:[^"]|"")*"/g, (name) => "_".repeat(name.length));
+  }).replaceAll(/"(?:[^"]|"")*"/g, (name) => "_".repeat(name.length));
 
   const begin = /\bBEGIN\b/i.exec(masked);
 
@@ -1600,8 +1600,9 @@ function literalEquality(left, right) {
 
 export function constantBoolean(expr) {
   const s = stripParens(
-    String(expr ?? "").replace(/'(?:[^']|'')*'|"(?:[^"]|"")*"|\s+/g, (token) =>
-      /^\s/.test(token) ? " " : token,
+    String(expr ?? "").replaceAll(
+      /'(?:[^']|'')*'|"(?:[^"]|"")*"|\s+/g,
+      (token) => (/^\s/.test(token) ? " " : token),
     ),
   );
 
@@ -1742,10 +1743,13 @@ export function perRowLookups(expr) {
 
     const args = s
       .slice(open + 1, close)
-      .replace(/\(\s*SELECT\s+authz\.[a-z_]+\([^()]*\)\s+AS\s+[a-z_]+\)/g, "")
-      .replace(/'(?:[^']|'')*'/g, "")
-      .replace(/::[A-Za-z_][\w.]*(\[\])?/g, "")
-      .replace(/\b(ARRAY|NULL|true|false)\b/g, "");
+      .replaceAll(
+        /\(\s*SELECT\s+authz\.[a-z_]+\([^()]*\)\s+AS\s+[a-z_]+\)/g,
+        "",
+      )
+      .replaceAll(/'(?:[^']|'')*'/g, "")
+      .replaceAll(/::[A-Za-z_][\w.]*(\[\])?/g, "")
+      .replaceAll(/\b(ARRAY|NULL|true|false)\b/g, "");
 
     if (!wrapped || /[A-Za-z_]/.test(args)) {
       found.push(call);
@@ -1775,7 +1779,7 @@ function readsClaimBeyondSubject(text = "") {
   }
 
   return /request\.jwt\.claims\b/i.test(
-    text.replace(SUBJECT_FROM_CLAIMS, (match, key) =>
+    text.replaceAll(SUBJECT_FROM_CLAIMS, (match, key) =>
       key === "sub" ? " " : match,
     ),
   );
@@ -2968,7 +2972,8 @@ export function evaluateTenantRlsCatalog(
     ]),
   );
 
-  const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const escapeRegex = (value) =>
+    value.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
   const parsePolicyFnRef = (fn) => {
     const match =
@@ -3607,7 +3612,7 @@ export function evaluateTenantRlsCatalog(
 
       if (
         h === sessionReader
-          ? readsTokenClaim(body.replace(SESSION_ID_FROM_CLAIMS, " "))
+          ? readsTokenClaim(body.replaceAll(SESSION_ID_FROM_CLAIMS, " "))
           : h.root !== false
             ? readsTokenClaim(body)
             : readsClaimBeyondSubject(body)

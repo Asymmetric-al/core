@@ -62,7 +62,7 @@ function resultColumns(
 
   if (table) {
     return (table[1] as string).split(",").map((column) => {
-      const [name, ...type] = column.trim().replace(/"/g, "").split(/\s+/);
+      const [name, ...type] = column.trim().replaceAll('"', "").split(/\s+/);
 
       return { name: name ?? "", type: type.join(" ") };
     });
@@ -85,7 +85,7 @@ function argumentList(args: string): { name: string; type: string }[] {
     const parts = arg
       .trim()
       .toLowerCase()
-      .replace(/"/g, "")
+      .replaceAll('"', "")
       .replace(/\s+default\s+[\s\S]*$/, "")
       .replace(/^in\s+/, "")
       .split(/\s+/);
@@ -123,7 +123,7 @@ function documentCutoverMigrations(): { file: string; sql: string }[] {
 }
 
 function stripComments(sql: string): string {
-  return sql.replace(/--[^\n]*/g, " ").replace(/\/\*[\s\S]*?\*\//g, " ");
+  return sql.replaceAll(/--[^\n]*/g, " ").replaceAll(/\/\*[\s\S]*?\*\//g, " ");
 }
 
 function allSql(): string {
@@ -157,9 +157,9 @@ function migrationFunctions(): MigrationFunction[] {
 /** Top-level statements with function bodies removed, lower-cased, whitespace collapsed. */
 function statements(): string[] {
   return allSql()
-    .replace(/(\$[a-z_]*\$)[\s\S]*?\1/gi, "$$body$$")
+    .replaceAll(/(\$[a-z_]*\$)[\s\S]*?\1/gi, "$$body$$")
     .split(";")
-    .map((statement) => statement.replace(/\s+/g, " ").trim().toLowerCase())
+    .map((statement) => statement.replaceAll(/\s+/g, " ").trim().toLowerCase())
     .filter(Boolean);
 }
 
@@ -170,7 +170,7 @@ function granteeList(statement: string, keyword: "to" | "from"): string[] {
 
   return (match?.[1] ?? "")
     .split(",")
-    .map((role) => role.replace(/"/g, "").trim());
+    .map((role) => role.replaceAll('"', "").trim());
 }
 
 function functionsCovered(
@@ -502,7 +502,7 @@ describe("issue #2067 addendum 4 — criterion 5: the migration is locked down (
     requireMigration();
     // Searched in the full SQL, DO blocks included: roles are cluster-wide,
     // so an idempotent migration creates the role inside a DO block.
-    const fullSql = allSql().replace(/\s+/g, " ").toLowerCase();
+    const fullSql = allSql().replaceAll(/\s+/g, " ").toLowerCase();
 
     const create = new RegExp(
       `create\\s+role\\s+"?${READER}"?(\\s[^;]*)?(?=;|\\s*end\\b)`,
@@ -703,7 +703,7 @@ describe("issue #2067 addendum 4 — ruling 9: the reader role is created idempo
     expect(creates.length).toBeGreaterThan(0);
 
     const blocks = [...sql.matchAll(/\bdo\s+(\$[a-z_]*\$)([\s\S]*?)\1/gi)].map(
-      (match) => (match[2] as string).replace(/\s+/g, " ").toLowerCase(),
+      (match) => (match[2] as string).replaceAll(/\s+/g, " ").toLowerCase(),
     );
 
     const guarded = blocks.filter((body) =>

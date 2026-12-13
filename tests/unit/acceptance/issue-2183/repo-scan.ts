@@ -178,7 +178,7 @@ export function markdownBlocks(file: string, source: string): Block[] {
 /** Sentences of a block (split on . ; ! ? followed by whitespace). */
 export function sentences(text: string): string[] {
   return text
-    .replace(/\s+/g, " ")
+    .replaceAll(/\s+/g, " ")
     .split(/(?<=[.;!?])\s+/)
     .filter(Boolean);
 }

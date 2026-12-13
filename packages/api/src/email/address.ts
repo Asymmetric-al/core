@@ -30,7 +30,7 @@ const ADDRESS =
 
 export function withoutAddress(text: string | null | undefined) {
   return typeof text === "string"
-    ? text.replace(LINK, "[link]").replace(ADDRESS, "[address]")
+    ? text.replaceAll(LINK, "[link]").replaceAll(ADDRESS, "[address]")
     : null;
 }
 

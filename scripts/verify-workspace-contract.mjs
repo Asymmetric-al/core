@@ -220,7 +220,7 @@ function getRuntimeMapRouteEntries(runtimeMap) {
 
 function getCurrentApiRouteEntries() {
   return [...new Set(globSync(`${appRouterRoots}/api/**/route.{ts,tsx}`))]
-    .map((filePath) => filePath.replace(/\\/g, "/"))
+    .map((filePath) => filePath.replaceAll("\\", "/"))
     .sort()
     .map((normalized) => {
       const [, app, route] =
@@ -268,7 +268,7 @@ const disallowedPrivateCaptureRoutePaths = [
 ];
 
 for (const filePath of disallowedPrivateCaptureRoutePaths) {
-  const normalized = filePath.replace(/\\/g, "/");
+  const normalized = filePath.replaceAll("\\", "/");
 
   if (normalized.includes("/__boneyard__/")) {
     violations.push(

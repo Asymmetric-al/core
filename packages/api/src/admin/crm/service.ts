@@ -31,7 +31,7 @@ const SORT_COLUMN_BY_FIELD = {
 } satisfies Record<CrmSortField, DonorColumn>;
 
 function escapeSearchValue(value: string) {
-  return value.replace(/[%(),]/g, " ").replaceAll("*", "%");
+  return value.replaceAll(/[%(),]/g, " ").replaceAll("*", "%");
 }
 
 function normalizeIds(ids: Iterable<string>) {

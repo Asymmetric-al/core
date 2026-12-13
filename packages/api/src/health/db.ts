@@ -54,10 +54,13 @@ function sanitizeErrorMessage(
   }
 
   return message
-    .replace(/\b(?:postgres(?:ql)?|mysql):\/\/\S+/gi, "[redacted-connection]")
-    .replace(/https?:\/\/\S+/gi, "[redacted-url]")
-    .replace(/Bearer\s+[A-Za-z0-9\-._~+/]+=*/gi, "Bearer [redacted]")
-    .replace(
+    .replaceAll(
+      /\b(?:postgres(?:ql)?|mysql):\/\/\S+/gi,
+      "[redacted-connection]",
+    )
+    .replaceAll(/https?:\/\/\S+/gi, "[redacted-url]")
+    .replaceAll(/Bearer\s+[A-Za-z0-9\-._~+/]+=*/gi, "Bearer [redacted]")
+    .replaceAll(
       /\b(?:sk_live_|rk_live_|ghp_|github_pat_)[A-Za-z0-9_]+/gi,
       "[redacted-token]",
     );

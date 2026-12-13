@@ -253,7 +253,7 @@ describe("ReUI skill refresh staging", () => {
         const payload = bundle();
 
         const token = escaped
-          ? JSON.stringify("Unsafe" + unsafe + "value").replace(
+          ? JSON.stringify("Unsafe" + unsafe + "value").replaceAll(
               /[\u007f-\uffff]/g,
               (character) =>
                 "\\u" + character.charCodeAt(0).toString(16).padStart(4, "0"),

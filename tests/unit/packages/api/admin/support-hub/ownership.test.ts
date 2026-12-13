@@ -48,7 +48,7 @@ const prefs = (agentId: string) => ({
 
 const personalView = (ownerAgentId: string | null, name = "My open") => ({
   name,
-  slug: name.toLowerCase().replace(/\s+/g, "-"),
+  slug: name.toLowerCase().replaceAll(/\s+/g, "-"),
   ownerAgentId,
   scope: "personal" as const,
   filter: {

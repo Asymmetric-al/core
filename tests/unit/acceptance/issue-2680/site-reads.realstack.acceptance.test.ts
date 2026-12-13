@@ -680,7 +680,7 @@ describe.skipIf(!ADMIN_URL)(
 
           const restore = /^-- {3}(UPDATE public\.field_policies[\s\S]*?;)$/m
             .exec(text)?.[1]
-            ?.replace(/\n--\s+/g, " ");
+            ?.replaceAll(/\n--\s+/g, " ");
 
           expect(restore).toBeTruthy();
 
@@ -858,7 +858,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const restore = /^-- {3}(UPDATE public\.field_policies[\s\S]*?;)$/m
           .exec(text)![1]!
-          .replace(/\n--\s+/g, " ");
+          .replaceAll(/\n--\s+/g, " ");
 
         const before =
           /CREATE OR REPLACE FUNCTION private\.normalize_site_page_path\(p_slug TEXT\)[\s\S]*?\n\$\$;/.exec(

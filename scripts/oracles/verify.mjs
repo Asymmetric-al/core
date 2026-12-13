@@ -238,7 +238,7 @@ function touchedRequirements(deltaText) {
   const touched = [];
   let section = null;
 
-  for (const line of deltaText.replace(/\r\n?/g, "\n").split("\n")) {
+  for (const line of deltaText.replaceAll(/\r\n?/g, "\n").split("\n")) {
     const heading = DELTA_SECTION.exec(line);
 
     if (heading !== null) {

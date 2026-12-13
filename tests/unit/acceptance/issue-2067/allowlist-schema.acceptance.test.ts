@@ -133,7 +133,7 @@ const tempDir = mkdtempSync(
 );
 
 function tempAllowlist(name: string, text: string): string {
-  const file = path.join(tempDir, `${name.replace(/\W+/g, "-")}.json`);
+  const file = path.join(tempDir, `${name.replaceAll(/\W+/g, "-")}.json`);
   writeFileSync(file, text);
 
   return file;

@@ -51,7 +51,7 @@ afterEach(() => {
 });
 
 const plain = (text: string | null | undefined) =>
-  (text ?? "").replace(/[⁦⁩]/g, "");
+  (text ?? "").replaceAll(/[⁦⁩]/g, "");
 
 /** A real key press goes to the focused element, so focus first. */
 function press(target: Element | null, init: KeyboardEventInit) {

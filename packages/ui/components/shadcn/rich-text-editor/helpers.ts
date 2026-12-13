@@ -81,7 +81,7 @@ export function extractPlainText(value: string): string {
   }
 
   if (!isRichText(value)) {
-    return value.replace(/<[^>]*>?/gm, "").trim();
+    return value.replaceAll(/<[^>]*>?/gm, "").trim();
   }
 
   try {
@@ -137,7 +137,7 @@ export function isPostContentEmpty(value: string): boolean {
     }
   }
 
-  const plain = value.replace(/<[^>]*>?/gm, "").trim();
+  const plain = value.replaceAll(/<[^>]*>?/gm, "").trim();
 
   const hasImg =
     value.includes("<img") ||

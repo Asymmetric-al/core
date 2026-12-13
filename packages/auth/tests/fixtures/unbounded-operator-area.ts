@@ -61,7 +61,7 @@ function underRoot(pathname: string, root: string): boolean {
 }
 
 function decodeAsciiEscapes(pathname: string): string {
-  return pathname.replace(/%([0-7][0-9A-Fa-f])/g, (_escape, hex: string) =>
+  return pathname.replaceAll(/%([0-7][0-9A-Fa-f])/g, (_escape, hex: string) =>
     String.fromCharCode(Number.parseInt(hex, 16)),
   );
 }
@@ -85,12 +85,14 @@ export const EVE_API_ROOT = "/api/admin/eve";
 export const EVE_PAGE_ROOT = "/settings/eve";
 
 function asciiLower(value: string): string {
-  return value.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
+  return value.replaceAll(/[A-Z]/g, (letter) => letter.toLowerCase());
 }
 
 export function canonicalPath(pathname: string): string {
   return asciiLower(
-    pathname.replace(SEGMENT_PARAMETERS, "").replace(REPEATED_SLASHES, "/"),
+    pathname
+      .replaceAll(SEGMENT_PARAMETERS, "")
+      .replaceAll(REPEATED_SLASHES, "/"),
   );
 }
 

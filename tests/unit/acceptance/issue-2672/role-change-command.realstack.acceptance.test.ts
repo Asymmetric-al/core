@@ -265,7 +265,7 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
   }
 
   const lit = (v: string | null) =>
-    v === null ? "null" : `'${v.replace(/'/g, "''")}'`;
+    v === null ? "null" : `'${v.replaceAll("'", "''")}'`;
 
   /** Changes `target`'s row of `fromClass` (staff unless named) in `tenant` to `role`, as `actor`. */
   async function changeRole(input: {

@@ -545,7 +545,7 @@ function withoutSqlComments(sql: string): string {
 function sqlSites(file: string, text: string): string[] {
   const plain = (file.endsWith(".sql") ? withoutSqlComments(text) : text)
     .toLowerCase()
-    .replace(/["`\\]/g, "");
+    .replaceAll(/["`\\]/g, "");
 
   const found: string[] = [];
 
@@ -804,7 +804,7 @@ function exportedProtected(sources: Sources): string[] {
         const pattern = new RegExp(
           `^${full
             .split("*")
-            .map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&"))
+            .map((part) => part.replaceAll(/[.+?^${}()|[\]\\]/g, "\\$&"))
             .join(".+")}$`,
         );
 

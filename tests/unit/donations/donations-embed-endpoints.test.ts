@@ -105,7 +105,7 @@ vi.mock("@asym/database/supabase/admin", () => {
         const values = rawVal
           .slice(4, -1)
           .split(",")
-          .map((v) => v.replace(/^"|"$/g, ""));
+          .map((v) => v.replaceAll(/^"|"$/g, ""));
 
         rows = rows.filter((row) => values.includes(String(row[param] ?? "")));
       } else if (

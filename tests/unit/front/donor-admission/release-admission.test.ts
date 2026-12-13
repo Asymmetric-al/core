@@ -909,8 +909,8 @@ describe("siteChromeProof requires a validated shared server signing key and exe
     }
 
     const b64url = btoa(binary)
-      .replace(/\+/g, "-")
-      .replace(/\//g, "_")
+      .replaceAll("+", "-")
+      .replaceAll("/", "_")
       .replace(/=+$/, "");
 
     return `v1.${b64url}`;

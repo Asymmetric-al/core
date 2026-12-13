@@ -84,7 +84,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrate database", () =>
 );
 
 function withoutDollarBodies(sql: string) {
-  return sql.replace(/\$([A-Za-z_]\w*)?\$[\s\S]*?\$\1\$/g, " ");
+  return sql.replaceAll(/\$([A-Za-z_]\w*)?\$[\s\S]*?\$\1\$/g, " ");
 }
 
 function dropBracketProblems(downSql: string) {

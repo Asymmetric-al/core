@@ -20,7 +20,7 @@ const sourceNames = {
 };
 
 function field(value: string) {
-  return value.replace(/[\t\r\n]+/g, " ");
+  return value.replaceAll(/[\t\r\n]+/g, " ");
 }
 
 export async function GET(

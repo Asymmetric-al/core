@@ -54,7 +54,7 @@ const encoded = (text: string, times: number) => {
   let value = text;
 
   for (let round = 1; round < times; round += 1) {
-    value = value.replace(/%/g, "%25");
+    value = value.replaceAll("%", "%25");
   }
 
   return value;

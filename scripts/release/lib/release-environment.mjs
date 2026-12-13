@@ -30,7 +30,7 @@ export function readDatabaseCa(
   { now = new Date(), name = "RELEASE_DATABASE_SSL_CA" } = {},
 ) {
   const text = String(pem ?? "")
-    .replace(/\r\n/g, "\n")
+    .replaceAll("\r\n", "\n")
     .trim();
 
   const blocks = text.match(PEM_CERTIFICATE) ?? [];
@@ -63,7 +63,7 @@ export function readDatabaseCa(
     );
   }
 
-  const found = `subject ${certificate.subject.replace(/\n/g, ", ")}, SHA-256 ${certificate.fingerprint256}`;
+  const found = `subject ${certificate.subject.replaceAll("\n", ", ")}, SHA-256 ${certificate.fingerprint256}`;
 
   if (!certificate.ca) {
     stop(

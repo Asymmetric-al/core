@@ -356,7 +356,7 @@ export function App() {
         return String(error instanceof Error ? error.message : error)
           .split("\n")
           .filter((line) => line.startsWith("- "))
-          .map((line) => line.slice(2).replace(/#[\w:-]+/g, ""));
+          .map((line) => line.slice(2).replaceAll(/#[\w:-]+/g, ""));
       }
     };
 

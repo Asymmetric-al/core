@@ -73,14 +73,14 @@ export const read = (f: string) =>
 
 /** SQL with comments removed (executable text only). */
 export const code = (sql: string) =>
-  sql.replace(/\/\*[\s\S]*?\*\//g, " ").replace(/--[^\n]*/g, " ");
+  sql.replaceAll(/\/\*[\s\S]*?\*\//g, " ").replaceAll(/--[^\n]*/g, " ");
 
 /**
  * The migration as a statement batch that can run inside a caller's
  * transaction: top-level BEGIN;/COMMIT; lines (if any) are dropped.
  */
 export function migrationBatch() {
-  return read(MIGRATION).replace(/^\s*(BEGIN|COMMIT)\s*;\s*$/gim, "");
+  return read(MIGRATION).replaceAll(/^\s*(BEGIN|COMMIT)\s*;\s*$/gim, "");
 }
 
 export type Entry = {

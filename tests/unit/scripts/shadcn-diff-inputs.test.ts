@@ -108,7 +108,10 @@ function lock(change: (value: Lock) => void = () => {}) {
 
   change(value);
 
-  return JSON.stringify(value, null, 2).replace(/\n(\s*)([}\]])/g, ",\n$1$2");
+  return JSON.stringify(value, null, 2).replaceAll(
+    /\n(\s*)([}\]])/g,
+    ",\n$1$2",
+  );
 }
 
 describe("what the shadcn CLI resolves through the root manifest", () => {
@@ -247,7 +250,7 @@ describe("what the shadcn CLI resolves through bun.lock", () => {
     const text = readFileSync("bun.lock", "utf-8");
 
     const edit = (key: string, index: number, value: string) => {
-      const parsed = JSON.parse(text.replace(/,(\s*[}\]])/g, "$1"));
+      const parsed = JSON.parse(text.replaceAll(/,(\s*[}\]])/g, "$1"));
       parsed.packages[key][index] = value;
 
       return JSON.stringify(parsed, null, 2);

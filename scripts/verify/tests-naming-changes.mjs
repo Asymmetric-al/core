@@ -40,7 +40,8 @@ const ONE_WORD_AT_ROOT_NOTE =
 const ROOT_MANIFEST_NOTE =
   "a root manifest is named by too many tests to search by its name. Its guards are listed, and for package.json each script you changed is searched by its name. Search yourself for a dependency or a setting you changed.";
 
-const escapeForRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const escapeForRegExp = (text) =>
+  text.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 const keyOf = (file) => file.replace(CODE_EXTENSION, "");
 

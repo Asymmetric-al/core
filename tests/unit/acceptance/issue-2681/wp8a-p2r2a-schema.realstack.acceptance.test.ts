@@ -44,7 +44,7 @@ const flatten = (text: string) =>
     .filter((l) => l.startsWith("--"))
     .map((l) => l.replace(/^--\s*/, ""))
     .join(" ")
-    .replace(/\s+/g, " ");
+    .replaceAll(/\s+/g, " ");
 
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8a part 2 R2a: the schema of the paid intake (index sections 3.1 and 3.2; real stack; every test rolls back)",

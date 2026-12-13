@@ -81,5 +81,5 @@ export function csvSafeCell(value: unknown): string {
     ? `'${raw}`
     : raw;
 
-  return `"${neutralized.replace(/"/g, '""')}"`;
+  return `"${neutralized.replaceAll('"', '""')}"`;
 }

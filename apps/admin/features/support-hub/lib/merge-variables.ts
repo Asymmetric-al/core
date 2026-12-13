@@ -49,7 +49,7 @@ export function applyMergeVariables(
     return template;
   }
 
-  return template.replace(TOKEN_PATTERN, (match, path: string) => {
+  return template.replaceAll(TOKEN_PATTERN, (match, path: string) => {
     const value = resolvePath(context, path);
 
     if (value === undefined) {

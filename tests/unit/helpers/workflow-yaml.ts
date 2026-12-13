@@ -1161,7 +1161,7 @@ export function unmodeledTriggerEvents(doc: WorkflowDocument): string[] {
 }
 
 export function normalizeWorkflowExpression(expression: string): string {
-  return expression.replace(/\s+/g, " ").trim();
+  return expression.replaceAll(/\s+/g, " ").trim();
 }
 
 export function normalizeRunsOn(
@@ -2199,7 +2199,7 @@ export function substituteNeedsExpressions(
   let rendered = script;
 
   for (const [needId, result] of Object.entries(results)) {
-    const escaped = needId.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const escaped = needId.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
     const patterns = [
       new RegExp(`\\$\\{\\{\\s*needs\\.${escaped}\\.result\\s*\\}\\}`, "g"),
@@ -2253,7 +2253,7 @@ export function renderNeedsContextExpressions(
   text: string,
   context: NeedsContext,
 ): string {
-  const rendered = text.replace(
+  const rendered = text.replaceAll(
     /\$\{\{\s*needs\.([A-Za-z0-9_-]+)\.(result|outputs\.([A-Za-z0-9_-]+))\s*\}\}/g,
     (whole, needId: string, kind: string, outputName?: string) => {
       if (kind === "result") {

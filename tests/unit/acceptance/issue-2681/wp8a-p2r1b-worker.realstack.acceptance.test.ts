@@ -1004,7 +1004,7 @@ describe.skipIf(!ADMIN_URL)(
         const prose = header
           .map((l) => l.replace(/^--\s?/, ""))
           .join(" ")
-          .replace(/\s+/g, " ");
+          .replaceAll(/\s+/g, " ");
 
         expect(prose).toContain(COMMITTED_CHECK);
         expect(

@@ -93,7 +93,7 @@ function sanitizeString(value: string): string {
 
 /** Redact a bounded artifact body without applying audit-summary truncation. */
 export function redactEveArtifactText(value: string): string {
-  const redactedLabels = value.replace(
+  const redactedLabels = value.replaceAll(
     SENSITIVE_TEXT_SECTION_PATTERN,
     `$1$2 ${REDACTED}`,
   );

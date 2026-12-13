@@ -193,7 +193,7 @@ describe.skipIf(!ADMIN_URL)(
            VALUES ($1, $2, 'payment_intent.succeeded', false, $3, $4)`,
           [
             side.tenant,
-            `evt_${randomUUID().replace(/-/g, "")}`,
+            `evt_${randomUUID().replaceAll("-", "")}`,
             createHash("sha256").update(randomUUID()).digest("hex"),
             status,
           ],
@@ -847,7 +847,7 @@ describe.skipIf(!ADMIN_URL)(
         const w = await rest2aWorld(db);
 
         const insert = `INSERT INTO public.stripe_raw_events (tenant_id, stripe_event_id, event_type, livemode, payload_sha256)
-                        VALUES ('${w.A.tenant}', 'evt_${randomUUID().replace(/-/g, "")}', 'payment_intent.succeeded', false, repeat('a', 64))`;
+                        VALUES ('${w.A.tenant}', 'evt_${randomUUID().replaceAll("-", "")}', 'payment_intent.succeeded', false, repeat('a', 64))`;
 
         for (const runtime of ["service_role", "authenticated", "anon"]) {
           await expect(as(runtime, insert)).resolves.toMatch(/^42501 /);

@@ -329,12 +329,12 @@ function parseJson(output, label) {
 
 export function sourceHash(source) {
   return createHash("sha256")
-    .update(source.replace(/\r\n/g, "\n"))
+    .update(source.replaceAll("\r\n", "\n"))
     .digest("hex");
 }
 
 export function normalizePreview(output, root = "") {
-  let text = stripVTControlCharacters(output).replace(/\r\n/g, "\n");
+  let text = stripVTControlCharacters(output).replaceAll("\r\n", "\n");
 
   // Normalize presentation details only. Preserve source and trailing spaces.
   if (root) {
@@ -408,17 +408,17 @@ function previewBody(output, component, root) {
 
   return (
     metadata
-      .replace(
+      .replaceAll(
         /^(│\s+[~+=]\s+)(.+?)(\s+(?:overwrite|create|unchanged)\s*)$/gm,
         (_match, prefix, file, suffix) =>
           `${prefix}${normalizePath(file)}${suffix}`,
       )
-      .replace(
+      .replaceAll(
         /^(├ )(.+?)( \((?:overwrite|create|unchanged)\))$/gm,
         (_match, prefix, file, suffix) =>
           `${prefix}${normalizePath(file)}${suffix}`,
       )
-      .replace(
+      .replaceAll(
         /^(│ │ (?:--- a\/|\+\+\+ b\/))(.+)$/gm,
         (_match, prefix, file) => `${prefix}${normalizePath(file)}`,
       ) + source
@@ -614,7 +614,7 @@ function validatePublicCa(file) {
     if (
       certificates.length === 0 ||
       pem
-        .replace(
+        .replaceAll(
           /-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/g,
           "",
         )
@@ -624,7 +624,7 @@ function validatePublicCa(file) {
     }
 
     for (const certificate of certificates) {
-      const payload = certificate[1].replace(/\s/g, "");
+      const payload = certificate[1].replaceAll(/\s/g, "");
 
       if (!/^[A-Za-z0-9+/]+={0,2}$/.test(payload)) {
         throw new Error();
@@ -746,9 +746,9 @@ function connectFailureKind(reason) {
  */
 export function redactCliLine(line) {
   return line
-    .replace(/\b([a-z][a-z0-9+.-]*:\/\/)[^\s/?#@]*@/gi, "$1<redacted>@")
-    .replace(/(\b[a-z][a-z0-9+.-]*:\/\/[^\s?#]*)[?#]\S*/gi, "$1?<redacted>")
-    .replace(/\b(Bearer|Basic)\s+\S+/gi, "$1 <redacted>")
+    .replaceAll(/\b([a-z][a-z0-9+.-]*:\/\/)[^\s/?#@]*@/gi, "$1<redacted>@")
+    .replaceAll(/(\b[a-z][a-z0-9+.-]*:\/\/[^\s?#]*)[?#]\S*/gi, "$1?<redacted>")
+    .replaceAll(/\b(Bearer|Basic)\s+\S+/gi, "$1 <redacted>")
     .slice(0, 300);
 }
 
@@ -976,8 +976,8 @@ export function createCliRunner({
           } else if (code === 0) {
             settle(undefined, stdout);
           } else {
-            const output = stripVTControlCharacters(stdout).replace(
-              /\r\n/g,
+            const output = stripVTControlCharacters(stdout).replaceAll(
+              "\r\n",
               "\n",
             );
 
@@ -1655,7 +1655,7 @@ function writeRefreshedBaseline(root, source, baseline) {
 
   const hashes = JSON.stringify(baseline).matchAll(token);
 
-  const updated = source.replace(token, (_match, prefix) => {
+  const updated = source.replaceAll(token, (_match, prefix) => {
     const next = hashes.next();
     requireCondition(!next.done, "Unexpected baseline hash token");
 

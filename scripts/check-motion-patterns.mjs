@@ -155,9 +155,9 @@ async function isFile(filepath) {
 function stripComments(text) {
   let out = text;
   // /* ... */ block comments — keep newlines so line numbers match.
-  out = out.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, " "));
+  out = out.replaceAll(/\/\*[\s\S]*?\*\//g, (m) => m.replaceAll(/[^\n]/g, " "));
   // // ... line comments (JS/TS only — harmless on CSS since `//` isn't valid CSS).
-  out = out.replace(/\/\/[^\n]*/g, (m) => " ".repeat(m.length));
+  out = out.replaceAll(/\/\/[^\n]*/g, (m) => " ".repeat(m.length));
 
   return out;
 }
@@ -210,7 +210,7 @@ function findObjectLiteralContents(text) {
 }
 
 function findNamedBindingContents(text, name) {
-  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const escaped = name.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
   const binding = new RegExp(
     `(?:(?:const|let|var)\\s+)?\\b${escaped}\\s*=\\s*\\{`,

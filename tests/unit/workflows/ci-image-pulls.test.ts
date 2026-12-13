@@ -193,7 +193,7 @@ function registryLoginProblems(job: Job, script: string): string[] {
 
   if (
     /(^|[^/])\b(docker|mktemp|rm)\b(?= )/m.test(
-      run.replace(/\/usr\/bin\/(docker|mktemp|rm)/g, ""),
+      run.replaceAll(/\/usr\/bin\/(docker|mktemp|rm)/g, ""),
     )
   ) {
     problems.push("the login step calls a tool by a relative name");

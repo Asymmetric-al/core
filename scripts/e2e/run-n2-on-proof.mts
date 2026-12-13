@@ -323,7 +323,7 @@ export function restoreRows(database: ProofDatabase, restore: Restore): void {
 
   for (const [id, hash] of restore.passwordHashes) {
     database.query(
-      `UPDATE auth.users SET encrypted_password = '${hash.replace(/'/g, "''")}' WHERE id = '${id}'`,
+      `UPDATE auth.users SET encrypted_password = '${hash.replaceAll("'", "''")}' WHERE id = '${id}'`,
     );
   }
 }

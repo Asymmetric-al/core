@@ -200,12 +200,12 @@ const PRIVATE_PATH =
 /** Defense-in-depth redaction of credentials and private host paths. */
 export function scrub(text: string): string {
   return text
-    .replace(
+    .replaceAll(
       /\b(?:sk-ant-|sk-|ghp_|gho_|ghs_|ghu_|github_pat_|re_|whsec_)[A-Za-z0-9_+/=-]{8,}/g,
       "[redacted]",
     )
-    .replace(PRIVATE_PATH, "[private path]")
-    .replace(
+    .replaceAll(PRIVATE_PATH, "[private path]")
+    .replaceAll(
       /\b(?:password|api[_-]?key|access[_-]?token|secret|authorization)\s*[:=]\s*[^\s,;]+/gi,
       "[redacted credential]",
     );

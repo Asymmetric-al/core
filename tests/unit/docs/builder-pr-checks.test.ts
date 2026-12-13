@@ -84,7 +84,7 @@ function unscopedWholeSuiteRuns(contents: string) {
 
       const directed = [...line.matchAll(/`([^`]+)`/g)].some((span) => {
         const before =
-          line.slice(0, span.index).replace(/`[^`]*`/g, "") || prior;
+          line.slice(0, span.index).replaceAll(/`[^`]*`/g, "") || prior;
 
         const toolName = /^(?:bunx )?vitest$/.test(span[1] ?? "");
 

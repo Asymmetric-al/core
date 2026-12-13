@@ -69,7 +69,7 @@ function containsPaymentCardNumber(value: string): boolean {
   const candidates = value.match(/(?:\d[ -]?){13,19}/g) ?? [];
 
   return candidates.some((candidate) => {
-    const digits = candidate.replace(/\D/g, "");
+    const digits = candidate.replaceAll(/\D/g, "");
 
     if (digits.length < 13 || digits.length > 19) {
       return false;

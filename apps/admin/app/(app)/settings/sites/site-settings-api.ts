@@ -89,7 +89,7 @@ export function errorText(error: unknown): string {
 const NAME_EDGES = /^[\p{White_Space}\p{Cf}]+|[\p{White_Space}\p{Cf}]+$/gu;
 
 export function stripNameEdges(value: string): string {
-  return value.replace(NAME_EDGES, "");
+  return value.replaceAll(NAME_EDGES, "");
 }
 
 async function send<T>(

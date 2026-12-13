@@ -30,7 +30,7 @@ const STEP_DOC = "docs/database/email-normalization.md";
 const REALSTACK =
   "tests/unit/acceptance/issue-2254/identity.realstack.acceptance.test.ts";
 
-const flat = (s: string) => s.replace(/\s+/g, " ");
+const flat = (s: string) => s.replaceAll(/\s+/g, " ");
 
 /** Lists the patterns missing from text (keeps failure output short). */
 const missing = (text: string, pats: (string | RegExp)[]) =>

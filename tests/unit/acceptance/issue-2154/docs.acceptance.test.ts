@@ -168,7 +168,7 @@ const show = (hits: Hit[]) =>
 function blocks(text: string): string[] {
   return text
     .split(/\n\s*\n|\n(?=\s*(?:\d+\.|[-*])\s)/)
-    .map((block) => block.replace(/\s+/g, " ").trim())
+    .map((block) => block.replaceAll(/\s+/g, " ").trim())
     .filter(Boolean);
 }
 
@@ -303,7 +303,7 @@ describe("issue #2154 done criterion 3: Samson merges under Blake's authorizatio
     const text = [SAMSON_SKILL, SAMSON_PROTOCOL]
       .map(read)
       .join("\n")
-      .replace(/\s+/g, " ");
+      .replaceAll(/\s+/g, " ");
 
     expect(text).toMatch(/human approval/i);
     expect(text).toMatch(/protections?\b/i);

@@ -370,7 +370,7 @@ describe("OpenSpec skill provenance", () => {
   it("requires whole-change evidence before a standalone Sync can publish any selected path", () => {
     const skill = readRepoFile(
       "docs/ai/skills/openspec-sync-specs/SKILL.md",
-    ).replace(/\s+/g, " ");
+    ).replaceAll(/\s+/g, " ");
 
     expect(skill).toContain(
       "whole-change acceptance even when the user selects only some capability paths",

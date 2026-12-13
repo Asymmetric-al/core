@@ -812,7 +812,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
         "p_limit",
       ];
 
-      const query = body.replace(
+      const query = body.replaceAll(
         /\b(p_tenant_id|p_donor_id|p_login_id|p_after|p_limit)\b/g,
         (name) =>
           "$" +

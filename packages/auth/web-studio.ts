@@ -197,8 +197,8 @@ function toBase64Url(bytes: Uint8Array): string {
   }
 
   return btoa(binary)
-    .replace(/\+/g, "-")
-    .replace(/\//g, "_")
+    .replaceAll("+", "-")
+    .replaceAll("/", "_")
     .replace(/=+$/, "");
 }
 
@@ -208,7 +208,7 @@ function fromBase64Url(value: string): Uint8Array<ArrayBuffer> | null {
   }
 
   try {
-    const base64 = value.replace(/-/g, "+").replace(/_/g, "/");
+    const base64 = value.replaceAll("-", "+").replaceAll("_", "/");
     const binary = atob(base64 + "=".repeat((4 - (base64.length % 4)) % 4));
     const bytes = new Uint8Array(binary.length);
 

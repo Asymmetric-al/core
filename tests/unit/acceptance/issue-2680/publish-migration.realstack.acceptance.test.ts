@@ -410,7 +410,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(downSql).toContain(
         `psql "$DB" -X -v ON_ERROR_STOP=1 -f supabase/migrations/${downBase}`,
       );
-      const unwrappedDown = downSql.replace(/\r?\n--\s*/g, " ");
+      const unwrappedDown = downSql.replaceAll(/\r?\n--\s*/g, " ");
       expect(unwrappedDown).toMatch(
         /site_release_heads,\s+site_releases,\s+publish_intents,\s+and\s+publication_reach_defaults/i,
       );

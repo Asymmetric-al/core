@@ -27,7 +27,7 @@ const bytea = (bytes: Buffer) => `\\x${bytes.toString("hex")}`;
 
 const base64Bytes = (value: unknown): Buffer | null =>
   typeof value === "string" && value !== ""
-    ? Buffer.from(value.replace(/\s+/g, ""), "base64")
+    ? Buffer.from(value.replaceAll(/\s+/g, ""), "base64")
     : null;
 
 const text = (value: unknown): string | null =>

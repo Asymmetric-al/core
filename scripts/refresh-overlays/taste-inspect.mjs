@@ -408,7 +408,7 @@ try {
       const norm = (f) =>
         String(f)
           .toLowerCase()
-          .replace(/["']/g, "")
+          .replaceAll(/["']/g, "")
           .replace(/\s+variable$/, "")
           .trim();
 

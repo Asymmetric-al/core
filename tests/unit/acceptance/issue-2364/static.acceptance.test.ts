@@ -78,7 +78,7 @@ describe("#2364 static [A][S]", () => {
   });
   it("#2364 criterion 8: one transaction, pre/post asserts, own policy and enabled RLS; no forbidden statements", () => {
     const text = sql();
-    const top = text.replace(/\$(\w*)\$[\s\S]*?\$\1\$/g, " ").trim();
+    const top = text.replaceAll(/\$(\w*)\$[\s\S]*?\$\1\$/g, " ").trim();
     expect(top).toMatch(/^BEGIN\s*;/i);
     expect(top).toMatch(/COMMIT\s*;$/i);
     expect(top.match(/\bBEGIN\s*;/gi)).toHaveLength(1);
@@ -116,7 +116,7 @@ describe("#2364 static [A][S]", () => {
 
     // §1.1 says unforced. NO FORCE may be needed because #2251/#2312 now
     // force it; reject forcing, while preserving the approved target state.
-    expect(text.replace(/\bNO\s+FORCE\b/gi, "")).not.toMatch(/\bFORCE\b/i);
+    expect(text.replaceAll(/\bNO\s+FORCE\b/gi, "")).not.toMatch(/\bFORCE\b/i);
   });
   it("#2364 criterion 9 (D-18, AL-2681 PR 2b: the legacy GET config of /api/donate retires with its route, and its suite with it; checkout reads /api/checkout/config): the donate route mounts only the guest intake's POST", () => {
     expect(H.read("apps/donor/app/api/donate/route.ts").trim()).toBe(

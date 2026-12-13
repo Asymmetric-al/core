@@ -52,8 +52,8 @@ describe("e2e auth helpers", () => {
     const invalidRolePayload = btoa(
       JSON.stringify({ userId: "user", role: "not-a-role" }),
     )
-      .replace(/\+/g, "-")
-      .replace(/\//g, "_")
+      .replaceAll("+", "-")
+      .replaceAll("/", "_")
       .replace(/=+$/, "");
 
     // Unsigned single-segment token: rejected before role validation.

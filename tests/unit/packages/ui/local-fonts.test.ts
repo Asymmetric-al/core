@@ -83,7 +83,7 @@ describe("reviewed app font assets", () => {
                 line
                   .slice(colon + 1)
                   .trim()
-                  .replace(/"/g, ""),
+                  .replaceAll('"', ""),
               ];
             }),
         ),

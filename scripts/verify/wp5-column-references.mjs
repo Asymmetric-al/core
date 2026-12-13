@@ -426,7 +426,7 @@ export function dequoteIdentifiers(text, sql = false) {
 }
 
 function blank(segment) {
-  return segment.replace(/[^\n]/g, " ");
+  return segment.replaceAll(/[^\n]/g, " ");
 }
 
 function quotedEnd(text, from, quote, backslash, limit) {
@@ -784,14 +784,14 @@ function uescapeAt(text, at) {
   const clause = UESCAPE.exec(text);
 
   return clause
-    ? { end: UESCAPE.lastIndex, escape: clause[1].replace(/''/g, "'") }
+    ? { end: UESCAPE.lastIndex, escape: clause[1].replaceAll("''", "'") }
     : { end: at, escape: null };
 }
 
 function unicodeName(raw, escape) {
   const name = decodeUnicodeString(
     raw,
-    escape === undefined ? "\\" : escape.replace(/''/g, "'"),
+    escape === undefined ? "\\" : escape.replaceAll("''", "'"),
     '"',
   );
 
@@ -1004,7 +1004,7 @@ function chainFindings(text) {
 
   for (const root of helperRoots(text)) {
     const call = new RegExp(
-      `\\b${root.name.replace(/\$/g, "\\$")}\\(\\s*\\)`,
+      `\\b${root.name.replaceAll("$", "\\$")}\\(\\s*\\)`,
       "g",
     );
 
@@ -1545,7 +1545,7 @@ function routineHeads(code) {
       const type = (words.length > 1 ? words.slice(1) : words)
         .join(" ")
         .toLowerCase()
-        .replace(/"/g, "")
+        .replaceAll('"', "")
         .replace(/%rowtype$/, "")
         .replace(/\[\]$/, "")
         .replace(new RegExp(`^${IDENT}\\.`), "");
@@ -1666,10 +1666,10 @@ function literalText(code) {
 }
 
 function relationHeads(text) {
-  return text.replace(
+  return text.replaceAll(
     JOIN_PARENS,
     (head, parens) =>
-      head.slice(0, head.length - parens.length) + parens.replace(/\(/g, " "),
+      head.slice(0, head.length - parens.length) + parens.replaceAll("(", " "),
   );
 }
 
@@ -2347,7 +2347,7 @@ function projectionRelation(statement, body, columns, ctes) {
       const item = raw
         .trim()
         .toLowerCase()
-        .replace(/\s*\.\s*/g, ".");
+        .replaceAll(/\s*\.\s*/g, ".");
 
       const star = new RegExp(`^(?:${IDENT}\\.)??(?:(${IDENT})\\.)?\\*$`).exec(
         item,
@@ -2681,7 +2681,7 @@ function rowVariableFindings(bare, rows, statements) {
   const findings = [];
 
   for (const [name, tables] of rows) {
-    const escaped = name.replace(/\$/g, "\\$");
+    const escaped = name.replaceAll("$", "\\$");
 
     const read = new RegExp(
       `(?<![\\w.$])${escaped}\\s*\\.\\s*(${BARE_COLUMNS.join("|")})\\b`,
@@ -2740,7 +2740,7 @@ function openingParen(text, close) {
 }
 
 function boundTables(name, statement) {
-  const escaped = name.replace(/\$/g, "\\$");
+  const escaped = name.replaceAll("$", "\\$");
 
   const bound = new RegExp(
     `\\b(?:from|join)\\s+${RELATION}\\s+(?:as\\s+)?${escaped}\\b`,
@@ -2823,15 +2823,15 @@ function typeReferenceFindings(bare) {
 }
 
 function quoteSqlLiteral(text) {
-  const quoted = text.replace(/'/g, "''");
+  const quoted = text.replaceAll("'", "''");
 
   return text.includes("\\")
-    ? `E'${quoted.replace(/\\/g, "\\\\")}'`
+    ? `E'${quoted.replaceAll("\\", "\\\\")}'`
     : `'${quoted}'`;
 }
 
 function quoteSqlIdent(text) {
-  return SAFE_IDENT.test(text) ? text : `"${text.replace(/"/g, '""')}"`;
+  return SAFE_IDENT.test(text) ? text : `"${text.replaceAll('"', '""')}"`;
 }
 
 function dynamicValue(parts) {
@@ -2852,7 +2852,7 @@ function formatCall(args) {
   let constant = args.every((arg) => arg.constant);
   let next = 0;
 
-  const text = template.text.replace(
+  const text = template.text.replaceAll(
     FORMAT_SPEC,
     (spec, position, minus, width, type) => {
       if (type === undefined) {
@@ -3051,7 +3051,7 @@ function readLiteral(text, from, conforming, limit = text.length) {
     }
 
     if (mode === "plain" && (conforming || !raw.includes("\\"))) {
-      value = raw.replace(/''/g, "'");
+      value = raw.replaceAll("''", "'");
     }
   }
 
@@ -3231,7 +3231,7 @@ function conformingStrings(text) {
 
   const code = blankComments(text, true);
 
-  const rest = code.replace(
+  const rest = code.replaceAll(
     /\bSET\s+(?:(?:local|session)\s+)?standard_conforming_strings\s*(?:=|to\b)\s*(?:'on'|on\b|'true'|true\b|'1'|1\b)/gi,
     "",
   );
@@ -3511,7 +3511,7 @@ function callView(text, conforming) {
         end = clause?.end ?? end;
         name = clause ? decodeUnicodeString(raw, clause.escape, '"') : null;
       } else if (lexeme.closed) {
-        name = raw.replace(/""/g, '"');
+        name = raw.replaceAll('""', '"');
       }
 
       shown = name === null ? UNREAD_NAME : LOWER_NAME.test(name) ? name : "x";

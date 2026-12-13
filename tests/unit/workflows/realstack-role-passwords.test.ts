@@ -14,7 +14,7 @@ const suites = readdirSync("tests", { recursive: true })
 
 const globToRegExp = (glob: string) =>
   new RegExp(
-    `^${glob.replace(/[.+^${}()|\\]/g, "\\$&").replaceAll("*", "[^/]*")}$`,
+    `^${glob.replaceAll(/[.+^${}()|\\]/g, "\\$&").replaceAll("*", "[^/]*")}$`,
   );
 
 const vitestRuns = readdirSync(".github/workflows")

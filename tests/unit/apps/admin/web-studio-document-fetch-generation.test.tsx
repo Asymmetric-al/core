@@ -174,7 +174,7 @@ describe("the stock API view's link to the REST address", () => {
         "apps/admin/src/cms-ui/web-studio/shell/studio-stock-views.css",
       ),
       "utf-8",
-    ).replace(/\s+/g, " ");
+    ).replaceAll(/\s+/g, " ");
 
     expect(css).toContain(
       ":root:has([data-web-studio-generation]) .query-inspector__api-url-open-button { display: none; }",

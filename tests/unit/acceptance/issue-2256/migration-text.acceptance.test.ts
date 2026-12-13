@@ -486,7 +486,7 @@ describe("#2256 census artifacts and docs", () => {
       expect(doc, n).toContain(n);
     }
 
-    const rollback = path.basename(ROLLBACK).replace(/\./g, "\\.");
+    const rollback = path.basename(ROLLBACK).replaceAll(".", "\\.");
 
     for (const re of [
       ...[/inert/i, /\bpersons\b/, /\(tenant_id, person_id\)/, /re-?hom/i],
@@ -504,7 +504,7 @@ describe("#2256 census artifacts and docs", () => {
     for (const re of [
       /\b176\b/,
       /\b880\b/,
-      new RegExp(V3.replace(/\./g, "\\.")),
+      new RegExp(V3.replaceAll(".", "\\.")),
     ]) {
       expect(readme).toMatch(re);
     }

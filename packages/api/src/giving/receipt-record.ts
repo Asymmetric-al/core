@@ -90,7 +90,7 @@ export function receiptStatusLanguage(status: GiftReceiptStatus): string {
 
 function toReceiptDateStamp(giftDate: string): string {
   // Deterministic YYYYMMDD stamp from an ISO date (YYYY-MM-DD...).
-  return giftDate.slice(0, 10).replace(/-/g, "");
+  return giftDate.slice(0, 10).replaceAll("-", "");
 }
 
 /** Deterministic, human-referenceable receipt number, stable per gift. */
@@ -99,7 +99,7 @@ export function buildReceiptNumber(input: {
   donationId: string;
 }): string {
   const stamp = toReceiptDateStamp(input.giftDate);
-  const suffix = input.donationId.replace(/-/g, "").slice(0, 8).toUpperCase();
+  const suffix = input.donationId.replaceAll("-", "").slice(0, 8).toUpperCase();
 
   return `RCPT-${stamp}-${suffix}`;
 }

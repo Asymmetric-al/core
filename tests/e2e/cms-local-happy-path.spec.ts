@@ -58,7 +58,7 @@ async function signInToStudio(
   await page.getByRole("textbox", { name: "Email" }).fill(email);
   await page.getByLabel("Password", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await page.waitForURL(new RegExp(next.replace(/\//g, "\\/")));
+  await page.waitForURL(new RegExp(next.replaceAll("/", "\\/")));
   await expect(
     page.getByTestId("web-studio-native-shell").filter({ visible: true }),
   ).toBeVisible();

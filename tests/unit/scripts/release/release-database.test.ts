@@ -2834,7 +2834,7 @@ describe("the project's CA, as the job reads it", () => {
 
     try {
       const ca = withDatabaseCaFile(
-        settingsWith(`\n${REAL_CA.replace(/\n/g, "\r\n")}\n\n`),
+        settingsWith(`\n${REAL_CA.replaceAll("\n", "\r\n")}\n\n`),
         { tempRoot: root },
       );
 

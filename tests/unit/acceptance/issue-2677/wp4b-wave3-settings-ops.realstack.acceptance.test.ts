@@ -114,7 +114,7 @@ function readAllowlist() {
 
 function outsideFunctionBodies(sql: string) {
   return sql
-    .replace(/\$\$[\s\S]*?\$\$/g, "$$$$")
+    .replaceAll(/\$\$[\s\S]*?\$\$/g, "$$$$")
     .split("\n")
     .filter((line) => !/^\s*--/.test(line))
     .join("\n");

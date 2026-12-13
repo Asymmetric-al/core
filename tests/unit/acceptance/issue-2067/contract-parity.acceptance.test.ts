@@ -101,7 +101,7 @@ const TYPE_ALIASES: Record<string, string> = {
 const ident = (value: unknown) =>
   String(value ?? "")
     .trim()
-    .replace(/\s+/g, " ")
+    .replaceAll(/\s+/g, " ")
     .toLowerCase();
 
 const typeName = (value: unknown) => {

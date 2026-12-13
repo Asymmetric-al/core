@@ -126,7 +126,7 @@ it("keeps the same visual shortcut slot from the server through hydration", asyn
     });
     expect(container.querySelector("kbd")).toBe(hint);
     expect(hint?.parentElement?.classList.contains("invisible")).toBe(false);
-    expect(hint?.textContent?.replace(/[\u2066\u2069]/g, "")).toBe("Ctrl+K");
+    expect(hint?.textContent?.replaceAll(/[\u2066\u2069]/g, "")).toBe("Ctrl+K");
   } finally {
     await act(async () => root?.unmount());
     container.remove();

@@ -47,7 +47,7 @@ describe("#2270 C6/C7: authz grant-list guard across every forward migration", (
 
     for (const f of forward()) {
       // Dollar-quoted bodies are blanked so each CREATE FUNCTION is one statement.
-      const src = read(`${MIG}/${f}`).replace(
+      const src = read(`${MIG}/${f}`).replaceAll(
         /\$(\w*)\$[\s\S]*?\$\1\$/g,
         "$$$$",
       );

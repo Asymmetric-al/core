@@ -54,7 +54,7 @@ export function parseMoneyToMinorUnits(
 
   const [, sign, whole, fraction = ""] = match;
 
-  if (fraction.slice(exponent).replace(/0/g, "").length > 0) {
+  if (fraction.slice(exponent).replaceAll("0", "").length > 0) {
     throw new MoneyError(`Amount exceeds ${code} minor-unit precision.`);
   }
 

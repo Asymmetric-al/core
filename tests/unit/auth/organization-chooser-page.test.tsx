@@ -216,7 +216,7 @@ describe("the chooser's choices", () => {
     expect(
       screen
         .getAllByRole("link")
-        .map((link) => link.textContent?.replace(/\s+/g, " ").trim()),
+        .map((link) => link.textContent?.replaceAll(/\s+/g, " ").trim()),
     ).toEqual(["Open Acme", "Beta: Finance", "Beta: HR"]);
   });
 });

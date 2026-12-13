@@ -171,8 +171,8 @@ function refreshedSession(refreshToken) {
 function slugOf(name) {
   return String(name)
     .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
+    .replaceAll(/[^a-z0-9]+/g, "-")
+    .replaceAll(/^-+|-+$/g, "");
 }
 
 function send(res, status, body) {

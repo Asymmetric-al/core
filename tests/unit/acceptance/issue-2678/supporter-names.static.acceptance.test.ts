@@ -345,7 +345,7 @@ const TABLE_RENAME = new RegExp(
 );
 
 function withoutComments(sql: string): string {
-  const blank = (text: string) => text.replace(/[^\n]/g, " ");
+  const blank = (text: string) => text.replaceAll(/[^\n]/g, " ");
   let out = "";
   let i = 0;
 
@@ -871,7 +871,7 @@ function scanSources(sources: Map<string, string>): Violation[] {
                     file,
                     callee.name,
                     "S1",
-                    value.replace(/\s+/g, " ").trim(),
+                    value.replaceAll(/\s+/g, " ").trim(),
                   );
                 }
               }

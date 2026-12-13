@@ -23,7 +23,7 @@ describe("AL-2671: one run of the guest-giving journeys reports every failure", 
     const modes = [
       ...spec.matchAll(/test\.describe\.configure\(\s*\{([^}]*)\}\s*\)/g),
     ]
-      .map((match) => match[1]!.replace(/\s+/g, " ").trim())
+      .map((match) => match[1]!.replaceAll(/\s+/g, " ").trim())
       .filter((body) => body.includes("mode"));
 
     expect(modes).toEqual(['mode: LEVEL_2 ? "serial" : "default"']);

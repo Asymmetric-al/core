@@ -305,8 +305,8 @@ export async function hostingExternals(root = ROOT, apps = ROUTE_APPS) {
     ),
     "utf-8",
   )
-    .replace(/^\s*\/\/.*$/gm, "")
-    .replace(/,(\s*\])/g, "$1");
+    .replaceAll(/^\s*\/\/.*$/gm, "")
+    .replaceAll(/,(\s*\])/g, "$1");
 
   const added = [];
 

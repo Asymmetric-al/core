@@ -322,7 +322,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
         const sql = (text: string) =>
           db.query(
-            text.replace(/:(\w+)/g, (_m, key: string) => {
+            text.replaceAll(/:(\w+)/g, (_m, key: string) => {
               if (!(key in v)) {
                 throw Error(`no fixture value ${key}`);
               }

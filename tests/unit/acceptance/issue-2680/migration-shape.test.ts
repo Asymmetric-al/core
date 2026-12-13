@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 const MIG = "supabase/migrations";
 
 const normalized = (signature: string) =>
-  signature.replace(/\s+/g, "").replace(/"/g, "").toLowerCase();
+  signature.replaceAll(/\s+/g, "").replaceAll('"', "").toLowerCase();
 
 const statements = (text: string) =>
   text
@@ -166,7 +166,7 @@ function missingTenantGuardCreateBrackets(text: string): string[] {
     const name = raw.trim();
 
     return name.startsWith('"')
-      ? name.slice(1, -1).replace(/""/g, '"')
+      ? name.slice(1, -1).replaceAll('""', '"')
       : name.toLowerCase();
   };
 
@@ -185,7 +185,9 @@ function missingTenantGuardCreateBrackets(text: string): string[] {
 
     const privileges = match[3]!
       .split(",")
-      .map((privilege) => privilege.trim().replace(/\s+/g, " ").toLowerCase());
+      .map((privilege) =>
+        privilege.trim().replaceAll(/\s+/g, " ").toLowerCase(),
+      );
 
     const touchesCreate = privileges.some(
       (privilege) =>
@@ -197,7 +199,7 @@ function missingTenantGuardCreateBrackets(text: string): string[] {
     const schemas = normalizeIdentifierList(match[4]!);
 
     const roles = normalizeIdentifierList(
-      match[5]!.replace(
+      match[5]!.replaceAll(
         /\s+(?:WITH\s+GRANT\s+OPTION|GRANTED\s+BY\s+\S+|CASCADE|RESTRICT)\b/gi,
         "",
       ),
@@ -544,14 +546,14 @@ REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;`),
     ].map((m) => m[1]!);
 
     expect(created.length).toBeGreaterThanOrEqual(15);
-    const downText = down.replace(/--/g, " ").replace(/\s+/g, " ");
+    const downText = down.replaceAll("--", " ").replaceAll(/\s+/g, " ");
     expect(created.filter((name) => !downText.includes(name))).toEqual([]);
 
     const body = statements(text.slice(text.indexOf("\nBEGIN;")));
 
     const opening = body
       .split(";")
-      .map((s) => s.replace(/\s+/g, " ").trim())
+      .map((s) => s.replaceAll(/\s+/g, " ").trim())
       .filter(Boolean)
       .slice(0, 4);
 
@@ -573,7 +575,7 @@ REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;`),
 
     const opening = body
       .split(";")
-      .map((s) => s.replace(/\s+/g, " ").trim())
+      .map((s) => s.replaceAll(/\s+/g, " ").trim())
       .filter(Boolean)
       .slice(0, 4);
 

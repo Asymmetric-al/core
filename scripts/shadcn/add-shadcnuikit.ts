@@ -130,7 +130,7 @@ async function readTokenFromEnvLocal(): Promise<string | undefined> {
     }
 
     const [, rawValue = ""] = line.split("=", 2);
-    const value = rawValue.trim().replace(/^['"]|['"]$/g, "");
+    const value = rawValue.trim().replaceAll(/^['"]|['"]$/g, "");
 
     return value || undefined;
   } catch {
@@ -280,7 +280,7 @@ async function main(): Promise<void> {
       const filePath = join(tempDir, filename);
       await writeFile(filePath, JSON.stringify(payload, null, 2), "utf-8");
       tempRegistryFiles.push(
-        relative(process.cwd(), filePath).replace(/\\/g, "/"),
+        relative(process.cwd(), filePath).replaceAll("\\", "/"),
       );
     }
 

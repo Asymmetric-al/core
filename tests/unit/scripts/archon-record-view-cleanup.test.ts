@@ -40,7 +40,7 @@ it.each(["pending", "stored", "unavailable", "clear"])(
     vi.resetModules();
     const root = mkdtempSync(path.join(os.tmpdir(), "archon-record-views-"));
     roots.push(root);
-    const views = path.join(root, "views").replace(/\\/g, "/");
+    const views = path.join(root, "views").replaceAll("\\", "/");
     const runId = "run-view-123";
     mkdirSync(`${views}/${runId}`, { recursive: true });
     writeFileSync(`${views}/${runId}/candidate.txt`, "mounted candidate");

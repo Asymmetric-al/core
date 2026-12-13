@@ -48,13 +48,13 @@ function prose(text: string) {
 function signature(cell: string) {
   const match = /^\s*`?([\w".]+\s*\([^)]*\))`?(?:\s|$)/.exec(cell);
 
-  return match?.[1].replace(/\s*([(),])\s*/g, "$1");
+  return match?.[1].replaceAll(/\s*([(),])\s*/g, "$1");
 }
 
 function grants(cell: string) {
   return cell
     .replaceAll("`", "")
-    .replace(/\s*\(owner\)/gi, "")
+    .replaceAll(/\s*\(owner\)/gi, "")
     .split(",")
     .map((role) => role.trim())
     .sort()
@@ -189,7 +189,9 @@ function problems(
       (p) =>
         /[\w.-]+\.sql\b/.test(p) &&
         /[a-z]{2,}/i.test(
-          p.replace(/[`\w./-]+\.sql`?/g, "").replace(/\bmigrations?\b/gi, ""),
+          p
+            .replaceAll(/[`\w./-]+\.sql`?/g, "")
+            .replaceAll(/\bmigrations?\b/gi, ""),
         ),
     )
   ) {

@@ -18,7 +18,7 @@ it.each([
   expect(migration).toHaveLength(1);
 
   const sql = readFileSync(join(migrations, migration[0]!), "utf-8")
-    .replace(/--[^\n]*|\/\*[\s\S]*?\*\//g, " ")
+    .replaceAll(/--[^\n]*|\/\*[\s\S]*?\*\//g, " ")
     .toLowerCase();
 
   const definition = sql

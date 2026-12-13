@@ -148,7 +148,7 @@ type Sweep = {
   ruledPublic: string[];
 };
 
-const ident = (name: string) => `"${name.replace(/"/g, '""')}"`;
+const ident = (name: string) => `"${name.replaceAll('"', '""')}"`;
 
 const sqlName = ({ schema, table }: Relation) =>
   `${ident(schema)}.${ident(table)}`;

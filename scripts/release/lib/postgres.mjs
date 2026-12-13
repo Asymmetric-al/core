@@ -16,7 +16,7 @@ import { requirePsqlHonoursRequireAuth } from "../../lib/psql.mjs";
 
 const URL_FIELDS = {
   // Never decoded (review L1): an escaped comma or slash stays inert.
-  PGHOST: (url) => url.hostname.replace(/^\[|\]$/g, ""),
+  PGHOST: (url) => url.hostname.replaceAll(/^\[|\]$/g, ""),
   PGPORT: (url) => url.port,
   PGDATABASE: (url) => decodeURIComponent(url.pathname.slice(1)),
   PGUSER: (url) => decodeURIComponent(url.username),
@@ -25,9 +25,9 @@ const URL_FIELDS = {
 
 export function redact(text) {
   return String(text ?? "")
-    .replace(/\b(?:postgres(?:ql)?):\/\/\S+/gi, "[redacted-connection]")
-    .replace(/(password[^\n]{0,20}?)(["'][^"'\n]*["'])/gi, "$1[redacted]")
-    .replace(/SCRAM-SHA-256\$\S+/g, "[redacted-verifier]");
+    .replaceAll(/\b(?:postgres(?:ql)?):\/\/\S+/gi, "[redacted-connection]")
+    .replaceAll(/(password[^\n]{0,20}?)(["'][^"'\n]*["'])/gi, "$1[redacted]")
+    .replaceAll(/SCRAM-SHA-256\$\S+/g, "[redacted-verifier]");
 }
 
 /** libpq environment for one connection string. */

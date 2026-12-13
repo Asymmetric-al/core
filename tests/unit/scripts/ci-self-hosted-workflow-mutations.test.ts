@@ -1553,7 +1553,7 @@ describe("MAJOR-9: pinned fork-reject if; unmodelled context members fail closed
                 scenarioContext(scenario, {}),
               ),
             ).toThrow(
-              new RegExp(`'${member.replace(/\./g, "\\.")}' is not modelled`),
+              new RegExp(`'${member.replaceAll(".", "\\.")}' is not modelled`),
             );
           }
         });

@@ -118,7 +118,7 @@ describe.skipIf(!ADMIN_URL)("#2251 tenant table RLS posture (R)", () => {
 
     const ids: Record<string, string> = { A: TA, B: TB, U, DA, DB };
     await db.query(
-      sql.replace(/:(DA|DB|A|B|U)\b/g, (_m, k: string) => `'${ids[k]}'`),
+      sql.replaceAll(/:(DA|DB|A|B|U)\b/g, (_m, k: string) => `'${ids[k]}'`),
     );
   }
 

@@ -80,15 +80,15 @@ function shownText(value: string | null, maxLength: number): string | null {
 
 function cleanAuthoredText(value: string): string {
   return value
-    .replace(DIRECTION, "")
-    .replace(CONTROL, " ")
-    .replace(/\s+/g, " ")
+    .replaceAll(DIRECTION, "")
+    .replaceAll(CONTROL, " ")
+    .replaceAll(/\s+/g, " ")
     .trim();
 }
 
 function paragraphsOf(value: string): string[] {
   return value
-    .replace(/\r\n?/g, "\n")
+    .replaceAll(/\r\n?/g, "\n")
     .split(/\n[^\S\n]*\n/)
     .map(cleanAuthoredText)
     .filter((paragraph) => paragraph !== "")
@@ -198,7 +198,7 @@ const ENTITIES: Record<string, string> = {
 };
 
 function decodeEntities(value: string): string {
-  return value.replace(
+  return value.replaceAll(
     /&(#x[0-9a-f]{1,6}|#[0-9]{1,7}|[a-z]+);/gi,
     (entity, name: string) => {
       if (name[0] !== "#") {
@@ -222,17 +222,17 @@ function decodeEntities(value: string): string {
 function markupText(content: string): string {
   return decodeEntities(
     content
-      .replace(
+      .replaceAll(
         /<(script|style|iframe|object|embed|template)\b[\s\S]*?<\/\1\s*>/gi,
         "",
       )
-      .replace(/<br\s*\/?>/gi, "\n")
-      .replace(
+      .replaceAll(/<br\s*\/?>/gi, "\n")
+      .replaceAll(
         /<\/(p|div|li|h[1-6]|blockquote|pre|tr|section|article)\s*>/gi,
         "\n\n",
       )
-      .replace(/<!--[\s\S]*?(?:-->|$)/g, "")
-      .replace(/<[/!?]?[a-z][^>]*(?:>|$)/gi, ""),
+      .replaceAll(/<!--[\s\S]*?(?:-->|$)/g, "")
+      .replaceAll(/<[/!?]?[a-z][^>]*(?:>|$)/gi, ""),
   );
 }
 

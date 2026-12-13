@@ -107,7 +107,7 @@ function reissueDown() {
     throw new Error("Missing receipt reissue Down");
   }
 
-  return body[1]!.replace(/^-- /gm, "");
+  return body[1]!.replaceAll(/^-- /gm, "");
 }
 
 function operatorReset(fileId: string) {
@@ -1235,7 +1235,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(key).toHaveLength(1);
         expect(key[0]!.attgenerated).toBe("s");
-        expect(key[0]!.expr.replace(/[()\s]/g, "")).toBe(
+        expect(key[0]!.expr.replaceAll(/[()\s]/g, "")).toBe(
           "tenant_id::text||'/'::text||id::text||'.pdf'::text",
         );
 

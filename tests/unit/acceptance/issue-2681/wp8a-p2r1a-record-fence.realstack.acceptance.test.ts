@@ -371,7 +371,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(bodies).toHaveLength(5);
 
         const problems = bodies.flatMap(({ f, def }) => {
-          const code = def.replace(/'(?:[^']|'')*'/g, "''");
+          const code = def.replaceAll(/'(?:[^']|'')*'/g, "''");
 
           return [
             /\bSELECT\s+(?:[a-z_]+\.)?\*/i.test(code) ? `${f}: SELECT *` : null,

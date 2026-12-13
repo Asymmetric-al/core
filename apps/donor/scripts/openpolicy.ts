@@ -246,13 +246,13 @@ function normalizeGeneratedPolicyContent(
   content: string,
   format: OutputFormat,
 ): string {
-  let normalized = content.replace(
-    /Placer County, California\.\./g,
+  let normalized = content.replaceAll(
+    "Placer County, California..",
     "Placer County, California.",
   );
 
   if (format === "markdown") {
-    normalized = normalized.replace(/\*\*([^*\r\n]+): \*\*/g, "**$1:** ");
+    normalized = normalized.replaceAll(/\*\*([^*\r\n]+): \*\*/g, "**$1:** ");
   }
 
   return normalized;

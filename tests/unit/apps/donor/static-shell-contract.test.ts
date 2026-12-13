@@ -26,7 +26,9 @@ const readRaw = (relativePath: string) =>
  * match would trip on its own explanation. Assert against code only.
  */
 const stripComments = (source: string) =>
-  source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
+  source
+    .replaceAll(/\/\*[\s\S]*?\*\//g, "")
+    .replaceAll(/(^|[^:])\/\/.*$/gm, "$1");
 
 const read = (relativePath: string) => stripComments(readRaw(relativePath));
 

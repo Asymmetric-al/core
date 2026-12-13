@@ -44,7 +44,7 @@ export function assertCmsMigrationTarget({
     return;
   }
 
-  const hostname = database.hostname.replace(/^\[|\]$/g, "");
+  const hostname = database.hostname.replaceAll(/^\[|\]$/g, "");
 
   // Review M1: the release check's rule. A secret has one place, the login
   // part; a password in the query is refused, not moved.

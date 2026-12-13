@@ -302,7 +302,7 @@ it.each(["missing", "load", "event"])(
         },
       );
 
-      const output = (child.stdout + child.stderr).replace(
+      const output = (child.stdout + child.stderr).replaceAll(
         /\x1b\[[\d;]*m/g,
         "",
       );

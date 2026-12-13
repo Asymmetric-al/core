@@ -12,7 +12,7 @@ const MAX_SEARCH_LENGTH = 100;
 
 /** `%`, `_` and `\` are LIKE wildcards; a search for them means the text. */
 function likeContainsPattern(search: string) {
-  return `%${search.replace(/[\\%_]/g, (character) => `\\${character}`)}%`;
+  return `%${search.replaceAll(/[\\%_]/g, (character) => `\\${character}`)}%`;
 }
 
 /**

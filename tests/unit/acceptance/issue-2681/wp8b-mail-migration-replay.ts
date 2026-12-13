@@ -33,7 +33,7 @@ export async function openMailReplay(adminUrl: string, stopBefore?: string) {
 
   const prefix = url.pathname
     .slice(1)
-    .replace(/[^a-zA-Z0-9-]/g, "")
+    .replaceAll(/[^a-zA-Z0-9-]/g, "")
     .slice(0, 16);
 
   const name = `${prefix}-mail-${randomUUID()}`;

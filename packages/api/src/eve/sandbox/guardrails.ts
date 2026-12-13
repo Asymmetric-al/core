@@ -210,7 +210,7 @@ export function scanEveSandboxCommand(command: string): EveSandboxScanResult {
 
   const tokens = command
     .split(/[\s;&|><()]+/u)
-    .map((token) => token.replace(/^['"]|['"]$/gu, ""))
+    .map((token) => token.replaceAll(/^['"]|['"]$/gu, ""))
     .filter(Boolean);
 
   for (const token of tokens) {

@@ -60,9 +60,9 @@ COMMIT;`;
 /** SQL with comments removed, split into whitespace-normalized statements. */
 export function statements(sql: string) {
   return sql
-    .replace(/\/\*[\s\S]*?\*\//g, " ")
-    .replace(/--[^\n]*/g, " ")
+    .replaceAll(/\/\*[\s\S]*?\*\//g, " ")
+    .replaceAll(/--[^\n]*/g, " ")
     .split(";")
-    .map((s) => s.replace(/\s+/g, " ").trim())
+    .map((s) => s.replaceAll(/\s+/g, " ").trim())
     .filter(Boolean);
 }

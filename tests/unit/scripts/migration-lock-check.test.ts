@@ -191,7 +191,7 @@ describe("the lock check on a large table", () => {
 
   it("passes every form inside a string literal", () => {
     for (const [, sql] of FAILING_FORMS) {
-      const quoted = sql.replace(/'/g, "''");
+      const quoted = sql.replaceAll("'", "''");
       expect(kinds(`SELECT '${quoted}';`), sql).toEqual([]);
       expect(kinds(`SELECT E'${quoted}';`), sql).toEqual([]);
       expect(

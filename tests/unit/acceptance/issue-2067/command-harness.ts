@@ -741,7 +741,7 @@ function globToRegExp(glob: string): string {
     } else if (char === "?") {
       out += "[^/]";
     } else {
-      out += char.replace(/[.+^${}()|[\]\\]/g, "\\$&");
+      out += char.replaceAll(/[.+^${}()|[\]\\]/g, "\\$&");
     }
   }
 

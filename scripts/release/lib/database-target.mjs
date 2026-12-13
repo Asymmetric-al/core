@@ -98,7 +98,7 @@ export function assertDatabaseTarget({
     );
   }
 
-  const host = url.hostname.replace(/^\[|\]$/g, "");
+  const host = url.hostname.replaceAll(/^\[|\]$/g, "");
   const user = decodeURIComponent(url.username);
   const direct = host === `db.${projectRef}.supabase.co` && user === role;
 

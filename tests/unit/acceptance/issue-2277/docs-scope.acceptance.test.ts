@@ -33,7 +33,7 @@ function section(doc: string, heading: string): string {
 const chunks = (text: string) =>
   text
     .split(/\n\s*\n|\n(?=\s*(?:[-*]|\d+\.)\s)/u)
-    .map((c) => c.replace(/\s*\n\s*/gu, " "));
+    .map((c) => c.replaceAll(/\s*\n\s*/gu, " "));
 
 describe("issue #2277 criterion 11: docs/ops/production-release.md", () => {
   const doc = read("docs/ops/production-release.md");

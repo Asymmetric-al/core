@@ -103,7 +103,7 @@ export function formatCrmDate(value: string | null | undefined): string | null {
 
 /** "individual" -> "Individual", "at_risk" -> "At risk". */
 export function toCrmLabel(value: string): string {
-  const spaced = value.replace(/[_-]+/g, " ").trim();
+  const spaced = value.replaceAll(/[_-]+/g, " ").trim();
 
   return spaced.charAt(0).toUpperCase() + spaced.slice(1);
 }

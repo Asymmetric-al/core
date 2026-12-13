@@ -1298,7 +1298,7 @@ describe.skipIf(!ADMIN_URL)("AL-2674 command lane (real stack)", () => {
     const base = new URL(ADMIN_URL || "postgresql://localhost/postgres");
 
     const scratch =
-      `${base.pathname.slice(1).replace(/[^a-z0-9_]/gi, "_")}_nomarker_${randomBytes(4).toString("hex")}`.toLowerCase();
+      `${base.pathname.slice(1).replaceAll(/[^a-z0-9_]/gi, "_")}_nomarker_${randomBytes(4).toString("hex")}`.toLowerCase();
 
     const scratchUrl = new URL(base.toString());
     scratchUrl.pathname = `/${scratch}`;

@@ -29,7 +29,7 @@ describe("Web Studio single chrome", () => {
     // Nothing but the order statement (and comments) may live here.
     expect(
       order
-        .replace(/\/\*[\s\S]*?\*\//g, "")
+        .replaceAll(/\/\*[\s\S]*?\*\//g, "")
         .replace(/@layer\s+[^;]+;/, "")
         .trim(),
     ).toBe("");

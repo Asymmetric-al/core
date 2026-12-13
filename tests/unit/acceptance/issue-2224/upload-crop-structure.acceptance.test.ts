@@ -191,7 +191,7 @@ describe("#2224 criterion 15: no change to package.json, playwright.config.ts, C
     );
 
     const timeouts = [...src.matchAll(/timeout:\s*([\d_]+)/g)].map((m) =>
-      Number(m[1]!.replace(/_/g, "")),
+      Number(m[1]!.replaceAll("_", "")),
     );
 
     expect(timeouts.filter((t) => t > 5000)).toEqual([]);

@@ -199,7 +199,9 @@ describe("registry environment", () => {
     );
 
     expect(section?.[1]).toMatch(/^command = "bun"$/m);
-    expect(section?.[1].replace(/\s+/g, "")).toContain(`args=["${launcher}",]`);
+    expect(section?.[1].replaceAll(/\s+/g, "")).toContain(
+      `args=["${launcher}",]`,
+    );
     expect(section?.[1]).not.toMatch(/npx/);
   });
 

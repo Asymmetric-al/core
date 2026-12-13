@@ -336,7 +336,7 @@ describe("writes to /web-studio/api", () => {
     expect(optionsMatch, requestParserPath).not.toBeNull();
 
     const installedOptions = JSON.parse(
-      optionsMatch![1]!.replace(/([a-zA-Z0-9_]+)\s*:/g, '"$1":'),
+      optionsMatch![1]!.replaceAll(/([a-zA-Z0-9_]+)\s*:/g, '"$1":'),
     ) as {
       allowEmptyArrays: boolean;
       arrayLimit: number;

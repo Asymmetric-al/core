@@ -187,7 +187,7 @@ function pathGenerator(seed: number, raw: boolean) {
   const pieces = raw ? [...TAILS, ...WORDS, ...RAW_ONLY] : [...TAILS, ...WORDS];
 
   const flipCase = (text: string) =>
-    text.replace(/[A-Za-z]/g, (letter) =>
+    text.replaceAll(/[A-Za-z]/g, (letter) =>
       next() < 0.08
         ? letter === letter.toLowerCase()
           ? letter.toUpperCase()
@@ -213,7 +213,7 @@ function pathGenerator(seed: number, raw: boolean) {
     const from = Math.floor(next() * text.length);
     const to = from + Math.floor(next() * (text.length - from + 1));
 
-    return `${text.slice(0, from)}${text.slice(from, to).replace(/%/g, "%25")}${text.slice(to)}`;
+    return `${text.slice(0, from)}${text.slice(from, to).replaceAll("%", "%25")}${text.slice(to)}`;
   };
 
   return () => {

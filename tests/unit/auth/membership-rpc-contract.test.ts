@@ -45,7 +45,7 @@ describe("edge membership read stays inside the Data API", () => {
       "packages/auth/principal/reader.ts",
       "apps/admin/src/cms/auth/supabase-strategy.ts",
     ]) {
-      const source = read(file).replace(/\/\*[\s\S]*?\*\//g, "");
+      const source = read(file).replaceAll(/\/\*[\s\S]*?\*\//g, "");
       expect(source, file).not.toMatch(/\.schema\(/);
     }
 

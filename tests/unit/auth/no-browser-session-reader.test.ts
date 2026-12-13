@@ -108,7 +108,11 @@ describe("AL-2671 N6 PR 1, invariant 3: no page script holds a session", () => {
 
     while (queue.length > 0) {
       const file = queue.pop()!;
-      const code = read(file).replace(/(?:import|export)\s+type\s[^;]*;/g, "");
+
+      const code = read(file).replaceAll(
+        /(?:import|export)\s+type\s[^;]*;/g,
+        "",
+      );
 
       for (const match of code.matchAll(relative)) {
         const target = resolve(file, match[1]!);

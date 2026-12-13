@@ -51,7 +51,7 @@ afterEach(() => {
 
 /** UI SDK wraps hints in left-to-right isolates so a right-to-left page never reorders them. */
 const plain = (text: string | null | undefined) =>
-  (text ?? "").replace(/[⁦⁩]/g, "");
+  (text ?? "").replaceAll(/[⁦⁩]/g, "");
 
 const noop = () => {};
 

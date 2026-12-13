@@ -533,7 +533,7 @@ function useLegacyUnlayerController({
   const reactId = useId();
 
   const stableEditorId =
-    editorId || `unlayer-editor-${mode}-${reactId.replace(/:/g, "")}`;
+    editorId || `unlayer-editor-${mode}-${reactId.replaceAll(":", "")}`;
 
   const isDocumentMode = mode === "document";
 

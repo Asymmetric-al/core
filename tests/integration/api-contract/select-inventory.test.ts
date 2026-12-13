@@ -53,7 +53,7 @@ describe("inventorySelectsInSource", () => {
       table: "missionary_tasks",
       line: 6,
     });
-    expect(sites[0]?.select?.replace(/\s+/g, "")).toBe(
+    expect(sites[0]?.select?.replaceAll(/\s+/g, "")).toBe(
       "id,donor:donors!missionary_tasks_donor_id_fkey(id,name)",
     );
   });

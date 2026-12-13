@@ -72,7 +72,7 @@ const plain = (cwd: string, ...args: string[]) =>
 function factory() {
   const root = realpathSync(
     mkdtempSync(path.join(os.tmpdir(), "archon-boundary-git-")),
-  ).replace(/\\/g, "/");
+  ).replaceAll("\\", "/");
 
   roots.push(root);
   const upstream = `${root}/upstream`;

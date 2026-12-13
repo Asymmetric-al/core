@@ -1,12 +1,12 @@
 export function escapeHtml(value: string): string {
   return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
 }
 
 export function plainTextToHtml(value: string): string {
-  return `<p>${escapeHtml(value).replace(/\r?\n/g, "<br/>")}</p>`;
+  return `<p>${escapeHtml(value).replaceAll(/\r?\n/g, "<br/>")}</p>`;
 }

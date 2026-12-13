@@ -1149,8 +1149,8 @@ describe("reviewed raw managed-skill restoration", () => {
         );
 
         if (
-          actual.replace(/\s+/gu, " ").trim() !==
-          expected.replace(/\s+/gu, " ").trim()
+          actual.replaceAll(/\s+/gu, " ").trim() !==
+          expected.replaceAll(/\s+/gu, " ").trim()
         ) {
           diffs.push(name + "/" + file);
           await writeFile(

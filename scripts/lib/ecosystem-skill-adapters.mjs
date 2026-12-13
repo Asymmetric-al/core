@@ -161,7 +161,7 @@ export async function restoreReviewedEcosystemSkills(repoRoot) {
     const item = {
       file: current,
       original,
-      content: original.replace(/\r\n/g, "\n"),
+      content: original.replaceAll("\r\n", "\n"),
     };
 
     planned.set(relativePath, item);

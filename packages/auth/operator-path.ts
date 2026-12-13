@@ -65,7 +65,7 @@ interface Branch {
 }
 
 function decodeAsciiEscapes(text: string): string {
-  return text.replace(/%([0-7][0-9A-Fa-f])/g, (_escape, hex: string) =>
+  return text.replaceAll(/%([0-7][0-9A-Fa-f])/g, (_escape, hex: string) =>
     String.fromCharCode(Number.parseInt(hex, 16)),
   );
 }
@@ -98,9 +98,9 @@ function decodedForms(pathname: string): string[] {
 
 function canonicalPath(text: string): string {
   return text
-    .replace(/;[^/]*/g, "")
-    .replace(/\/{2,}/g, "/")
-    .replace(/[A-Z]/g, (letter) => letter.toLowerCase());
+    .replaceAll(/;[^/]*/g, "")
+    .replaceAll(/\/{2,}/g, "/")
+    .replaceAll(/[A-Z]/g, (letter) => letter.toLowerCase());
 }
 
 function isLineBreak(unit: string): boolean {

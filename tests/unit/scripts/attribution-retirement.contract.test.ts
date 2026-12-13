@@ -16,7 +16,7 @@ describe("commit metadata is not a development gate", () => {
     }
 
     expect(ci).toContain("bun run format:check");
-    expect(ci.replace(/\s+/g, " ")).toContain(
+    expect(ci.replaceAll(/\s+/g, " ")).toContain(
       "needs: [ compilation-plan, format, integrity, lint, typecheck, build, test-unit, acceptance-tests, ]",
     );
 

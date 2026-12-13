@@ -7,11 +7,11 @@ const HOST_NAME = /^[a-z0-9-]+(?:\.[a-z0-9-]+)*$/;
 const IPV6_TEXT = /^[0-9a-f:.]*:[0-9a-f:.]*$/;
 
 function trimSpaceAndTab(value: string): string {
-  return value.replace(/^[ \t]+|[ \t]+$/g, "");
+  return value.replaceAll(/^[ \t]+|[ \t]+$/g, "");
 }
 
 function asciiLower(value: string): string {
-  return value.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
+  return value.replaceAll(/[A-Z]/g, (letter) => letter.toLowerCase());
 }
 
 export function coreHostText(raw: string): string {

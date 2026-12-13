@@ -26,7 +26,7 @@ export type FailureTriage = {
 };
 
 export const compactSelect = (select: string) =>
-  select.replace(/\s+/g, " ").trim();
+  select.replaceAll(/\s+/g, " ").trim();
 
 /**
  * An entry explains a failure when the file, table and PostgREST code agree,

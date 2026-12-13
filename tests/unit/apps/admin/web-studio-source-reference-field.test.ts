@@ -26,7 +26,7 @@ function field(collection: CollectionConfig, name: string): SourceField {
 const payloadStyles = readFileSync(
   path.join(process.cwd(), "apps/admin/src/styles/payloadStyles.css"),
   "utf-8",
-).replace(/\s+/g, " ");
+).replaceAll(/\s+/g, " ");
 
 describe("A giving or project page's source ID in the Studio editor (D-18: WP6 part 2b keeps both IDs on the one pages collection)", () => {
   it.each([

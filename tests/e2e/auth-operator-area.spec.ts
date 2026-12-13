@@ -669,7 +669,7 @@ test.describe("AL-2675 WP2c part 2a, T6: the operator area in the browser", () =
         .locator("code")
         .textContent()) ?? "";
 
-    const secret = shownKey.replace(/\s/g, "");
+    const secret = shownKey.replaceAll(/\s/g, "");
     expect(/^[A-Z2-7]{16,}$/.test(secret), "the page shows a base32 key").toBe(
       true,
     );

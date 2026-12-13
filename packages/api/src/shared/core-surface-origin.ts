@@ -38,7 +38,7 @@ export function coreSurfaceOrigin(
   const url = new URL(origin);
   const admission = surfaces[surface];
 
-  if (isCoreDevelopmentHost(url.hostname.replace(/^\[|\]$/g, ""))) {
+  if (isCoreDevelopmentHost(url.hostname.replaceAll(/^\[|\]$/g, ""))) {
     return url.hostname !== "0.0.0.0" &&
       env.NODE_ENV !== "production" &&
       !env.VERCEL_ENV &&

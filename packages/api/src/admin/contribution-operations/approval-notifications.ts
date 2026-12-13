@@ -518,7 +518,7 @@ export async function ensureCorrectionApprovalWorkflow(input: {
     const createdTask = await createMissionControlTaskInSupabase({
       supabaseAdmin: input.supabaseAdmin,
       tenantId: input.tenantId,
-      title: `Approve correction: ${request.actionType.replace(/_/g, " ")}`,
+      title: `Approve correction: ${request.actionType.replaceAll("_", " ")}`,
       description: request.reason,
       issueType: "correction_review",
       actorProfileId: null,

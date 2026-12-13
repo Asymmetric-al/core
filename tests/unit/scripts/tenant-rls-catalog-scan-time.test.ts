@@ -285,7 +285,7 @@ describe("AL-2675: the catalog gate's scan time", () => {
     const body = "(rp.prosrc || coalesce(pg_get_function_sqlbody(rp.oid), ''))";
 
     const literal = (text: string) =>
-      text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      text.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
     const construction = new RegExp(
       `${literal(
@@ -294,7 +294,7 @@ describe("AL-2675: the catalog gate's scan time", () => {
       "g",
     );
 
-    const flat = TENANT_RLS_CATALOG_SQL.replace(/\s+/g, " ");
+    const flat = TENANT_RLS_CATALOG_SQL.replaceAll(/\s+/g, " ");
     expect(flat.match(construction) ?? []).toHaveLength(2);
   });
 

@@ -55,7 +55,7 @@ function globToRegExp(pattern) {
     } else if (character === "*") {
       source += "[^/]*";
     } else {
-      source += character.replace(/[.+?^${}()|[\]\\]/g, "\\$&");
+      source += character.replaceAll(/[.+?^${}()|[\]\\]/g, "\\$&");
     }
   }
 

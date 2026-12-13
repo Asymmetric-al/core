@@ -51,7 +51,7 @@ export const LOOPBACK_HOSTS = new Set(LOOPBACK_DATABASE_HOSTS);
 
 /** One libpq keyword value, quoted as a connection string wants it. */
 const conninfoValue = (value) =>
-  `'${String(value).replace(/\\/g, "\\\\").replace(/'/g, "\\'")}'`;
+  `'${String(value).replaceAll("\\", "\\\\").replaceAll("'", "\\'")}'`;
 
 /**
  * psql's connection argument and an environment that carries the password in

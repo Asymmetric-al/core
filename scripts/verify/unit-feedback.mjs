@@ -21,8 +21,8 @@ const REMEDIATION_CATEGORIES = new Set([
 
 function escapeMarkdownCell(value) {
   return String(value ?? "")
-    .replace(/\r?\n/g, " ")
-    .replace(/\|/g, "\\|")
+    .replaceAll(/\r?\n/g, " ")
+    .replaceAll("|", "\\|")
     .trim();
 }
 
@@ -40,7 +40,7 @@ function parseTotal(text) {
 
 function normalizeRepoPath(value) {
   return String(value ?? "")
-    .replace(/\\/g, "/")
+    .replaceAll("\\", "/")
     .replace(/^\.?\//, "")
     .trim();
 }
@@ -110,7 +110,7 @@ function findAffectedSourcePath(block, testFile) {
 }
 
 export function stripAnsi(value) {
-  return String(value ?? "").replace(
+  return String(value ?? "").replaceAll(
     // oxlint-disable-next-line eslint/no-control-regex -- AL-203 strips terminal color escapes from Vitest output.
     /\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])/g,
     "",

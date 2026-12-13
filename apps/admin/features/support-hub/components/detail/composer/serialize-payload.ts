@@ -244,11 +244,11 @@ function wrapMarks(
 
 function escapeHtml(value: string): string {
   return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;");
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;");
 }
 
 function escapeAttr(value: string): string {
-  return escapeHtml(value).replace(/"/g, "&quot;");
+  return escapeHtml(value).replaceAll('"', "&quot;");
 }

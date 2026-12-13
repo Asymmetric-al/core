@@ -8,7 +8,7 @@ const SHELL = "apps/admin/src/cms-ui/web-studio/shell";
 const read = (file: string) => readFileSync(path.join(root, file), "utf-8");
 
 /** CSS with each whitespace run as one space, so wrapped selectors match. */
-const flat = (css: string) => css.replace(/\s+/g, " ");
+const flat = (css: string) => css.replaceAll(/\s+/g, " ");
 
 /** The declarations of the first rule whose selector is exactly `selector`. */
 function rule(css: string, selector: string): string {

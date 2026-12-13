@@ -85,9 +85,9 @@ const DOMAIN_COLUMNS =
   "host, tenant_id, generation, surfaces, site_id, expected_project, control_proved_at, attached_at, attached_by, routing_proved_at, https_proved_at, sign_in_ready_at, activation_proved_at, activation_proved_by";
 
 export function restoreName(saved: SavedName): void {
-  const domain = saved.domain.replace(/'/g, "''");
-  const homes = saved.homes.replace(/'/g, "''");
-  const sites = saved.sites.replace(/'/g, "''");
+  const domain = saved.domain.replaceAll("'", "''");
+  const homes = saved.homes.replaceAll("'", "''");
+  const sites = saved.sites.replaceAll("'", "''");
   sql(`BEGIN;
     UPDATE public.donor_portal_hosts SET primary_domain = NULL WHERE primary_domain IN ('${NAME}', '${SPARE_NAME}');
     UPDATE public.sites SET primary_domain = NULL WHERE primary_domain IN ('${NAME}', '${SPARE_NAME}');

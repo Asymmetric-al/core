@@ -154,7 +154,7 @@ function expectSecretAbsent(html = document.body.innerHTML) {
 
 function expectNothingLeaked() {
   for (const leak of leaks) {
-    expect(leak.replace(/\s/g, "").toUpperCase()).not.toContain(secret);
+    expect(leak.replaceAll(/\s/g, "").toUpperCase()).not.toContain(secret);
   }
 
   const caches = JSON.stringify({

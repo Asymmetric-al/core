@@ -24,7 +24,7 @@ describe("Eve release evidence", () => {
   });
 
   it("keeps both snapshots complete without resolving a later function on Release 10", () => {
-    const common = query.replace(laterOnly, "").replace(/\s+/g, " ");
+    const common = query.replaceAll(laterOnly, "").replaceAll(/\s+/g, " ");
     expect(common).not.toMatch(/mail_suppression_key|email_suppressions/i);
     expect(common).toMatch(/rc\.enabled and not rc\.opted_out/);
     expect(common).toContain("p.email is not null");
@@ -46,7 +46,7 @@ describe("Eve release evidence", () => {
     const filter = [...query.matchAll(laterOnly)]
       .map((match) => match[1])
       .join(" ")
-      .replace(/\s+/g, " ");
+      .replaceAll(/\s+/g, " ");
 
     expect(filter).toContain(
       "public.mail_suppression_key(p.email) is not null",
@@ -62,7 +62,7 @@ describe("Eve release evidence", () => {
   });
 
   it("checks each worker's own scope and sender key, and takes the later record before the restore", () => {
-    const text = section.replace(/\s+/g, " ");
+    const text = section.replaceAll(/\s+/g, " ");
     expect(text).toContain("`claim_due_eve_notification_records`");
     expect(text).toMatch(/(?<!claim_)due_eve_notification_records/);
     expect(text).toContain("`discord_channel_of_another_organization`");

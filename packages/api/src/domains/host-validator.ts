@@ -147,7 +147,7 @@ export function normalizeDomainHost(raw: string): DomainHostResult {
     };
   }
 
-  let normalized = raw.replace(/[A-Z]/g, (c) =>
+  let normalized = raw.replaceAll(/[A-Z]/g, (c) =>
     String.fromCharCode(c.charCodeAt(0) + 32),
   );
 
@@ -293,7 +293,7 @@ export function validateDomainHostForOnboarding(
 export function joinDnsTxtChunks(chunks: readonly string[]): string {
   const joined = chunks.join("");
 
-  return joined.replace(/^[ \t]+|[ \t]+$/g, "");
+  return joined.replaceAll(/^[ \t]+|[ \t]+$/g, "");
 }
 
 export function isBlankDomainReason(value: string): boolean {

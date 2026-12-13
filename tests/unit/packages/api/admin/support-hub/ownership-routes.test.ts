@@ -101,7 +101,7 @@ const prefs = (agentId: string) => ({
 
 const view = (name: string, scope: "personal" | "workspace") => ({
   name,
-  slug: name.toLowerCase().replace(/\s+/g, "-"),
+  slug: name.toLowerCase().replaceAll(/\s+/g, "-"),
   ownerAgentId: null,
   scope,
   filter: {

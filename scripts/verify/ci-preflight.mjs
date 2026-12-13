@@ -563,7 +563,7 @@ export function rerunCommand(stage, profile, full = false) {
 
 function lastLines(text, count = TAIL_LINES) {
   const lines = String(text ?? "")
-    .replace(/\r\n?/g, "\n")
+    .replaceAll(/\r\n?/g, "\n")
     .split("\n");
 
   while (lines.length > 0 && lines.at(-1).trim() === "") {

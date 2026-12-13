@@ -64,7 +64,7 @@ class QueryBuilder {
     // PostgREST list syntax: "(a,b)".
     if (column === "issue_type" && operator === "in") {
       this.excludedIssueTypes = String(value)
-        .replace(/^\(|\)$/g, "")
+        .replaceAll(/^\(|\)$/g, "")
         .split(",")
         .filter(Boolean);
       this.state.excludedIssueTypes = this.excludedIssueTypes;

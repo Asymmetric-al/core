@@ -174,7 +174,9 @@ describe("InboxShortcutHints", () => {
   it("lets a screen reader hear each action's keys", () => {
     render(<InboxShortcutHints />);
     const items = screen.getAllByRole("listitem");
-    expect(items.map((item) => item.textContent?.replace(/[⁦⁩]/g, ""))).toEqual(
+    expect(
+      items.map((item) => item.textContent?.replaceAll(/[⁦⁩]/g, "")),
+    ).toEqual(
       expect.arrayContaining([expect.stringContaining("Open command palette")]),
     );
 
@@ -193,7 +195,7 @@ describe("InboxShortcutHints", () => {
 
   it("writes each chord the way the platform writes it", () => {
     const plain = (text: string | null) =>
-      (text ?? "").replace(/[\u2066\u2069]/g, "");
+      (text ?? "").replaceAll(/[\u2066\u2069]/g, "");
 
     const chords = () =>
       [...document.querySelectorAll("kbd")].map((kbd) =>

@@ -44,7 +44,8 @@ const ESCAPES: Record<string, string> = {
   "'": "&#39;",
 };
 
-const escape = (value: string) => value.replace(/[&<>"']/g, (c) => ESCAPES[c]!);
+const escape = (value: string) =>
+  value.replaceAll(/[&<>"']/g, (c) => ESCAPES[c]!);
 
 export function recoveryMail(
   organization: string | null,

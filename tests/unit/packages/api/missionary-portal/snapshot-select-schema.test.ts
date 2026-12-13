@@ -20,8 +20,8 @@ function migratedColumns(): Map<string, Set<string>> {
 
   for (const file of files) {
     const sql = readFileSync(path.join(MIGRATIONS, file), "utf-8")
-      .replace(/--[^\n]*/g, "")
-      .replace(/\$(\w*)\$[\s\S]*?\$\1\$/g, "");
+      .replaceAll(/--[^\n]*/g, "")
+      .replaceAll(/\$(\w*)\$[\s\S]*?\$\1\$/g, "");
 
     for (const statement of sql.split(";")) {
       const create = statement.match(

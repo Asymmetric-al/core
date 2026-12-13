@@ -24,7 +24,7 @@ const DISPLAY_NAME_DROPPED_CHARS = /[<>\p{Cc}]/gu;
 function formatAddress(email: string, name?: string, legacy = false): string {
   const shown = legacy
     ? name
-    : name?.replace(DISPLAY_NAME_DROPPED_CHARS, "").trim();
+    : name?.replaceAll(DISPLAY_NAME_DROPPED_CHARS, "").trim();
 
   if (!shown) {
     return email;
@@ -50,15 +50,15 @@ function escapeHtmlValue(value: string): string {
 
 function stripHtml(html: string): string {
   return html
-    .replace(/<style[^>]*>[\s\S]*?<\/style>/gi, "")
-    .replace(/<script[^>]*>[\s\S]*?<\/script>/gi, "")
-    .replace(/<[^>]+>/g, " ")
-    .replace(/\s+/g, " ")
+    .replaceAll(/<style[^>]*>[\s\S]*?<\/style>/gi, "")
+    .replaceAll(/<script[^>]*>[\s\S]*?<\/script>/gi, "")
+    .replaceAll(/<[^>]+>/g, " ")
+    .replaceAll(/\s+/g, " ")
     .trim();
 }
 
 function sanitizeTagToken(value: string): string {
-  return value.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 256);
+  return value.replaceAll(/[^A-Za-z0-9_-]/g, "_").slice(0, 256);
 }
 
 function buildTags(

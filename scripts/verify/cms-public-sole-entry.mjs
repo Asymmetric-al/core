@@ -53,7 +53,7 @@ const CMS_ADDRESS_MARKERS = ["CMS_BASE_URL", "/api/cms"];
 const CODE_EXTENSIONS = [".ts", ".tsx", ".mts", ".cts", ".js", ".mjs", ".cjs"];
 
 export function normalizeRepoPath(filePath) {
-  return filePath.replace(/\\/g, "/").replace(/^\.\//, "");
+  return filePath.replaceAll("\\", "/").replace(/^\.\//, "");
 }
 
 export function isPublicCodePath(relativePath) {

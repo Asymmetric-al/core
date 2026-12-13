@@ -104,7 +104,7 @@ export function psqlCount({
   const sql = countSql(table);
 
   try {
-    return runPsqlQuery({ databaseUrl, sql, psqlBin }).replace(/\s/g, "");
+    return runPsqlQuery({ databaseUrl, sql, psqlBin }).replaceAll(/\s/g, "");
   } catch (error) {
     throw new Error(
       `psql could not count ${table}: ${error instanceof Error ? error.message : error}`,

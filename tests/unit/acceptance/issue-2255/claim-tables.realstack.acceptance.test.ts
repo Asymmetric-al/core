@@ -782,7 +782,10 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
 
   const regranted = (v: string) =>
     /^rel public\.(account_claim_requests|legacy_account_invitations) /.test(v)
-      ? v.replace(/,?service_role:(MAINTAIN|REFERENCES|TRIGGER|TRUNCATE)/g, "")
+      ? v.replaceAll(
+          /,?service_role:(MAINTAIN|REFERENCES|TRIGGER|TRUNCATE)/g,
+          "",
+        )
       : v;
 
   tx(
@@ -860,7 +863,7 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
 
       const withoutGuardGrants = (v: string) =>
         v.startsWith("rel public.account_claim_requests ")
-          ? v.replace(/,?tenant_guard:(INSERT|SELECT|UPDATE)/g, "")
+          ? v.replaceAll(/,?tenant_guard:(INSERT|SELECT|UPDATE)/g, "")
           : v;
 
       const notThisFile = (v: string) =>

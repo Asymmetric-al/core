@@ -467,7 +467,7 @@ function latestApplyFunction() {
     .reverse();
 
   for (const name of migrations) {
-    const sql = readFileSync(join(dir, name), "utf-8").replace(
+    const sql = readFileSync(join(dir, name), "utf-8").replaceAll(
       /^[ \t]*--.*$/gm,
       "",
     );

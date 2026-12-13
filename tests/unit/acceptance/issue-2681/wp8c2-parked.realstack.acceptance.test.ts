@@ -884,10 +884,10 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
       );
 
       const statement = String(source.rows[0].prosrc)
-        .replace(/\bp_tenant\b/g, "$1::uuid")
-        .replace(/\bp_before\b/g, "$2::timestamptz")
-        .replace(/\bp_id\b/g, "$3::uuid")
-        .replace(/\bp_limit\b/g, "$4::integer");
+        .replaceAll(/\bp_tenant\b/g, "$1::uuid")
+        .replaceAll(/\bp_before\b/g, "$2::timestamptz")
+        .replaceAll(/\bp_id\b/g, "$3::uuid")
+        .replaceAll(/\bp_limit\b/g, "$4::integer");
 
       const explained = await db.query(
         "explain (analyze,format json) " + statement,

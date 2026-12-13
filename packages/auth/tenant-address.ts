@@ -78,7 +78,9 @@ function startsAnotherAuthority(rest: string): boolean {
     forms.push(decodeURIComponent(rest));
   } catch {}
 
-  return forms.some((form) => /^[/\\]{2}/.test(form.replace(/[\t\n\r]/g, "")));
+  return forms.some((form) =>
+    /^[/\\]{2}/.test(form.replaceAll(/[\t\n\r]/g, "")),
+  );
 }
 
 export function parseTenantAddress(pathname: string): TenantAddress | null {
@@ -150,7 +152,7 @@ function decodedOnce(pathname: string): string {
   try {
     return decodeURIComponent(pathname);
   } catch {
-    return pathname.replace(/%([0-7][0-9A-Fa-f])/g, (_escape, hex: string) =>
+    return pathname.replaceAll(/%([0-7][0-9A-Fa-f])/g, (_escape, hex: string) =>
       String.fromCharCode(Number.parseInt(hex, 16)),
     );
   }

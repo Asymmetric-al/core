@@ -21,7 +21,7 @@ function fail(message) {
 }
 
 function stripCrLf(value) {
-  return String(value ?? "").replace(/[\r\n]/g, "");
+  return String(value ?? "").replaceAll(/[\r\n]/g, "");
 }
 
 function isPlaceholder(value) {

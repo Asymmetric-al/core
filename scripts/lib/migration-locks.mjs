@@ -461,7 +461,7 @@ function constraintsOf(state, table) {
 
 function constraintHazards(table, constraint, state, canProve) {
   const [, rawName, rawKind, rest] = constraint;
-  const kind = rawKind.toUpperCase().replace(/\s+/g, " ");
+  const kind = rawKind.toUpperCase().replaceAll(/\s+/g, " ");
   const notValid = /\bNOT\s+VALID\b/i.test(maskNested(rest));
 
   if (kind === "CHECK") {
@@ -734,7 +734,7 @@ export function createLockState() {
 function maskArrayCommas(args) {
   let depth = 0;
 
-  return args.replace(/"(?:[^"]|"")*"|[\[\],]/g, (token) => {
+  return args.replaceAll(/"(?:[^"]|"")*"|[\[\],]/g, (token) => {
     if (token === "[") {
       depth += 1;
     }

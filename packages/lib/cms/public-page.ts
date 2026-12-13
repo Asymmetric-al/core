@@ -108,7 +108,7 @@ function readPublicPageSlug(slug: string) {
   ).split("/");
 
   return {
-    first: first.replace(/[A-Z]/g, (letter) => letter.toLowerCase()),
+    first: first.replaceAll(/[A-Z]/g, (letter) => letter.toLowerCase()),
     deeper: rest.length > 0,
   };
 }

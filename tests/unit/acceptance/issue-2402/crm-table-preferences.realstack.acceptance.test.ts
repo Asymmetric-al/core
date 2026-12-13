@@ -439,7 +439,7 @@ describe.skipIf(!URL)(`#2402 real-stack (${D18}) (${D18_CALLER_ORG})`, () => {
       return JSON.parse(
         JSON.stringify(values, (key, value: unknown) =>
           ["id", "created_at", "updated_at"].includes(key) ? undefined : value,
-        ).replace(
+        ).replaceAll(
           new RegExp(views.join("|"), "g"),
           (m) => `view${views.indexOf(m)}`,
         ),

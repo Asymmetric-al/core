@@ -1034,7 +1034,7 @@ function scanSources(sources: Map<string, string>): Violation[] {
           let flat = lit.text;
 
           while (/\([^()]*\)/.test(flat)) {
-            flat = flat.replace(/\([^()]*\)/g, "");
+            flat = flat.replaceAll(/\([^()]*\)/g, "");
           }
 
           for (const name of NAME_COLUMNS) {

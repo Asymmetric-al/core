@@ -347,7 +347,7 @@ describe.skipIf(!ADMIN_URL)(
       const FILE_IS_NAMED =
         "((string_to_array(name, '/'::text))[4] <> ''::text)";
 
-      const collapse = (sql: unknown) => String(sql).replace(/\s+/g, " ");
+      const collapse = (sql: unknown) => String(sql).replaceAll(/\s+/g, " ");
 
       it.each(KINDS)(
         "%s replay: signed-in users write only their own folder and delete only their own objects",

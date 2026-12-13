@@ -77,7 +77,7 @@ const TB = "22540000-0000-4000-8000-00000000000b";
 const P = "22540000-0000-4000-8000-0000000000f1";
 
 const lit = (s: string | null) =>
-  s === null ? "NULL" : `'${s.replace(/'/g, "''")}'`;
+  s === null ? "NULL" : `'${s.replaceAll("'", "''")}'`;
 
 const SETUP = `BEGIN;
 INSERT INTO public.tenants(id,name,slug) VALUES ('${TA}','acc2254 a','acc2254-a'),('${TB}','acc2254 b','acc2254-b');

@@ -593,7 +593,7 @@ const QUOTED_KEYWORDS = new Set(
 );
 
 function normalizedBody(body, stripComments) {
-  return stripComments(String(body ?? ""), { blankStrings: true }).replace(
+  return stripComments(String(body ?? ""), { blankStrings: true }).replaceAll(
     /"((?:[^"]|"")+)"/g,
     (_quoted, name) =>
       /^[A-Za-z_][A-Za-z0-9_$]*$/.test(name) &&
@@ -612,7 +612,7 @@ function isPlpgsqlBody(text, language) {
 }
 
 function escapeRegExp(text) {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return text.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 function localNames(text) {
@@ -1102,7 +1102,7 @@ export function workerWrapperHasWrite(
   language,
   searchPath,
 ) {
-  const text = normalizedBody(body, stripComments).replace(
+  const text = normalizedBody(body, stripComments).replaceAll(
     /\bFOR\s+(?:NO\s+KEY\s+UPDATE|UPDATE|KEY\s+SHARE|SHARE)\b(?:\s+OF\s+[\w\s,]+?)?(?:\s+(?:NOWAIT|SKIP\s+LOCKED))?/gi,
     " ",
   );

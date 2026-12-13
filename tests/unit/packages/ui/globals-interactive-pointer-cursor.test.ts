@@ -88,8 +88,8 @@ describe("packages/ui interactive pointer cursor (globals.css)", () => {
 
     // Allow [onclick] in comments only — strip line comments and block comments crudely for this assertion
     const noComments = css
-      .replace(/\/\*[\s\S]*?\*\//g, "")
-      .replace(/(^|\s)\/\/.*$/gm, "");
+      .replaceAll(/\/\*[\s\S]*?\*\//g, "")
+      .replaceAll(/(^|\s)\/\/.*$/gm, "");
 
     expect(noComments).not.toMatch(/\[\s*onclick/);
     expect(noComments).not.toMatch(/\*\s*\{[^}]*cursor:\s*pointer/);

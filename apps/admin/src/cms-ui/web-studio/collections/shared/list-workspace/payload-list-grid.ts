@@ -48,8 +48,8 @@ export function isSortableField(field: unknown): boolean {
 function humanize(accessor: string): string {
   const words = accessor
     .replace(/^_+/, "")
-    .replace(/[-_.]+/g, " ")
-    .replace(/([a-z])([A-Z])/g, "$1 $2")
+    .replaceAll(/[-_.]+/g, " ")
+    .replaceAll(/([a-z])([A-Z])/g, "$1 $2")
     .trim();
 
   return words.charAt(0).toUpperCase() + words.slice(1);
@@ -59,7 +59,7 @@ function humanize(accessor: string): string {
 const ACRONYMS = new Set(["api", "id", "seo", "url"]);
 
 function compact(text: string): string {
-  return text.toLowerCase().replace(/[^a-z0-9]/g, "");
+  return text.toLowerCase().replaceAll(/[^a-z0-9]/g, "");
 }
 
 /** "Missionary Id" → "Missionary ID", "Updated At" → "Updated at". */

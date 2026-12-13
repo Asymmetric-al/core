@@ -97,9 +97,9 @@ function keyListenersIn(source: string) {
 
     const code = source
       .slice(start, lineEnd === -1 ? undefined : lineEnd)
-      .replace(/\(\s+/g, "(")
-      .replace(/,\s*\)/g, ")")
-      .replace(/\s+/g, " ")
+      .replaceAll(/\(\s+/g, "(")
+      .replaceAll(/,\s*\)/g, ")")
+      .replaceAll(/\s+/g, " ")
       .trim();
 
     return { line: source.slice(0, start).split("\n").length, code };

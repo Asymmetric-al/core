@@ -754,7 +754,7 @@ describe.skipIf(!ADMIN_URL)(
           let migrator = session!.name;
 
           if (session!.superuser) {
-            migrator = `al2680_4f_${randomUUID().replace(/-/g, "").slice(0, 12)}`;
+            migrator = `al2680_4f_${randomUUID().replaceAll("-", "").slice(0, 12)}`;
             await db.query(
               `create role ${migrator} nosuperuser nologin in role postgres`,
             );

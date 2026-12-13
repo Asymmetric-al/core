@@ -142,7 +142,7 @@ describe("Studio document tabs", () => {
         "apps/admin/src/cms-ui/web-studio/shell/studio-stock-views.css",
       ),
       "utf-8",
-    ).replace(/\s+/g, " ");
+    ).replaceAll(/\s+/g, " ");
 
     expect(css).toContain(
       ".doc-tabs__tabs > li > .btn { color: var(--color-text-secondary);",

@@ -78,9 +78,9 @@ function redact(value: unknown, limit = 200): string | null {
 
   const patterns = secretRepresentations().map((variant) =>
     variant
-      .replace(/[|\\{}()[\]^$+*?.]/gu, "\\$&")
-      .replace(/%[0-9a-f]{2}/giu, (escape) =>
-        escape.replace(
+      .replaceAll(/[|\\{}()[\]^$+*?.]/gu, "\\$&")
+      .replaceAll(/%[0-9a-f]{2}/giu, (escape) =>
+        escape.replaceAll(
           /[a-f]/giu,
           (letter) => "[" + letter.toLowerCase() + letter.toUpperCase() + "]",
         ),
@@ -90,7 +90,7 @@ function redact(value: unknown, limit = 200): string | null {
   // One replacement pass avoids rescanning the replacement marker. This is a
   // bounded set of known representations, not arbitrary obfuscation detection.
   const redacted = patterns.length
-    ? value.replace(new RegExp(patterns.join("|"), "gu"), "[redacted]")
+    ? value.replaceAll(new RegExp(patterns.join("|"), "gu"), "[redacted]")
     : value;
 
   return redacted.slice(0, limit);

@@ -198,7 +198,7 @@ describe("#2407a static contract [A]", () => {
     expect(recordsFirst(sql)).toBe(true);
     expect(
       recordsFirst(
-        sql.replace(
+        sql.replaceAll(
           /DO\s+NOTHING/gi,
           "DO UPDATE SET file_size_limit = EXCLUDED.file_size_limit",
         ),
@@ -265,9 +265,9 @@ describe("#2407a static contract [A]", () => {
     );
     expect(sql).not.toMatch(/storage\.foldername/i);
     expect(sql).toMatch(/\(\s*SELECT\s+auth\.uid\(\)\s*\)/i);
-    expect(sql.replace(/\(\s*SELECT\s+auth\.uid\(\)\s*\)/gi, "")).not.toMatch(
-      /auth\.uid\(\)/i,
-    );
+    expect(
+      sql.replaceAll(/\(\s*SELECT\s+auth\.uid\(\)\s*\)/gi, ""),
+    ).not.toMatch(/auth\.uid\(\)/i);
     expect(sql).not.toMatch(
       /(split_part\([^)]*\)|string_to_array\([^)]*\)(\s*\)\s*\[\s*\d+\s*\])?|\bname\b)\s*(::\s*uuid|\)\s*::\s*uuid)/i,
     );
@@ -463,7 +463,7 @@ describe("#2407a static contract [A]", () => {
     });
     it("self-check: the pre-fix order (compound before {demo}) is what the brace assertion rejects", () => {
       const old = "{editor:{demo}:S}/{file}"
-        .replace(/\{(\w+):(\w+):(\w+)\}/g, (_, p, t, u) => s.path(p, t, u))
+        .replaceAll(/\{(\w+):(\w+):(\w+)\}/g, (_, p, t, u) => s.path(p, t, u))
         .replace("{demo}", H.DEMO)
         .replace("{file}", "f.webp");
 

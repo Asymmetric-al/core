@@ -53,7 +53,7 @@ export const oracleVitestArguments = (passthrough) => [
 ];
 
 export function coreReplayLine(line, workspaceDir) {
-  const plain = line.replace(ANSI, "").trim();
+  const plain = line.replaceAll(ANSI, "").trim();
   const replay = REPLAY.exec(plain);
 
   if (replay !== null) {

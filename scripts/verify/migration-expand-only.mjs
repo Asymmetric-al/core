@@ -117,8 +117,8 @@ function extractProtectedRoles(roleListText) {
 
   for (const rawRole of roleListText.split(",")) {
     const role = rawRole
-      .replace(/\b(?:CASCADE|RESTRICT|WITH\s+GRANT\s+OPTION)\b/gi, "")
-      .replace(/"/g, "")
+      .replaceAll(/\b(?:CASCADE|RESTRICT|WITH\s+GRANT\s+OPTION)\b/gi, "")
+      .replaceAll('"', "")
       .trim()
       .toLowerCase();
 
@@ -255,7 +255,7 @@ function objectTokens(text) {
   return (text.match(OBJECT_TOKENS) ?? []).map((token) =>
     token.startsWith('"')
       ? token
-      : token.replace(/[A-Z]/g, (letter) => letter.toLowerCase()),
+      : token.replaceAll(/[A-Z]/g, (letter) => letter.toLowerCase()),
   );
 }
 
@@ -307,7 +307,7 @@ function doCommands(text, bodies) {
   const commands = [];
 
   for (const part of splitStatementsWithLines(cleaned)) {
-    const outsideNames = part.text.replace(/"(?:[^"]|"")*"/g, (name) =>
+    const outsideNames = part.text.replaceAll(/"(?:[^"]|"")*"/g, (name) =>
       "_".repeat(name.length),
     );
 
@@ -1209,7 +1209,7 @@ export function findDestructiveStatements(
       findings.push({
         kind: "DROP_FUNCTION",
         line,
-        detail: trimmed.replace(/\s+/g, " ").slice(0, 140),
+        detail: trimmed.replaceAll(/\s+/g, " ").slice(0, 140),
       });
       continue;
     }
@@ -1218,7 +1218,7 @@ export function findDestructiveStatements(
       findings.push({
         kind: "DROP_TABLE",
         line,
-        detail: trimmed.replace(/\s+/g, " ").slice(0, 140),
+        detail: trimmed.replaceAll(/\s+/g, " ").slice(0, 140),
       });
       continue;
     }
@@ -1231,7 +1231,7 @@ export function findDestructiveStatements(
         findings.push({
           kind: "ALTER_TABLE_UNPARSED",
           line,
-          detail: `ALTER TABLE header the gate cannot parse: ${trimmed.replace(/\s+/g, " ").slice(0, 120)}`,
+          detail: `ALTER TABLE header the gate cannot parse: ${trimmed.replaceAll(/\s+/g, " ").slice(0, 120)}`,
         });
         continue;
       }
@@ -1240,7 +1240,7 @@ export function findDestructiveStatements(
         findings.push({
           kind: "DROP_COLUMN",
           line,
-          detail: trimmed.replace(/\s+/g, " ").slice(0, 140),
+          detail: trimmed.replaceAll(/\s+/g, " ").slice(0, 140),
         });
       }
 
@@ -1248,7 +1248,7 @@ export function findDestructiveStatements(
         findings.push({
           kind: "ALTER_TABLE_RENAME",
           line,
-          detail: trimmed.replace(/\s+/g, " ").slice(0, 140),
+          detail: trimmed.replaceAll(/\s+/g, " ").slice(0, 140),
         });
       }
 
@@ -1256,7 +1256,7 @@ export function findDestructiveStatements(
         findings.push({
           kind: "ALTER_COLUMN_TYPE",
           line,
-          detail: trimmed.replace(/\s+/g, " ").slice(0, 140),
+          detail: trimmed.replaceAll(/\s+/g, " ").slice(0, 140),
         });
       }
 

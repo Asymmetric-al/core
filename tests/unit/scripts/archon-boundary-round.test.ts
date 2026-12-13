@@ -85,7 +85,7 @@ const plain = (cwd: string, ...args: string[]) =>
 async function issueRound() {
   const root = realpathSync(
     mkdtempSync(path.join(os.tmpdir(), "archon-boundary-round-")),
-  ).replace(/\\/g, "/");
+  ).replaceAll("\\", "/");
 
   roots.push(root);
   const upstream = `${root}/upstream`;

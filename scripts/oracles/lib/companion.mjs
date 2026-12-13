@@ -25,7 +25,7 @@ function sections(markdown) {
   const found = new Map();
   let current = null;
 
-  for (const line of markdown.replace(/\r\n?/g, "\n").split("\n")) {
+  for (const line of markdown.replaceAll(/\r\n?/g, "\n").split("\n")) {
     const heading = /^## (.+?)\s*$/.exec(line);
 
     if (heading !== null) {

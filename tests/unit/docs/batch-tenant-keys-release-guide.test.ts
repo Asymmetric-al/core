@@ -100,7 +100,7 @@ describe("AL-2671 batch tenant key and donor key release guide", () => {
 
     expect(batchKeysBlock).toBeDefined();
 
-    const normalizedSql = (batchKeysBlock ?? "").replace(/\s+/g, " ");
+    const normalizedSql = (batchKeysBlock ?? "").replaceAll(/\s+/g, " ");
 
     for (const fk of BATCH_TENANT_KEYS_FOREIGN_KEYS) {
       expect(normalizedSql, fk.name).toContain(`'${fk.name}'`);

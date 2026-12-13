@@ -193,7 +193,7 @@ export function jobRuns(
 
 /** Render every `${{ }}` in a step env value against the run context. */
 export function renderEnvValue(value: string, ctx: E.EvalContext): string {
-  return value.replace(/\$\{\{([\s\S]*?)\}\}/g, (_whole, body: string) => {
+  return value.replaceAll(/\$\{\{([\s\S]*?)\}\}/g, (_whole, body: string) => {
     const result = E.evaluateExpression(E.parseExpression(body), ctx);
 
     if (result === null) {

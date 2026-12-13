@@ -266,7 +266,7 @@ describe("#2155 criterion 7: integration-gate names the first non-success", () =
           continue;
         }
 
-        const esc = want.replace(/[()]/g, "\\$&");
+        const esc = want.replaceAll(/[()]/g, "\\$&");
         expect(lines[0], tag).toMatch(
           new RegExp(`^Root cause: ${esc}(?:$|[^\\w(])`),
         );

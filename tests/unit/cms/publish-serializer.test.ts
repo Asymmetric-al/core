@@ -807,7 +807,7 @@ describe("AL-2680 publish serializer", () => {
     ]) {
       expect(() => page(href), href).toThrow(
         new RegExp(
-          `Call-to-action block "Visit" links to ${href.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}, an address Web Studio cannot read`,
+          `Call-to-action block "Visit" links to ${href.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&")}, an address Web Studio cannot read`,
         ),
       );
       expect(() => menu(href), href).toThrow(

@@ -366,9 +366,9 @@ function canExecute(state: FakePgState, user: string): boolean {
 
 function normalize(sql: string): string {
   return sql
-    .replace(/--[^\n]*/g, " ")
-    .replace(/\/\*[\s\S]*?\*\//g, " ")
-    .replace(/\s+/g, " ")
+    .replaceAll(/--[^\n]*/g, " ")
+    .replaceAll(/\/\*[\s\S]*?\*\//g, " ")
+    .replaceAll(/\s+/g, " ")
     .trim()
     .replace(/;\s*$/, "")
     .trim();
@@ -433,7 +433,7 @@ function splitTopLevel(text: string, separator: "," | "or" | "and"): string[] {
 }
 
 function stripCasts(expr: string): string {
-  return expr.replace(/::\s*"?[a-z_][a-z0-9_]*"?(\[\])?/gi, "").trim();
+  return expr.replaceAll(/::\s*"?[a-z_][a-z0-9_]*"?(\[\])?/gi, "").trim();
 }
 
 function unwrapParens(expr: string): string {
@@ -1118,7 +1118,7 @@ async function dispatch(
     direct &&
     !/^(pg_catalog\.|information_schema\.)/i.test(direct[1] as string)
   ) {
-    const relation = (direct[1] as string).replace(/["\s]/g, "");
+    const relation = (direct[1] as string).replaceAll(/["\s]/g, "");
     log({ kind: "direct" });
     state.directReads.push(relation);
 

@@ -97,11 +97,11 @@ function forwardMigrations() {
 /** Comment-free, whitespace-normalized statements; dollar-quoted bodies blanked. */
 function statements(sql: string) {
   return sql
-    .replace(/\/\*[\s\S]*?\*\//g, " ")
-    .replace(/--[^\n]*/g, " ")
-    .replace(/\$(\w*)\$[\s\S]*?\$\1\$/g, "$$$$")
+    .replaceAll(/\/\*[\s\S]*?\*\//g, " ")
+    .replaceAll(/--[^\n]*/g, " ")
+    .replaceAll(/\$(\w*)\$[\s\S]*?\$\1\$/g, "$$$$")
     .split(";")
-    .map((statement) => statement.replace(/\s+/g, " ").trim())
+    .map((statement) => statement.replaceAll(/\s+/g, " ").trim())
     .filter(Boolean);
 }
 

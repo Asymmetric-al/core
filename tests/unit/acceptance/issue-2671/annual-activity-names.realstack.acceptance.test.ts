@@ -51,7 +51,7 @@ function block(name: "Check" | "Down", file = MIGRATION) {
 }
 
 function transactionBody(source: string) {
-  const text = source.replace(/\r\n/g, "\n");
+  const text = source.replaceAll("\r\n", "\n");
   const start = text.search(/^BEGIN;$/m);
   const end = text.lastIndexOf("\nCOMMIT;");
 

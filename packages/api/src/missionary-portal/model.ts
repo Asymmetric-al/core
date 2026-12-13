@@ -279,7 +279,7 @@ function giftType(
 }
 
 function excerpt(value: string | null | undefined): string {
-  const normalized = value?.replace(/\s+/g, " ").trim();
+  const normalized = value?.replaceAll(/\s+/g, " ").trim();
 
   if (!normalized) {
     return "Ministry update";

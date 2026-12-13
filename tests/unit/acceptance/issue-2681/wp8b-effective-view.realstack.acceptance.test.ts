@@ -4703,7 +4703,7 @@ describe.skipIf(!ADMIN_URL)(
           "utf-8",
         )
           .split("\n-- COMMIT;")[0]!
-          .replace(/^-- /gm, "");
+          .replaceAll(/^-- /gm, "");
 
         const claimCheckDown = Array.from(
           reissueDown.matchAll(/^DO \$edit\$[\s\S]*?^END \$edit\$;/gm),
@@ -4763,7 +4763,7 @@ describe.skipIf(!ADMIN_URL)(
           .match(
             /^-- Down begins\n-- BEGIN;\n([\s\S]+?)\n-- COMMIT;\n-- Down ends$/m,
           )?.[1]
-          ?.replace(/^-- ?/gm, "");
+          ?.replaceAll(/^-- ?/gm, "");
 
         expect(g1Down).toBeTruthy();
         const liveSearch = await fnState("public.search_crm_donors(uuid,text)");

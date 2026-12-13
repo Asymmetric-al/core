@@ -130,7 +130,7 @@ const SORT_COLUMN_BY_FIELD = {
 } satisfies Record<ContributionSortField, DonationColumn>;
 
 function escapeSearchValue(value: string) {
-  return value.replace(/[%(),]/g, " ");
+  return value.replaceAll(/[%(),]/g, " ");
 }
 
 function normalizeSearchIds(ids: Iterable<string>) {
@@ -295,7 +295,7 @@ function applyCursor<TQuery extends ContributionQueryBuilder<TQuery>>(
   const cursorValue =
     typeof cursor.value === "number"
       ? String(cursor.value)
-      : cursor.value.replace(/,/g, " ");
+      : cursor.value.replaceAll(",", " ");
 
   const valueComparator = sort.direction === "desc" ? "lt" : "gt";
 

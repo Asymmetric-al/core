@@ -9,7 +9,7 @@ export function normalizeEmail(
 export function normalizeWhitespace(
   value: string | null | undefined,
 ): string | null {
-  const normalized = value?.trim().replace(/\s+/g, " ");
+  const normalized = value?.trim().replaceAll(/\s+/g, " ");
 
   return normalized || null;
 }
@@ -23,7 +23,7 @@ export function normalizeNameForMatching(
 export function normalizePhone(
   value: string | null | undefined,
 ): string | null {
-  const digits = value?.replace(/\D/g, "") ?? "";
+  const digits = value?.replaceAll(/\D/g, "") ?? "";
 
   if (!digits) {
     return null;

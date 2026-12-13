@@ -327,7 +327,7 @@ export async function provisionWorkerRecordStack(): Promise<pg.Client> {
 
     const sql = (text: string, values: unknown[] = []) =>
       db.query(
-        text.replace(/:(\w+)/g, (_m, key: string) => {
+        text.replaceAll(/:(\w+)/g, (_m, key: string) => {
           if (!(key in v)) {
             throw Error(`no fixture value ${key}`);
           }

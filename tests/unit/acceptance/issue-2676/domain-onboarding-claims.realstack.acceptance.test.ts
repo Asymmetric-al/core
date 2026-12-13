@@ -998,10 +998,9 @@ describe.skipIf(!ADMIN_URL)(
                   ? "null"
                   : `'${String(args.p_observed_assignment_id)}'::uuid`;
 
-              const obsJson = JSON.stringify(args.p_observations ?? []).replace(
-                /'/g,
-                "''",
-              );
+              const obsJson = JSON.stringify(
+                args.p_observations ?? [],
+              ).replaceAll("'", "''");
 
               const res = await runAs(
                 "service_role",

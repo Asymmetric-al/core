@@ -29,12 +29,12 @@ export const DECISION_FORM = "an owner decision must say where it is recorded";
 
 export function foldMarkdown(text) {
   return text
-    .replace(/\r\n?/g, "\n")
+    .replaceAll(/\r\n?/g, "\n")
     .split("\n")
     .map((line) => line.replace(/^\s*(?:>\s*)*(?:[-*+]|\d+\.)\s+/, ""))
     .join(" ")
-    .replace(/[*_`]/g, "")
-    .replace(/\s+/g, " ")
+    .replaceAll(/[*_`]/g, "")
+    .replaceAll(/\s+/g, " ")
     .trim();
 }
 

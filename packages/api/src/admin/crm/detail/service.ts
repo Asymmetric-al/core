@@ -162,7 +162,7 @@ function previewNotes(notes: string | null): string | null {
     return null;
   }
 
-  const trimmed = notes.trim().replace(/\s+/g, " ");
+  const trimmed = notes.trim().replaceAll(/\s+/g, " ");
 
   return trimmed.length <= 160 ? trimmed : `${trimmed.slice(0, 157)}...`;
 }

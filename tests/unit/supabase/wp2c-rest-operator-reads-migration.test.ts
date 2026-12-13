@@ -21,7 +21,7 @@ function downParagraph(sql: string): string {
     out.push(line.replace(/^--\s?/, ""));
   }
 
-  return out.join(" ").replace(/\s+/g, " ").trim();
+  return out.join(" ").replaceAll(/\s+/g, " ").trim();
 }
 
 describe("AL-2675 WP2c rest, F3 (review of #2855): the operator reads' Down", () => {

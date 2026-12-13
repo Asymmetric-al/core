@@ -12,7 +12,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 const text = (f: string) => readFileSync(f, "utf-8");
-const flat = (s: string) => s.replace(/\s+/g, " ");
+const flat = (s: string) => s.replaceAll(/\s+/g, " ");
 const md = () => text("docs/ci.md");
 
 /** Body of a heading's section up to the next heading of the same or higher level. */

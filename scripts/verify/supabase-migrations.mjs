@@ -51,7 +51,7 @@ export function buildHostedRoleUrl(baseUrl, role, password) {
 }
 
 export function buildHostedRoleSetupStatement(role, password) {
-  const escaped = password.replace(/'/g, "''");
+  const escaped = password.replaceAll("'", "''");
 
   return [
     "BEGIN;",

@@ -13,7 +13,7 @@ const spec = `${change}/specs/agent-instruction-system/spec.md`;
 const read = (relative: string) =>
   readFileSync(path.join(root, relative), "utf-8");
 
-const normalized = (text: string) => text.replace(/\s+/g, " ");
+const normalized = (text: string) => text.replaceAll(/\s+/g, " ");
 
 it.each([canonical, protocol, guide, spec])(
   "%s binds reviewed role validation to the instructions actually consumed",

@@ -53,7 +53,7 @@ export function migrationFile(): string {
 
 /** The new migration with SQL line comments removed. */
 export const migrationSql = () =>
-  read(`${MIGRATIONS}/${migrationFile()}`).replace(/--[^\n]*/g, "");
+  read(`${MIGRATIONS}/${migrationFile()}`).replaceAll(/--[^\n]*/g, "");
 
 /** Q1 ruling: the pre-check's inlined `btrim(lower(normalize(<col>, NFKC)), E'…')`. */
 export const INLINE =

@@ -146,7 +146,7 @@ function useAsymFieldMeta(description?: React.ReactNode, id?: string) {
 
   const controlId =
     id ??
-    `${field.name.replace(/[^a-zA-Z0-9_-]/g, "-")}-${reactId.replace(/[:]/g, "")}`;
+    `${field.name.replaceAll(/[^a-zA-Z0-9_-]/g, "-")}-${reactId.replaceAll(/[:]/g, "")}`;
 
   const descriptionId = `${controlId}-description`;
   const errorId = `${controlId}-error`;

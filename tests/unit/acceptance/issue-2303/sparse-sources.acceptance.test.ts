@@ -38,7 +38,7 @@ const MAPPING =
 const FROZEN_SENTENCE =
   "The registry, bundle and default-bundle tables are deep-frozen at module load.";
 
-const flat = (s: string) => s.replace(/\s+/g, " ").trim();
+const flat = (s: string) => s.replaceAll(/\s+/g, " ").trim();
 
 const fin = H.assignment("staff", "finance");
 const admin = H.named("tenant_admin");
@@ -207,7 +207,7 @@ describe("#2303 criterion 7: the suspension mapping is documented", () => {
         ? sf.text.slice(prop.getFullStart(), prop.getStart(sf))
         : "";
 
-      const doc = flat(leading.replace(/\/\*\*|\*\/|^\s*\*/gm, " "));
+      const doc = flat(leading.replaceAll(/\/\*\*|\*\/|^\s*\*/gm, " "));
       expect(doc).toContain(MAPPING);
     },
   );
@@ -218,8 +218,8 @@ describe("#2303 criterion 7: the suspension mapping is documented", () => {
     expect(start, "## Resolver contract").toBeGreaterThan(-1);
     const end = md.indexOf("\n## ", start + 1);
 
-    const section = flat(md.slice(start, end < 0 ? undefined : end)).replace(
-      /`/g,
+    const section = flat(md.slice(start, end < 0 ? undefined : end)).replaceAll(
+      "`",
       "",
     );
 

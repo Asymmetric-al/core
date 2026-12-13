@@ -460,7 +460,7 @@ function previewOf(conversation: Conversation) {
     conversation.messages.find((message) => message.role === "operator") ??
     conversation.messages[0];
 
-  const text = (first?.text ?? "").replace(/\s+/g, " ").trim();
+  const text = (first?.text ?? "").replaceAll(/\s+/g, " ").trim();
 
   if (!text) {
     return "Empty conversation";

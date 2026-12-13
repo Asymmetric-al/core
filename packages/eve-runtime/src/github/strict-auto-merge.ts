@@ -402,7 +402,7 @@ export async function escalateEveStrictAutoMerge(input: {
       ? ["", "### Protected areas", "", ...protectedPaths]
       : []),
     "",
-    `Verified trigger: @${input.accountableLogin.replace(/[^A-Za-z0-9-]/gu, "") || "github-sender"}.`,
+    `Verified trigger: @${input.accountableLogin.replaceAll(/[^A-Za-z0-9-]/gu, "") || "github-sender"}.`,
     "Resolve the blocking evidence, obtain the required human review, and mention Eve to request a fresh head-SHA evaluation.",
     "",
     marker,

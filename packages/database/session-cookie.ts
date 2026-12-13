@@ -67,11 +67,11 @@ interface HeaderReader {
 }
 
 function asciiLower(text: string): string {
-  return text.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
+  return text.replaceAll(/[A-Z]/g, (letter) => letter.toLowerCase());
 }
 
 function asciiTrim(text: string): string {
-  return text.replace(/^[\t\n\f\r ]+|[\t\n\f\r ]+$/g, "");
+  return text.replaceAll(/^[\t\n\f\r ]+|[\t\n\f\r ]+$/g, "");
 }
 
 function hostnameOf(host: string): string {
@@ -284,7 +284,7 @@ export function sessionCookieClears(
 }
 
 function decodeBase64Url(value: string): string {
-  const base64 = value.replace(/-/g, "+").replace(/_/g, "/");
+  const base64 = value.replaceAll("-", "+").replaceAll("_", "/");
   const padded = base64 + "=".repeat((4 - (base64.length % 4)) % 4);
   const bytes = Uint8Array.from(atob(padded), (char) => char.charCodeAt(0));
 
@@ -344,8 +344,8 @@ async function sessionSignalFor(sessionId: string): Promise<string> {
   );
 
   return btoa(String.fromCharCode(...digest))
-    .replace(/\+/g, "-")
-    .replace(/\//g, "_")
+    .replaceAll("+", "-")
+    .replaceAll("/", "_")
     .replace(/=+$/, "")
     .slice(0, 22);
 }

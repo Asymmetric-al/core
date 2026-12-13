@@ -496,8 +496,8 @@ export function inspectCoreAddressCandidate(
 
 function stripLinkControls(href: string): string {
   return href
-    .replace(LINK_TAB_OR_NEWLINE_RE, "")
-    .replace(LINK_EDGE_CONTROL_RE, "");
+    .replaceAll(LINK_TAB_OR_NEWLINE_RE, "")
+    .replaceAll(LINK_EDGE_CONTROL_RE, "");
 }
 
 export function readPublicLinkAddress(value: unknown): string | null {

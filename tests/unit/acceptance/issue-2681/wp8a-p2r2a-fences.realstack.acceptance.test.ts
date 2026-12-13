@@ -58,8 +58,8 @@ const SQL_WORDS = new Set(
 function unqualifiedCalls(definition: string) {
   const body = definition
     .slice(definition.indexOf("AS $"))
-    .replace(/--[^\n]*/g, "")
-    .replace(/'(?:[^']|'')*'/g, "''");
+    .replaceAll(/--[^\n]*/g, "")
+    .replaceAll(/'(?:[^']|'')*'/g, "''");
 
   const names = new Set<string>();
 
@@ -413,7 +413,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(defs).toHaveLength(11);
 
         const findings = defs.flatMap(({ f, d }) => {
-          const body = d.replace(/'(?:[^']|'')*'/g, "''");
+          const body = d.replaceAll(/'(?:[^']|'')*'/g, "''");
 
           return [
             ...(/(SELECT|RETURNING|,)\s+\*|\.\*|%ROWTYPE/i.test(body)

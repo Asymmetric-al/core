@@ -198,7 +198,10 @@ function posixRelative(from, to) {
 }
 
 function normalizeNewlines(buffer) {
-  return buffer.toString("utf-8").replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+  return buffer
+    .toString("utf-8")
+    .replaceAll("\r\n", "\n")
+    .replaceAll("\r", "\n");
 }
 
 async function collectRelativeFiles(root) {

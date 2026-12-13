@@ -1534,9 +1534,9 @@ it.skipIf(!ADMIN_URL)(
 
       const stripTxn = (sql: string) =>
         sql
-          .replace(/^BEGIN;$/gm, "")
-          .replace(/^COMMIT;$/gm, "")
-          .replace(/^SELECT pg_catalog\.pg_notify\([^;]+\);$/gm, "");
+          .replaceAll(/^BEGIN;$/gm, "")
+          .replaceAll(/^COMMIT;$/gm, "")
+          .replaceAll(/^SELECT pg_catalog\.pg_notify\([^;]+\);$/gm, "");
 
       const downSql = readFileSync(
         resolve(

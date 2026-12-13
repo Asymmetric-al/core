@@ -99,7 +99,7 @@ function blocksOf(file: string): Block[] {
 }
 
 function describeBlock(block: Block): string {
-  return `${block.file}:${block.startLine}: ${block.text.replace(/\s+/g, " ").slice(0, 200)}`;
+  return `${block.file}:${block.startLine}: ${block.text.replaceAll(/\s+/g, " ").slice(0, 200)}`;
 }
 
 describe("issue #2183 done criterion 3", () => {

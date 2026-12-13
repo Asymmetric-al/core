@@ -32,8 +32,8 @@ export function redactExternalReference(reference: string): string {
 
 export function redactDiagnosticText(text: string): string {
   return text
-    .replace(EMAIL_PATTERN, "[redacted-email]")
-    .replace(BEARER_PATTERN, "[redacted-credential]")
-    .replace(/\?[^\s"']*/g, "?[redacted-query]")
+    .replaceAll(EMAIL_PATTERN, "[redacted-email]")
+    .replaceAll(BEARER_PATTERN, "[redacted-credential]")
+    .replaceAll(/\?[^\s"']*/g, "?[redacted-query]")
     .slice(0, 500);
 }

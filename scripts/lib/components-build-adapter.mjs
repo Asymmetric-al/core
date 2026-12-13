@@ -241,7 +241,7 @@ function addNotice(content, notice, relative) {
   if (content.includes(start) || content.includes(end)) {
     const from = content.indexOf(start);
     const through = content.indexOf(end) + end.length;
-    const normalized = (value) => value.replace(/\s+/gu, " ").trim();
+    const normalized = (value) => value.replaceAll(/\s+/gu, " ").trim();
 
     if (
       content.split(start).length !== 2 ||

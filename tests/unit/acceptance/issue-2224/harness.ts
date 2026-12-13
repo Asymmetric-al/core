@@ -298,8 +298,8 @@ const MIME_BY_EXT: Record<string, string> = {
 const normCss = (s: string) =>
   s
     .trim()
-    .replace(/'/g, '"')
-    .replace(/\[([\w-]+)=([^"\]]+)\]/g, '[$1="$2"]');
+    .replaceAll("'", '"')
+    .replaceAll(/\[([\w-]+)=([^"\]]+)\]/g, '[$1="$2"]');
 
 const isParentSel = (s: string) => /^(xpath=)?\.\.$/.test(normCss(s));
 
@@ -312,7 +312,7 @@ const textMatch = (
     return false;
   }
 
-  const norm = v.replace(/\s+/g, " ").trim();
+  const norm = v.replaceAll(/\s+/g, " ").trim();
 
   if (q instanceof RegExp) {
     return new RegExp(q.source, q.flags.replace("g", "")).test(norm);
@@ -770,10 +770,10 @@ function urlMatcher(u: unknown): (url: string) => boolean {
       const re = new RegExp(
         "^" +
           u
-            .replace(/[.+?^${}()|[\]\\]/g, "\\$&")
-            .replace(/\*\*/g, "\u0000")
-            .replace(/\*/g, "[^/]*")
-            .replace(/\u0000/g, ".*") +
+            .replaceAll(/[.+?^${}()|[\]\\]/g, "\\$&")
+            .replaceAll("**", "\u0000")
+            .replaceAll("*", "[^/]*")
+            .replaceAll("\0", ".*") +
           "$",
       );
 
@@ -1524,7 +1524,7 @@ function pwMatchers(
     },
     toHaveText: async (t: string | RegExp) => {
       const txt = text("toHaveText");
-      const norm = (s: string) => s.replace(/\s+/g, " ").trim();
+      const norm = (s: string) => s.replaceAll(/\s+/g, " ").trim();
 
       const pass =
         txt !== undefined &&
@@ -1841,9 +1841,9 @@ export type Registry = {
 
 function transpile(src: string, file: string) {
   const patched = src
-    .replace(/import\.meta\.dirname/g, JSON.stringify(path.dirname(file)))
-    .replace(/import\.meta\.filename/g, JSON.stringify(file))
-    .replace(/import\.meta\.url/g, JSON.stringify(pathToFileURL(file).href));
+    .replaceAll("import.meta.dirname", JSON.stringify(path.dirname(file)))
+    .replaceAll("import.meta.filename", JSON.stringify(file))
+    .replaceAll("import.meta.url", JSON.stringify(pathToFileURL(file).href));
 
   return ts.transpileModule(patched, {
     fileName: file,

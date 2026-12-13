@@ -340,7 +340,7 @@ describe.skipIf(!ADMIN_URL)(
       [
         "full-width letters",
         (email: string) =>
-          email.replace(/[!-~]/g, (c) =>
+          email.replaceAll(/[!-~]/g, (c) =>
             String.fromCharCode(c.charCodeAt(0) + 0xfe_e0),
           ),
       ],

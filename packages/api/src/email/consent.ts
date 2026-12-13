@@ -108,7 +108,7 @@ function isHardSuppressionType(type: string): boolean {
  * case-insensitive `ilike` filter (email local parts may contain `_`).
  */
 function escapeLikePattern(value: string): string {
-  return value.replace(/[\\%_]/g, (character) => `\\${character}`);
+  return value.replaceAll(/[\\%_]/g, (character) => `\\${character}`);
 }
 
 const SUPPRESSION_CANDIDATES = 50;

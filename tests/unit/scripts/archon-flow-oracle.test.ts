@@ -91,7 +91,9 @@ function acceptanceCallers({
     writeFileSync(stateFile, JSON.stringify({ ...state(), inputs }));
     const source = path.join(PACK, "deliver/scripts", `${stage}.ts`);
 
-    const script = stripTypeScriptTypes(readFileSync(source, "utf-8")).replace(
+    const script = stripTypeScriptTypes(
+      readFileSync(source, "utf-8"),
+    ).replaceAll(
       /(from\s+)(["'])(\.[^"']+)\2/g,
       (_match, from, quote, specifier) => {
         const target =
@@ -135,7 +137,7 @@ afterEach(() => {
 async function oracleRound() {
   const root = realpathSync(
     mkdtempSync(path.join(os.tmpdir(), "archon-flow-oracle-")),
-  ).replace(/\\/g, "/");
+  ).replaceAll("\\", "/");
 
   roots.push(root);
   const repo = `${root}/repo`;

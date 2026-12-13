@@ -101,7 +101,7 @@ const pairs = (r: Result) =>
         .replace(/\(.*$/, "")
         .split(".")
         .pop()!
-        .replace(/"/g, ""),
+        .replaceAll('"', ""),
     ])
     .sort();
 

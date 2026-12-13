@@ -16,7 +16,7 @@ export function matchesPathPattern(pattern: string, file: string): boolean {
         ? ".*"
         : part === "*"
           ? "[^/]*"
-          : part.replace(/[.+?^${}()|[\]\\]/g, "\\$&"),
+          : part.replaceAll(/[.+?^${}()|[\]\\]/g, "\\$&"),
     )
     .join("");
 

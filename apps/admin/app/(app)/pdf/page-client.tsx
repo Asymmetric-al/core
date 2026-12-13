@@ -1904,7 +1904,7 @@ export function usePDFStudioController() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `${metadata.name.toLowerCase().replace(/\s+/g, "-")}.${
+    a.download = `${metadata.name.toLowerCase().replaceAll(/\s+/g, "-")}.${
       isNative ? "json" : "html"
     }`;
     document.body.appendChild(a);

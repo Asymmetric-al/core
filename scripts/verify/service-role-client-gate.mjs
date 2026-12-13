@@ -176,7 +176,7 @@ export function parseCeilingRows(text) {
   const seen = new Set();
   let previous = null;
 
-  for (const line of text.replace(/\r\n/g, "\n").split("\n")) {
+  for (const line of text.replaceAll("\r\n", "\n").split("\n")) {
     if (line === "") {
       continue;
     }
@@ -1262,7 +1262,7 @@ function ceilingFailuresSince(root, base, { found, allowlist }) {
     ];
   }
 
-  const block = shown.stdout.replace(/\r\n/g, "\n").match(CEILING_BLOCK_RE);
+  const block = shown.stdout.replaceAll("\r\n", "\n").match(CEILING_BLOCK_RE);
 
   if (!block) {
     return [

@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 const repoRoot = process.cwd();
 
 const read = (file: string) =>
-  readFileSync(path.join(repoRoot, file), "utf-8").replace(/\r\n/g, "\n");
+  readFileSync(path.join(repoRoot, file), "utf-8").replaceAll("\r\n", "\n");
 
 const installedRoot = "node_modules/@tanstack/oracles";
 const routerPath = "docs/ai/skills/oracles/SKILL.md";

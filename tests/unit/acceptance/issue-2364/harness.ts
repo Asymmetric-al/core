@@ -19,7 +19,9 @@ export const KEYS = ["id", "profile_id"];
 export const read = (p: string) =>
   existsSync(p) ? readFileSync(p, "utf-8") : "";
 
-export const code = (s: string) => s.replace(/--[^\n]*|\/\*[\s\S]*?\*\//g, " ");
+export const code = (s: string) =>
+  s.replaceAll(/--[^\n]*|\/\*[\s\S]*?\*\//g, " ");
+
 export const literal = (s: string) => `'${s.replaceAll("'", "''")}'`;
 
 export function git(...args: string[]) {
@@ -204,7 +206,7 @@ export class Stack {
     expect(read(FORWARD), `missing #2364 migration: ${FORWARD}`).not.toBe("");
     // Keep the harness transaction; execute the actual body (including asserts).
     await this.db.query(
-      read(FORWARD).replace(/^\s*(BEGIN|COMMIT)\s*;\s*$/gim, ""),
+      read(FORWARD).replaceAll(/^\s*(BEGIN|COMMIT)\s*;\s*$/gim, ""),
     );
   }
   async as(

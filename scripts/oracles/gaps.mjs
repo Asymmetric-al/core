@@ -31,7 +31,7 @@ const COMPARED_FIELDS = ["operator", "original", "replacement"];
 const WORK_LIMIT_LAW = "bounded work";
 const WORK_BUDGET_OUTCOME = "work-budget";
 
-const folded = (text) => String(text).replace(/\s+/g, " ").trim();
+const folded = (text) => String(text).replaceAll(/\s+/g, " ").trim();
 
 export const observedOutcome = (result) => result.class ?? result.outcome;
 

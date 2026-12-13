@@ -469,7 +469,7 @@ describe("PR #2169 MAJOR-1 (d) — 'PG* variables are never used' stays true", (
 
     expect(lines.length).toBeGreaterThan(0);
     // A statement may wrap over lines; check the sentence around each hit.
-    const text = gateSource().replace(/\s*\n\s*(\*\s*)?/g, " ");
+    const text = gateSource().replaceAll(/\s*\n\s*(\*\s*)?/g, " ");
 
     const sentences = text
       .split(/(?<=[.;])\s/)

@@ -136,7 +136,7 @@ export async function adminDatabase(stack: LiveStack): Promise<pg.Client> {
   return client;
 }
 
-const quoteIdent = (name: string) => `"${name.replace(/"/g, '""')}"`;
+const quoteIdent = (name: string) => `"${name.replaceAll('"', '""')}"`;
 
 /**
  * Inserts (or updates on `conflict`) one fixture row through only the columns

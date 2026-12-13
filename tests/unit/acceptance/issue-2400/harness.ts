@@ -19,7 +19,7 @@ export const read = (p: string) =>
 export const sha = (b: string | Buffer) =>
   createHash("sha256").update(b).digest("hex");
 
-const flat = (s: string) => s.replace(/\s+/g, " ").trim();
+const flat = (s: string) => s.replaceAll(/\s+/g, " ").trim();
 
 /** Criterion 3: SHA-256 of `code()` (comments stripped) whitespace-collapsed, at a8fbab2f. */
 export const FORWARD_CODE_SHA =
@@ -67,7 +67,7 @@ export const stmts = (sql: string) =>
 
 /** The leading comment block before the `BEGIN;` line, `--` markers removed. */
 export const header = (sql: string) =>
-  flat((sql.split(/^BEGIN;\s*$/m)[0] ?? "").replace(/^\s*--/gm, " "));
+  flat((sql.split(/^BEGIN;\s*$/m)[0] ?? "").replaceAll(/^\s*--/gm, " "));
 
 /** True when `a` occurs with every one of `all` within `w` chars around it. */
 const near = (t: string, a: RegExp, all: RegExp[], w = 200) =>

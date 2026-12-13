@@ -212,7 +212,7 @@ function agreementStatusLabel(status: string | null): string {
   }
 
   // Unrecognized stored values still read as words, never snake_case.
-  const words = status.replace(/[_-]+/g, " ").trim().toLowerCase();
+  const words = status.replaceAll(/[_-]+/g, " ").trim().toLowerCase();
 
   return words.charAt(0).toUpperCase() + words.slice(1);
 }

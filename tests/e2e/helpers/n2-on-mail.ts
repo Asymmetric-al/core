@@ -155,7 +155,7 @@ export function sealSenderKey(plain: string, runKey: string): string {
   ].join(":");
 }
 
-export const quote = (value: string) => `'${value.replace(/'/g, "''")}'`;
+export const quote = (value: string) => `'${value.replaceAll("'", "''")}'`;
 
 export const accountDigest = (email: string) =>
   `encode(sha256(convert_to(${quote(email)}, 'UTF8')), 'hex')`;

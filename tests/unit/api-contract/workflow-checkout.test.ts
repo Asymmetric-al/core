@@ -21,7 +21,7 @@ export function checkoutOptions(
   workflow: string,
   job: string,
 ): Record<string, string> {
-  const lines = workflow.replace(/\r\n/g, "\n").split("\n");
+  const lines = workflow.replaceAll("\r\n", "\n").split("\n");
   const start = lines.findIndex((line) => line === `  ${job}:`);
 
   if (start < 0) {

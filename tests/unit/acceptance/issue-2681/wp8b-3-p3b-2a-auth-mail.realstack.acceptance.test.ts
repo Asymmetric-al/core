@@ -1223,8 +1223,8 @@ describe.skipIf(!ADMIN_URL)(
 
     it("fix 3: a provider error quoting addresses with an apostrophe and a sign-in link is stored with no address, no usable part of one, and neither the link's selector nor its verifier", async () => {
       const s = await side("Apostrophe");
-      const selector = `sel${randomUUID().replace(/-/g, "")}`;
-      const verifier = `ver${randomUUID().replace(/-/g, "")}`;
+      const selector = `sel${randomUUID().replaceAll("-", "")}`;
+      const verifier = `ver${randomUUID().replaceAll("-", "")}`;
 
       const answer: EmailSendResult = {
         ...refused(422),

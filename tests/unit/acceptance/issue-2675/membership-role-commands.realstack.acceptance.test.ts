@@ -106,7 +106,7 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(fixtureSql(id));
         await db.query(
           `insert into auth.users (id) values ($1), ($2), ($3);
-           delete from authz.memberships where user_id in ($1, $2, $3);`.replace(
+           delete from authz.memberships where user_id in ($1, $2, $3);`.replaceAll(
             /\$(\d)/g,
             (_m, n: string) => `'${[id.UD1, id.ADM2, id.OPR][Number(n) - 1]}'`,
           ),
@@ -182,7 +182,7 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     const lit = (v: string | null) =>
-      v === null ? "null" : `'${v.replace(/'/g, "''")}'`;
+      v === null ? "null" : `'${v.replaceAll("'", "''")}'`;
 
     async function tokenOf(row: string) {
       const r = await db.query(

@@ -20,7 +20,7 @@ describe("replace_staged_gift_allocations migration invariant", () => {
     expect(migration).not.toMatch(
       /DROP\s+FUNCTION[^;]*replace_staged_gift_allocations/i,
     );
-    expect(migration.replace(/\n--\s*/g, " ")).toMatch(
+    expect(migration.replaceAll(/\n--\s*/g, " ")).toMatch(
       /The three-argument function stays as 20260707220134_atomic_staged_gift_allocation_replace\.sql made it[\s\S]*It is dropped by the package that retires the legacy review route/,
     );
     expect(migration).toMatch(

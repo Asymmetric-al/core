@@ -116,7 +116,7 @@ export const read = (f: string) =>
 
 /** SQL with comments removed (executable text only). */
 export const code = (sql: string) =>
-  sql.replace(/\/\*[\s\S]*?\*\//g, " ").replace(/--[^\n]*/g, " ");
+  sql.replaceAll(/\/\*[\s\S]*?\*\//g, " ").replaceAll(/--[^\n]*/g, " ");
 
 const TX_LINE = (w: string) => new RegExp(`^\\s*${w}\\s*;\\s*$`, "gim");
 

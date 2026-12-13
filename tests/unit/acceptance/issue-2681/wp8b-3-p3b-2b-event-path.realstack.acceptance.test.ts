@@ -245,7 +245,7 @@ describe.skipIf(!ADMIN_URL)("inbound mail settings on PostgreSQL", () => {
     )?.[1];
 
     expect(probe).toBeTruthy();
-    expect((await db.query(probe!.replace(/^-- /gm, ""))).rows).toEqual([
+    expect((await db.query(probe!.replaceAll(/^-- /gm, ""))).rows).toEqual([
       { installed: true },
     ]);
   });
@@ -899,7 +899,7 @@ describe.skipIf(!ADMIN_URL)(
         "recovery",
       );
 
-      const verifier = `ver${randomUUID().replace(/-/g, "")}`;
+      const verifier = `ver${randomUUID().replaceAll("-", "")}`;
       const link = `https://staff.example.test/auth/link/${selector}#v1.${verifier}`;
       const p = provider([accepted()]);
       wiring.send = p.send as (...args: unknown[]) => Promise<unknown>;
@@ -2711,7 +2711,7 @@ describe.skipIf(!ADMIN_URL)(
       const bad = message();
       const good = message();
       await dirtyEvents(s.tenant, s.email, [bad, good]);
-      const name = `fixture_scrub_failure_${randomUUID().replace(/-/g, "")}`;
+      const name = `fixture_scrub_failure_${randomUUID().replaceAll("-", "")}`;
       await db.query(
         `CREATE FUNCTION public.${name}() RETURNS trigger LANGUAGE plpgsql AS $f$
          BEGIN

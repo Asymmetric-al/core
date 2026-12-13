@@ -349,7 +349,7 @@ describe("nextjs-app-architecture skill", () => {
 
     const extractDashboardStatsCalls = (content: string) =>
       [...content.matchAll(/getDashboardStats\s*\(([^)]*)\)/g)].map((match) =>
-        match[1]!.replace(/\s+/g, " ").trim(),
+        match[1]!.replaceAll(/\s+/g, " ").trim(),
       );
 
     expect(components).toContain("sessionClient");

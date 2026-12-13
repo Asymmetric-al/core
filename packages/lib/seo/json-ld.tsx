@@ -1,5 +1,5 @@
 function serializeJsonLd(value: unknown): string {
-  return JSON.stringify(value).replace(/</g, "\\u003c");
+  return JSON.stringify(value).replaceAll("<", "\\u003c");
 }
 
 interface BreadcrumbJsonLdProps {

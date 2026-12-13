@@ -340,7 +340,7 @@ export function postPlainText(content: string): string {
       const doc = JSON.parse(content) as RichTextNode;
 
       if (doc?.type === "doc") {
-        return nodeText(doc).replace(/\s+/g, " ").trim();
+        return nodeText(doc).replaceAll(/\s+/g, " ").trim();
       }
     } catch {
       // Not JSON: read it as HTML below.
@@ -348,8 +348,8 @@ export function postPlainText(content: string): string {
   }
 
   return content
-    .replace(/<[^>]*>/g, " ")
-    .replace(/\s+/g, " ")
+    .replaceAll(/<[^>]*>/g, " ")
+    .replaceAll(/\s+/g, " ")
     .trim();
 }
 

@@ -133,7 +133,7 @@ function withoutCoreAdaptation(source: string): string {
     return [shebang, "/* eslint-disable */", ...rest].join("\n");
   }
 
-  return source.replace(MODIFIED_NOTICE, "").replace(SCANNER_COMMENT, "");
+  return source.replace(MODIFIED_NOTICE, "").replaceAll(SCANNER_COMMENT, "");
 }
 
 function manifest(skill: string): Manifest {

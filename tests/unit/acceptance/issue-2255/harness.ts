@@ -136,7 +136,7 @@ export const read = (p: string) =>
   existsSync(p) ? readFileSync(p, "utf-8") : "";
 
 /** SQL with `--` line comments removed. */
-export const code = (sql: string) => sql.replace(/--[^\n]*/g, "");
+export const code = (sql: string) => sql.replaceAll(/--[^\n]*/g, "");
 
 /** Reads a pinned file after asserting it exists, so no scan passes on a missing file. */
 export function sqlFile(p: string): string {

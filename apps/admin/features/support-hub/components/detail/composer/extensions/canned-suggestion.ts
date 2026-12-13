@@ -113,7 +113,7 @@ function previewBody(text: string | null | undefined): string {
     return "";
   }
 
-  const collapsed = text.replace(/\s+/g, " ").trim();
+  const collapsed = text.replaceAll(/\s+/g, " ").trim();
 
   return collapsed.length > 80 ? `${collapsed.slice(0, 80)}…` : collapsed;
 }

@@ -158,7 +158,7 @@ function ReasonFields({
 
 function validReason(reason: string) {
   const length = Array.from(
-    reason.replace(/^[\s\u0085]+|[\s\u0085]+$/gu, ""),
+    reason.replaceAll(/^[\s\u0085]+|[\s\u0085]+$/gu, ""),
   ).length;
 
   return length >= 3 && length <= 500;

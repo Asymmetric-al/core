@@ -42,7 +42,7 @@ afterEach(() => {
 function repository() {
   const root = realpathSync(
     mkdtempSync(path.join(os.tmpdir(), "archon-boundary-context-")),
-  ).replace(/\\/g, "/");
+  ).replaceAll("\\", "/");
 
   roots.push(root);
   const repo = `${root}/repo`;

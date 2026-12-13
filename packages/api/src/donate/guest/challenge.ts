@@ -18,7 +18,7 @@ export function normalizeRequestHost(
     return null;
   }
 
-  const trimmed = raw.replace(ASCII_EDGES, "");
+  const trimmed = raw.replaceAll(ASCII_EDGES, "");
 
   if (!trimmed || /\s/.test(trimmed)) {
     return null;

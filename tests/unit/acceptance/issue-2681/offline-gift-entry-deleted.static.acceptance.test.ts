@@ -50,7 +50,7 @@ function routePattern(file: string): RegExp | null {
     } else if (/^\[.+\]$/.test(segment)) {
       pattern += "/[^/]+";
     } else {
-      pattern += `/${segment.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`;
+      pattern += `/${segment.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&")}`;
     }
   }
 
@@ -68,7 +68,7 @@ function adminRoutesAnswering(
   ),
 ): string[] {
   return files
-    .map((file) => file.replace(/\\/g, "/"))
+    .map((file) => file.replaceAll("\\", "/"))
     .filter((file) => routePattern(file)?.test(path))
     .sort();
 }

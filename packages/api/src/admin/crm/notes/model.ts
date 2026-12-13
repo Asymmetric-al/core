@@ -3,7 +3,7 @@ import type { CrmNoteRow } from "@asym/database/types";
 type CrmNoteRecord = Record<string, unknown>;
 
 export function previewBody(body: string): string {
-  const singleLine = body.replace(/\s+/g, " ").trim();
+  const singleLine = body.replaceAll(/\s+/g, " ").trim();
 
   if (singleLine.length <= 160) {
     return singleLine;

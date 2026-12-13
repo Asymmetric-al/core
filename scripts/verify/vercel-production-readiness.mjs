@@ -353,7 +353,7 @@ export function parseVercelProjectDetails(jsonText) {
 }
 
 function escapeRegExp(value) {
-  return value.replace(/[|\\{}()[\]^$+?.]/g, "\\$&");
+  return value.replaceAll(/[|\\{}()[\]^$+?.]/g, "\\$&");
 }
 
 export function branchPatternMatches(pattern, branch) {

@@ -61,10 +61,10 @@ describe("React Email editor canvas", () => {
   // Flat rules only: this section has no nested blocks or at-rules.
   const rules = [
     ...section
-      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .replaceAll(/\/\*[\s\S]*?\*\//g, "")
       .matchAll(/([^{}]+)\{([^}]*)\}/g),
   ].map(([, selector, body]) => ({
-    selector: selector!.trim().replace(/\s+/g, " "),
+    selector: selector!.trim().replaceAll(/\s+/g, " "),
     body: body!,
   }));
 

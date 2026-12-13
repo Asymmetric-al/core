@@ -135,7 +135,7 @@ describe.skipIf(!ADMIN_URL)("#2270 authz EXECUTE grants (R)", () => {
            ($3, $1, 'staff', 'member_care', true), ($3, $1, 'donor', null, true),
            ($3, $1, 'missionary', null, true), ($3, $1, 'staff', 'finance', false);
          insert into public.crm_command_logs (tenant_id, actor_user_id, action, resource_type, status)
-           values ($1, $3, 'acc2270', 'acc2270', 'queued');`.replace(
+           values ($1, $3, 'acc2270', 'acc2270', 'queued');`.replaceAll(
           /\$(\d)/g,
           (_m, i: string) => `'${[TA, TB, U][Number(i) - 1]}'`,
         ),

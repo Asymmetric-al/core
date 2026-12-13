@@ -19,7 +19,7 @@ type QuickGiveProps = {
 const MotionButton = motion.create(Button);
 
 function clampCurrencyParts(raw: string) {
-  let clean = raw.replace(/[^\d.]/g, "");
+  let clean = raw.replaceAll(/[^\d.]/g, "");
   const parts = clean.split(".");
 
   if (parts.length > 2) {
@@ -38,7 +38,7 @@ function formatWithCommas(intPart: string) {
     return "";
   }
 
-  return intPart.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  return intPart.replaceAll(/\B(?=(\d{3})+(?!\d))/g, ",");
 }
 
 function parseToNumber(intPart: string, decPart: string) {

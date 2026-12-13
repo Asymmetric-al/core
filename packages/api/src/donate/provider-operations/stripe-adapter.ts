@@ -79,7 +79,7 @@ function headerValues(headers: unknown, name: string): string[] {
     for (const item of Array.isArray(value) ? value : [value]) {
       values.push(
         String(item)
-          .replace(/^[ \t]+|[ \t]+$/g, "")
+          .replaceAll(/^[ \t]+|[ \t]+$/g, "")
           .toLowerCase(),
       );
     }

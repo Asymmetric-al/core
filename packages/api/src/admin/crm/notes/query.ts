@@ -60,7 +60,7 @@ function parseSort(
 const MAX_OFFSET = 2_147_483_647;
 
 function decodeBase64Url(value: string) {
-  const normalized = value.replace(/-/g, "+").replace(/_/g, "/");
+  const normalized = value.replaceAll("-", "+").replaceAll("_", "/");
 
   const padded = normalized.padEnd(
     normalized.length + ((4 - (normalized.length % 4)) % 4),
@@ -73,9 +73,9 @@ function decodeBase64Url(value: string) {
 function encodeBase64Url(value: string) {
   return Buffer.from(value, "utf-8")
     .toString("base64")
-    .replace(/\+/g, "-")
-    .replace(/\//g, "_")
-    .replace(/=+$/g, "");
+    .replaceAll("+", "-")
+    .replaceAll("/", "_")
+    .replaceAll(/=+$/g, "");
 }
 
 export function encodeCrmNoteCursor(cursor: CrmNoteCursor) {

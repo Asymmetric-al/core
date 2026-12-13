@@ -29,9 +29,9 @@ const OWN = path.basename(MIGRATION);
 
 const statements = (sql: string) =>
   code(sql)
-    .replace(/'(?:[^']|'')*'/g, "''")
+    .replaceAll(/'(?:[^']|'')*'/g, "''")
     .split(";")
-    .map((s) => s.replace(/\s+/g, " ").trim())
+    .map((s) => s.replaceAll(/\s+/g, " ").trim())
     .filter(Boolean);
 
 const TARGET = String.raw`(?:public\.)?"?(${TABLES.join("|")})"?`;
@@ -47,7 +47,7 @@ function claimTableChanges(sql: string) {
     verb!.toUpperCase(),
     modifiers!.trim(),
     table!.toLowerCase(),
-    clause!.replace(/\s+/g, " ").trim(),
+    clause!.replaceAll(/\s+/g, " ").trim(),
   ]);
 }
 
@@ -185,7 +185,7 @@ describe("#2255 forward migration text", () => {
       if (m) {
         expect(
           m[1]!
-            .replace(/"/g, "")
+            .replaceAll('"', "")
             .replace(/^public\./, "")
             .split(".")[0],
           s,
@@ -266,7 +266,7 @@ describe("#2255 forward migration text", () => {
     const claimLink = code(sqlFile(path.join(DIR, claimLinkFiles[0]!)));
 
     const tableDdl = claimLink
-      .replace(/\s+/g, " ")
+      .replaceAll(/\s+/g, " ")
       .match(
         /\b(?:CREATE|DROP|ALTER) (?:(?:GLOBAL|LOCAL|TEMP(?:ORARY)?|UNLOGGED|FOREIGN) )*TABLE\b[^;]*/gi,
       );
@@ -358,7 +358,7 @@ describe("#2255 rollback", () => {
       return m![1]!.split(",").map((x) =>
         x
           .trim()
-          .replace(/"/g, "")
+          .replaceAll('"', "")
           .replace(/^public\./, ""),
       );
     });

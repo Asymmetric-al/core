@@ -269,7 +269,7 @@ async function authorizeAutoMergeTrigger(
 
 function isBotMention(body: string, botName: string): boolean {
   const normalized = botName.replace(/\[bot\]$/iu, "");
-  const escaped = normalized.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+  const escaped = normalized.replaceAll(/[.*+?^${}()|[\]\\]/gu, "\\$&");
 
   return new RegExp(`(^|\\s)@${escaped}(?=\\s|$|[.,:;!?])`, "iu").test(body);
 }

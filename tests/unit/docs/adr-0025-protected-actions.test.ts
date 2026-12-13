@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 const read = (path: string) =>
   readFileSync(new URL(`../../../${path}`, import.meta.url), "utf-8");
 
-const flat = (text: string) => text.replace(/\s+/g, " ").trim();
+const flat = (text: string) => text.replaceAll(/\s+/g, " ").trim();
 
 function clause(id: string): string {
   const contract = read("openspec/contracts/outbound-communications.md");

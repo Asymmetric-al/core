@@ -136,7 +136,7 @@ describe("#2180 criterion 9: docs/ops/github-access.md native restrictions secti
     expect(s).toMatch(/permanent|does not expire|non-expiring|never expires/i);
   });
   it("says runner safety does not depend on the interaction limit", () => {
-    expect(section().replace(/\s+/g, " ")).toMatch(
+    expect(section().replaceAll(/\s+/g, " ")).toMatch(
       /runner safety does not depend on the interaction limit|interaction limit (?:is not|isn't) a (?:self-hosted )?runner control/i,
     );
   });

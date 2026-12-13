@@ -79,7 +79,7 @@ afterEach(() => {
 function repository() {
   const root = realpathSync(
     mkdtempSync(path.join(os.tmpdir(), "archon-boundary-freeze-")),
-  ).replace(/\\/g, "/");
+  ).replaceAll("\\", "/");
 
   roots.push(root);
   const repo = `${root}/repo`;
@@ -635,7 +635,7 @@ describe("freezeCandidate", () => {
 
       const base = fixture.commitFiles({
         ".gitignore": "node_modules/\n.husky/_/\n",
-        ".husky/pre-commit": `"${process.execPath.replace(/\\/g, "/")}" node_modules/lint-staged/fixture.cjs\n`,
+        ".husky/pre-commit": `"${process.execPath.replaceAll("\\", "/")}" node_modules/lint-staged/fixture.cjs\n`,
       });
 
       fixture.run("config", "user.name", "Fixture");

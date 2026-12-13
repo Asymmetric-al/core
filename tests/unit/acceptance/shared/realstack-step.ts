@@ -63,7 +63,7 @@ function globSegment(segment: string): RegExp | undefined {
     } else if (c === "]" || c === "!") {
       return undefined;
     } else {
-      source += c.replace(/[.\\^$+(){}|]/g, "\\$&");
+      source += c.replaceAll(/[.\\^$+(){}|]/g, "\\$&");
     }
   }
 
@@ -140,7 +140,7 @@ export function migrateSteps(): WorkflowStep[] {
 /** Remove Bash backslash-newline continuations without inserting separators. */
 function normalizeRunLine(run: unknown): string {
   return String(run ?? "")
-    .replace(/\\\r?\n/g, "")
+    .replaceAll(/\\\r?\n/g, "")
     .trim();
 }
 

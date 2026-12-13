@@ -45,7 +45,7 @@ const LineChartContent = dynamic(
       series: SupportReportSeries;
       title: string;
     }) {
-      const gradientId = `support-line-${useId().replace(/:/g, "")}`;
+      const gradientId = `support-line-${useId().replaceAll(":", "")}`;
 
       if (series.buckets.length === 0) {
         return (

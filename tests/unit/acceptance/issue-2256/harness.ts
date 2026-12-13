@@ -185,7 +185,7 @@ export function profileQueryFilterHits(file: string, text: string): string[] {
 
   const report = (index: number, snippet: string) =>
     hits.push(
-      `${file}:${lineOf(index)} ${snippet.replace(/\s+/g, " ").trim().slice(0, 120)}`,
+      `${file}:${lineOf(index)} ${snippet.replaceAll(/\s+/g, " ").trim().slice(0, 120)}`,
     );
 
   for (const m of text.matchAll(/\.from\(\s*["'`]profiles["'`]\s*\)/g)) {
@@ -247,7 +247,7 @@ export const read = (p: string) =>
 
 /** SQL with comments removed (executable text only). */
 export const code = (sql: string) =>
-  sql.replace(/\/\*[\s\S]*?\*\//g, " ").replace(/--[^\n]*/g, " ");
+  sql.replaceAll(/\/\*[\s\S]*?\*\//g, " ").replaceAll(/--[^\n]*/g, " ");
 
 /** Reads a pinned file after asserting it exists, so no scan passes on a missing file. */
 export function sqlFile(p: string): string {
@@ -270,8 +270,8 @@ export function body(p: string): string {
 /** Top-level statements with comments removed, string literals blanked, whitespace collapsed. */
 export const statements = (sql: string) =>
   code(sql)
-    .replace(/\$\$[\s\S]*?\$\$/g, "$$$$")
-    .replace(/'(?:[^']|'')*'/g, "''")
+    .replaceAll(/\$\$[\s\S]*?\$\$/g, "$$$$")
+    .replaceAll(/'(?:[^']|'')*'/g, "''")
     .split(";")
-    .map((s) => s.replace(/\s+/g, " ").trim())
+    .map((s) => s.replaceAll(/\s+/g, " ").trim())
     .filter(Boolean);

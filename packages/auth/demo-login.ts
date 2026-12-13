@@ -127,7 +127,7 @@ function doorwayLanding(
 function namesAnotherApp(pathname: string): boolean {
   const first = pathname
     .split("/", 2)[1]!
-    .replace(/[A-Z]/g, (letter) => letter.toLowerCase());
+    .replaceAll(/[A-Z]/g, (letter) => letter.toLowerCase());
 
   return OTHER_APP_SEGMENTS.has(first);
 }

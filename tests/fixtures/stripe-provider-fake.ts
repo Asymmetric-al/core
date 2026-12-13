@@ -329,7 +329,7 @@ export function hold(then: FakeBehaviour = succeed()): FakeBehaviour {
 }
 
 function decodePart(text: string) {
-  return decodeURIComponent(text.replace(/\+/g, " "));
+  return decodeURIComponent(text.replaceAll("+", " "));
 }
 
 export function decodeForm(raw: string): Record<string, unknown> {

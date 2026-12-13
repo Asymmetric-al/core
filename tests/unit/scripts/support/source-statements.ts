@@ -84,7 +84,7 @@ export function joinWrappedStatements(source: string): string {
   }
 
   return out
-    .replace(/([([]) /g, "$1")
-    .replace(/,? ([)\]])/g, "$1")
-    .replace(/, \}/g, " }");
+    .replaceAll(/([([]) /g, "$1")
+    .replaceAll(/,? ([)\]])/g, "$1")
+    .replaceAll(", }", " }");
 }

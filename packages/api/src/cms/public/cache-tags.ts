@@ -34,7 +34,7 @@ const SEGMENT_MAX_LENGTH = 64;
 export function sanitizeCacheTagSegment(value: string | number): string {
   const normalized = String(value)
     .toLowerCase()
-    .replace(/[^a-z0-9_-]+/g, "-");
+    .replaceAll(/[^a-z0-9_-]+/g, "-");
 
   return normalized.slice(0, SEGMENT_MAX_LENGTH);
 }

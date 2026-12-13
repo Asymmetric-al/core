@@ -66,7 +66,7 @@ const STAGES = {
 export function renderCommand(roleName, stage) {
   return [
     "---",
-    `description: ${stage.replace(/\n/g, " ")}`,
+    `description: ${stage.replaceAll("\n", " ")}`,
     "---",
     "",
     role(roleName).trimEnd(),
@@ -93,7 +93,7 @@ const SOURCES = [
 
 export function manifest() {
   const normalized = (file) =>
-    readFileSync(path.join(repo, file), "utf-8").replace(/\r\n/g, "\n");
+    readFileSync(path.join(repo, file), "utf-8").replaceAll("\r\n", "\n");
 
   return {
     version: 1,

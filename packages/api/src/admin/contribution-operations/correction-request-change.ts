@@ -97,7 +97,7 @@ function readProposed(
 }
 
 function sentenceCase(value: string): string {
-  const words = value.replace(/[_-]+/g, " ").trim().toLowerCase();
+  const words = value.replaceAll(/[_-]+/g, " ").trim().toLowerCase();
 
   return words.charAt(0).toUpperCase() + words.slice(1);
 }

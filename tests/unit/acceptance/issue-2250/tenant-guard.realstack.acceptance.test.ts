@@ -199,7 +199,10 @@ select string_agg(concat_ws(' ', f, pg_get_userbyid(proowner), prosecdef, coales
 
 /** Bare (unqualified) targets after FROM|JOIN|INTO|UPDATE|TABLE, ignoring declared variables (criterion 14 lint). */
 function bareTargets(src: string, args: string[]): string[] {
-  const body = src.replace(/--[^\n]*/g, "").replace(/'(?:[^']|'')*'/g, "''");
+  const body = src
+    .replaceAll(/--[^\n]*/g, "")
+    .replaceAll(/'(?:[^']|'')*'/g, "''");
+
   const decl = /\bdeclare\b([\s\S]*?)\bbegin\b/i.exec(body)?.[1] ?? "";
   const ok = new Set([..."set skip nowait strict of only".split(" "), ...args]);
 

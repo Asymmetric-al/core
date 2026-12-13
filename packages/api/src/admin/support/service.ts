@@ -49,8 +49,8 @@ type SupportContactRow = {
 
 function escapeSearchTerm(value: string) {
   return value
-    .replace(/[%(),{}\\"*]/g, " ")
-    .replace(/\s+/g, " ")
+    .replaceAll(/[%(),{}\\"*]/g, " ")
+    .replaceAll(/\s+/g, " ")
     .trim();
 }
 

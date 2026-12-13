@@ -82,8 +82,8 @@ describe("public-content contract package boundary", () => {
     for (const { file, source } of sources) {
       // Comments may explain the rule; code may not carry the field.
       const codeOnly = source
-        .replace(/\/\*[\s\S]*?\*\//g, "")
-        .replace(/^\s*\/\/.*$/gm, "");
+        .replaceAll(/\/\*[\s\S]*?\*\//g, "")
+        .replaceAll(/^\s*\/\/.*$/gm, "");
 
       expect(
         /party_type|partyType/.test(codeOnly),

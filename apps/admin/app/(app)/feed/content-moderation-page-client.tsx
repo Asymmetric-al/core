@@ -124,7 +124,7 @@ function bodyText(content: string) {
 
   if (typeof parsed === "string") {
     return extractPlainText(
-      parsed.replace(/<\/(?:p|div|li|h[1-6])>|<br\s*\/?>/gi, " "),
+      parsed.replaceAll(/<\/(?:p|div|li|h[1-6])>|<br\s*\/?>/gi, " "),
     );
   }
 

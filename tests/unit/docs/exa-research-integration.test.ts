@@ -333,7 +333,7 @@ describe("Exa external research integration", () => {
     const uncommentedExample = exampleToml
       .slice(exaExampleStart)
       .split(/\r?\n\r?\n/)[0]!
-      .replace(/^#\s?/gm, "");
+      .replaceAll(/^#\s?/gm, "");
 
     const parsedExampleServers = parseTomlMcpServers(uncommentedExample);
     expect(parsedExampleServers.exa).toBeDefined();

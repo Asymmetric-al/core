@@ -41,12 +41,12 @@ function contractPath(capability) {
 
 // Wrapping prose does not change a contract; fenced examples retain exact bytes.
 export function normalizeContractBody(body) {
-  const lines = body.replace(/\r\n?/g, "\n").trim().split("\n");
+  const lines = body.replaceAll(/\r\n?/g, "\n").trim().split("\n");
   const mask = buildCodeFenceMask(lines);
 
   return lines
     .map((line, index) =>
-      mask[index] ? `\n${line}\n` : line.trim().replace(/\s+/g, " "),
+      mask[index] ? `\n${line}\n` : line.trim().replaceAll(/\s+/g, " "),
     )
     .filter(Boolean)
     .join(" ")
@@ -56,7 +56,11 @@ export function normalizeContractBody(body) {
 export function contractDigest(capability, name, body) {
   return createHash("sha256")
     .update(
-      JSON.stringify([capability, name, body.replace(/\r\n?/g, "\n").trim()]),
+      JSON.stringify([
+        capability,
+        name,
+        body.replaceAll(/\r\n?/g, "\n").trim(),
+      ]),
     )
     .digest("hex")
     .slice(0, 20);
@@ -123,9 +127,9 @@ function activeText(content) {
       mask[index] || /^(?: {4}|\t)/.test(line) ? "" : line,
     )
     .join("\n")
-    .replace(
+    .replaceAll(
       /<!--[\s\S]*?(?:-->|$)|<(pre|code)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi,
-      (match) => match.replace(/[^\n]/g, ""),
+      (match) => match.replaceAll(/[^\n]/g, ""),
     );
 }
 
@@ -230,7 +234,7 @@ function verifyReferences(
 
     const bindings = visible
       .split(/\n\s*\n/)
-      .map((paragraph) => paragraph.trim().replace(/\s+/g, " "))
+      .map((paragraph) => paragraph.trim().replaceAll(/\s+/g, " "))
       .map((paragraph) =>
         paragraph.match(
           /^Every clause in `(openspec\/contracts\/[^`]+)` MUST apply without exception\.$/,
@@ -307,7 +311,7 @@ async function prepareContractView({
     const pointer = reference(capability, id);
 
     const first = [
-      ...segmenter.segment(description.replace(/\s+/g, " ")),
+      ...segmenter.segment(description.replaceAll(/\s+/g, " ")),
     ][0]?.segment.trim();
 
     const summary = summaries[block.name] ?? first;

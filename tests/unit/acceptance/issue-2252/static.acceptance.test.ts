@@ -36,7 +36,7 @@ import type { FkRow } from "./harness";
 import { expectRealstackStep } from "../shared/realstack-step";
 
 const MIG = "supabase/migrations";
-const ws = (s: string) => s.replace(/\s+/g, " ").trim();
+const ws = (s: string) => s.replaceAll(/\s+/g, " ").trim();
 
 /** Executable statements, whitespace-normalized (dollar-quoted bodies kept inline). */
 const stmts = (sql: string) => ws(code(sql));
@@ -79,7 +79,7 @@ describe("#2252 C9 + 12.1: forward migration discipline", () => {
   it(`${MIGRATION} exists`, () =>
     expect(existsSync(MIGRATION), "spec §2 In 1 file name").toBe(true));
   it("BEGIN; is the first and COMMIT; the last statement, each exactly once; SET LOCAL lock_timeout = '5s' comes first", () => {
-    const s = fwd().replace(/;/g, " ;");
+    const s = fwd().replaceAll(";", " ;");
     expect(() => body(MIGRATION)).not.toThrow();
     expect(s).toMatch(/^BEGIN ; SET LOCAL lock_timeout = '5s' ;/i);
     expect(s).toMatch(/\bCOMMIT ;$/i);
@@ -108,7 +108,7 @@ describe("#2252 C9 + 12.1: forward migration discipline", () => {
     expect((s.match(/ADD CONSTRAINT/gi) ?? []).length).toBe(2);
   });
   it("12.1: ADD, both VALIDATEs, then DROP CONSTRAINT IF EXISTS donations_donor_id_fkey, all inside the single BEGIN/COMMIT", () => {
-    const s = fwd().replace(/;/g, " ;");
+    const s = fwd().replaceAll(";", " ;");
     const drop = at(s, DROP_OLD);
     expect(drop, "drops the old FK").toBeGreaterThan(0);
 
@@ -151,10 +151,10 @@ describe("#2252 C9 + 12.1: rollback discipline", () => {
   it(`${ROLLBACK} exists with one BEGIN; first and one COMMIT; last`, () => {
     expect(existsSync(ROLLBACK)).toBe(true);
     expect(() => body(ROLLBACK)).not.toThrow();
-    expect(back().replace(/;/g, " ;")).toMatch(/^BEGIN ;[\s\S]*\bCOMMIT ;$/i);
+    expect(back().replaceAll(";", " ;")).toMatch(/^BEGIN ;[\s\S]*\bCOMMIT ;$/i);
   });
   it("re-adds donations_donor_id_fkey NOT VALID (guarded), validates it, then drops the composite FK and the CHECK", () => {
-    const s = back().replace(/;/g, " ;");
+    const s = back().replaceAll(";", " ;");
     const add = at(s, addRe(OLD_FK));
     expect(add, `ADD ${OLD_FK}`).toBeGreaterThan(0);
     expect(s.slice(add).split(";")[0]).toMatch(

@@ -89,7 +89,7 @@ export function normalizeFundText(
     return { ok: true, value: null };
   }
 
-  const trimmed = value.replace(EDGE_WHITESPACE_AND_ZERO_WIDTH, "");
+  const trimmed = value.replaceAll(EDGE_WHITESPACE_AND_ZERO_WIDTH, "");
 
   if (FORBIDDEN_CHARS.test(value) || FORBIDDEN_CHARS.test(trimmed)) {
     return { ok: false };
@@ -99,7 +99,7 @@ export function normalizeFundText(
 }
 
 export function visibleLength(text: string): number {
-  return [...text.replace(ZERO_WIDTH_CHARS, "")].length;
+  return [...text.replaceAll(ZERO_WIDTH_CHARS, "")].length;
 }
 
 export function isValidName(

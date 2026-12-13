@@ -116,7 +116,7 @@ function validateDisplayMetadata(content) {
     // Validate decoded Unicode, including escaped controls and lone surrogates.
     // ZWNJ/ZWJ remain valid for Persian/Indic spelling and joined emoji; other
     // format controls can hide or reorder display text and are not metadata.
-    const visibleValue = value.replace(/[\u200c\u200d]/gu, "");
+    const visibleValue = value.replaceAll(/[\u200c\u200d]/gu, "");
 
     if (
       !visibleValue.trim() ||
@@ -337,7 +337,7 @@ function updateProvenance(content, fields) {
       );
     }
 
-    header = header.replace(pattern, `${key}: ${value}`);
+    header = header.replaceAll(pattern, `${key}: ${value}`);
   }
 
   return header + body;

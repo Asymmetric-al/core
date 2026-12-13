@@ -83,7 +83,7 @@ export interface ResolvedCrmRowAction {
 }
 
 function humanizeActionId(actionId: string): string {
-  return actionId.replace(/_/g, " ");
+  return actionId.replaceAll("_", " ");
 }
 
 /**

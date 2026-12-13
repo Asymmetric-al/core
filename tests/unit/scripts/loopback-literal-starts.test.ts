@@ -61,7 +61,7 @@ function loopbackBinds(text: string): string[] {
   return [...text.matchAll(BOUND_BY_A_FLAG)].map((match) => {
     const line = text.slice(0, match.index).split("\n").length;
 
-    return `${line}: ${match[0].replace(/\s+/g, " ")}`;
+    return `${line}: ${match[0].replaceAll(/\s+/g, " ")}`;
   });
 }
 

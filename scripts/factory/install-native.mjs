@@ -80,7 +80,7 @@ function ownedBlock(text, markers, label, required = false) {
 }
 
 function escapeRegex(value) {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return value.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 function mergeBlock(existing, block, markers, label) {
@@ -391,7 +391,7 @@ export function installNative({
   const plan = [];
 
   for (const destination of destinations) {
-    const resolvedConfig = config.replace(
+    const resolvedConfig = config.replaceAll(
       /^(\s*config_file\s*=\s*)("(?:[^"\\]|\\.)*")/gm,
       (_, prefix, relative) =>
         prefix + JSON.stringify(path.join(destination, JSON.parse(relative))),

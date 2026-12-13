@@ -131,7 +131,7 @@ describe("AL-2681 WP8a part 2 rest, PR 2b: its two migrations on a hosted databa
 
       const header = text
         .slice(0, text.indexOf("\nBEGIN;\n"))
-        .replace(/\n-- /g, " ");
+        .replaceAll("\n-- ", " ");
 
       expect(header).toContain(
         "GUEST_GIVING_ENABLED is never turned on in a deployment whose build is older than this pull request",

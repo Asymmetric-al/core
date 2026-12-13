@@ -102,7 +102,7 @@ async function createFixture(emil = false) {
       const current = await readFile(path.join(source, "SKILL.md"), "utf-8");
       await writeFile(
         path.join(source, "SKILL.md"),
-        current.replace(
+        current.replaceAll(
           /<!-- CORE-OVERLAY-START -->[\s\S]*?<!-- CORE-OVERLAY-END -->/g,
           "",
         ) + "\nFixture upstream revision.\n",

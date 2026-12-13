@@ -220,7 +220,7 @@ function requirements(files: string[]) {
       continue;
     }
 
-    const text = readFileSync(join(root, file), "utf-8").replace(
+    const text = readFileSync(join(root, file), "utf-8").replaceAll(
       /function\s+(?:requireTenantAdministrator|isTenantAdministrator|requireCapability|hasContextCapability)\s*\(/g,
       "function definition(",
     );

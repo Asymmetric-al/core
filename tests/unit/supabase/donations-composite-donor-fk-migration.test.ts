@@ -17,8 +17,8 @@ const rollbackSql = read(
 /** Executable SQL only, whitespace-normalized. */
 const executable = (sql: string) =>
   sql
-    .replace(/--[^\n]*/g, " ")
-    .replace(/\s+/g, " ")
+    .replaceAll(/--[^\n]*/g, " ")
+    .replaceAll(/\s+/g, " ")
     .trim();
 
 const between = (sql: string, from: string, to: string) =>

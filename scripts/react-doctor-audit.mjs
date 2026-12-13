@@ -503,7 +503,7 @@ function renderSummary(findings, listed) {
 
   const oneLine = (text) =>
     String(text ?? "")
-      .replace(/\s+/g, " ")
+      .replaceAll(/\s+/g, " ")
       .trim();
 
   const lines = [

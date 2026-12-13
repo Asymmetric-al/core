@@ -77,7 +77,7 @@ async function createDraftPage(page: Page, title: string): Promise<string> {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         title: pageTitle,
-        slug: pageTitle.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
+        slug: pageTitle.toLowerCase().replaceAll(/[^a-z0-9]+/g, "-"),
         site,
         family: "standard",
         _status: "draft",

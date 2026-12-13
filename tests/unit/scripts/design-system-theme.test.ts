@@ -205,7 +205,7 @@ describe("Core shared theme discovery", () => {
       "utf-8",
     );
 
-    expect(css.replace(/\/\*[\s\S]*?\*\//g, "").trim()).toBe(
+    expect(css.replaceAll(/\/\*[\s\S]*?\*\//g, "").trim()).toBe(
       '@import "@asym/ui/styles/globals.css";',
     );
 

@@ -21,7 +21,7 @@ const PATTERN_PARAM = /^:([A-Za-z_][A-Za-z0-9_]*)\((.+)\)$/;
 const NAMED_PARAM = /^:([A-Za-z_][A-Za-z0-9_]*)$/;
 
 function asciiLower(value: string): string {
-  return value.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
+  return value.replaceAll(/[A-Z]/g, (letter) => letter.toLowerCase());
 }
 
 function matchSource(

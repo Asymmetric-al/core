@@ -356,7 +356,7 @@ export async function chooseOrganization(
 }
 
 function escape(value: string) {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return value.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 /** Goes to the Web Studio chooser and picks an organization; lands on `next`. */
@@ -427,7 +427,7 @@ export async function createDraftPage(
       },
       data: {
         title,
-        slug: title.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
+        slug: title.toLowerCase().replaceAll(/[^a-z0-9]+/g, "-"),
         site: await siteOf(page, baseURL),
         family: "standard",
         _status: "draft",

@@ -292,14 +292,14 @@ describe("AL-2681 WP8b pull request 1: the contract's migration and what leaves 
 
   const topLevelArguments = (call: string) => {
     let top = call
-      .replace(/\/\*[\s\S]*?\*\//g, "")
-      .replace(/\/\/[^\n]*/g, "")
+      .replaceAll(/\/\*[\s\S]*?\*\//g, "")
+      .replaceAll(/\/\/[^\n]*/g, "")
       .trim()
       .slice(1, -1);
 
     for (let before = ""; before !== top;) {
       before = top;
-      top = top.replace(/\{[^{}]*\}|\[[^[\]]*\]|\([^()]*\)/g, "");
+      top = top.replaceAll(/\{[^{}]*\}|\[[^[\]]*\]|\([^()]*\)/g, "");
     }
 
     return top;

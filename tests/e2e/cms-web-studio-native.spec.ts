@@ -409,7 +409,7 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
 
     for (const route of editorialRoutes) {
       await page.goto(`${adminBaseURL}${route.href}`);
-      await page.waitForURL(new RegExp(route.href.replace(/\//g, "\\/")));
+      await page.waitForURL(new RegExp(route.href.replaceAll("/", "\\/")));
       await waitForWebStudioShellOrSkip(page);
       await expect(page.getByTestId("web-studio-native-shell")).toBeVisible();
       await expect(

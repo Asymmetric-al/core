@@ -39,7 +39,7 @@ const PLAIN_LOWER_IDENTIFIER = /^[a-z_\x80-\uFFFF][a-z0-9_$\x80-\uFFFF]*$/;
 function quotedPart(name) {
   return PLAIN_LOWER_IDENTIFIER.test(name)
     ? name
-    : `"${name.replace(/"/g, '""')}"`;
+    : `"${name.replaceAll('"', '""')}"`;
 }
 
 function readQuoted(text, start) {
@@ -191,7 +191,7 @@ function stripTopLevelDefault(rawParam) {
 }
 
 function floatPrecisionType(text) {
-  return text.replace(
+  return text.replaceAll(
     /(^|[^A-Za-z0-9_$"])float\s*\(\s*(\d+)\s*\)/gi,
     (_match, before, precision) =>
       `${before}${Number(precision) <= 24 ? "real" : "double precision"}`,
@@ -201,12 +201,12 @@ function floatPrecisionType(text) {
 function cleanTypeText(rawType) {
   return foldIdentifiers(
     floatPrecisionType(rawType)
-      .replace(/\([^)]*\)/g, "")
-      .replace(/\s+ARRAY(?:\s*\[\s*\d*\s*\])?/gi, "[]")
-      .replace(/\s*\[\s*\d*\s*\]/g, "[]"),
+      .replaceAll(/\([^)]*\)/g, "")
+      .replaceAll(/\s+ARRAY(?:\s*\[\s*\d*\s*\])?/gi, "[]")
+      .replaceAll(/\s*\[\s*\d*\s*\]/g, "[]"),
   )
-    .replace(/\s*\.\s*/g, ".")
-    .replace(/\s+/g, " ")
+    .replaceAll(/\s*\.\s*/g, ".")
+    .replaceAll(/\s+/g, " ")
     .trim();
 }
 

@@ -582,7 +582,7 @@ function scanSources(sources: Map<string, string>): FoundEmbed[] {
         continue;
       }
 
-      const embed = match[0].replace(/\s+/g, "");
+      const embed = match[0].replaceAll(/\s+/g, "");
 
       const inlineHits = idx.inlineSelectSpans
         .filter((s) => pos >= s.start && pos < s.end)

@@ -592,7 +592,7 @@ function gatedJobs(gate: Gate, gateId: string, jobs: WorkflowJobs): string[] {
 }
 
 function readsResult(text: string, id: string): boolean {
-  const esc = id.replace(/[.*+?^${}()|[\]\\-]/g, "\\$&");
+  const esc = id.replaceAll(/[.*+?^${}()|[\]\\-]/g, "\\$&");
 
   return new RegExp(
     `needs(?:\\.${esc}|\\[\\s*['"]${esc}['"]\\s*\\])\\.result\\b`,

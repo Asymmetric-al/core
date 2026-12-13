@@ -76,7 +76,7 @@ for (const viewport of [
     const file = `${viewport.name}-${String(index).padStart(2, "0")}-${label
       .trim()
       .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")}.png`;
+      .replaceAll(/[^a-z0-9]+/g, "-")}.png`;
 
     await page.screenshot({ path: path.join(out, file), fullPage: true });
 
@@ -95,7 +95,7 @@ for (const viewport of [
         .innerText()
         .catch(() => "")
     )
-      .replace(/\s+/g, " ")
+      .replaceAll(/\s+/g, " ")
       .slice(0, 400);
 
     sections.push({

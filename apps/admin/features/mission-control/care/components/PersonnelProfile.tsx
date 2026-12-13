@@ -196,7 +196,7 @@ const HTML_ENTITIES: Record<string, string> = {
 };
 
 function decodeHtmlEntities(value: string): string {
-  return value.replace(
+  return value.replaceAll(
     /&(#x[\da-f]+|#\d+|amp|lt|gt|quot|apos|nbsp);/gi,
     (entity, code: string) => {
       if (!code.startsWith("#")) {
@@ -271,8 +271,8 @@ function plainText(value: string) {
 
     const text = extractPlainText(
       value
-        .replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, "")
-        .replace(
+        .replaceAll(/<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, "")
+        .replaceAll(
           /<br\s*\/?\s*>|<\/(?:p|div|li|blockquote|h[1-6]|pre)\s*>/gi,
           "\n",
         ),

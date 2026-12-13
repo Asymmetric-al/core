@@ -1858,7 +1858,7 @@ function whitespaceFlexiblePattern(value) {
     value
       .trim()
       .split(/\s+/u)
-      .map((part) => part.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&"))
+      .map((part) => part.replaceAll(/[.*+?^${}()|[\]\\]/gu, "\\$&"))
       .join("\\s+")
       .replaceAll("\\s+>", "\\s*>"),
     "u",
@@ -2229,7 +2229,7 @@ async function ensureOpenSpecRepositoryScope(skillName, targetRoot) {
   }
 
   if (skillName === "openspec") {
-    content = content.replace(
+    content = content.replaceAll(
       /^\|[^\n]*?`(openspec-[a-z-]+)`\s*\|[^\S\n]*\n/gm,
       (row, destination) =>
         openspecSkillNames.includes(destination) ? row : "",
@@ -2307,7 +2307,7 @@ async function ensureOpenSpecRepositoryScope(skillName, targetRoot) {
   }
 
   // Make the upstream inline and fenced command examples runnable from Core.
-  content = content.replace(
+  content = content.replaceAll(
     /(^[ \t]*|`)openspec (?=(?:list|show|status|instructions|context|new|lifecycle|validate|schemas|archive|templates)\b)/gm,
     "$1bun run openspec -- ",
   );
@@ -3296,7 +3296,10 @@ async function refreshGithubGroup(group, lockfile) {
     path.join(os.tmpdir(), "core-skill-upstream-"),
   );
 
-  const cloneDir = path.join(tempRoot, group.source.replace(/[^\w.-]+/g, "-"));
+  const cloneDir = path.join(
+    tempRoot,
+    group.source.replaceAll(/[^\w.-]+/g, "-"),
+  );
 
   try {
     // Maintainers can rerun this command to pull newer upstream content without

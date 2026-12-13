@@ -23,7 +23,7 @@ const setup = () => {
   roots.push(root);
 
   return {
-    locks: root.replace(/\\/g, "/"),
+    locks: root.replaceAll("\\", "/"),
     config: {
       executor: { docker: "/usr/bin/docker" },
       limits: { heavyCheckSlots: 1, checkQueueMs: 20 },

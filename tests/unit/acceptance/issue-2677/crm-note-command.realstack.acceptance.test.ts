@@ -50,7 +50,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrate database", () =>
 );
 
 it("documents the server-minted key as this release's exception", () => {
-  const doc = readFileSync("docs/security/tenant-guard.md", "utf-8").replace(
+  const doc = readFileSync("docs/security/tenant-guard.md", "utf-8").replaceAll(
     /\s+/g,
     " ",
   );

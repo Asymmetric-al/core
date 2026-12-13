@@ -79,7 +79,7 @@ function getPsqlConnection(databaseUrl) {
   try {
     fields = {
       // Never decoded (review L1).
-      PGHOST: connection.hostname.replace(/^\[|\]$/g, ""),
+      PGHOST: connection.hostname.replaceAll(/^\[|\]$/g, ""),
       PGPORT: connection.port,
       PGDATABASE: decodeURIComponent(connection.pathname.slice(1)),
       PGUSER: decodeURIComponent(connection.username),

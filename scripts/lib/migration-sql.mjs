@@ -261,7 +261,7 @@ export function leadingCommentLines(sql) {
 export function hasIssueAndReason(body) {
   return (
     ISSUE_KEY_RE.test(body) &&
-    /[\p{L}\p{N}]/u.test(body.replace(/\bissue=AL-\d+\b/g, ""))
+    /[\p{L}\p{N}]/u.test(body.replaceAll(/\bissue=AL-\d+\b/g, ""))
   );
 }
 

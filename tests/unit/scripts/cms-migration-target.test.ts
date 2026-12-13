@@ -521,6 +521,6 @@ describe("the CA Payload reads (phase 16, Q1)", () => {
   });
 
   it("accepts the file's own CA, with Windows line ends", () => {
-    expect(withPayloadCa(CA_PEM.replace(/\n/g, "\r\n"))).not.toThrow();
+    expect(withPayloadCa(CA_PEM.replaceAll("\n", "\r\n"))).not.toThrow();
   });
 });

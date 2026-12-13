@@ -41,10 +41,11 @@ export const TABLES = [
 export const read = (p: string) =>
   existsSync(p) ? readFileSync(p, "utf-8") : "";
 
-export const code = (s: string) => s.replace(/--[^\n]*|\/\*[\s\S]*?\*\//g, " ");
+export const code = (s: string) =>
+  s.replaceAll(/--[^\n]*|\/\*[\s\S]*?\*\//g, " ");
 
 export const batch = (p: string) =>
-  read(p).replace(/^\s*(BEGIN|COMMIT)\s*;\s*$/gim, "");
+  read(p).replaceAll(/^\s*(BEGIN|COMMIT)\s*;\s*$/gim, "");
 
 export const literal = (v: unknown): string =>
   v === null

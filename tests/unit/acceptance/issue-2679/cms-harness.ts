@@ -369,7 +369,7 @@ export const relationshipNode = (relationTo: string, value: string) => ({
 export const uploadNode = (relationTo: string, value: string) => ({
   type: "upload",
   format: "",
-  id: randomUUID().replace(/-/g, "").slice(0, 24),
+  id: randomUUID().replaceAll("-", "").slice(0, 24),
   relationTo,
   value,
   fields: null,
@@ -383,6 +383,6 @@ export const internalLink = (relationTo: string, value: string) => ({
   format: "",
   indent: 0,
   version: 3,
-  id: randomUUID().replace(/-/g, "").slice(0, 24),
+  id: randomUUID().replaceAll("-", "").slice(0, 24),
   fields: { linkType: "internal", newTab: false, doc: { relationTo, value } },
 });

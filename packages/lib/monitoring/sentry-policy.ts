@@ -49,7 +49,7 @@ function decodedPathname(pathname: string): string {
   try {
     return decodeURIComponent(pathname);
   } catch {
-    return pathname.replace(/%([0-7][0-9A-Fa-f])/g, (_escape, hex: string) =>
+    return pathname.replaceAll(/%([0-7][0-9A-Fa-f])/g, (_escape, hex: string) =>
       String.fromCharCode(Number.parseInt(hex, 16)),
     );
   }
@@ -70,13 +70,13 @@ function isOperatorArea(pathname: string): boolean {
 }
 
 export function scrubInviteFragmentFromUrl(value: string): string {
-  return value.replace(INVITE_URL_FRAGMENT_PATTERN, "$1");
+  return value.replaceAll(INVITE_URL_FRAGMENT_PATTERN, "$1");
 }
 
 export function scrubClientSecrets(value: string): string {
   return value
-    .replace(CLIENT_SECRET_PARAM_PATTERN, "$1[Filtered]")
-    .replace(CLIENT_SECRET_VALUE_PATTERN, "[Filtered]");
+    .replaceAll(CLIENT_SECRET_PARAM_PATTERN, "$1[Filtered]")
+    .replaceAll(CLIENT_SECRET_VALUE_PATTERN, "[Filtered]");
 }
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {

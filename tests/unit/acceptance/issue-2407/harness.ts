@@ -57,8 +57,10 @@ export const read = (p: string) =>
   existsSync(p) ? readFileSync(p, "utf-8") : "";
 
 /** SQL text without comments, so commented-out statements never count. */
-export const code = (s: string) => s.replace(/--[^\n]*|\/\*[\s\S]*?\*\//g, " ");
-export const squash = (s: string) => s.replace(/\s+/g, " ").trim();
+export const code = (s: string) =>
+  s.replaceAll(/--[^\n]*|\/\*[\s\S]*?\*\//g, " ");
+
+export const squash = (s: string) => s.replaceAll(/\s+/g, " ").trim();
 
 /** Realstack case rows "label|role|actor|name" (criterion 3, M1-M4, M2 demo).
  * `name` tokens: {editor:T:A} (purpose:tenant:user via Stack.path), {demo}
@@ -113,8 +115,8 @@ export const table = (
 
       const resolved = name
         .replaceAll("{demo}", DEMO)
-        .replace(/\{id:(\w+)\}/g, (_, k) => s.ids[k]!)
-        .replace(/\{([\w-]+):([\w-]+):([\w-]+)\}/g, (_, p, t, u) =>
+        .replaceAll(/\{id:(\w+)\}/g, (_, k) => s.ids[k]!)
+        .replaceAll(/\{([\w-]+):([\w-]+):([\w-]+)\}/g, (_, p, t, u) =>
           s.path(p, t, u),
         )
         .replaceAll("{file}", file());

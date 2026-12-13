@@ -139,7 +139,7 @@ function build(directory) {
 
 const normalizeRange = (value) =>
   value
-    .replace(/\s+/g, "")
+    .replaceAll(/\s+/g, "")
     .split(",")
     .map((part) =>
       part

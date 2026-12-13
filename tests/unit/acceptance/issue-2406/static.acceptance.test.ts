@@ -222,7 +222,7 @@ describe("#2406 static contract", () => {
     expect(recordsFirst(sql)).toBe(true);
     expect(
       recordsFirst(
-        sql.replace(
+        sql.replaceAll(
           /DO\s+NOTHING/gi,
           "DO UPDATE SET file_size_limit = EXCLUDED.file_size_limit",
         ),
@@ -289,9 +289,9 @@ describe("#2406 static contract", () => {
     expect(sql).toMatch(/string_to_array\(\s*name\s*,\s*'\/'\s*\)/i);
     expect(sql).not.toMatch(/storage\.foldername/i);
     expect(sql).toMatch(/\(\s*SELECT\s+auth\.uid\(\)\s*\)/i);
-    expect(sql.replace(/\(\s*SELECT\s+auth\.uid\(\)\s*\)/gi, "")).not.toMatch(
-      /auth\.uid\(\)/i,
-    );
+    expect(
+      sql.replaceAll(/\(\s*SELECT\s+auth\.uid\(\)\s*\)/gi, ""),
+    ).not.toMatch(/auth\.uid\(\)/i);
     expect(sql).toMatch(/\bprivate\b/);
     expect(sql).toMatch(/CREATE SCHEMA IF NOT EXISTS private/i);
   });
