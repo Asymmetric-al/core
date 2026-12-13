@@ -58,8 +58,8 @@ async function approve(ownerRole: string) {
 
   try {
     await recordDocumentCutoverApproval(input);
-  } catch (caught) {
-    error = caught;
+  } catch (error_) {
+    error = error_;
   }
 
   return { error, stored: await store.list() };

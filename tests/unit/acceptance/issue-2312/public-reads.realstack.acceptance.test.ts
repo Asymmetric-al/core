@@ -231,10 +231,13 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("rollback to savepoint q");
 
         return { rows: r.rows as Record<string, unknown>[], code: null };
-      } catch (e) {
+      } catch (error) {
         await db.query("rollback to savepoint q");
 
-        return { rows: [], code: (e as { code?: string }).code ?? String(e) };
+        return {
+          rows: [],
+          code: (error as { code?: string }).code ?? String(error),
+        };
       }
     }
 
@@ -287,10 +290,10 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("release savepoint m");
 
         return null;
-      } catch (e) {
+      } catch (error) {
         await db.query("rollback to savepoint m");
 
-        return (e as Error).message;
+        return (error as Error).message;
       }
     }
 

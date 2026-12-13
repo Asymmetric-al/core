@@ -30,7 +30,7 @@ function answerRow(result: pg.QueryResult): Record<string, unknown> {
 const outcome = (call: Promise<pg.QueryResult>): Promise<Outcome> =>
   call.then(
     (r) => ({ ok: true as const, r: answerRow(r) }),
-    (e: { code?: string }) => ({ ok: false as const, code: e.code }),
+    (error: { code?: string }) => ({ ok: false as const, code: error.code }),
   );
 
 describe.skipIf(!ADMIN_URL)(

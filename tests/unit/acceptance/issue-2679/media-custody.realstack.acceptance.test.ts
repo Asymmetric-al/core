@@ -1255,12 +1255,12 @@ describe.skipIf(!ADMIN_URL)(
 
                   return { code: null as string | null, message: "" };
                 },
-                (err: { code?: string; message?: string }) => {
+                (error: { code?: string; message?: string }) => {
                   settled = true;
 
                   return {
-                    code: err.code ?? "?",
-                    message: err.message ?? String(err),
+                    code: error.code ?? "?",
+                    message: error.message ?? String(error),
                   };
                 },
               );

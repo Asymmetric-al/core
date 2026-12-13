@@ -38,10 +38,10 @@ async function failure(db: pg.Client, sql: string, args: unknown[] = []) {
     await db.query("release savepoint failure");
 
     return null;
-  } catch (e) {
+  } catch (error) {
     await db.query("rollback to savepoint failure");
 
-    return (e as { code?: string }).code ?? "?";
+    return (error as { code?: string }).code ?? "?";
   }
 }
 

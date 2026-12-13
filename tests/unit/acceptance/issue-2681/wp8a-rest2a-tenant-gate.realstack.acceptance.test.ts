@@ -158,7 +158,7 @@ describe.skipIf(!ADMIN_URL)(
         const detail = await db
           .query(gateStatements())
           .then(() => null)
-          .catch((e: { detail?: string }) => e.detail ?? null);
+          .catch((error: { detail?: string }) => error.detail ?? null);
 
         await db.query("ROLLBACK TO SAVEPOINT gate_detail");
         expect(detail).toBe(

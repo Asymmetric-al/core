@@ -30,9 +30,9 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 function settle(query: Promise<pg.QueryResult>): Promise<Settled> {
   return query.then(
     (res) => ({ code: null, message: "", result: res.rows[0]?.r }),
-    (e: { code?: string; message?: string }) => ({
-      code: e.code ?? "?",
-      message: e.message ?? String(e),
+    (error: { code?: string; message?: string }) => ({
+      code: error.code ?? "?",
+      message: error.message ?? String(error),
     }),
   );
 }
@@ -355,12 +355,12 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(`release savepoint ${sp}`);
 
         return { code: null, message: "", result: res.rows[0]?.r };
-      } catch (err) {
+      } catch (error) {
         await db.query(`rollback to savepoint ${sp}`);
         await db.query(`release savepoint ${sp}`);
-        const e = err as { code?: string; message?: string };
+        const e = error as { code?: string; message?: string };
 
-        return { code: e.code ?? "?", message: e.message ?? String(err) };
+        return { code: e.code ?? "?", message: e.message ?? String(error) };
       }
     }
 

@@ -66,9 +66,9 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
         [[world.A.entity, world.B.entity]],
       );
       await db.query("COMMIT");
-    } catch (err) {
+    } catch (error) {
       await db.query("ROLLBACK");
-      throw err;
+      throw error;
     }
   }, 120_000);
 
@@ -778,9 +778,9 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
       )
       .then(
         () => ({ ok: true as const, code: null as string | null }),
-        (err: { code?: string }) => ({
+        (error: { code?: string }) => ({
           ok: false as const,
-          code: err.code ?? null,
+          code: error.code ?? null,
         }),
       );
 
@@ -1010,9 +1010,9 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
 
       expect(approved.ok, approved.message).toBe(true);
       await db.query("COMMIT");
-    } catch (e) {
+    } catch (error) {
       await db.query("ROLLBACK");
-      throw e;
+      throw error;
     }
 
     let accepted = false;
@@ -1217,9 +1217,9 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
       }
 
       await db.query("COMMIT");
-    } catch (e) {
+    } catch (error) {
       await db.query("ROLLBACK");
-      throw e;
+      throw error;
     }
 
     const [a, b] = await Promise.all([

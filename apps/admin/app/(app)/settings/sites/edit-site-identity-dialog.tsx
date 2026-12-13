@@ -127,10 +127,10 @@ export function EditSiteIdentityDialog({
 
       saved = true;
       toast.success(`${updated.name} identity saved.`);
-    } catch (caught) {
-      setError(caught);
+    } catch (error_) {
+      setError(error_);
 
-      if (isInvalidNameError(caught)) {
+      if (isInvalidNameError(error_)) {
         focusInputAfterInvalidRef.current = true;
       }
     } finally {

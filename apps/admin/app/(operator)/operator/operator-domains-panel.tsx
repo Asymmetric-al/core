@@ -134,11 +134,11 @@ export function OperatorDomainsPanel() {
       }
 
       return read;
-    } catch (caught) {
+    } catch (error_) {
       if (current()) {
         setError(
-          caught instanceof Error
-            ? caught.message
+          error_ instanceof Error
+            ? error_.message
             : "Could not load organization domains.",
         );
       }
@@ -181,17 +181,17 @@ export function OperatorDomainsPanel() {
       }
 
       await loadTenant(loadedTenantId, { preserveFeedback: true });
-    } catch (caught) {
-      if (isUnconfirmedWrite(caught)) {
+    } catch (error_) {
+      if (isUnconfirmedWrite(error_)) {
         reread.afterWriteError(
-          caught,
+          error_,
           thing,
           (read) =>
             read !== undefined &&
             read.omitted_rows.domains + read.omitted_rows.attempts === 0,
         );
       } else {
-        setError(caught instanceof Error ? caught.message : ACTION_REFUSED);
+        setError(error_ instanceof Error ? error_.message : ACTION_REFUSED);
       }
     } finally {
       setActing(false);

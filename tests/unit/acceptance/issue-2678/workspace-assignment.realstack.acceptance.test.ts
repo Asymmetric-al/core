@@ -810,9 +810,9 @@ describe.skipIf(!ADMIN_URL)(
           await s2.query(UNLINK_XA, [id.TA, id.X]);
           outcome = s1.query(race.sql, race.params()).then(
             () => ({ code: "answered", hint: null }),
-            (e: { code?: string; hint?: string }) => ({
-              code: e.code ?? "?",
-              hint: e.hint ?? null,
+            (error: { code?: string; hint?: string }) => ({
+              code: error.code ?? "?",
+              hint: error.hint ?? null,
             }),
           );
           await waitsOrSettles(admin, outcome, pid1, pid2);

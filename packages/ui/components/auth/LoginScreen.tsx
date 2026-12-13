@@ -256,8 +256,8 @@ export function LoginScreen({
       runSessionChangeCleanups();
       replace(targetPath);
       refresh();
-    } catch (cause) {
-      setError(toSafeUiError(cause, "Demo login unavailable."));
+    } catch (error_) {
+      setError(toSafeUiError(error_, "Demo login unavailable."));
     } finally {
       setIsDemoSubmitting(false);
     }

@@ -403,8 +403,8 @@ describe.skipIf(!ADMIN_URL)(
             await db.query(sql);
 
             return null;
-          } catch (e) {
-            const err = e as { code?: string; message?: string };
+          } catch (error) {
+            const err = error as { code?: string; message?: string };
 
             return `${err.code ?? "?"} ${err.message ?? ""}`;
           } finally {
@@ -480,8 +480,8 @@ describe.skipIf(!ADMIN_URL)(
           await db.query(sql);
 
           return null;
-        } catch (e) {
-          const err = e as { code?: string; message?: string };
+        } catch (error) {
+          const err = error as { code?: string; message?: string };
 
           return `${err.code ?? "?"} ${err.message ?? ""}`;
         } finally {
@@ -691,8 +691,8 @@ describe.skipIf(!ADMIN_URL)(
           await db.query(sql);
 
           return null;
-        } catch (e) {
-          const err = e as { code?: string; message?: string };
+        } catch (error) {
+          const err = error as { code?: string; message?: string };
 
           return `${err.code ?? "?"} ${err.message ?? ""}`;
         } finally {
@@ -1376,8 +1376,8 @@ describe.skipIf(!ADMIN_URL)(
           )
           .then(
             () => "done",
-            (e) => {
-              const err = e as { code?: string; message?: string };
+            (error) => {
+              const err = error as { code?: string; message?: string };
 
               return `${err.code ?? "?"} ${err.message ?? ""}`;
             },
@@ -1422,8 +1422,8 @@ describe.skipIf(!ADMIN_URL)(
           )
           .then(
             () => "done",
-            (e) => {
-              const err = e as { code?: string; message?: string };
+            (error) => {
+              const err = error as { code?: string; message?: string };
 
               return `${err.code ?? "?"} ${err.message ?? ""}`;
             },

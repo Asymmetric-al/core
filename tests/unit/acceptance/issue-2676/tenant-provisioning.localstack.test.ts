@@ -284,8 +284,8 @@ describe.skipIf(!READY)(
       async function attempt(fn: () => Promise<void>) {
         try {
           await fn();
-        } catch (err) {
-          errors.push(err);
+        } catch (error) {
+          errors.push(error);
         }
       }
 

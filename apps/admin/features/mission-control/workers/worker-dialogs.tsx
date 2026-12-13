@@ -189,12 +189,12 @@ function useLatchedSubmit(
 
     try {
       await action();
-    } catch (caught) {
-      if (reread && isUnconfirmedWrite(caught)) {
+    } catch (error_) {
+      if (reread && isUnconfirmedWrite(error_)) {
         const written = typeof thing === "string" ? thing : thing();
-        reread.afterWriteError(caught, written, shownBy?.(written));
+        reread.afterWriteError(error_, written, shownBy?.(written));
       } else {
-        setError(messageOf(caught));
+        setError(messageOf(error_));
       }
     } finally {
       inFlightRef.current = false;
@@ -1188,11 +1188,11 @@ export function CreateWorkerDialog({ read }: { read: ReadSource }) {
         void latch.run(async () => {
           try {
             await create.mutateAsync(body);
-          } catch (caught) {
+          } catch (error) {
             if (
-              caught instanceof WorkerRequestError &&
-              caught.code !== null &&
-              ENTITY_REFUSALS.has(caught.code)
+              error instanceof WorkerRequestError &&
+              error.code !== null &&
+              ENTITY_REFUSALS.has(error.code)
             ) {
               setChosenEntity(null);
               const reread = await entitiesQuery.refetch();
@@ -1203,7 +1203,7 @@ export function CreateWorkerDialog({ read }: { read: ReadSource }) {
               fields.check([
                 {
                   field: "legalEntity",
-                  message: caught.message,
+                  message: error.message,
                   focus: focusAfterPending.current,
                 },
               ]);
@@ -1211,7 +1211,7 @@ export function CreateWorkerDialog({ read }: { read: ReadSource }) {
               return;
             }
 
-            throw caught;
+            throw error;
           }
 
           reset();

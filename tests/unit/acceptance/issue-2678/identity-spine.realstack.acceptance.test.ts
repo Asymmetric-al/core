@@ -39,8 +39,8 @@ async function failure(db: pg.Client, sql: string) {
     await db.query(sql);
 
     return null;
-  } catch (e) {
-    return (e as { code?: string }).code ?? "?";
+  } catch (error) {
+    return (error as { code?: string }).code ?? "?";
   } finally {
     await db.query("rollback to savepoint failure");
   }
@@ -500,8 +500,8 @@ describe.skipIf(!ADMIN_URL)(
 
           try {
             await db.query(preflight(SPINE, "identity-keys"));
-          } catch (e) {
-            error = e as typeof error;
+          } catch (error_) {
+            error = error_ as typeof error;
           }
 
           await db.query("rollback to savepoint planted");
@@ -669,8 +669,8 @@ describe.skipIf(!ADMIN_URL)(
             .query(preflight(PERSONS, "persons-empty"))
             .then(
               () => null,
-              (e: { code?: string; message?: string }) =>
-                `${e.code} ${e.message}`,
+              (error: { code?: string; message?: string }) =>
+                `${error.code} ${error.message}`,
             );
 
           await db.query("rollback to savepoint persons_preflight");

@@ -174,9 +174,9 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("release savepoint call");
 
         return { rows: r.rows, code: null, message: "" };
-      } catch (e) {
+      } catch (error) {
         await db.query("rollback to savepoint call");
-        const err = e as { code?: string; message?: string };
+        const err = error as { code?: string; message?: string };
 
         return { rows: [], code: err.code ?? "?", message: err.message ?? "" };
       }
@@ -1262,9 +1262,9 @@ describe.skipIf(!ADMIN_URL)(
         )
         .then(
           () => ({ code: null as string | null, message: "" }),
-          (e: { code?: string; message?: string }) => ({
-            code: e.code ?? "?",
-            message: e.message ?? "",
+          (error: { code?: string; message?: string }) => ({
+            code: error.code ?? "?",
+            message: error.message ?? "",
           }),
         );
 

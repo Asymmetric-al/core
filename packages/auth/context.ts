@@ -693,12 +693,12 @@ export async function getSignedInAssignments(): Promise<SignedInAssignments> {
   if (supabase && user && !error) {
     const [read, organizationNames] = await Promise.all([
       readActiveAssignments(user.id, createRpcAssignmentReader(supabase)),
-      readOrganizationNames(supabase).catch((cause: unknown) => {
-        if (cause instanceof OrganizationNamesReadError) {
+      readOrganizationNames(supabase).catch((error_: unknown) => {
+        if (error_ instanceof OrganizationNamesReadError) {
           return null;
         }
 
-        throw cause;
+        throw error_;
       }),
     ]);
 

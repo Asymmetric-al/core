@@ -121,9 +121,9 @@ describe.skipIf(!ADMIN_URL)(
         }
 
         await db.query("COMMIT");
-      } catch (e) {
+      } catch (error) {
         await db.query("ROLLBACK");
-        throw e;
+        throw error;
       }
     });
 

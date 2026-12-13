@@ -2826,11 +2826,6 @@
     "count": 21
   },
   {
-    "rule": "unicorn/catch-error-name",
-    "task": "RS-unicorn",
-    "count": 80
-  },
-  {
     "rule": "unicorn/consistent-assert",
     "workspace": "scripts",
     "task": "RS-scripts",

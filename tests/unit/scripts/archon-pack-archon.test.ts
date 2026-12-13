@@ -228,7 +228,7 @@ describe("get", () => {
 
     const error = await archonWith(fake)
       .get("core/factory")
-      .catch((caught: unknown) => caught);
+      .catch((error_: unknown) => error_);
 
     expect((error as ProcessError & { stderr: string }).stderr).toBe(
       "t".repeat(2000),

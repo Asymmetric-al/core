@@ -309,7 +309,7 @@ describe("Archon CLI state reader", () => {
 
     const error = await cliStateReader(config, failing.run)
       .get("core/factory")
-      .catch((caught) => caught);
+      .catch((error_) => error_);
 
     expect(error).toBeInstanceOf(StateUnavailable);
     expect(error.message).toBe("Factory state read failed (Archon CLI exit 2)");

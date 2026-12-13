@@ -262,10 +262,10 @@ describe.skipIf(!ADMIN_URL)("#2250 tenant_guard on the real stack", () => {
       await db.query(end);
 
       return out();
-    } catch (e) {
+    } catch (error) {
       await db.query("rollback");
 
-      return out((e as Error).message, (e as { code: string }).code);
+      return out((error as Error).message, (error as { code: string }).code);
     }
   }
 

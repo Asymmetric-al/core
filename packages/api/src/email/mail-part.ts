@@ -176,7 +176,7 @@ export async function runMailPart(input: {
       } else if (outcome.status === "unknown" && !outcome.called) {
         result.abandoned += 1;
       }
-    } catch (failure) {
+    } catch (error_) {
       result.failures += 1;
       console.warn(
         "The mail schedule left a delivery record for its next run",
@@ -184,7 +184,7 @@ export async function runMailPart(input: {
           recordId: row.id,
           tenantId: row.tenantId,
           error: withoutAddress(
-            failure instanceof Error ? failure.message : String(failure),
+            error_ instanceof Error ? error_.message : String(error_),
           ),
         },
       );

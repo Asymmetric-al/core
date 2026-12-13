@@ -150,8 +150,8 @@ async function fetchPaymentAccounts(): Promise<FetchPaymentAccountsResult> {
     );
 
     return { ok: true, data };
-  } catch (caught) {
-    return { ok: false, error: failureText(caught, UNREAD_ACCOUNTS) };
+  } catch (error) {
+    return { ok: false, error: failureText(error, UNREAD_ACCOUNTS) };
   }
 }
 
@@ -327,18 +327,18 @@ export default function PaymentAccountsPage() {
       );
 
       loadDocument(answer.onboardingUrl);
-    } catch (caught) {
-      if (isUnknownOutcome(caught)) {
+    } catch (error) {
+      if (isUnknownOutcome(error)) {
         toast.error("Stripe onboarding may have started", {
-          description: caught.message,
+          description: error.message,
         });
-        reread.afterWriteError(caught, heldKey("onboarding", entity.id));
+        reread.afterWriteError(error, heldKey("onboarding", entity.id));
 
         return;
       }
 
       toast.error("Unable to start Stripe onboarding", {
-        description: failureText(caught, "Request failed."),
+        description: failureText(error, "Request failed."),
       });
     } finally {
       setSubmittingIds((prev) => toggled(prev, entity.id, false));
@@ -401,10 +401,10 @@ export default function PaymentAccountsPage() {
           dropDrafts([entity.id], { [entity.id]: taxId });
         }
       });
-    } catch (caught) {
-      const message = failureText(caught, "Request failed.");
+    } catch (error) {
+      const message = failureText(error, "Request failed.");
 
-      if (isUnknownOutcome(caught)) {
+      if (isUnknownOutcome(error)) {
         toast.error("Tax identifier may have been saved", {
           description: message,
         });
@@ -412,7 +412,7 @@ export default function PaymentAccountsPage() {
           ...unconfirmedTaxIds.current,
           [entity.id]: taxId,
         };
-        reread.afterWriteError(caught, heldKey("taxId", entity.id));
+        reread.afterWriteError(error, heldKey("taxId", entity.id));
 
         return;
       }

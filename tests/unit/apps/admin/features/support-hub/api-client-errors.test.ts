@@ -184,7 +184,7 @@ describe("Support Hub reads", () => {
       const error = await supportApiGet(
         "/api/admin/support/conversations",
         supportConversationsAnswer,
-      ).catch((failure: unknown) => failure);
+      ).catch((error_: unknown) => error_);
 
       expect(error).toBeInstanceOf(SupportApiError);
       expect(error).toMatchObject({ status, message: "Unable to load" });
@@ -233,7 +233,7 @@ describe("Support Hub reads", () => {
     const error = await supportApiGet(
       "/api/admin/support/conversations",
       supportConversationsAnswer,
-    ).catch((failure: unknown) => failure);
+    ).catch((error_: unknown) => error_);
 
     expect(error).toBeInstanceOf(SupportApiError);
     expect(isSupportNotFoundError(error)).toBe(false);
@@ -254,7 +254,7 @@ describe("Support Hub reads", () => {
     const page = await supportApiGet(
       "/api/admin/support/conversations/conversation-1",
       supportConversationsAnswer,
-    ).catch((failure: unknown) => failure);
+    ).catch((error: unknown) => error);
 
     expect(page).toBeInstanceOf(SupportApiError);
     expect(isSupportNotFoundError(page)).toBe(false);
@@ -264,7 +264,7 @@ describe("Support Hub reads", () => {
     const route = await supportApiGet(
       "/api/admin/support/conversations/conversation-1",
       supportConversationsAnswer,
-    ).catch((failure: unknown) => failure);
+    ).catch((error: unknown) => error);
 
     expect(isSupportNotFoundError(route)).toBe(true);
   });
@@ -355,7 +355,7 @@ describe("Support Hub reads", () => {
     const error = await supportApiGet(
       "/api/admin/support/conversations",
       supportConversationsAnswer,
-    ).catch((failure: unknown) => failure);
+    ).catch((error_: unknown) => error_);
 
     expect(error).toBeInstanceOf(SupportApiError);
   });
@@ -410,7 +410,7 @@ describe("Support Hub writes", () => {
     "keeps a refusal with HTTP %s as a refusal that changed nothing",
     async (status) => {
       answerWith(status, { error: "Not allowed." });
-      const error = await assign().catch((failure: unknown) => failure);
+      const error = await assign().catch((error_: unknown) => error_);
       expect(error).toMatchObject({
         name: "RefusedWrite",
         status,
@@ -524,7 +524,7 @@ describe("Support Hub writes", () => {
       "fetch",
       vi.fn(async () => answered),
     );
-    const error = await assign().catch((failure: unknown) => failure);
+    const error = await assign().catch((error_: unknown) => error_);
     expect(error).toMatchObject({
       name: "RefusedWrite",
       status: 409,

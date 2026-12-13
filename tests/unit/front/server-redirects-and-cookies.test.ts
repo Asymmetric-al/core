@@ -104,12 +104,12 @@ function form(fields: Record<string, string>) {
 async function catchRedirect(fn: () => Promise<never>): Promise<string> {
   try {
     await fn();
-  } catch (err) {
-    if (err instanceof RedirectThrown) {
-      return err.target;
+  } catch (error) {
+    if (error instanceof RedirectThrown) {
+      return error.target;
     }
 
-    throw err;
+    throw error;
   }
 
   throw new Error("expected redirect");

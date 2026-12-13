@@ -136,7 +136,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const again = await db.query(readFileSync(file, "utf-8")).then(
         () => null,
-        (e: { code?: string; message?: string }) => e,
+        (error: { code?: string; message?: string }) => error,
       );
 
       await db.query("rollback");

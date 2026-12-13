@@ -160,11 +160,11 @@ describe.skipIf(!ADMIN_URL)("#2251 tenant table RLS posture (R)", () => {
         count: r.rowCount,
         code: null as string | null,
       };
-    } catch (e) {
+    } catch (error) {
       return {
         rows: [],
         count: null,
-        code: (e as { code?: string }).code ?? String(e),
+        code: (error as { code?: string }).code ?? String(error),
       };
     } finally {
       await db.query("rollback to savepoint q");
@@ -184,10 +184,10 @@ describe.skipIf(!ADMIN_URL)("#2251 tenant table RLS posture (R)", () => {
       await db.query("release savepoint m");
 
       return null;
-    } catch (e) {
+    } catch (error) {
       await db.query("rollback to savepoint m");
 
-      return e as { code?: string; message: string };
+      return error as { code?: string; message: string };
     }
   }
 

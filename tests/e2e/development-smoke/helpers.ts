@@ -350,14 +350,14 @@ export async function ensureAuthenticated(
           .first()
           .waitFor({ state: "visible", timeout: 15_000 });
         break;
-      } catch (err) {
+      } catch (error) {
         // If the wait failed because the page redirected to /login, loop and
         // run the login form on the next cycle. Otherwise the failure is real.
         if (isOnLoginRoute(page) && cycle === 1) {
           continue;
         }
 
-        throw err;
+        throw error;
       }
     }
 

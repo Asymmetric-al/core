@@ -492,10 +492,10 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
         await db.query("release savepoint own");
 
         return null;
-      } catch (e) {
+      } catch (error) {
         await db.query("rollback to savepoint own");
 
-        return (e as { message?: string }).message ?? String(e);
+        return (error as { message?: string }).message ?? String(error);
       }
     }
 
@@ -565,10 +565,10 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
         await db.query("release savepoint w");
 
         return null;
-      } catch (e) {
+      } catch (error) {
         await db.query("rollback to savepoint w");
 
-        return (e as { message?: string }).message ?? String(e);
+        return (error as { message?: string }).message ?? String(error);
       }
     }
 

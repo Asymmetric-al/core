@@ -522,8 +522,8 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
         await db2.query(sql, params);
 
         return null;
-      } catch (e) {
-        return (e as { code?: string }).code ?? "?";
+      } catch (error) {
+        return (error as { code?: string }).code ?? "?";
       }
     };
 

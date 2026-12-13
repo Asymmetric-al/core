@@ -200,12 +200,12 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(`RELEASE SAVEPOINT ${sp}`);
 
         return { ok: true, rows: res.rows };
-      } catch (err) {
+      } catch (error) {
         await db.query(`ROLLBACK TO SAVEPOINT ${sp}`);
         await db.query(`RELEASE SAVEPOINT ${sp}`);
-        const e = err as { code?: string; message?: string };
+        const e = error as { code?: string; message?: string };
 
-        return { ok: false, code: e.code, message: e.message ?? String(err) };
+        return { ok: false, code: e.code, message: e.message ?? String(error) };
       }
     }
 

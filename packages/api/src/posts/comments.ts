@@ -88,16 +88,16 @@ export async function GET(
 
   try {
     comments = await readCommentsForReader(supabase, postId);
-  } catch (cause) {
-    if (!(cause instanceof CommentsForReaderError)) {
-      throw cause;
+  } catch (error) {
+    if (!(error instanceof CommentsForReaderError)) {
+      throw error;
     }
 
-    if (cause.cause) {
-      logApiError("posts.comments.read", cause.cause);
+    if (error.cause) {
+      logApiError("posts.comments.read", error.cause);
     }
 
-    return NextResponse.json({ error: cause.message }, { status: 500 });
+    return NextResponse.json({ error: error.message }, { status: 500 });
   }
 
   const view: PostCommentView[] = comments.map(

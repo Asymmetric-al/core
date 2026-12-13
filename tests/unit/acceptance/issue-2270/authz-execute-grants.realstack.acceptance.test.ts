@@ -188,8 +188,11 @@ describe.skipIf(!ADMIN_URL)("#2270 authz EXECUTE grants (R)", () => {
       const r = await db.query(sql, sql.includes("$1") ? args : []);
 
       return { rows: r.rows as Record<string, unknown>[], code: null };
-    } catch (e) {
-      return { rows: [], code: (e as { code?: string }).code ?? String(e) };
+    } catch (error) {
+      return {
+        rows: [],
+        code: (error as { code?: string }).code ?? String(error),
+      };
     } finally {
       await db.query("rollback to savepoint q");
     }

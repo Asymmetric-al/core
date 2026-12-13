@@ -187,10 +187,13 @@ describe.skipIf(!ADMIN_URL)("#2258 current_user_assignments() (R)", () => {
       await db.query("rollback to savepoint q");
 
       return { rows: r.rows as Record<string, unknown>[], code: null };
-    } catch (e) {
+    } catch (error) {
       await db.query("rollback to savepoint q");
 
-      return { rows: [], code: (e as { code?: string }).code ?? String(e) };
+      return {
+        rows: [],
+        code: (error as { code?: string }).code ?? String(error),
+      };
     }
   }
 

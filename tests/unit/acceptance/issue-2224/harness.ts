@@ -1593,8 +1593,8 @@ function softProxy(v: object, cur: () => Current): unknown {
             const r = (val as (...x: unknown[]) => unknown).apply(t, a);
 
             return r instanceof Promise ? r.catch(record) : r;
-          } catch (e) {
-            record(e);
+          } catch (error) {
+            record(error);
           }
         };
       }
@@ -1768,9 +1768,9 @@ function makeFs(getWorld: () => World) {
     rmSync: (p: unknown, o?: { force?: boolean }) => {
       try {
         unlink(vfsPath(p));
-      } catch (e) {
+      } catch (error) {
         if (!o?.force) {
-          throw e;
+          throw error;
         }
       }
     },
@@ -2031,9 +2031,9 @@ export function loadSpec(
 
     try {
       return await fn();
-    } catch (e) {
-      s.error = e instanceof Error ? e.message : String(e);
-      throw e;
+    } catch (error) {
+      s.error = error instanceof Error ? error.message : String(error);
+      throw error;
     } finally {
       if (!s.error && c.softErrors.length > before) {
         s.error = c.softErrors
@@ -2323,13 +2323,13 @@ export async function runTest(
         );
       }),
     ]);
-  } catch (e) {
-    if (e instanceof SkipSignal) {
+  } catch (error) {
+    if (error instanceof SkipSignal) {
       res.outcome = "skipped";
-      res.skipReason = e.reason;
+      res.skipReason = error.reason;
     } else {
       res.outcome = "failed";
-      res.error = message(e);
+      res.error = message(error);
     }
   } finally {
     clearTimeout(timer);
@@ -2339,10 +2339,10 @@ export async function runTest(
     for (const h of hooks("afterEach").reverse()) {
       await h.fn({ ...fixtures }, testInfo);
     }
-  } catch (e) {
+  } catch (error) {
     if (res.outcome === "passed") {
       res.outcome = "failed";
-      res.error = message(e);
+      res.error = message(error);
     }
   }
 

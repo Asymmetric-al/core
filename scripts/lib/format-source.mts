@@ -41,10 +41,10 @@ export async function formatSource(
     }
 
     return code;
-  } catch (cause) {
+  } catch (error) {
     throw new SourceFormatError(
-      `Oxfmt failed for ${file}: ${cause instanceof Error ? cause.message : String(cause)}`,
-      { cause },
+      `Oxfmt failed for ${file}: ${error instanceof Error ? error.message : String(error)}`,
+      { cause: error },
     );
   }
 }

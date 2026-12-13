@@ -366,7 +366,7 @@ describe("an email studio write whose outcome is unknown is never a failure and 
     replying(reply);
 
     const failure = await persistEmailTemplate(metadata, exportResult).catch(
-      (caught: unknown) => caught,
+      (error: unknown) => error,
     );
 
     expect(failure).toBeInstanceOf(UnknownOutcomeError);
@@ -377,7 +377,7 @@ describe("an email studio write whose outcome is unknown is never a failure and 
     replying([{ error: "A template with this name already exists." }, 409]);
 
     const failure = await persistEmailTemplate(metadata, exportResult).catch(
-      (caught: unknown) => caught,
+      (error: unknown) => error,
     );
 
     expect(failure).toBeInstanceOf(RefusedWrite);
@@ -413,7 +413,7 @@ describe("an email studio write whose outcome is unknown is never a failure and 
       "qa@example.com",
       metadata,
       exportResult,
-    ).catch((caught: unknown) => caught);
+    ).catch((error: unknown) => error);
 
     expect(failure).toBeInstanceOf(UnknownOutcomeError);
     expect((failure as Error).message).toBe(UNKNOWN_TEST_SEND);
@@ -434,7 +434,7 @@ describe("an email studio write whose outcome is unknown is never a failure and 
       "qa@example.com",
       metadata,
       exportResult,
-    ).catch((caught: unknown) => caught);
+    ).catch((error: unknown) => error);
 
     expect(failure).toBeInstanceOf(RefusedWrite);
     expect((failure as Error).message).toBe(

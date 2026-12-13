@@ -104,14 +104,14 @@ async function recordDeferred(defer: () => Promise<void>) {
 async function recordDelivered(complete: () => Promise<void>) {
   try {
     await complete();
-  } catch (first) {
-    if (first instanceof EveNotificationReportRefusal) {
-      throw first;
+  } catch (error) {
+    if (error instanceof EveNotificationReportRefusal) {
+      throw error;
     }
 
-    await complete().catch((second: unknown) => {
-      throw second instanceof EveNotificationReportRefusal
-        ? second
+    await complete().catch((error: unknown) => {
+      throw error instanceof EveNotificationReportRefusal
+        ? error
         : new EveNotificationDeliveredUnrecorded();
     });
   }

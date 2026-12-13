@@ -209,10 +209,10 @@ function DonorAccountNameSection({
       const brand = await setDonorAccountName(displayName);
       saved = { name: brand.display_name, readAt: currentReadAt() };
       toast.success(`Donor account name saved as ${brand.display_name}.`);
-    } catch (caught) {
-      setError(caught);
+    } catch (error_) {
+      setError(error_);
 
-      if (isInvalidNameError(caught)) {
+      if (isInvalidNameError(error_)) {
         inputRef.current?.focus();
       }
     } finally {
@@ -322,10 +322,10 @@ function CreateSiteDialog({
       const site = await createSite(stripped);
       created = true;
       toast.success(`${site.name} was created.`);
-    } catch (caught) {
-      setError(caught);
+    } catch (error_) {
+      setError(error_);
 
-      if (isInvalidNameError(caught)) {
+      if (isInvalidNameError(error_)) {
         inputRef.current?.focus();
       }
     } finally {
@@ -435,8 +435,8 @@ function DeactivateSiteDialog({
       const site = await setSiteStatus(target.id, "inactive");
       changed = true;
       toast.success(`${site.name} is now inactive.`);
-    } catch (caught) {
-      setError(caught);
+    } catch (error_) {
+      setError(error_);
     } finally {
       await onSettled();
       inFlightRef.current = false;
@@ -515,8 +515,8 @@ function SitesSection({
     try {
       const updated = await setSiteStatus(site.id, "active");
       toast.success(`${updated.name} is now active.`);
-    } catch (caught) {
-      setReactivateError(caught);
+    } catch (error) {
+      setReactivateError(error);
     } finally {
       await onSettled();
       reactivateInFlightRef.current = false;
@@ -757,8 +757,8 @@ function DefaultPublicationReachSection() {
       toast.success(
         `Default publication reach set to ${saved.defaultReach === "listed" ? "Listed" : "Link only"}.`,
       );
-    } catch (caught) {
-      setSubmitError(errorText(caught));
+    } catch (error) {
+      setSubmitError(errorText(error));
     } finally {
       setPending(false);
     }

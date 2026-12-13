@@ -135,8 +135,8 @@ describe.skipIf(!ADMIN_URL)("#2256 person anchor on the real stack", () => {
       const r = await db.query(sql, p);
 
       return { rows: r.rows, code: undefined as unknown, constraint: "" };
-    } catch (e) {
-      const err = e as { code?: string; constraint?: string };
+    } catch (error) {
+      const err = error as { code?: string; constraint?: string };
 
       return { rows: [], code: err.code, constraint: err.constraint ?? "" };
     } finally {

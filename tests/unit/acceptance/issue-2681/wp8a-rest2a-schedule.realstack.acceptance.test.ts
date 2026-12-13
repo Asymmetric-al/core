@@ -54,9 +54,9 @@ describe.skipIf(!ADMIN_URL)(
           await db.query("RELEASE SAVEPOINT rest2a_reconcile");
 
           return r;
-        } catch (e) {
+        } catch (error) {
           await db.query("ROLLBACK TO SAVEPOINT rest2a_reconcile");
-          const err = e as { code?: string; message?: string };
+          const err = error as { code?: string; message?: string };
 
           return { refusal: `${err.code} ${err.message}` } as Outcome;
         } finally {

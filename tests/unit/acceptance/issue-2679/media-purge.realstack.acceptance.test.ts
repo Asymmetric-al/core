@@ -66,14 +66,14 @@ async function queryAs(
       code: null,
       message: "",
     };
-  } catch (err) {
+  } catch (error) {
     await client.query("ROLLBACK").catch(() => undefined);
-    const pgErr = err as { code?: string; message?: string };
+    const pgErr = error as { code?: string; message?: string };
 
     return {
       rows: [],
       code: pgErr.code ?? "ERR",
-      message: pgErr.message ?? String(err),
+      message: pgErr.message ?? String(error),
     };
   } finally {
     client.release();

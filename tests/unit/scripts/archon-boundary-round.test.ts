@@ -518,7 +518,7 @@ describe("ensureInstall", () => {
       const error = await ensureInstall(round, {
         clean: true,
         execute: vi.fn(async () => receipt),
-      }).catch((value: unknown) => value);
+      }).catch((error_: unknown) => error_);
 
       expect(error.name).toBe("CheckCleanupError");
       expect(error.receipt).toBe(receipt);

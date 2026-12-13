@@ -268,10 +268,10 @@ describe.skipIf(!ADMIN_URL)(
             code: null as string | null,
             message: "",
           }),
-          (err: { code?: string; message?: string }) => ({
+          (error: { code?: string; message?: string }) => ({
             ok: false as const,
-            code: err.code ?? null,
-            message: err.message ?? String(err),
+            code: error.code ?? null,
+            message: error.message ?? String(error),
           }),
         );
 
@@ -321,10 +321,10 @@ describe.skipIf(!ADMIN_URL)(
             code: null as string | null,
             message: "",
           }),
-          (err: { code?: string; message?: string }) => ({
+          (error: { code?: string; message?: string }) => ({
             ok: false as const,
-            code: err.code ?? null,
-            message: err.message ?? String(err),
+            code: error.code ?? null,
+            message: error.message ?? String(error),
           }),
         );
 

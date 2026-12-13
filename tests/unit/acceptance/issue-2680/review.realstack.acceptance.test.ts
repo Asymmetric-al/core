@@ -705,7 +705,7 @@ describe.skipIf(!ADMIN_URL)(
             )
             .then(
               () => "inserted",
-              (e: { code?: string }) => e.code,
+              (error: { code?: string }) => error.code,
             );
 
           await db.query("rollback to savepoint cross_tenant");
@@ -759,8 +759,8 @@ describe.skipIf(!ADMIN_URL)(
           )
           .then(
             () => "ran",
-            (e: { code?: string; message?: string }) =>
-              `${e.code} ${e.message}`,
+            (error: { code?: string; message?: string }) =>
+              `${error.code} ${error.message}`,
           );
 
         await db.query("rollback to savepoint preflight");

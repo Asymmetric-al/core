@@ -723,10 +723,10 @@ describe.skipIf(!ADMIN_URL)("AL-2674 command lane (real stack)", () => {
             await db.query("release savepoint s");
 
             return null;
-          } catch (e) {
+          } catch (error) {
             await db.query("rollback to savepoint s");
 
-            return (e as { code?: string }).code ?? "?";
+            return (error as { code?: string }).code ?? "?";
           }
         };
 
@@ -789,10 +789,10 @@ describe.skipIf(!ADMIN_URL)("AL-2674 command lane (real stack)", () => {
         await db.query("release savepoint s");
 
         return null;
-      } catch (e) {
+      } catch (error) {
         await db.query("rollback to savepoint s");
 
-        return (e as { code?: string }).code ?? "?";
+        return (error as { code?: string }).code ?? "?";
       }
     };
 
@@ -1009,8 +1009,8 @@ describe.skipIf(!ADMIN_URL)("AL-2674 command lane (real stack)", () => {
 
       try {
         return { value: (await db.query(sql)).rows[0]!.v ?? null };
-      } catch (e) {
-        return { code: (e as { code?: string }).code };
+      } catch (error) {
+        return { code: (error as { code?: string }).code };
       } finally {
         await db.query("rollback to savepoint acc2674_claims");
       }

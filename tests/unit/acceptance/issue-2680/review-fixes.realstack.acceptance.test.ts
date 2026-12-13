@@ -794,7 +794,7 @@ describe.skipIf(!ADMIN_URL)(
         )
         .then(
           () => "inserted",
-          (e: { code?: string }) => e.code,
+          (error: { code?: string }) => error.code,
         );
 
       await db.query("rollback to savepoint no_role");

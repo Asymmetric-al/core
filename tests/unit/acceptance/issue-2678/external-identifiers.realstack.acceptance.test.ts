@@ -57,8 +57,8 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(sql, params);
 
         return null;
-      } catch (e) {
-        return (e as { code?: string }).code ?? "?";
+      } catch (error) {
+        return (error as { code?: string }).code ?? "?";
       } finally {
         await db.query("rollback to savepoint probe");
       }

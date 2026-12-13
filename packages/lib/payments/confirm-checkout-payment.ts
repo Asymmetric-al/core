@@ -95,13 +95,13 @@ export async function confirmCheckoutPayment(
 
   try {
     result = await transport(request);
-  } catch (cause) {
+  } catch (error) {
     return {
       ok: false,
       outcome: indeterminateOutcome(),
       error:
-        cause instanceof Error
-          ? cause.message
+        error instanceof Error
+          ? error.message
           : "Payment could not be completed.",
     };
   }

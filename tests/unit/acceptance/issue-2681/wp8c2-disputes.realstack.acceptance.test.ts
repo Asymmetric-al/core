@@ -435,9 +435,9 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
       await db.query("commit");
 
       return r;
-    } catch (e) {
+    } catch (error) {
       await db.query("rollback");
-      throw e;
+      throw error;
     }
   }
 

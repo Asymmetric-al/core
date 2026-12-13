@@ -103,9 +103,9 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("release savepoint call");
 
         return { rows: r.rows, code: null, message: "" };
-      } catch (e) {
+      } catch (error) {
         await db.query("rollback to savepoint call");
-        const err = e as { code?: string; message?: string };
+        const err = error as { code?: string; message?: string };
 
         return { rows: [], code: err.code ?? "?", message: err.message ?? "" };
       }

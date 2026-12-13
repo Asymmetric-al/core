@@ -416,8 +416,8 @@ async function pasteClipboardIntoGrid<TData extends Record<string, unknown>>({
 
       return newData;
     });
-  } catch (err) {
-    console.error("Failed to paste:", err);
+  } catch (error) {
+    console.error("Failed to paste:", error);
   }
 }
 

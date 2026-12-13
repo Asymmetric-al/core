@@ -62,14 +62,14 @@ describe.skipIf(!ADMIN_URL)(
           code: null,
           message: "",
         };
-      } catch (e) {
-        const err = e as { code?: string; message?: string };
+      } catch (error) {
+        const err = error as { code?: string; message?: string };
         await db.query("rollback to savepoint mp2a_keep");
 
         return {
           rows: [],
           code: err.code ?? "?",
-          message: err.message ?? String(e),
+          message: err.message ?? String(error),
         };
       }
     }
@@ -1016,10 +1016,15 @@ describe.skipIf(!ADMIN_URL)(
               hint: null as string | null,
               message: "",
             };
-          } catch (e) {
+          } catch (error) {
             await db.query("rollback to savepoint mp2a_svc_detail");
             await db.query("release savepoint mp2a_svc_detail");
-            const err = e as { code?: string; hint?: string; message?: string };
+
+            const err = error as {
+              code?: string;
+              hint?: string;
+              message?: string;
+            };
 
             return {
               rows: [],

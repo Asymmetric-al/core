@@ -95,9 +95,9 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(`RELEASE SAVEPOINT ${label}`);
 
         return r;
-      } catch (e) {
+      } catch (error) {
         await db.query(`ROLLBACK TO SAVEPOINT ${label}`);
-        const err = e as { code?: string; message?: string };
+        const err = error as { code?: string; message?: string };
 
         return { refusal: `${err.code} ${err.message}` } as Outcome;
       } finally {
@@ -426,7 +426,7 @@ describe.skipIf(!ADMIN_URL)(
           )
           .then(
             () => "updated",
-            (e: { code?: string }) => e.code,
+            (error: { code?: string }) => error.code,
           );
 
         await db.query("ROLLBACK TO SAVEPOINT window_alone");
@@ -899,7 +899,7 @@ describe.skipIf(!ADMIN_URL)(
             )
             .then(
               () => "inserted",
-              (e: { code?: string }) => e.code,
+              (error: { code?: string }) => error.code,
             );
 
           await db.query("ROLLBACK TO SAVEPOINT a5");

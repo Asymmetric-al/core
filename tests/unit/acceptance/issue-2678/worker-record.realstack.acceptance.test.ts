@@ -555,8 +555,8 @@ describe.skipIf(!ADMIN_URL)(
           const r = await db.query(sql, params);
 
           return { code: null as string | null, message: "", rows: r.rows };
-        } catch (e) {
-          const err = e as { code?: string; message?: string };
+        } catch (error) {
+          const err = error as { code?: string; message?: string };
 
           return {
             code: err.code ?? "?",
@@ -885,7 +885,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const again = await db.query(readFileSync(file, "utf-8")).then(
         () => null,
-        (e: { code?: string; message?: string }) => e,
+        (error: { code?: string; message?: string }) => error,
       );
 
       await db.query("rollback");

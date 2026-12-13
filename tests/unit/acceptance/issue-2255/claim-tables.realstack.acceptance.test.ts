@@ -107,8 +107,13 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
       const r = await db.query(sql, p);
 
       return { rows: r.rows, count: r.rowCount, code: undefined as unknown };
-    } catch (e) {
-      return { rows: [], count: 0, code: (e as { code?: string }).code, e };
+    } catch (error) {
+      return {
+        rows: [],
+        count: 0,
+        code: (error as { code?: string }).code,
+        e: error,
+      };
     } finally {
       await db.query("ROLLBACK TO SAVEPOINT s");
     }

@@ -258,15 +258,15 @@ describe.skipIf(!ADMIN_URL)(
           await db.query(`RELEASE SAVEPOINT ${sp}`);
 
           return { ok: true as const, rows: res.rows };
-        } catch (err) {
+        } catch (error) {
           await db.query(`ROLLBACK TO SAVEPOINT ${sp}`);
           await db.query(`RELEASE SAVEPOINT ${sp}`);
-          const e = err as { code?: string; message?: string };
+          const e = error as { code?: string; message?: string };
 
           return {
             ok: false as const,
             code: e.code,
-            message: e.message ?? String(err),
+            message: e.message ?? String(error),
           };
         }
       });
@@ -285,15 +285,15 @@ describe.skipIf(!ADMIN_URL)(
           await db.query(`RELEASE SAVEPOINT ${sp}`);
 
           return { ok: true as const, rows: res.rows };
-        } catch (err) {
+        } catch (error) {
           await db.query(`ROLLBACK TO SAVEPOINT ${sp}`);
           await db.query(`RELEASE SAVEPOINT ${sp}`);
-          const e = err as { code?: string; message?: string };
+          const e = error as { code?: string; message?: string };
 
           return {
             ok: false as const,
             code: e.code,
-            message: e.message ?? String(err),
+            message: e.message ?? String(error),
           };
         }
       });

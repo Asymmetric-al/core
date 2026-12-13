@@ -470,7 +470,7 @@ describe("resolveActivePrincipal", () => {
         roleClass,
         proposed,
         fakeReader(rows),
-      ).catch((e: unknown) => e);
+      ).catch((error: unknown) => error);
 
       expect(err).toBeInstanceOf(PrincipalDeniedError);
       expect((err as PrincipalDeniedError).reason).toBe(reason);

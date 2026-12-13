@@ -976,8 +976,8 @@ function InviteMemberDialog({
         expiresAt: answer.invitation.expires_at,
       });
       onInvited();
-    } catch (caught) {
-      const error = writeFailure(caught, "Could not create invitation.");
+    } catch (error_) {
+      const error = writeFailure(error_, "Could not create invitation.");
 
       if (isUnknownOutcome(error)) {
         onUnknown(error);
@@ -1297,8 +1297,8 @@ function ChangeRoleDialog({
       );
       onChanged();
       onClose();
-    } catch (caught) {
-      const error = writeFailure(caught, "Could not update member role.");
+    } catch (error_) {
+      const error = writeFailure(error_, "Could not update member role.");
 
       if (isUnknownOutcome(error)) {
         onUnknown(error, target.membership_id);
@@ -1492,8 +1492,8 @@ function RevokeMembershipDialog({
       );
       onRevoked();
       onClose();
-    } catch (caught) {
-      const error = writeFailure(caught, "Could not revoke membership.");
+    } catch (error_) {
+      const error = writeFailure(error_, "Could not revoke membership.");
 
       if (isUnknownOutcome(error)) {
         onUnknown(error, target.membership_id);
@@ -1617,8 +1617,8 @@ function RevokeInvitationDialog({
       );
       onRevoked();
       onClose();
-    } catch (caught) {
-      const error = writeFailure(caught, "Could not revoke invitation.");
+    } catch (error_) {
+      const error = writeFailure(error_, "Could not revoke invitation.");
 
       if (isUnknownOutcome(error)) {
         onUnknown(error);

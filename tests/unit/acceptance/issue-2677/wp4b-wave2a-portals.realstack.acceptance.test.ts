@@ -444,15 +444,15 @@ describe.skipIf(!ADMIN_URL)(
         await client.query("COMMIT");
 
         return { ok: true, rows: res.rows };
-      } catch (err) {
+      } catch (error) {
         await client.query("ROLLBACK");
-        const e = err as { code?: string; hint?: string; message?: string };
+        const e = error as { code?: string; hint?: string; message?: string };
 
         return {
           ok: false,
           code: e.code,
           hint: e.hint,
-          message: e.message ?? String(err),
+          message: e.message ?? String(error),
         };
       }
     }
@@ -689,9 +689,9 @@ describe.skipIf(!ADMIN_URL)(
           ],
         );
         await admin.query("COMMIT");
-      } catch (err) {
+      } catch (error) {
         await admin.query("ROLLBACK");
-        throw err;
+        throw error;
       }
     });
 
@@ -778,9 +778,9 @@ describe.skipIf(!ADMIN_URL)(
           allUsers,
         ]);
         await admin.query("COMMIT");
-      } catch (err) {
+      } catch (error) {
         await admin.query("ROLLBACK").catch(() => undefined);
-        throw err;
+        throw error;
       } finally {
         await Promise.all([admin.end(), s1.end(), s2.end()]);
       }
@@ -2180,9 +2180,9 @@ describe.skipIf(!ADMIN_URL)(
           ],
         );
         await admin.query("COMMIT");
-      } catch (err) {
+      } catch (error) {
         await admin.query("ROLLBACK");
-        throw err;
+        throw error;
       }
 
       try {

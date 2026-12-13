@@ -749,8 +749,8 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
         ],
       );
       await db.query(submitSql("New login checks hint"));
-    } catch (e) {
-      relinkedHint = (e as { hint?: string }).hint;
+    } catch (error) {
+      relinkedHint = (error as { hint?: string }).hint;
     } finally {
       await db.query("rollback to savepoint a4_hint");
     }

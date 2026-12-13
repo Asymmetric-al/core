@@ -107,10 +107,10 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("RELEASE SAVEPOINT rpc");
 
         return rows[0].result;
-      } catch (err) {
+      } catch (error) {
         await db.query("ROLLBACK TO SAVEPOINT rpc");
         await db.query("RELEASE SAVEPOINT rpc");
-        throw err;
+        throw error;
       }
     }
 
@@ -1359,9 +1359,9 @@ describe.skipIf(!ADMIN_URL)(
               await c.query("COMMIT");
 
               return rows[0].record;
-            } catch (err) {
+            } catch (error) {
               await c.query("ROLLBACK");
-              throw err;
+              throw error;
             }
           }),
         );

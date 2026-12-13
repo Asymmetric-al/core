@@ -63,8 +63,8 @@ describe.skipIf(!ADMIN_URL)(
           .query(readFileSync(migration("_wp7_1_review"), "utf-8"))
           .then(
             () => "done",
-            (e: { code?: string; message?: string }) =>
-              `${e.code} ${e.message}`,
+            (error: { code?: string; message?: string }) =>
+              `${error.code} ${error.message}`,
           );
 
         const observer = await replay.db();

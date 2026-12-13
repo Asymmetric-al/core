@@ -349,9 +349,9 @@ export function loadSpec(rel: string, opts: Opts = {}) {
       await c.fn({ page, request: page.request }, info);
 
       return { outcome: "passed", error: "", steps: [...steps] };
-    } catch (e) {
-      const outcome = e instanceof Skip ? "skipped" : "failed";
-      const error = String((e as Error)?.message);
+    } catch (error_) {
+      const outcome = error_ instanceof Skip ? "skipped" : "failed";
+      const error = String((error_ as Error)?.message);
 
       return { outcome, error, steps: [...steps] };
     }

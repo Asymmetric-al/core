@@ -35,8 +35,8 @@ type Fixture = {
 const outcome = (call: Promise<unknown>) =>
   call.then(
     () => "done",
-    (e) => {
-      const err = e as { code?: string; message?: string };
+    (error) => {
+      const err = error as { code?: string; message?: string };
 
       return `${err.code ?? "?"} ${err.message ?? ""}`;
     },

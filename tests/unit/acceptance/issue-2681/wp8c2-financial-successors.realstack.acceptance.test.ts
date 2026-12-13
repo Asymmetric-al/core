@@ -147,9 +147,9 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
         )
       ).rows[0].id;
       await db.query("commit");
-    } catch (e) {
+    } catch (error) {
       await db.query("rollback");
-      throw e;
+      throw error;
     }
   });
 

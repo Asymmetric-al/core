@@ -152,13 +152,13 @@ export function asRole(db: pg.Client, id: Record<string, string>) {
         code: null,
         message: "",
       };
-    } catch (e) {
-      const err = e as { code?: string; message?: string };
+    } catch (error) {
+      const err = error as { code?: string; message?: string };
 
       return {
         rows: [],
         code: err.code ?? "?",
-        message: err.message ?? String(e),
+        message: err.message ?? String(error),
       };
     } finally {
       await db.query("rollback to savepoint acc2674");

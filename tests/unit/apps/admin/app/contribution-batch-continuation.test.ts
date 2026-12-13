@@ -284,7 +284,7 @@ describe("contribution batch continuation", () => {
     const read = await readContributionBatchResponse(
       refused,
       BULK_RECEIPT_CREATE_UNKNOWN,
-    ).catch((caught: unknown) => caught);
+    ).catch((error: unknown) => error);
 
     expect(read).toBeInstanceOf(Error);
     expect((read as Error).name).toBe("Error");
@@ -327,8 +327,8 @@ describe("contribution batch continuation", () => {
         () => {
           created = "answered";
         },
-        (caught: unknown) => {
-          created = caught;
+        (error: unknown) => {
+          created = error;
         },
       );
       await vi.advanceTimersByTimeAsync(10 * 60_000);
@@ -351,8 +351,8 @@ describe("contribution batch continuation", () => {
         () => {
           continued = "answered";
         },
-        (caught: unknown) => {
-          continued = caught;
+        (error: unknown) => {
+          continued = error;
         },
       );
       await vi.advanceTimersByTimeAsync(10 * 60_000);

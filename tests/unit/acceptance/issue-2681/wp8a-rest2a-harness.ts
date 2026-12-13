@@ -422,10 +422,10 @@ export function launch(
 ): Promise<Answer> {
   return client.query(sql, params).then(
     (res) => ({ ok: true as const, rows: res.rows }),
-    (e: { code?: string; message?: string }) => ({
+    (error: { code?: string; message?: string }) => ({
       ok: false as const,
-      code: e.code,
-      message: e.message,
+      code: error.code,
+      message: error.message,
     }),
   );
 }

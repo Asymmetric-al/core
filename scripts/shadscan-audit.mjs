@@ -208,8 +208,8 @@ export async function main(argv = process.argv.slice(2), overrides = {}) {
     log(`Report: ${output}`);
 
     return 0;
-  } catch (failure) {
-    error(failure instanceof Error ? failure.message : String(failure));
+  } catch (error_) {
+    error(error_ instanceof Error ? error_.message : String(error_));
 
     return 1;
   }

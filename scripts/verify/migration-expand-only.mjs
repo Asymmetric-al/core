@@ -1746,8 +1746,8 @@ if (
     if (!result.ok) {
       process.exitCode = 1;
     }
-  } catch (failure) {
-    console.error(`migration-expand-only: ${failure.message}`);
+  } catch (error) {
+    console.error(`migration-expand-only: ${error.message}`);
     process.exitCode = 1;
   }
 }

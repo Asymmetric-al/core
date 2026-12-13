@@ -388,7 +388,7 @@ describe("the media library's registration and removal under /web-studio/api (WP
 
         const error = await handler(req).then(
           () => null,
-          (thrown: unknown) => thrown,
+          (error_: unknown) => error_,
         );
 
         expect(error).toMatchObject({ name: "Forbidden" });

@@ -1379,8 +1379,8 @@ describe.skipIf(!ADMIN_URL)(
             rows: r.rows as Record<string, unknown>[],
             code: null as string | null,
           };
-        } catch (e) {
-          return { rows: [], code: (e as { code?: string }).code ?? "?" };
+        } catch (error) {
+          return { rows: [], code: (error as { code?: string }).code ?? "?" };
         } finally {
           await db.query("rollback to savepoint claims");
         }

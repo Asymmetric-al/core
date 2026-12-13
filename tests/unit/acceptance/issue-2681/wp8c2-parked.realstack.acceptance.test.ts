@@ -1480,9 +1480,9 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
       competingStaff = await staff(db, A, "admin");
       id = (await operation(A)).id;
       await db.query("commit");
-    } catch (e) {
+    } catch (error) {
       await db.query("rollback");
-      throw e;
+      throw error;
     }
 
     const other = new pg.Client({ connectionString: ADMIN_URL });

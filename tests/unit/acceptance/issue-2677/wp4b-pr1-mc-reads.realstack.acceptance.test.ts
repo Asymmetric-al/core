@@ -186,10 +186,10 @@ describe.skipIf(!ADMIN_URL)(
         await c.query("rollback");
 
         return { ok: true, value };
-      } catch (err) {
+      } catch (error) {
         await c.query("rollback").catch(() => undefined);
 
-        return { ok: false, code: (err as { code?: string }).code ?? "?" };
+        return { ok: false, code: (error as { code?: string }).code ?? "?" };
       } finally {
         await c.end();
       }
@@ -1413,7 +1413,7 @@ describe.skipIf(!ADMIN_URL)(
           )
           .then(
             () => null,
-            (e: { code?: string }) => e.code ?? "?",
+            (error: { code?: string }) => error.code ?? "?",
           );
 
         let waiting = false;

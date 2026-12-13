@@ -337,7 +337,7 @@ describe.skipIf(!ADMIN_URL)(
 
               const code = await db.query(sql).then(
                 () => "done",
-                (e: { code?: string }) => e.code,
+                (error: { code?: string }) => error.code,
               );
 
               await db.query("rollback to savepoint direct");

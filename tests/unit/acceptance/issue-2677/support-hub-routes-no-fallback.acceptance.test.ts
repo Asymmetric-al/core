@@ -630,8 +630,8 @@ describe("AL-2677 WP4b PR 2: no service-role fallback, session requirement, P12 
           tenantId: TENANT_A,
           inboundEmailRowId: ROW_ID,
         });
-      } catch (err) {
-        bodyFailureError = err;
+      } catch (error) {
+        bodyFailureError = error;
       }
 
       expect(bodyFailureError).toBeInstanceOf(Error);

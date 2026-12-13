@@ -818,7 +818,7 @@ describe("release state convergence", () => {
       if (reason) {
         const error = await run.then(
           () => null,
-          (err: Error) => err,
+          (error_: Error) => error_,
         );
 
         expect(error?.message).toMatch(/^promotion stopped part way:/);
@@ -967,7 +967,7 @@ describe("release state convergence", () => {
         sleep: noSleep,
       }).then(
         () => null,
-        (err: Error) => err,
+        (error_: Error) => error_,
       );
 
       const id = `dpl_${releaseApps.indexOf(first) + 1}`;

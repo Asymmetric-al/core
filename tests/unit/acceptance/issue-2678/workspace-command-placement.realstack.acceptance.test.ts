@@ -87,9 +87,9 @@ describe.skipIf(!ADMIN_URL)(
           )
           .then(
             () => ({ code: "inserted", constraint: null }),
-            (e: { code?: string; constraint?: string }) => ({
-              code: e.code ?? "?",
-              constraint: e.constraint ?? null,
+            (error: { code?: string; constraint?: string }) => ({
+              code: error.code ?? "?",
+              constraint: error.constraint ?? null,
             }),
           );
 
@@ -107,9 +107,9 @@ describe.skipIf(!ADMIN_URL)(
           )
           .then(
             () => ({ code: "inserted", constraint: null }),
-            (e: { code?: string; constraint?: string }) => ({
-              code: e.code ?? "?",
-              constraint: e.constraint ?? null,
+            (error: { code?: string; constraint?: string }) => ({
+              code: error.code ?? "?",
+              constraint: error.constraint ?? null,
             }),
           );
 
@@ -309,9 +309,9 @@ describe.skipIf(!ADMIN_URL)(
           await callerClient.query("savepoint raced");
           outcome = callerClient.query(COMMANDS[command].sql(id)).then(
             () => ({ code: "answered", hint: null }),
-            (e: { code?: string; hint?: string }) => ({
-              code: e.code ?? "?",
-              hint: e.hint ?? null,
+            (error: { code?: string; hint?: string }) => ({
+              code: error.code ?? "?",
+              hint: error.hint ?? null,
             }),
           );
           await waitsOrSettles(db, outcome, callerPid, holderPid);

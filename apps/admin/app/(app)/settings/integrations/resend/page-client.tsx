@@ -107,8 +107,8 @@ async function readConnection(): Promise<ConnectionRead> {
     );
 
     return { ok: true, data };
-  } catch (caught) {
-    return { ok: false, error: failureText(caught, UNREAD_SETTINGS) };
+  } catch (error) {
+    return { ok: false, error: failureText(error, UNREAD_SETTINGS) };
   }
 }
 
@@ -301,10 +301,10 @@ export default function ResendSettingsPage() {
               "This environment cannot persist the connection yet, so the key remains available only until refresh.",
           });
         }
-      } catch (caught) {
-        const message = failureText(caught, "Failed to connect");
+      } catch (error) {
+        const message = failureText(error, "Failed to connect");
 
-        if (isUnknownOutcome(caught)) {
+        if (isUnknownOutcome(error)) {
           setPreviousConnection(null);
           setConnection((prev) => ({
             ...prev,
@@ -315,14 +315,14 @@ export default function ResendSettingsPage() {
           toast.error("Resend may have been connected", {
             description: message,
           });
-          reread.afterWriteError(caught, "connect");
+          reread.afterWriteError(error, "connect");
 
           return;
         }
 
         const refusal =
-          caught instanceof RefusedWrite
-            ? resendConnectRefusalSchema.safeParse(caught.payload)
+          error instanceof RefusedWrite
+            ? resendConnectRefusalSchema.safeParse(error.payload)
             : null;
 
         setConnection((prev) => ({
@@ -359,15 +359,15 @@ export default function ResendSettingsPage() {
         toast.success("Test email sent!", {
           description: `Check ${value.testEmail} for the test email`,
         });
-      } catch (caught) {
-        if (isUnknownOutcome(caught)) {
-          testSend.afterWriteError(caught);
+      } catch (error) {
+        if (isUnknownOutcome(error)) {
+          testSend.afterWriteError(error);
           setTestStatus("idle");
 
           return;
         }
 
-        setTestError(failureText(caught, "Failed to send test email"));
+        setTestError(failureText(error, "Failed to send test email"));
         setTestStatus("error");
       }
     },
@@ -436,14 +436,14 @@ export default function ResendSettingsPage() {
       toast.info("Resend disconnected");
 
       return true;
-    } catch (caught) {
-      const message = failureText(caught, "Unable to disconnect Resend.");
+    } catch (error) {
+      const message = failureText(error, "Unable to disconnect Resend.");
 
-      if (isUnknownOutcome(caught)) {
+      if (isUnknownOutcome(error)) {
         toast.error("Resend may have been disconnected", {
           description: message,
         });
-        reread.afterWriteError(caught, "disconnect");
+        reread.afterWriteError(error, "disconnect");
       } else {
         toast.error("Disconnect failed", { description: message });
       }

@@ -1198,7 +1198,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const refused = await comment(postG, [id.UDA]).then(
           () => "inserted",
-          (e: { code?: string }) => e.code,
+          (error: { code?: string }) => error.code,
         );
 
         await db.query("rollback to savepoint g");

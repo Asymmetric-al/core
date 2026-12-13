@@ -55,8 +55,8 @@ function autocommitWorker(
       const res = await client.query(sql, params);
 
       return { data: res.rows[0].r as unknown, error: null };
-    } catch (e) {
-      const err = e as { code?: string; message?: string };
+    } catch (error) {
+      const err = error as { code?: string; message?: string };
 
       return {
         data: null,

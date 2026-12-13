@@ -239,15 +239,15 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("rollback to savepoint sp_n23");
 
         return { rows: res.rows, code: null, message: "", hint: null };
-      } catch (err) {
-        const pgErr = readPgError(err);
+      } catch (error) {
+        const pgErr = readPgError(error);
         await db.query("reset role").catch(() => undefined);
         await db.query("rollback to savepoint sp_n23");
 
         return {
           rows: [],
           code: pgErr.code ?? "UNKNOWN",
-          message: pgErr.message ?? String(err),
+          message: pgErr.message ?? String(error),
           hint: pgErr.hint ?? null,
         };
       }
@@ -704,8 +704,8 @@ describe.skipIf(!ADMIN_URL)(
         ]);
         await db.query("reset role");
         await db.query("release savepoint sp_expired_proof");
-      } catch (err) {
-        expiredErr = readPgError(err);
+      } catch (error) {
+        expiredErr = readPgError(error);
         await db.query("reset role").catch(() => undefined);
         await db.query("rollback to savepoint sp_expired_proof");
       }
@@ -1261,7 +1261,7 @@ it.skipIf(!ADMIN_URL)(
         ])
         .then(
           () => ({ ok: true as const, err: null }),
-          (err: unknown) => ({ ok: false as const, err: readPgError(err) }),
+          (error: unknown) => ({ ok: false as const, err: readPgError(error) }),
         );
 
       await waitForLockWait(admin, conn2Pid);

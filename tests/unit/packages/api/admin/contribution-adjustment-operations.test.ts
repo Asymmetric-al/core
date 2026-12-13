@@ -1064,7 +1064,7 @@ describe("applyContributionCorrection", () => {
           deciderProfileId: "profile-1",
           decisionReason: null,
         },
-      }).catch((caught: unknown) => caught);
+      }).catch((error_: unknown) => error_);
 
       expect(error).toBeInstanceOf(Error);
 

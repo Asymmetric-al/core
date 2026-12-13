@@ -360,8 +360,8 @@ if (
 ) {
   try {
     process.exitCode = await runDeleteComments({ args: process.argv.slice(2) });
-  } catch (failure) {
-    console.error(`delete-comments: ${failure.message}`);
+  } catch (error) {
+    console.error(`delete-comments: ${error.message}`);
     process.exitCode = 2;
   }
 }

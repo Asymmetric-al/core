@@ -292,13 +292,13 @@ describe.skipIf(!ADMIN_URL)(
           ok: true,
           rows: res.rows as Record<string, unknown>[],
         }),
-        (e: Refusal) => ({
+        (error: Refusal) => ({
           ok: false,
           rows: [],
-          code: e.code,
-          message: e.message,
-          hint: e.hint,
-          detail: e.detail,
+          code: error.code,
+          message: error.message,
+          hint: error.hint,
+          detail: error.detail,
         }),
       );
     }

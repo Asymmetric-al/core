@@ -230,7 +230,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const error = await db.query(BODY).then(
           () => null,
-          (caught: { code?: string; message?: string }) => caught,
+          (error_: { code?: string; message?: string }) => error_,
         );
 
         expect(error?.code).toBe("23514");
@@ -259,7 +259,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const error = await db.query(BODY).then(
           () => null,
-          (caught: { code?: string; message?: string }) => caught,
+          (error_: { code?: string; message?: string }) => error_,
         );
 
         expect(error?.code).toBe("23514");
@@ -277,7 +277,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const error = await db.query(BODY).then(
           () => null,
-          (caught: { code?: string; message?: string }) => caught,
+          (error_: { code?: string; message?: string }) => error_,
         );
 
         expect(error?.code).toBe("23514");
@@ -290,7 +290,7 @@ describe.skipIf(!ADMIN_URL)(
     const bodyRefusal = async () =>
       db.query(BODY).then(
         () => null,
-        (caught: { code?: string; message?: string }) => caught,
+        (error: { code?: string; message?: string }) => error,
       );
 
     it.each([

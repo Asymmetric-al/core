@@ -762,7 +762,7 @@ describe.skipIf(!ADMIN_URL)(
 
           const waiting = callerClient.query(partner(id.TA!, key)).then(
             () => null,
-            (e: { code?: string }) => e.code ?? "?",
+            (error: { code?: string }) => error.code ?? "?",
           );
 
           await waitsOn(db, callerPid, holderPid);

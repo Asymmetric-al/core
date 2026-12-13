@@ -228,14 +228,14 @@ export function keepAs(db: pg.Client, id: Record<string, string>) {
         code: null,
         message: "",
       };
-    } catch (e) {
+    } catch (error) {
       await db.query("rollback to savepoint keep_as");
-      const err = e as { code?: string; message?: string };
+      const err = error as { code?: string; message?: string };
 
       return {
         rows: [],
         code: err.code ?? "?",
-        message: err.message ?? String(e),
+        message: err.message ?? String(error),
       };
     }
   };

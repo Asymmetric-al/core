@@ -378,9 +378,9 @@ describe.skipIf(!ADMIN_URL)(
               s2Done = true;
               s2Outcome = r.rows[0]!.result as Record<string, unknown>;
             },
-            (e: unknown) => {
+            (error: unknown) => {
               s2Done = true;
-              s2Err = e;
+              s2Err = error;
             },
           );
 
@@ -488,9 +488,9 @@ describe.skipIf(!ADMIN_URL)(
             () => {
               done1 = true;
             },
-            (e: { code?: string }) => {
+            (error: { code?: string }) => {
               done1 = true;
-              err1 = e;
+              err1 = error;
             },
           );
 
@@ -536,9 +536,9 @@ describe.skipIf(!ADMIN_URL)(
             () => {
               done2 = true;
             },
-            (e: { code?: string }) => {
+            (error: { code?: string }) => {
               done2 = true;
-              err2 = e;
+              err2 = error;
             },
           );
 
@@ -596,9 +596,9 @@ describe.skipIf(!ADMIN_URL)(
             () => {
               done3 = true;
             },
-            (e: { code?: string }) => {
+            (error: { code?: string }) => {
               done3 = true;
-              err3 = e;
+              err3 = error;
             },
           );
 
@@ -723,9 +723,9 @@ describe.skipIf(!ADMIN_URL)(
             () => {
               doneAct = true;
             },
-            (e: { code?: string }) => {
+            (error: { code?: string }) => {
               doneAct = true;
-              errAct = e;
+              errAct = error;
             },
           );
 
@@ -767,9 +767,9 @@ describe.skipIf(!ADMIN_URL)(
             () => {
               doneStart = true;
             },
-            (e: { code?: string }) => {
+            (error: { code?: string }) => {
               doneStart = true;
-              errStart = e;
+              errStart = error;
             },
           );
 
@@ -805,9 +805,9 @@ describe.skipIf(!ADMIN_URL)(
             () => {
               doneAtt = true;
             },
-            (e: { code?: string }) => {
+            (error: { code?: string }) => {
               doneAtt = true;
-              errAtt = e;
+              errAtt = error;
             },
           );
 
@@ -906,9 +906,9 @@ describe.skipIf(!ADMIN_URL)(
               s1Done = true;
               s1Outcome = r.rows[0]!.result as Record<string, unknown>;
             },
-            (e: unknown) => {
+            (error: unknown) => {
               s1Done = true;
-              s1Err = e;
+              s1Err = error;
             },
           );
 
@@ -979,9 +979,9 @@ describe.skipIf(!ADMIN_URL)(
             () => {
               demoteDone = true;
             },
-            (e: unknown) => {
+            (error: unknown) => {
               demoteDone = true;
-              demoteErr = e;
+              demoteErr = error;
             },
           );
 
@@ -1045,9 +1045,9 @@ describe.skipIf(!ADMIN_URL)(
             () => {
               suspendDone = true;
             },
-            (e: unknown) => {
+            (error: unknown) => {
               suspendDone = true;
-              suspendErr = e;
+              suspendErr = error;
             },
           );
 
@@ -1097,9 +1097,9 @@ describe.skipIf(!ADMIN_URL)(
             () => {
               opDelDone = true;
             },
-            (e: unknown) => {
+            (error: unknown) => {
               opDelDone = true;
-              opDelErr = e;
+              opDelErr = error;
             },
           );
 
@@ -1130,8 +1130,8 @@ describe.skipIf(!ADMIN_URL)(
           await s1.query(
             `select public.designate_first_home('${orgOp.tenantId}','${opHost}','after operator removal')`,
           );
-        } catch (e) {
-          postDelCode = (e as { code?: string }).code;
+        } catch (error) {
+          postDelCode = (error as { code?: string }).code;
         }
 
         await s1.query("rollback");
@@ -1250,9 +1250,9 @@ describe.skipIf(!ADMIN_URL)(
             () => {
               actDone = true;
             },
-            (e: unknown) => {
+            (error: unknown) => {
               actDone = true;
-              actErr = e as { code?: string; message?: string };
+              actErr = error as { code?: string; message?: string };
             },
           );
 
@@ -1417,9 +1417,9 @@ describe.skipIf(!ADMIN_URL)(
             () => {
               s2Done = true;
             },
-            (e: unknown) => {
+            (error: unknown) => {
               s2Done = true;
-              s2Err = e;
+              s2Err = error;
             },
           );
 
@@ -1469,9 +1469,9 @@ describe.skipIf(!ADMIN_URL)(
           () => {
             waitDone = true;
           },
-          (e: unknown) => {
+          (error: unknown) => {
             waitDone = true;
-            waitErr = e;
+            waitErr = error;
           },
         );
 
@@ -1663,8 +1663,8 @@ describe.skipIf(!ADMIN_URL)(
 
         try {
           await s1.query("rollback");
-        } catch (err) {
-          errors.push(`s1 rollback: ${String(err)}`);
+        } catch (error) {
+          errors.push(`s1 rollback: ${String(error)}`);
         }
 
         if (savedLaterRows.length > 0) {
@@ -1676,8 +1676,8 @@ describe.skipIf(!ADMIN_URL)(
                on conflict (version) do nothing`,
               [savedLaterRows],
             );
-          } catch (err) {
-            errors.push(`restore later ledger rows: ${String(err)}`);
+          } catch (error) {
+            errors.push(`restore later ledger rows: ${String(error)}`);
           }
         }
 

@@ -23,8 +23,8 @@ describe("#492 criterion 6: multi-hat resolves only the selected context", () =>
 
       try {
         out = Reflect.apply(resolve, undefined, args);
-      } catch (e) {
-        expect(H.CODES).toContain((e as { code?: string }).code);
+      } catch (error) {
+        expect(H.CODES).toContain((error as { code?: string }).code);
       }
 
       expect(out).toEqual(own);

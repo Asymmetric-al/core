@@ -35,8 +35,8 @@ let command;
 try {
   assertPayloadRuntimeRequirements();
   command = await getPayloadCliCommand(args);
-} catch (cause) {
-  console.error(cause instanceof Error ? cause.message : cause);
+} catch (error) {
+  console.error(error instanceof Error ? error.message : error);
   process.exit(1);
 }
 
@@ -71,9 +71,9 @@ try {
           databaseUrl:
             process.env.PAYLOAD_DATABASE_URI?.trim() || LOCAL_DATABASE_URL,
         });
-} catch (cause) {
+} catch (error) {
   console.error(
-    cause instanceof Error ? cause.message : "CMS connection preflight failed.",
+    error instanceof Error ? error.message : "CMS connection preflight failed.",
   );
   process.exit(1);
 }
@@ -164,10 +164,10 @@ if (isMigrationWrite || !localDatabase) {
         action: `run payload ${command} on`,
       });
     }
-  } catch (cause) {
+  } catch (error) {
     console.error(
-      cause instanceof Error
-        ? cause.message
+      error instanceof Error
+        ? error.message
         : "CMS migration preflight failed.",
     );
     process.exit(1);

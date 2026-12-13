@@ -236,7 +236,7 @@ const legacyGiftCode = (
     )
     .then(
       () => "ok",
-      (e: { code?: string }) => e.code ?? "?",
+      (error: { code?: string }) => error.code ?? "?",
     );
 
 async function droppedFor(w: World, user: string | null) {

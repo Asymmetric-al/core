@@ -90,12 +90,12 @@ async function runSmoke(): Promise<number | undefined> {
     await import("../../../scripts/supabase-env-smoke.mjs");
 
     return undefined;
-  } catch (e) {
-    if (e instanceof Exit) {
-      return e.code;
+  } catch (error) {
+    if (error instanceof Exit) {
+      return error.code;
     }
 
-    throw e;
+    throw error;
   }
 }
 

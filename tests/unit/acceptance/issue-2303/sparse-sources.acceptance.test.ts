@@ -86,8 +86,8 @@ function codeOf(resolve: Resolve, sources: unknown[]) {
     resolve(at(sources));
 
     return "returned a result";
-  } catch (e) {
-    return (e as { code?: string }).code ?? String(e);
+  } catch (error) {
+    return (error as { code?: string }).code ?? String(error);
   }
 }
 

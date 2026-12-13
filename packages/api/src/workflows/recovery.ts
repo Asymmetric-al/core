@@ -326,10 +326,10 @@ export async function runDispatchRecoveryScan(
       }
 
       summary.deadLettered = count;
-    } catch (cause) {
+    } catch (error) {
       summary.failed++;
       failures.push({ operation: "dead-letter" });
-      throw new DispatchRecoveryRunError(summary, failures, { cause });
+      throw new DispatchRecoveryRunError(summary, failures, { cause: error });
     }
   }
 

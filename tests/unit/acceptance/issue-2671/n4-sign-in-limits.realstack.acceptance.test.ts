@@ -416,7 +416,7 @@ describe.skipIf(!ADMIN_URL)(
             [digest(address)],
           )
           .then(() => null)
-          .catch((e: { code?: string }) => e.code ?? "error");
+          .catch((error: { code?: string }) => error.code ?? "error");
 
         await prober.query("ROLLBACK");
         await holder.query("ROLLBACK");
@@ -573,7 +573,7 @@ describe.skipIf(!ADMIN_URL)(
           const refused = await db
             .query(sql, [...args])
             .then(() => null)
-            .catch((e: { code?: string }) => e.code ?? "error");
+            .catch((error: { code?: string }) => error.code ?? "error");
 
           await db.query("ROLLBACK TO SAVEPOINT n4_limits");
           await db.query("RESET ROLE");
@@ -1027,7 +1027,7 @@ describe.skipIf(!ADMIN_URL)(
           const refused = await db
             .query(sql, [...args])
             .then(() => null)
-            .catch((e: { code?: string }) => e.code ?? "error");
+            .catch((error: { code?: string }) => error.code ?? "error");
 
           await db.query("ROLLBACK TO SAVEPOINT n4_settle");
           await db.query("RESET ROLE");

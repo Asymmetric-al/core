@@ -454,8 +454,8 @@ if (
 ) {
   try {
     process.exitCode = runCommentRatchet({ args: process.argv.slice(2) });
-  } catch (failure) {
-    console.error(`comment ratchet: ${failure.message}`);
+  } catch (error) {
+    console.error(`comment ratchet: ${error.message}`);
     process.exitCode = 2;
   }
 }

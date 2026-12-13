@@ -94,15 +94,15 @@ export async function fetchResult(
 
   try {
     response = await transport(input, init);
-  } catch (cause) {
+  } catch (error) {
     return {
       ok: false,
       error: {
         kind: "network",
-        cause,
+        cause: error,
         message:
-          cause instanceof Error && cause.message
-            ? cause.message
+          error instanceof Error && error.message
+            ? error.message
             : `Request to ${describeInput(input)} failed`,
       },
     };
@@ -143,13 +143,13 @@ export async function fetchJsonResult<T>(
     const data = (await result.response.json()) as T;
 
     return { ok: true, status: result.response.status, data };
-  } catch (cause) {
+  } catch (error) {
     return {
       ok: false,
       error: {
         kind: "parse",
         status: result.response.status,
-        cause,
+        cause: error,
         message: `Response from ${describeInput(input)} was not valid JSON`,
       },
     };

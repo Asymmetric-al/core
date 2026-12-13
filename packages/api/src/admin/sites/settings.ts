@@ -128,10 +128,10 @@ export function createSitePost(
               tenantId: auth.tenantId,
               readSite: tenantSiteReader(client, auth.tenantId),
             });
-          } catch (failure) {
+          } catch (error_) {
             await reportOperationFailure(
               "admin.sites.create.presentation",
-              failure,
+              error_,
               requestId,
               500,
             );

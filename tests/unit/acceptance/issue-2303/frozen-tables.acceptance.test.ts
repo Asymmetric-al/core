@@ -99,8 +99,8 @@ function resolutions(resolve: Tables["resolve"]) {
     PROBES.map(([label, source]) => {
       try {
         return [label, resolve(H.ctx(source))];
-      } catch (e) {
-        return [label, (e as { code?: string }).code];
+      } catch (error) {
+        return [label, (error as { code?: string }).code];
       }
     }),
   );

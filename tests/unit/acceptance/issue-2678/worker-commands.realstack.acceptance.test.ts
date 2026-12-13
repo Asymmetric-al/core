@@ -135,10 +135,10 @@ describe.skipIf(!ADMIN_URL)(
         )
         .then(
           (r) => ({ ok: true as const, r: r.rows[0].r }),
-          (e: { code?: string; message?: string }) => ({
+          (error: { code?: string; message?: string }) => ({
             ok: false as const,
-            code: e.code,
-            message: e.message,
+            code: error.code,
+            message: error.message,
           }),
         );
 
@@ -352,10 +352,10 @@ describe.skipIf(!ADMIN_URL)(
             ok: true as const,
             r: r.rows[0].r as Record<string, unknown>,
           }),
-          (e: { code?: string; message?: string }) => ({
+          (error: { code?: string; message?: string }) => ({
             ok: false as const,
-            code: e.code,
-            message: e.message,
+            code: error.code,
+            message: error.message,
           }),
         );
 

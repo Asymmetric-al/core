@@ -186,8 +186,8 @@ describe.skipIf(!ADMIN_URL)(
           )
           .then(
             () => "ok",
-            (e: { code?: string; constraint?: string }) =>
-              `${e.code} ${e.constraint}`,
+            (error: { code?: string; constraint?: string }) =>
+              `${error.code} ${error.constraint}`,
           );
 
         await db.query("ROLLBACK TO SAVEPOINT dup");

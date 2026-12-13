@@ -726,7 +726,7 @@ describe("account continuity across a release change", () => {
 
     const error = await fixture
       .verify({ expectedDigest: original.profileDigest, predecessor })
-      .catch((caught: Error) => caught);
+      .catch((error_: Error) => error_);
 
     expect(error).toMatchObject({ code: "identity-account-drift" });
     expect(JSON.stringify(error)).not.toContain("someone-else");
@@ -827,7 +827,7 @@ describe("native identity verification", () => {
 
       const error = await fixture
         .verify({ expectedDigest: original.profileDigest })
-        .catch((caught: Error) => caught);
+        .catch((error_: Error) => error_);
 
       expect(error).toMatchObject({
         code: "identity-account-drift",

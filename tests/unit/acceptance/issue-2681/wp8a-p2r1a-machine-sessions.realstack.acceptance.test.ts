@@ -208,14 +208,14 @@ describe.skipIf(!ADMIN_URL)(
             (await s.query("SELECT 1 / 0 AS r")).rows[0].r as Outcome,
         ).then(
           () => "no error",
-          (e: { code?: string }) => e.code,
+          (error: { code?: string }) => error.code,
         );
 
         expect(rejected).toBe("22012");
 
         const succeededEarly = await race(quick, quick).then(
           () => "no error",
-          (e: Error) => e.message,
+          (error: Error) => error.message,
         );
 
         expect(succeededEarly).toBe(
@@ -394,7 +394,7 @@ describe.skipIf(!ADMIN_URL)(
           .query(call, [intake.operationId, JSON.stringify(succeeded(object))])
           .then(
             () => "no error",
-            (e: { code?: string }) => e.code,
+            (error: { code?: string }) => error.code,
           );
 
         await reporter.query("ROLLBACK");
@@ -410,8 +410,8 @@ describe.skipIf(!ADMIN_URL)(
           .query(call, [intake.operationId, JSON.stringify(succeeded(object))])
           .then(
             () => "no error",
-            (e: { code?: string; message?: string }) =>
-              `${e.code} ${e.message}`,
+            (error: { code?: string; message?: string }) =>
+              `${error.code} ${error.message}`,
           );
 
         for (let i = 0; i < 200; i += 1) {
@@ -438,7 +438,7 @@ describe.skipIf(!ADMIN_URL)(
           )
           .then(
             () => "no error",
-            (e: { code?: string }) => e.code,
+            (error: { code?: string }) => error.code,
           );
 
         expect(requestRowLock).toBe("55P03");

@@ -2551,9 +2551,9 @@ describe.skipIf(!ADMIN_URL)(
           )
           .then(
             () => ({ ok: true as const }),
-            (err: { code?: string }) => ({
+            (error: { code?: string }) => ({
               ok: false as const,
-              code: err.code,
+              code: error.code,
             }),
           );
 

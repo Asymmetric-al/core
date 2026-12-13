@@ -72,11 +72,11 @@ export default function WorkflowsPageClient() {
           setData(payload);
         }
       })
-      .catch((caught: unknown) => {
+      .catch((error_: unknown) => {
         if (!cancelled) {
           setError(
-            caught instanceof Error
-              ? caught.message
+            error_ instanceof Error
+              ? error_.message
               : WORKFLOW_RUNS_UNAVAILABLE,
           );
         }

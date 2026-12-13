@@ -1937,7 +1937,7 @@ describe("media-store custody and Sharp sanitization", () => {
     const cancelledOutcome = await Promise.race([
       p2.then(
         () => "resolved" as const,
-        (err: { status?: number }) => err.status ?? -1,
+        (error: { status?: number }) => error.status ?? -1,
       ),
       new Promise<"timed_out">((r) => setTimeout(() => r("timed_out"), 200)),
     ]);

@@ -109,10 +109,10 @@ describe.skipIf(!ADMIN_URL)(
         await q("release savepoint attempt");
 
         return null;
-      } catch (e) {
+      } catch (error) {
         await q("rollback to savepoint attempt");
 
-        return e as { code?: string; message?: string };
+        return error as { code?: string; message?: string };
       }
     }
 

@@ -43,8 +43,8 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(sql, params);
 
         return null;
-      } catch (e) {
-        return (e as { code?: string }).code ?? "?";
+      } catch (error) {
+        return (error as { code?: string }).code ?? "?";
       } finally {
         await db.query("rollback to savepoint probe");
       }
@@ -402,8 +402,8 @@ describe.skipIf(!ADMIN_URL)(
           [id.TA],
         );
         await db.query(preflight(KEYS, "activity-tenants"));
-      } catch (e) {
-        error = e as typeof error;
+      } catch (error_) {
+        error = error_ as typeof error;
       } finally {
         await db.query("rollback to savepoint planted");
       }

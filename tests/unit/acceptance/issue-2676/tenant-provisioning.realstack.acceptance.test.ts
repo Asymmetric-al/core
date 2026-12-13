@@ -229,14 +229,14 @@ describe.skipIf(!ADMIN_URL)(
           code: null,
           message: "",
         };
-      } catch (e) {
+      } catch (error) {
         await db.query("rollback to savepoint acc2676p");
-        const err = e as { code?: string; message?: string };
+        const err = error as { code?: string; message?: string };
 
         return {
           rows: [],
           code: err.code ?? "?",
-          message: err.message ?? String(e),
+          message: err.message ?? String(error),
         };
       }
     }
@@ -997,8 +997,8 @@ describe.skipIf(!ADMIN_URL)(
 
         try {
           await runBackfill();
-        } catch (e) {
-          refusal = e as typeof refusal;
+        } catch (error) {
+          refusal = error as typeof refusal;
         }
 
         await db.query("rollback to savepoint backfill_refused");
@@ -1373,8 +1373,8 @@ describe.skipIf(!ADMIN_URL)(
               error: null,
               rows: res.rows as Record<string, unknown>[],
             }),
-          (e: { code?: string; message?: string }): Settled =>
-            (state.done = { error: e, rows: [] }),
+          (error: { code?: string; message?: string }): Settled =>
+            (state.done = { error: error, rows: [] }),
         );
 
         pending.push(settled);
@@ -1494,16 +1494,16 @@ describe.skipIf(!ADMIN_URL)(
           steps: 1,
           invitations: 1,
         });
-      } catch (e) {
-        failure = e;
+      } catch (error) {
+        failure = error;
       }
 
       for (const c of [a, b]) {
         if (connected.has(c)) {
           try {
             await c.query("rollback");
-          } catch (e) {
-            cleanupErrors.push(e);
+          } catch (error) {
+            cleanupErrors.push(error);
           }
         }
 
@@ -1539,8 +1539,8 @@ describe.skipIf(!ADMIN_URL)(
           "delete from public.tenants where id = any($1::uuid[])",
           [tenants],
         );
-      } catch (e) {
-        cleanupErrors.push(e);
+      } catch (error) {
+        cleanupErrors.push(error);
       }
 
       try {
@@ -1555,15 +1555,15 @@ describe.skipIf(!ADMIN_URL)(
           operator,
         ]);
         await db.query("delete from auth.users where id = $1", [operator]);
-      } catch (e) {
-        cleanupErrors.push(e);
+      } catch (error) {
+        cleanupErrors.push(error);
       }
 
       for (const c of connected) {
         try {
           await c.end();
-        } catch (e) {
-          cleanupErrors.push(e);
+        } catch (error) {
+          cleanupErrors.push(error);
         }
       }
 

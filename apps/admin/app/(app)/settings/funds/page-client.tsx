@@ -213,8 +213,8 @@ function useSubmission(onSettled: Settle, onDone: () => void) {
       await action();
       done = true;
       toast.success(success);
-    } catch (caught) {
-      setError(caught);
+    } catch (error_) {
+      setError(error_);
     } finally {
       await onSettled();
       inFlightRef.current = false;
@@ -607,8 +607,8 @@ function useShortcuts(funds: readonly OrganizationFund[], onSettled: Settle) {
 
     try {
       await setOrganizationFundShortcuts(fundIds);
-    } catch (caught) {
-      setError(caught);
+    } catch (error_) {
+      setError(error_);
     } finally {
       await onSettled();
       setPending(false);

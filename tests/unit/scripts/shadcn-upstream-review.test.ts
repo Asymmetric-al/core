@@ -556,7 +556,7 @@ describe("shadcn upstream review gate", () => {
       vi.spyOn(console, "warn").mockImplementation(() => {});
 
       const error = await createCliRunner(input)(readOnlyArgs).catch(
-        (caught: Error) => caught,
+        (error_: Error) => error_,
       );
 
       expect(input.attempts()).toHaveLength(3);
@@ -638,7 +638,7 @@ describe("shadcn upstream review gate", () => {
         vi.spyOn(console, "warn").mockImplementation(() => {});
 
         const error = (await createCliRunner(input)(readOnlyArgs).catch(
-          (caught: Error) => caught,
+          (error_: Error) => error_,
         )) as Error;
 
         expect(error.message).toContain(" for button: ");
@@ -1375,7 +1375,7 @@ G1IJUv6oiGF/MvWCr84REVgc1j78xomGANJIu2hN7bnD1nEMON6em8IfnDOUtynV
           .then(attempt)
           .then(
             () => undefined,
-            (failure: unknown) => failure,
+            (error_: unknown) => error_,
           );
 
         expect(error).toBeInstanceOf(Error);

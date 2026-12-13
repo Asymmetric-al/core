@@ -734,8 +734,8 @@ describe.skipIf(!ADMIN_URL)(
           )
           .then(
             () => null,
-            (e: { code?: string; message?: string }) =>
-              `${e.code} ${e.message}`,
+            (error: { code?: string; message?: string }) =>
+              `${error.code} ${error.message}`,
           );
 
         await db.query("rollback to savepoint no_address");
@@ -935,7 +935,7 @@ describe.skipIf(!ADMIN_URL)(
             ])
             .then(
               (r) => r.rows[0].r,
-              (e) => ({ error: (e as { code?: string }).code }),
+              (error) => ({ error: (error as { code?: string }).code }),
             );
 
         const firstPid = await backendPid(first);
@@ -1217,10 +1217,10 @@ describe.skipIf(!ADMIN_URL)(
         await c.query("commit");
 
         return r.rows[0].r as Record<string, unknown>;
-      } catch (e) {
+      } catch (error) {
         await c.query("rollback").catch(() => undefined);
 
-        return { error: (e as { code?: string }).code ?? "?" };
+        return { error: (error as { code?: string }).code ?? "?" };
       } finally {
         await c.end().catch(() => undefined);
       }

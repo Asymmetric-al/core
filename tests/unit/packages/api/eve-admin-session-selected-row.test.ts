@@ -122,7 +122,7 @@ function sessionRequest(scope: Record<string, string> = {}): Request {
 async function refusal(request: Request) {
   const error = await authorizeEveAdminRouteRequest(request).then(
     () => null,
-    (caught: unknown) => caught,
+    (error_: unknown) => error_,
   );
 
   expect(error).toBeInstanceOf(EveRouteAuthError);

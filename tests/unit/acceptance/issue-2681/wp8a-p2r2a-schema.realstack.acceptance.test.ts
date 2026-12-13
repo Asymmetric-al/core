@@ -202,7 +202,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const detail = await db
           .query(preflight)
-          .catch((e: { detail?: string }) => e.detail);
+          .catch((error: { detail?: string }) => error.detail);
 
         await db.query("ROLLBACK TO SAVEPOINT detail");
         expect(detail).toMatch(

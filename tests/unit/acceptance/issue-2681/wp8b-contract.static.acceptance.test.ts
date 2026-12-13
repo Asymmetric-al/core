@@ -220,9 +220,9 @@ describe("AL-2681 WP8b pull request 1: the contract's migration and what leaves 
         ],
         { encoding: "utf-8" },
       );
-    } catch (e) {
-      if ((e as { status?: number }).status !== 1) {
-        throw e;
+    } catch (error) {
+      if ((error as { status?: number }).status !== 1) {
+        throw error;
       }
     }
 
@@ -353,9 +353,9 @@ describe("AL-2681 WP8b pull request 1: the contract's migration and what leaves 
         ],
         { encoding: "utf-8" },
       );
-    } catch (e) {
-      if ((e as { status?: number }).status !== 1) {
-        throw e;
+    } catch (error) {
+      if ((error as { status?: number }).status !== 1) {
+        throw error;
       }
     }
 

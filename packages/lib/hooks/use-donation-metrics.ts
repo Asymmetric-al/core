@@ -378,7 +378,7 @@ export function useDonationMetrics(
             typeof result.currency === "string" || result.currency === null,
         });
         dispatch({ type: "settled", error: null });
-      } catch (e) {
+      } catch (error_) {
         if (!isMounted) {
           return;
         }
@@ -386,7 +386,9 @@ export function useDonationMetrics(
         dispatch({
           type: "settled",
           error:
-            e instanceof Error ? e : new Error("Failed to fetch donations"),
+            error_ instanceof Error
+              ? error_
+              : new Error("Failed to fetch donations"),
         });
       }
     };

@@ -85,9 +85,9 @@ describe.skipIf(!ADMIN_URL)("#2252 donor spine composite FKs (R)", () => {
       await db.query("release savepoint a");
 
       return null;
-    } catch (e) {
+    } catch (error) {
       await db.query("rollback to savepoint a");
-      const { code, constraint, message } = e as PgErr;
+      const { code, constraint, message } = error as PgErr;
 
       return { code, constraint, message };
     }
@@ -297,7 +297,7 @@ describe.skipIf(!ADMIN_URL)("#2252 donor spine composite FKs (R)", () => {
 
         const err = await db.query(body(MIGRATION)).then(
           () => null,
-          (e: PgErr) => e,
+          (error: PgErr) => error,
         );
 
         await db.query("rollback to savepoint pre");

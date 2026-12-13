@@ -111,14 +111,14 @@ export function caller(db: pg.Client, id: Record<string, string>) {
         code: null,
         message: "",
       };
-    } catch (e) {
+    } catch (error) {
       await db.query("rollback to savepoint site_call");
-      const err = e as { code?: string; message?: string };
+      const err = error as { code?: string; message?: string };
 
       return {
         rows: [],
         code: err.code ?? "?",
-        message: err.message ?? String(e),
+        message: err.message ?? String(error),
       };
     }
   };
@@ -170,8 +170,8 @@ export async function expectCode(
     await db.query("set constraints all immediate");
 
     return null;
-  } catch (e) {
-    return (e as { code?: string }).code ?? "?";
+  } catch (error) {
+    return (error as { code?: string }).code ?? "?";
   } finally {
     await db.query("rollback to savepoint site_refusal");
   }

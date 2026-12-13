@@ -208,13 +208,13 @@ describe.skipIf(!ADMIN_URL)("#2260 donor_feed_preferences own rows (R)", () => {
         n: r.rowCount,
         code: null,
       };
-    } catch (e) {
+    } catch (error) {
       await db.query("rollback to savepoint q");
 
       return {
         rows: [],
         n: null,
-        code: (e as { code?: string }).code ?? String(e),
+        code: (error as { code?: string }).code ?? String(error),
       };
     }
   }
@@ -244,10 +244,10 @@ describe.skipIf(!ADMIN_URL)("#2260 donor_feed_preferences own rows (R)", () => {
       await db.query("release savepoint m");
 
       return null;
-    } catch (e) {
+    } catch (error) {
       await db.query("rollback to savepoint m");
 
-      return (e as Error).message;
+      return (error as Error).message;
     }
   }
 

@@ -207,7 +207,7 @@ describe.skipIf(!ADMIN_URL)(
 
     afterAll(async () => {
       const failures: string[] = [];
-      await releaseSessions().catch((e) => failures.push(String(e)));
+      await releaseSessions().catch((error) => failures.push(String(error)));
 
       for (const [sql, params] of [
         ["delete from public.audit_logs where tenant_id = $1", [T]],
@@ -229,8 +229,8 @@ describe.skipIf(!ADMIN_URL)(
       ] as const) {
         try {
           await admin.query(sql, [...params]);
-        } catch (e) {
-          failures.push(`${sql}: ${String(e)}`);
+        } catch (error) {
+          failures.push(`${sql}: ${String(error)}`);
         }
       }
 

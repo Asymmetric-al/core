@@ -127,9 +127,9 @@ export function receiptFiles(db: pg.Client) {
         fileId: file.id as string,
         key: file.storage_key as string,
       };
-    } catch (err) {
+    } catch (error) {
       await db.query("ROLLBACK");
-      throw err;
+      throw error;
     }
   }
 

@@ -1131,9 +1131,9 @@ describe.skipIf(!ADMIN_URL)(
 
           inviteId = issued.invitation_id;
           await db.query("commit");
-        } catch (err) {
+        } catch (error) {
           await db.query("rollback").catch(() => {});
-          throw err;
+          throw error;
         }
 
         await tx1.query("begin");

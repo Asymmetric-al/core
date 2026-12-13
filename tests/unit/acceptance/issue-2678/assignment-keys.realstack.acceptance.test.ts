@@ -82,8 +82,8 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(sql, params);
 
         return null;
-      } catch (e) {
-        const err = e as { code?: string; message?: string };
+      } catch (error) {
+        const err = error as { code?: string; message?: string };
 
         return { code: err.code ?? "?", message: err.message ?? "" };
       } finally {
@@ -365,8 +365,8 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(parts.at(-1)!, [id.TA, id.UM]);
 
         return null;
-      } catch (e) {
-        return (e as { code?: string }).code;
+      } catch (error) {
+        return (error as { code?: string }).code;
       } finally {
         await db.query("rollback to savepoint cause");
       }

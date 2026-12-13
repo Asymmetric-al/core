@@ -475,8 +475,8 @@ async function beginDonationSaga(
     );
 
     return { ok: true, replayed: r.rows[0].data?.replayed === true };
-  } catch (e) {
-    const err = e as { code?: string; message: string };
+  } catch (error) {
+    const err = error as { code?: string; message: string };
 
     return { ok: false, code: err.code ?? "", message: err.message };
   }

@@ -3148,8 +3148,8 @@ async function prepareGithubSkillRefresh({
   if (group.source === "cloudflare/security-audit-skill") {
     try {
       await assertSecurityAuditSource(upstreamSkillDir, cloneDir);
-    } catch (cause) {
-      throw new UnsafeSkillSourceError(cause.message, { cause });
+    } catch (error) {
+      throw new UnsafeSkillSourceError(error.message, { cause: error });
     }
   }
 

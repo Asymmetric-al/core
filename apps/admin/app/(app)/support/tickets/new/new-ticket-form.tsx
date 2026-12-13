@@ -282,10 +282,10 @@ export function NewTicketForm({ contacts, queues }: NewTicketFormProps) {
       setCreatedId(ticket.id.trim());
       setSuccess(`Created ticket ${ticket.id}`.trim());
       form.reset();
-    } catch (caught) {
-      if (isUnknownOutcome(caught)) {
+    } catch (error_) {
+      if (isUnknownOutcome(error_)) {
         creates.afterWriteError(
-          caught,
+          error_,
           createThing({
             subject,
             email: contactEmail.trim().toLowerCase(),
@@ -293,7 +293,7 @@ export function NewTicketForm({ contacts, queues }: NewTicketFormProps) {
           }),
         );
       } else {
-        setError(caught instanceof Error ? caught.message : CREATE_REFUSED);
+        setError(error_ instanceof Error ? error_.message : CREATE_REFUSED);
       }
     } finally {
       submissionInFlight.current = false;

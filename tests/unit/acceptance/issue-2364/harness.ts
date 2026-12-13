@@ -237,10 +237,10 @@ export class Stack {
       );
 
       return { rows: await this.rows(sql), code: null };
-    } catch (e) {
+    } catch (error) {
       return {
         rows: [],
-        code: (e as { code?: string }).code ?? "unexpected error",
+        code: (error as { code?: string }).code ?? "unexpected error",
       };
     } finally {
       await this.db.query(

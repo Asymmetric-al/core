@@ -814,7 +814,10 @@ describe.skipIf(!ADMIN_URL)(
               note: { id: string; body: string };
             } | null,
           }),
-          (e: { code?: string }) => ({ code: e.code ?? "?", result: null }),
+          (error: { code?: string }) => ({
+            code: error.code ?? "?",
+            result: null,
+          }),
         );
     }
 
@@ -926,7 +929,7 @@ describe.skipIf(!ADMIN_URL)(
           .query(CHANGES[change], [person.assignment])
           .then(
             () => null,
-            (e: { code?: string }) => e.code ?? "?",
+            (error: { code?: string }) => error.code ?? "?",
           );
 
         await admin.query("rollback");

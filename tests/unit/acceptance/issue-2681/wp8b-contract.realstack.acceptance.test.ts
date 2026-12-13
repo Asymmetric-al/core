@@ -129,9 +129,9 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("RELEASE SAVEPOINT wp8b_as");
 
         return "ok";
-      } catch (e) {
+      } catch (error) {
         await db.query("ROLLBACK TO SAVEPOINT wp8b_as");
-        const err = e as { code?: string; message?: string };
+        const err = error as { code?: string; message?: string };
 
         return `${err.code} ${err.message}`;
       } finally {
@@ -148,9 +148,14 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("ROLLBACK TO SAVEPOINT wp8b_body");
 
         return { code: "applied", detail: "" };
-      } catch (e) {
+      } catch (error) {
         await db.query("ROLLBACK TO SAVEPOINT wp8b_body");
-        const err = e as { code?: string; message?: string; detail?: string };
+
+        const err = error as {
+          code?: string;
+          message?: string;
+          detail?: string;
+        };
 
         return { code: `${err.code} ${err.message}`, detail: err.detail ?? "" };
       }
@@ -566,8 +571,8 @@ describe.skipIf(!ADMIN_URL)(
 
         try {
           await db.query(insertGift("legacy_header"));
-        } catch (e) {
-          const err = e as { code?: string; message?: string };
+        } catch (error) {
+          const err = error as { code?: string; message?: string };
           named = `${err.code} ${err.message}`;
         }
 
