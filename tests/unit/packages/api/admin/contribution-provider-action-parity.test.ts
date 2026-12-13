@@ -55,7 +55,6 @@ const PERSONAS = [
 
 const PARITY_ACTION_TYPES: CrmGiftInlineActionType[] = [
   "refund",
-  "stripe_replay",
   "amount_correction",
 ];
 

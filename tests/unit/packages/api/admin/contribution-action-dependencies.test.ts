@@ -11,7 +11,5 @@ describe("contribution action dependency factory", () => {
     );
 
     expect(deps.approveStagedGift).toBeUndefined();
-    expect(deps.retryStagedGift).toBeUndefined();
-    expect(deps.retryDesignationPost).toBeUndefined();
   });
 });

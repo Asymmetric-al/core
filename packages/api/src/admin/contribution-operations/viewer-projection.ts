@@ -7,7 +7,6 @@ import {
   buildCorrectionActionAvailability,
   isContributionOperationActionType,
   isCorrectionRequestActionType,
-  stripeReplayAvailability,
   viewerCanUseContributionOperation,
 } from "./viewer-action-availability";
 
@@ -24,8 +23,6 @@ import type {
   ContributionActionType,
   ContributionProviderOutcome,
 } from "./types";
-
-export { stripeReplayAvailability } from "./viewer-action-availability";
 
 /**
  * Role-gated provider proof (ADR-CD-014 / ADR-CD-015).
@@ -139,11 +136,11 @@ export function projectCorrectionRequestsForViewer(
 /**
  * Viewer-scoped operation entries appended to the detail contract (#270).
  *
- * Correction requests and provider replay reuse the exact derivation
+ * Correction requests reuse the exact derivation
  * `buildInlineContributionActions` uses, so a CRM inline affordance always
  * finds a matching detail availability entry with identical semantics.
- * Every entry — including the base workflow entries (approve/retry/
- * resend/refund) — passes the same viewer-capability gate the inline
+ * Every entry — including the base workflow entries (approve/resend/
+ * refund) — passes the same viewer-capability gate the inline
  * builder applies, so entries the viewer cannot act on stay hidden
  * (ADR-CD-018 mixed visibility: irrelevant or unauthorized → hidden).
  */
@@ -155,7 +152,6 @@ function viewerScopedActionAvailability(input: {
   const { detail, approvalPolicy, viewerCapabilities } = input;
   const baseEntries = detail.actionAvailability.filter(
     (entry) =>
-      entry.actionType !== "stripe_replay" &&
       !isCorrectionRequestActionType(entry.actionType) &&
       isContributionOperationActionType(entry.actionType) &&
       viewerCanUseContributionOperation({
@@ -176,14 +172,7 @@ function viewerScopedActionAvailability(input: {
     }),
   );
 
-  const canUseReplay = viewerCanUseContributionOperation({
-    actionType: "stripe_replay",
-    approvalPolicy,
-    viewerCapabilities,
-  });
-  const replayEntries = canUseReplay ? [stripeReplayAvailability()] : [];
-
-  return [...baseEntries, ...correctionEntries, ...replayEntries];
+  return [...baseEntries, ...correctionEntries];
 }
 
 export function projectContributionDetailForViewer(

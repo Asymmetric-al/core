@@ -13,14 +13,12 @@ const HIGH_RISK_ACTIONS = new Set<ContributionActionType>([
   "designation_correction",
   "fund_correction",
   "payment_state_correction",
-  "stripe_replay",
 ]);
 
 const MEDIUM_RISK_ACTIONS = new Set<ContributionActionType>([
   "allocation_correction",
   "receipt_correction",
   "statement_correction",
-  "crm_repost",
 ]);
 
 export function getContributionActionRiskLevel(

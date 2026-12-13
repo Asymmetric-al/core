@@ -107,15 +107,6 @@ export {
   isContributionReasonRequired,
   isHighRiskContributionAction,
 } from "./policy";
-export {
-  CRM_DESIGNATION_RETRY_UNSUPPORTED_NEXT_STEP,
-  CRM_DESIGNATION_RETRY_UNSUPPORTED_REASON,
-  CRM_POSTING_UNAVAILABLE_NEXT_STEP,
-  CRM_POSTING_UNAVAILABLE_REASON,
-  isContributionCrmPostingSupported,
-  isContributionRouteCrmRetryScopeSupported,
-  type ContributionCrmRetryScope,
-} from "./crm-retry-support";
 export { CORRECTED_RECEIPT_BOUNDARY_MESSAGE } from "./catalog";
 export {
   assertReceiptSnapshotPdfCapability,
@@ -151,7 +142,6 @@ export {
   projectContributionActionResultForViewer,
   projectContributionDetailForViewer,
   projectCorrectionRequestsForViewer,
-  stripeReplayAvailability,
   type ContributionProviderProof,
   type ContributionReceiptDeliveryView,
   type ContributionViewerProjectionOptions,

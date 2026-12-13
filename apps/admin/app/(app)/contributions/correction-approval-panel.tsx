@@ -167,6 +167,9 @@ function correctionRequestTitle(actionType: string): string {
   if (actionType === "amount_correction") {
     return "Amount correction";
   }
+  if (actionType === "stripe_replay") {
+    return "Replay provider webhook";
+  }
   return isContributionActionType(actionType)
     ? contributionActionTitle(actionType)
     : "Correction request";

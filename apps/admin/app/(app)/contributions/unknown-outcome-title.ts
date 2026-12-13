@@ -5,7 +5,6 @@ const UNKNOWN_OUTCOME_TITLES: Partial<Record<ContributionActionType, string>> =
     refund: "Refund may have been sent",
     resend_receipt: "Receipt may have been sent",
     approve_staged_gift: "Gift may have been approved",
-    retry_staged_gift: "Retry may have been queued",
   };
 
 const UNKNOWN_CHANGE_TITLE = "Change may have been made";
