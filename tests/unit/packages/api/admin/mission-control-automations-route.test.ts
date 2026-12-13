@@ -1,9 +1,8 @@
+import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { membershipsForRole } from "../../../../fixtures/auth-memberships";
 
 import { ApiHttpError } from "../../../../../packages/api/src/shared/http-errors";
-
-import type { NextRequest } from "next/server";
 
 const getAdminClientMock = vi.fn();
 const getAuthContextMock = vi.fn();
@@ -65,7 +64,7 @@ const validAutomationRule = {
 } as const;
 
 function createJsonRequest(body: unknown): NextRequest {
-  return new Request(
+  return new NextRequest(
     "https://admin.example.test/api/admin/mission-control/automations",
     {
       method: "POST",
@@ -75,11 +74,11 @@ function createJsonRequest(body: unknown): NextRequest {
       },
       body: JSON.stringify(body),
     },
-  ) as NextRequest;
+  );
 }
 
 function createRawRequest(body: string): NextRequest {
-  return new Request(
+  return new NextRequest(
     "https://admin.example.test/api/admin/mission-control/automations",
     {
       method: "POST",
@@ -89,7 +88,7 @@ function createRawRequest(body: string): NextRequest {
       },
       body,
     },
-  ) as NextRequest;
+  );
 }
 
 async function loadPostRoute() {

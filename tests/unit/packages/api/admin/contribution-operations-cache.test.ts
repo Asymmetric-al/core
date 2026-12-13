@@ -1,3 +1,4 @@
+import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -7,7 +8,6 @@ import {
 import { ApiHttpError } from "../../../../../packages/api/src/shared/api-http-error";
 
 import type { ContributionActionResult } from "../../../../../packages/api/src/admin/contribution-operations/types";
-import type { NextRequest } from "next/server";
 
 const {
   executeContributionActionMock,
@@ -120,7 +120,7 @@ function appliedResult(
 }
 
 function actionRequest(): NextRequest {
-  return new Request(
+  return new NextRequest(
     "https://admin.example.test/api/admin/contribution-operations/actions",
     {
       method: "POST",
@@ -134,18 +134,18 @@ function actionRequest(): NextRequest {
         payload: { amountCents: 8000 },
       }),
     },
-  ) as NextRequest;
+  );
 }
 
 function decisionRequest(decision = "approve"): NextRequest {
-  return new Request(
+  return new NextRequest(
     "https://admin.example.test/api/admin/contribution-operations/correction-requests/request-1/decision",
     {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ decision, reason: "Reviewed correction" }),
     },
-  ) as NextRequest;
+  );
 }
 
 function decide(decision = "approve") {

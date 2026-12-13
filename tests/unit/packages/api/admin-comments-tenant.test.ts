@@ -1,4 +1,4 @@
-import { type NextRequest } from "next/server";
+import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { getAuthContextMock, session } = vi.hoisted(() => ({
@@ -71,11 +71,14 @@ function commentsQuery(rows: unknown[]) {
   return query;
 }
 
-function sessionRequest(url: string, init: RequestInit = {}): NextRequest {
-  return new Request(url, {
+function sessionRequest(
+  url: string,
+  init: ConstructorParameters<typeof NextRequest>[1] = {},
+): NextRequest {
+  return new NextRequest(url, {
     ...init,
     headers: { ...init.headers, authorization: "Bearer fixture" },
-  }) as NextRequest;
+  });
 }
 
 function patchRequest(content: string): NextRequest {

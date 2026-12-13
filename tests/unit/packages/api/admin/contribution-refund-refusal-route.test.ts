@@ -1,9 +1,8 @@
+import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { POST } from "../../../../../packages/api/src/admin/contribution-operations/route";
 import { ApiHttpError } from "../../../../../packages/api/src/shared/api-http-error";
-
-import type { NextRequest } from "next/server";
 
 const {
   executeContributionActionMock,
@@ -65,7 +64,7 @@ const REFUSAL =
   "This organization has no connected Stripe account for this gift, so no refund was sent. Process the refund in Stripe and record it with a contribution correction.";
 
 function refundRequest(): NextRequest {
-  return new Request(
+  return new NextRequest(
     "https://admin.example.test/api/admin/contribution-operations/actions",
     {
       method: "POST",
@@ -79,7 +78,7 @@ function refundRequest(): NextRequest {
         payload: { amount: 2500 },
       }),
     },
-  ) as NextRequest;
+  );
 }
 
 beforeEach(() => {

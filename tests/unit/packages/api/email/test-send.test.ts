@@ -1,4 +1,4 @@
-import { type NextRequest } from "next/server";
+import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const {
@@ -135,14 +135,14 @@ import { mailRpc } from "./mail-gateway-emulation";
 import { POST } from "../../../../../packages/api/src/email/test-send";
 
 function createPostRequest(body: unknown): NextRequest {
-  return new Request("https://example.com/api/email/test-send", {
+  return new NextRequest("https://example.com/api/email/test-send", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
       authorization: "Bearer fixture",
     },
     body: JSON.stringify(body),
-  }) as NextRequest;
+  });
 }
 
 const STORED_SENDER = {
