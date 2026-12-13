@@ -34,7 +34,7 @@ function watchAddresses(page: Page): string[] {
     }
   });
   page.on("response", (response) => {
-    const location = response.headers()["location"];
+    const location = response.headers().location;
 
     if (location) {
       seen.push(new URL(location, response.url()).href);

@@ -486,7 +486,7 @@ test.describe("AL-2675 WP2c part 2a, T6: the operator area in the browser", () =
     });
 
     expect(home.status()).toBe(307);
-    expect(new URL(home.headers()["location"]!, ADMIN_ORIGIN).pathname).toBe(
+    expect(new URL(home.headers().location!, ADMIN_ORIGIN).pathname).toBe(
       `/${AUTH_MAIL_TENANT_ID}`,
     );
   });

@@ -418,7 +418,7 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
     );
 
     expect(oldRouteResponse.status()).toBe(404);
-    expect(oldRouteResponse.headers()["location"]).toBeUndefined();
+    expect(oldRouteResponse.headers().location).toBeUndefined();
     await page.goto(`${ADMIN_ORIGIN}/${tenantId}/admin/teams`);
     await expect(
       page.getByRole("heading", { level: 1, name: "Page not found" }),

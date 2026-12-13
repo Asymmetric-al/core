@@ -138,7 +138,7 @@ test("Core's donor root sends a signed-out visitor to sign-in", async ({
   expect(redirect).not.toBeNull();
   const first = await redirect!.response();
   expect(first?.status()).toBe(307);
-  expect(first?.headers()["location"]).toBe("/login");
+  expect(first?.headers().location).toBe("/login");
   expect(first?.headers()["cache-control"]).toBe("no-store");
   expect(new URL(page.url()).pathname).toBe("/login");
   await expect(page.getByRole("heading", { name: "Sign In" })).toBeVisible();
@@ -158,7 +158,7 @@ test("Core's donor root sends a signed-in donor to the dashboard", async ({
   expect(redirect).not.toBeNull();
   const first = await redirect!.response();
   expect(first?.status()).toBe(307);
-  expect(first?.headers()["location"]).toBe("/donor-dashboard");
+  expect(first?.headers().location).toBe("/donor-dashboard");
   expect(first?.headers()["cache-control"]).toBe("no-store");
   expect(new URL(page.url()).pathname).toBe("/donor-dashboard");
 });

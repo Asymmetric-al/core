@@ -36,11 +36,11 @@ interface TabDefinition {
 }
 
 const TABS: TabDefinition[] = [
-  { view: "all", label: INBOX_VIEW_LABELS["all"] },
-  { view: "mine", label: INBOX_VIEW_LABELS["mine"] },
-  { view: "unassigned", label: INBOX_VIEW_LABELS["unassigned"] },
+  { view: "all", label: INBOX_VIEW_LABELS.all },
+  { view: "mine", label: INBOX_VIEW_LABELS.mine },
+  { view: "unassigned", label: INBOX_VIEW_LABELS.unassigned },
   { view: "past-due", label: INBOX_VIEW_LABELS["past-due"] },
-  { view: "escalated", label: INBOX_VIEW_LABELS["escalated"] },
+  { view: "escalated", label: INBOX_VIEW_LABELS.escalated },
 ];
 
 /**

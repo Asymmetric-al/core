@@ -70,7 +70,7 @@ test("a deep link to an organization the missionary does not belong to is refuse
     });
 
     expect(raw.status()).toBe(307);
-    expect(new URL(raw.headers()["location"]!, baseURL()).pathname).toBe(
+    expect(new URL(raw.headers().location!, baseURL()).pathname).toBe(
       "/no-access",
     );
     expect(await raw.text()).not.toMatch(/<html|data-tenant-scope/i);
@@ -98,7 +98,7 @@ test("a signed-in person with no missionary row is refused by the proxy, or unde
   });
 
   expect(raw.status()).toBe(307);
-  expect(new URL(raw.headers()["location"]!, baseURL()).pathname).toBe(
+  expect(new URL(raw.headers().location!, baseURL()).pathname).toBe(
     signsInThroughStub ? "/no-access" : "/login",
   );
 });
@@ -114,7 +114,7 @@ test("a sub-role suffix is never kept in the missionary workspace", async ({
   );
 
   expect(raw.status()).toBe(307);
-  expect(raw.headers()["location"]).toMatch(
+  expect(raw.headers().location).toMatch(
     new RegExp(`/${DEMO}/settings\\?tab=account$`),
   );
 });
@@ -189,7 +189,7 @@ test("sign-in returns to the prefixed address", async ({ page }) => {
   });
 
   expect(raw.status()).toBe(307);
-  expect(raw.headers()["location"]).toContain(
+  expect(raw.headers().location).toContain(
     `/login?next=${encodeURIComponent(`/${DEMO}/tasks`)}`,
   );
 });
@@ -205,7 +205,7 @@ test("sign-in, the callback's landing and the recovery steps keep the browser's 
   });
 
   expect(signIn.status()).toBe(307);
-  expect(signIn.headers()["location"]).toBe(
+  expect(signIn.headers().location).toBe(
     `/login?next=${encodeURIComponent(`/${DEMO}/tasks?view=week`)}`,
   );
 
@@ -213,7 +213,7 @@ test("sign-in, the callback's landing and the recovery steps keep the browser's 
   // The sign-in callback sends a person of this app to `/`.
   const landing = await page.request.get("/", { maxRedirects: 0 });
   expect(landing.status()).toBe(307);
-  expect(landing.headers()["location"]).toBe(`/${DEMO}`);
+  expect(landing.headers().location).toBe(`/${DEMO}`);
 
   for (const path of [
     "/forgot-password",
@@ -227,7 +227,7 @@ test("sign-in, the callback's landing and the recovery steps keep the browser's 
     });
 
     expect(prefixed.status(), path).toBe(307);
-    expect(prefixed.headers()["location"], path).toBe(path);
+    expect(prefixed.headers().location, path).toBe(path);
   }
 });
 
@@ -284,7 +284,7 @@ test("the retired update pages answer a real permanent redirect to the feed", as
     const response = await page.request.get(from, { maxRedirects: 0 });
     expect(response.status(), from).toBe(308);
     expect(
-      new URL(response.headers()["location"]!, baseURL()).pathname,
+      new URL(response.headers().location!, baseURL()).pathname,
       from,
     ).toBe(to);
   }

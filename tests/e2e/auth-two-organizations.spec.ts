@@ -129,7 +129,7 @@ test("a person in both organizations chooses one, works there, and is refused a 
     });
 
     expect(foreign.status()).toBe(307);
-    expect(new URL(foreign.headers()["location"]!, baseURL).pathname).toBe(
+    expect(new URL(foreign.headers().location!, baseURL).pathname).toBe(
       "/no-access",
     );
 

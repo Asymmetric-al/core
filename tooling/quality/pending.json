@@ -1638,11 +1638,6 @@
     "count": 9
   },
   {
-    "rule": "typescript/dot-notation",
-    "task": "RS-typescript",
-    "count": 33
-  },
-  {
     "rule": "typescript/method-signature-style",
     "workspace": "apps/factory-console",
     "task": "RS-apps-factory-console",

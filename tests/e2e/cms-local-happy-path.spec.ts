@@ -87,7 +87,7 @@ async function expectRetiredPublicCms404(
 
       expect(response.status(), `${label} ${method} ${path}`).toBe(404);
       expect(
-        response.headers()["location"],
+        response.headers().location,
         `${label} ${method} ${path} location`,
       ).toBeUndefined();
       expect(

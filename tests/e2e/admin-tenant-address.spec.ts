@@ -135,7 +135,7 @@ test("a deep link to a tenant the person does not belong to is refused before th
 
     const body = await raw.text();
     expect(raw.status()).toBe(307);
-    expect(new URL(raw.headers()["location"]!, baseURL()).pathname).toBe(
+    expect(new URL(raw.headers().location!, baseURL()).pathname).toBe(
       "/no-access",
     );
     // The proxy answered: no page markup, no shell, no scope.
@@ -170,7 +170,7 @@ test("a signed-in person with only a missionary row is refused by the proxy, or 
   // A missionary row is not a staff row: the proxy refuses, or, in
   // development, never admits the bypass role at all.
   expect(raw.status()).toBe(307);
-  expect(new URL(raw.headers()["location"]!, baseURL()).pathname).toBe(
+  expect(new URL(raw.headers().location!, baseURL()).pathname).toBe(
     signsInThroughStub ? "/no-access" : "/login",
   );
   expect(await raw.text()).not.toMatch(/data-tenant-scope/);
@@ -212,7 +212,7 @@ test("a page address that names a sub-role the person does not hold opens under 
   );
 
   expect(raw.status()).toBe(307);
-  expect(raw.headers()["location"]).toMatch(
+  expect(raw.headers().location).toMatch(
     new RegExp(`/${DEMO}/care\\?tab=open$`),
   );
 
@@ -238,7 +238,7 @@ test("a person with finance and member-care rows chooses one and acts under it, 
   ]) {
     const raw = await page.request.get(address, { maxRedirects: 0 });
     expect(raw.status()).toBe(307);
-    expect(raw.headers()["location"]).toContain(
+    expect(raw.headers().location).toContain(
       `/choose-organization?tenant=${DEMO}&next=%2Fcare%2Fdirectory`,
     );
   }
@@ -405,7 +405,7 @@ test("sign-in returns to the prefixed address", async ({ page }) => {
   });
 
   expect(raw.status()).toBe(307);
-  expect(raw.headers()["location"]).toContain(
+  expect(raw.headers().location).toContain(
     `/login?next=${encodeURIComponent(`/${DEMO}/care?tab=open`)}`,
   );
 });
@@ -421,7 +421,7 @@ test("sign-in, the callback's landing and the recovery steps keep the browser's 
   });
 
   expect(signIn.status()).toBe(307);
-  expect(signIn.headers()["location"]).toBe(
+  expect(signIn.headers().location).toBe(
     `/login?next=${encodeURIComponent(`/${DEMO}/care?tab=open`)}`,
   );
 
@@ -429,7 +429,7 @@ test("sign-in, the callback's landing and the recovery steps keep the browser's 
   // The sign-in callback sends a person of this app to `/`.
   const landing = await page.request.get("/", { maxRedirects: 0 });
   expect(landing.status()).toBe(307);
-  expect(landing.headers()["location"]).toBe(`/${DEMO}`);
+  expect(landing.headers().location).toBe(`/${DEMO}`);
 
   for (const path of [
     "/forgot-password",
@@ -443,7 +443,7 @@ test("sign-in, the callback's landing and the recovery steps keep the browser's 
     });
 
     expect(prefixed.status(), path).toBe(307);
-    expect(prefixed.headers()["location"], path).toBe(path);
+    expect(prefixed.headers().location, path).toBe(path);
   }
 });
 

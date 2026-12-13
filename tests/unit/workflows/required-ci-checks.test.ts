@@ -384,7 +384,7 @@ describe("requiredCheckProblems (fixtures)", () => {
 
     it("a new ci.yml job that ci-gate does not need", () => {
       const problems = problemsAfter((w) => {
-        w[CI]!.jobs!["typecheck"] = { steps: [{ run: "bun run typecheck" }] };
+        w[CI]!.jobs!.typecheck = { steps: [{ run: "bun run typecheck" }] };
       });
 
       expect(problems).toEqual([

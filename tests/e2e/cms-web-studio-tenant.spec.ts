@@ -356,7 +356,7 @@ async function openStarted(page: Page, url: string) {
       return;
     }
 
-    const from = request.headers()["referer"];
+    const from = request.headers().referer;
 
     if (!from || new URL(from).pathname !== opened) {
       return;
@@ -383,7 +383,7 @@ async function openStarted(page: Page, url: string) {
         return false;
       }
 
-      const from = response.request().headers()["referer"];
+      const from = response.request().headers().referer;
 
       return Boolean(from) && new URL(from!).pathname === opened;
     });
@@ -1171,7 +1171,7 @@ test("@cms a Web Studio REST call with no session gets JSON 401 that names the r
   ]) {
     const response = await call();
     expect(response.status()).toBe(401);
-    expect(response.headers()["location"]).toBeUndefined();
+    expect(response.headers().location).toBeUndefined();
     expect(response.headers()["content-type"]).toContain("application/json");
     expect(response.headers()["x-asym-web-studio-refusal"]).toBe("no_session");
     const message = "Your session has ended. Sign in again to continue.";
@@ -1902,7 +1902,7 @@ test("@cms nothing of Payload's answers under /api, old media links are no longe
   );
 
   expect(media.status()).toBe(404);
-  expect(media.headers()["location"]).toBeUndefined();
+  expect(media.headers().location).toBeUndefined();
   expect(
     (
       await page.request.get(
@@ -1972,7 +1972,7 @@ test("@cms signing in with a Web Studio page next renders that page once, as one
       documents.push(url.pathname);
     } else if (
       documents.length === 0 &&
-      (request.headers()["rsc"] === "1" || url.searchParams.has("_rsc"))
+      (request.headers().rsc === "1" || url.searchParams.has("_rsc"))
     ) {
       flightsBeforeDocument.push(url.href);
     }

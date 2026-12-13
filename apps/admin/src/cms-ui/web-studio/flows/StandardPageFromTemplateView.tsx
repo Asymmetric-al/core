@@ -247,7 +247,7 @@ function StandardPageFromTemplateViewContent() {
 
   return (
     <StudioFlowFrame
-      sectionLabel={WEB_STUDIO_COLLECTION_CONFIGS["pages"].sectionLabel}
+      sectionLabel={WEB_STUDIO_COLLECTION_CONFIGS.pages.sectionLabel}
       currentLabel="New page"
       title="New page"
       description="Start a draft page from a template's layout."
