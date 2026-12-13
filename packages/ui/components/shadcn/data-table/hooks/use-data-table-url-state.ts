@@ -89,11 +89,11 @@ function stringToVisibility(str: string | null): VisibilityState {
 
   const hidden = str.split(",").filter(Boolean);
 
-  return hidden.reduce((acc, key) => {
+  return hidden.reduce<VisibilityState>((acc, key) => {
     acc[key] = false;
 
     return acc;
-  }, {} as VisibilityState);
+  }, {});
 }
 
 export function useDataTableUrlState(

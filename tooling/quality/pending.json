@@ -2441,12 +2441,6 @@
     "count": 5
   },
   {
-    "rule": "typescript/prefer-reduce-type-parameter",
-    "workspace": "packages/ui",
-    "task": "RS-packages-ui",
-    "count": 1
-  },
-  {
     "rule": "typescript/prefer-regexp-exec",
     "task": "RS-typescript",
     "count": 88
