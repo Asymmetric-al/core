@@ -174,3 +174,49 @@ it.each(["generation drift", "already decided", "evidence refusal"])(
     }
   },
 );
+it.each([
+  ["checking", "Asking the provider", false],
+  ["retry", "We could not check with the provider. We’ll try again.", false],
+  [
+    "absent",
+    "The provider has no record of this refund. You may abandon it.",
+    true,
+  ],
+  ["adopted", "Refund adopted and recorded.", false],
+  [
+    "disconnected",
+    "The original payment account is disconnected. The refund remains reserved.",
+    false,
+  ],
+  [
+    "exhausted",
+    "We could not verify this refund. Automatic checks have stopped.",
+    false,
+  ],
+] as const)(
+  "shows the refund check and allowed decision for %s",
+  async (refundCheck, text, canAbandon) => {
+    vi.mocked(ownApiFetch).mockResolvedValue(
+      Response.json({
+        items: [
+          {
+            ...operation,
+            requestKind: "refund",
+            state: refundCheck === "adopted" ? "linked" : "parked",
+            refundCheck,
+            refundCanRetry: false,
+            refundCanAbandon: canAbandon,
+          },
+        ],
+        next: null,
+      }),
+    );
+    const ui = show();
+    expect(await ui.findByText(text)).toBeTruthy();
+    expect(
+      Boolean(ui.queryByRole("button", { name: "Abandon operation" })),
+    ).toBe(canAbandon);
+    expect(ui.queryByRole("button", { name: "Retry operation" })).toBeNull();
+    expect(ui.queryByText("Waiting for signed refund evidence.")).toBeNull();
+  },
+);

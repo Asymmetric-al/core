@@ -1,6 +1,10 @@
 import { randomUUID } from "node:crypto";
+
 import pg from "pg";
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
+
+import { tryReport } from "./wp8a-p2r1a-harness";
+import { runWorker } from "./wp8a-p2r2a-worker";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -26,6 +30,14 @@ import {
   claimEvent,
   type Staff,
 } from "./wp8a-rest2a-harness";
+import {
+  answer,
+  createStripeProviderFake,
+  failBeforeSending,
+  loseAfterActing,
+  refundPage,
+} from "../../../fixtures/stripe-provider-fake";
+
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires a migrated database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
@@ -1423,14 +1435,6 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       ]);
     }
 
-    async function refundRoom(f: Gift) {
-      const result = await db.query(
-        "select private.available_dispute_cents($1,$2,null,null,null)::int as cents",
-        [f.A.tenant, f.intake.donationId],
-      );
-      return result.rows[0].cents;
-    }
-
     async function expectRefused(f: Gift, amount: number) {
       expect(await refund(f.admin, f.gift, amount)).toMatchObject({
         ok: false,
@@ -1807,7 +1811,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
         ]);
       }),
   );
-  it("retains an unknown refund past the provider window and releases an unperformed one", () =>
+  it("checks a parked refund after the window and releases it only with provider proof and authority", () =>
     inTx(db, async () => {
       const f = await fixture();
       await enable(f.A.tenant);
@@ -1830,11 +1834,11 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       expect(
         (
           await db.query(
-            "select id from public.money_due_work(100) where id=$1",
+            "select id from public.money_due_work(100) where id=$1 and kind='refund_operation'",
             [next],
           )
         ).rowCount,
-      ).toBe(0);
+      ).toBe(1);
       const queue = await asCaller(
         db,
         f.admin,
@@ -1851,7 +1855,1682 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       });
       expect(parked.evidenceEventId).toBeUndefined();
       expect((await refund(f.other, f.gift, 1)).code).toBe("22023");
+      expect((await abandon(f.admin, next, parked.generation)).message).toBe(
+        "Nonperformance proof required",
+      );
+      const fake = createStripeProviderFake();
+      fake.script(refundPage([]));
+      await runWorker(db, next, fake);
+      expect(fake.requests()).toMatchObject([
+        { method: "GET", account: f.A.account, key: undefined },
+      ]);
+      const item = await queuedRefund(f, next);
+      expect(item).toMatchObject({
+        refundCheck: "absent",
+        refundCanRetry: false,
+        refundCanAbandon: true,
+      });
+      const stored = await evidence(next);
+      expect(stored).toMatchObject({
+        state: "held",
+        proof: {
+          complete: true,
+          count: 0,
+          account: f.A.account,
+          payment_intent: f.pi,
+        },
+        after_window: true,
+      });
+      const reader = await staff(db, f.A, "finance");
+      expect((await abandon(reader, next, item.generation)).code).toBe("42501");
+      expect((await abandon(f.foreign, next, item.generation)).code).toBe(
+        "P0002",
+      );
+      expect(
+        (
+          await abandon(f.admin, next, item.generation, {
+            "x-asym-tenant": f.B.tenant,
+            "x-asym-assignment": f.admin.assignment,
+          })
+        ).ok,
+      ).toBe(false);
+      await db.query(
+        "update private.posted_refund_reservations set read_started_at=now()-interval '2 days',read_answer=jsonb_set(read_answer,'{observed_at}',to_jsonb(now()-interval '2 days')) where operation_id=$1",
+        [next],
+      );
+      expect((await abandon(f.admin, next, item.generation)).message).toBe(
+        "Nonperformance proof required",
+      );
+      expect((await queuedRefund(f, next)).refundCanAbandon).toBe(false);
+      await db.query(
+        "update private.posted_refund_reservations set read_started_at=clock_timestamp(),read_answer=jsonb_set(read_answer,'{observed_at}',to_jsonb(clock_timestamp())),read_after=now()-interval '1 hour' where operation_id=$1",
+        [next],
+      );
+      expect((await abandon(f.admin, next, item.generation)).ok).toBe(false);
+      fake.script(refundPage([]));
+      await runWorker(db, next, fake);
+      const ready = await queuedRefund(f, next);
+      expect(
+        (await abandon(f.admin, next, ready.generation)).rows[0]?.r,
+      ).toMatchObject({ outcome: "abandoned" });
+      expect((await evidence(next)).state).toBe("released");
+      const fresh = (await refund(f.other, f.gift, 10000)).rows[0].r.id;
+      expect(fresh).not.toBe(next);
+      fake.script(
+        answer({ status: 200, body: providerRefund(f, fresh, 10000) }),
+      );
+      await runWorker(db, fresh, fake);
+      expect(fake.requests().at(-1)).toMatchObject({
+        method: "POST",
+        account: f.A.account,
+        key: `gift:${f.intake.donationId}:refund:${fresh}`,
+      });
+      expect((await evidence(fresh)).status).toBe("linked");
     }));
+  const abandon = (
+    who: Staff,
+    id: string,
+    generation: number,
+    headers?: Record<string, string>,
+  ) =>
+    asCaller(
+      db,
+      who,
+      "select public.resolve_parked_provider_work('operation',$1,$2,'abandon','Reviewed refund listing',true) r",
+      [id, generation],
+      headers,
+    );
+
+  async function queuedRefund(f: PostedFixture, id: string) {
+    const page = await asCaller(
+      db,
+      f.admin,
+      "select public.parked_provider_work(null,null,50) r",
+    );
+    expect(page.ok, page.message).toBe(true);
+    return page.rows[0].r.items.find((v: { id: string }) => v.id === id);
+  }
+  const providerRefund = (
+    f: PostedFixture,
+    operation: string | null,
+    amount = 7000,
+  ) => ({
+    object: "refund",
+    id: "re_" + randomUUID().replaceAll("-", ""),
+    amount,
+    currency: "usd",
+    status: "succeeded",
+    payment_intent: f.pi,
+    metadata: operation
+      ? { asym_operation: operation, asym_intake: f.intake.donationId }
+      : {},
+  });
+  async function evidence(id: string) {
+    return (
+      await db.query(
+        `select o.status,o.provider_object_id,r.state,r.read_answer proof,r.read_attempt,
+      r.read_started_at>=o.send_deadline as after_window,r.read_after>clock_timestamp() as delayed
+      from public.donation_saga_outbox o join private.posted_refund_reservations r
+      on r.operation_id=o.id and r.tenant_id=o.tenant_id where o.id=$1`,
+        [id],
+      )
+    ).rows[0];
+  }
+  async function parkRefund(f: PostedFixture, amount = 7000) {
+    await enable(f.A.tenant);
+    await setPolicy(f.admin, "one_approver");
+    const id = (await refund(f.admin, f.gift, amount)).rows[0].r.id as string;
+    const sent = await claim(db, id, 900);
+    await report(db, id, Number(sent.attempt), {
+      result: "unknown",
+      retry_delay_seconds: 30,
+    });
+    await makeDue(db, id);
+    await windowEndsIn(db, id, -1);
+    expect(await claim(db, id, 900)).toMatchObject({ outcome: "parked" });
+    return id;
+  }
+  const readDue = (id: string) =>
+    db.query(
+      "update private.posted_refund_reservations set read_after=clock_timestamp()-interval '1 second' where operation_id=$1",
+      [id],
+    );
+  async function booked(f: PostedFixture) {
+    const row = await db.query(
+      `select d.refund_amount::int refunded,
+       (select array_agg(amount_delta_cents::int order by amount_delta_cents) from public.posted_gift_entries where posted_gift_id=$2 and entry_kind='refund_reversal') entries,
+       (select array_agg(total_amount_cents::int order by facts_version) from public.gift_receipt_facts where posted_gift_id=$2) facts,
+       (select count(*)::int from private.gift_refunds where donation_id=d.id and state='confirmed' and posted) confirmed
+       from public.donations d where d.id=$1`,
+      [f.intake.donationId, f.gift],
+    );
+    return row.rows[0];
+  }
+  const once = {
+    refunded: 7000,
+    entries: [-4200, -2800],
+    facts: [10000, 3000],
+    confirmed: 1,
+  };
+  it.each(["read first", "event first"])(
+    "books a marked page-two refund once across both channels: %s",
+    (order) =>
+      inTx(db, async () => {
+        const f = await fixture(),
+          id = await parkRefund(f);
+        const second = await fixture([9800, 2700]),
+          other = await parkRefund(second, 1100);
+        const fake = createStripeProviderFake(),
+          mark = providerRefund(f, id);
+        const first = providerRefund(f, null, 1800);
+        fake.script(refundPage([first], true), refundPage([mark]));
+        const deliver = () =>
+          signed(f, "refund", mark.id, "succeeded", 7000, id);
+        const worker = await runWorker(db, id, fake, {
+          beforeReport: async () => {
+            if (order === "event first") {
+              await deliver();
+              expect(await booked(f)).toEqual(once);
+            }
+          },
+        });
+        expect(fake.requests()).toHaveLength(2);
+        const [page1, page2] = fake.requests();
+        for (const page of [page1!, page2!]) {
+          expect(page).toMatchObject({
+            method: "GET",
+            account: f.A.account,
+            key: undefined,
+          });
+          expect(
+            new URL(page.path, "https://example.test").searchParams.get(
+              "payment_intent",
+            ),
+          ).toBe(f.pi);
+        }
+        expect(page2!.path).toContain("starting_after=" + first.id);
+        if (order === "read first") {
+          expect(worker).toMatchObject({ report: { error: null } });
+          expect(await evidence(id)).toMatchObject({
+            proof: { count: 2, complete: true, refund: { id: mark.id } },
+          });
+          expect(await queuedRefund(f, id)).toMatchObject({
+            refundCheck: "adopted",
+            refundCanRetry: false,
+            refundCanAbandon: false,
+          });
+        }
+        expect(await booked(f)).toEqual(once);
+        await deliver();
+        await deliver();
+        await runWorker(db, id, fake);
+        expect(fake.requests()).toHaveLength(2);
+        expect(await booked(f)).toEqual(once);
+        expect(await evidence(id)).toMatchObject({
+          state: "confirmed",
+          status: "linked",
+          provider_object_id: mark.id,
+        });
+        expect(await evidence(other)).toMatchObject({
+          state: "held",
+          status: "parked",
+          proof: null,
+        });
+        expect(await booked(second)).toMatchObject({
+          refunded: 0,
+          facts: [12500],
+          confirmed: 0,
+        });
+        expect(
+          (
+            await db.query(
+              "select resolution,resolution_details from public.payment_repair_cases where operation_id=$1",
+              [id],
+            )
+          ).rows,
+        ).toMatchObject([
+          {
+            resolution: "provider_linked",
+            resolution_details: { refund_id: mark.id },
+          },
+        ]);
+      }),
+  );
+  it("recovers the actual lost fake POST after the provider has forgotten its key", () =>
+    inTx(db, async () => {
+      const f = await fixture();
+      await enable(f.A.tenant);
+      await setPolicy(f.admin, "one_approver");
+      const id = (await refund(f.admin, f.gift, 7000)).rows[0].r.id;
+      const fake = createStripeProviderFake();
+      fake.script(loseAfterActing());
+      await runWorker(db, id, fake);
+      expect(await evidence(id)).toMatchObject({
+        status: "retry_wait",
+        state: "held",
+      });
+      fake.advanceMs(25 * 3600_000);
+      await windowEndsIn(db, id, -1);
+      await makeDue(db, id);
+      await runWorker(db, id, fake);
+      await runWorker(db, id, fake);
+      expect(fake.requests().map((r) => r.method)).toEqual(["POST", "GET"]);
+      expect(await booked(f)).toEqual(once);
+      expect(await evidence(id)).toMatchObject({
+        state: "confirmed",
+        status: "linked",
+        proof: { count: 1, complete: true },
+      });
+    }));
+  async function refundRoom(f: PostedFixture) {
+    const result = await db.query(
+      "select private.available_dispute_cents($1,$2,null,null,null)::int as cents",
+      [f.A.tenant, f.intake.donationId],
+    );
+    return result.rows[0].cents;
+  }
+  async function retryOutside(f: PostedFixture, eventId: string, room: number) {
+    await db.query(
+      "update public.stripe_connect_events set next_attempt_at=now()-interval '1 second' where id=$1",
+      [eventId],
+    );
+    const job = await machine("select public.claim_deferred_refund($1) r", [
+      eventId,
+    ]);
+    expect(await refundRoom(f)).toBe(room);
+    expect(
+      await machine("select public.reduce_deferred_refund($1,$2) r", [
+        eventId,
+        job.attempt,
+      ]),
+    ).toMatchObject({ outcome: "applied" });
+  }
+  async function committed<T>(run: () => Promise<T>) {
+    await db.query("begin");
+    try {
+      const result = await run();
+      await db.query("commit");
+      return result;
+    } catch (error) {
+      await db.query("rollback");
+      throw error;
+    }
+  }
+  type Outside = ReturnType<typeof providerRefund>;
+  async function releaseAfterRead(
+    f: PostedFixture,
+    id: string,
+    items: Outside[],
+  ) {
+    const fake = createStripeProviderFake();
+    fake.script(refundPage(items));
+    await committed(() => runWorker(db, id, fake));
+    expect(fake.requests().map((r) => r.method)).toEqual(["GET"]);
+    const item = await committed(() => queuedRefund(f, id));
+    expect(item.refundCanAbandon).toBe(true);
+    const decision = await committed(() =>
+      abandon(f.admin, id, item.generation),
+    );
+    expect(decision.ok, decision.message).toBe(true);
+    expect(await evidence(id)).toMatchObject({
+      state: "released",
+      status: "abandoned",
+      provider_object_id: null,
+      proof: { complete: true, count: items.length },
+    });
+  }
+  async function panelRefund(f: PostedFixture, amountCents: number) {
+    const read = await committed(() =>
+      asCaller(
+        db,
+        f.admin,
+        "select public.read_contribution_change_approvals($1,false) r",
+        [f.gift],
+      ),
+    );
+    expect(read.ok, read.message).toBe(true);
+    const { canRefund, directActions, revision } = read.rows[0].r;
+    expect(canRefund).toBe(true);
+    expect(directActions).toContain("refund");
+    return committed(() =>
+      asCaller(
+        db,
+        f.admin,
+        "select public.apply_posted_gift_item($1,$2,'refund',$3,$4,'Reviewed refund',true) r",
+        [f.gift, randomUUID(), { amountCents }, revision],
+      ),
+    );
+  }
+  async function checkLimit(f: PostedFixture, room: number, excess: number) {
+    const before = await refundWrites(f);
+    expect.soft(await refundRoom(f)).toBe(room);
+    expect(await panelRefund(f, excess)).toMatchObject({
+      ok: false,
+      code: "22023",
+    });
+    expect(await refundWrites(f)).toEqual(before);
+    expect((await panelRefund(f, room)).rows[0]?.r.status).toBe("queued");
+    expect(await refundRoom(f)).toBe(0);
+  }
+  async function deliver(
+    f: PostedFixture,
+    type: string,
+    object: object,
+    created?: number,
+  ) {
+    const event = await committed(() =>
+      storeEvent(db, f.A, {
+        type,
+        created,
+        payload: (base) => ({ ...base, data: { object } }),
+      }),
+    );
+    return event.id;
+  }
+  async function deferRefund(event: string, attempt?: number) {
+    const lease =
+      attempt ?? Number((await committed(() => claimEvent(db, event))).attempt);
+    await committed(() =>
+      machine("select public.defer_payment_event($1,$2) r", [event, lease]),
+    );
+  }
+  async function reduceRefund(event: string) {
+    await db.query(
+      "update public.stripe_connect_events set next_attempt_at=clock_timestamp()-interval '1 second' where id=$1",
+      [event],
+    );
+    const job = await committed(() =>
+      machine("select public.claim_deferred_refund($1) r", [event]),
+    );
+    expect(job.claimed).toBe(true);
+    const result = await committed(() =>
+      machine("select public.reduce_deferred_refund($1,$2) r", [
+        event,
+        job.attempt,
+      ]),
+    );
+    return result.outcome;
+  }
+  it.each(["received", "processing", "failed", "deferred"])(
+    "protects a stored dashboard success during %s delivery",
+    async (stage) => {
+      const f = await committed(() => fixture()),
+        id = await committed(() => parkRefund(f));
+      const outside = providerRefund(f, null),
+        event = await deliver(f, "refund.created", outside);
+      if (stage !== "received") {
+        const lease = await committed(() => claimEvent(db, event));
+        if (stage === "failed")
+          await committed(() =>
+            machine(
+              "select public.record_provider_event_failure($1,$2,'apply_failed','interrupted',true,60) r",
+              [event, lease.attempt],
+            ),
+          );
+        if (stage === "deferred")
+          await deferRefund(event, Number(lease.attempt));
+      }
+      expect(
+        (
+          await db.query(
+            "select processing_status from public.stripe_connect_events where id=$1",
+            [event],
+          )
+        ).rows[0].processing_status,
+      ).toBe(stage);
+      expect(await refundRoom(f)).toBe(3000);
+      expect((await panelRefund(f, 4000)).code).toBe("22023");
+      await releaseAfterRead(f, id, [outside]);
+      expect(await booked(f)).toMatchObject({ refunded: 0, entries: null });
+      await checkLimit(f, 3000, 4000);
+    },
+  );
+  it.each(["pending", "succeeded"])(
+    "books an earlier %s dashboard ID independently of an equal later send",
+    async (status) => {
+      const f = await committed(() => fixture()),
+        op = await committed(() => parkRefund(f, 4000));
+      const ref = providerRefund(f, null, 4000),
+        first = { ...ref, status };
+      const early = await deliver(f, "refund.created", first);
+      await deferRefund(early);
+      expect(await reduceRefund(early)).toBe("waiting_for_evidence");
+      await releaseAfterRead(f, op, [first]);
+      const next = await panelRefund(f, 4000);
+      expect(next.ok, next.message).toBe(true);
+      const id = next.rows[0].r.id,
+        lease = await committed(() => claim(db, id, 900));
+      expect(lease.outcome).toBe("claimed");
+      const late = await deliver(f, "refund.updated", ref);
+      await deferRefund(late);
+      const order = await db.query(
+        `select a.received_at<o.created_at and o.created_at<=o.first_sent_at and o.first_sent_at<b.received_at as ordered
+         from public.stripe_connect_events a,public.donation_saga_outbox o,public.stripe_connect_events b
+         where a.id=$1 and o.id=$2 and b.id=$3`,
+        [early, id, late],
+      );
+      expect(order.rows[0].ordered).toBe(true);
+      await checkLimit(f, 2000, 3000);
+      expect(await reduceRefund(late)).toBe("applied");
+      expect(await reduceRefund(early)).toBe("applied");
+      expect(await booked(f)).toEqual({
+        refunded: 4000,
+        entries: [-2400, -1600],
+        facts: [10000, 6000],
+        confirmed: 1,
+      });
+      expect(await evidence(id)).toMatchObject({
+        state: "held",
+        provider_object_id: null,
+      });
+      expect(await refundRoom(f)).toBe(0);
+    },
+  );
+  async function waitingRefund(f: PostedFixture, ref: Outside, time: number) {
+    const event = await deliver(
+      f,
+      ref.status === "failed" ? "refund.failed" : "refund.created",
+      ref,
+      time,
+    );
+    await deferRefund(event);
+    expect(await reduceRefund(event)).toBe("waiting_for_evidence");
+    return event;
+  }
+  it.each(["failure first", "replacement first", "older booked"])(
+    "settles competing dashboard successes once with the %s",
+    async (order) => {
+      const f = await committed(() => fixture()),
+        op = await committed(() => parkRefund(f));
+      const a = providerRefund(f, null),
+        b = providerRefund(f, null),
+        failed = { ...a, status: "failed" };
+      const old = await waitingRefund(f, a, 1700000000);
+      const replacement = await waitingRefund(f, b, 1700000120);
+      const failure = await waitingRefund(f, failed, 1700000060);
+      await releaseAfterRead(f, op, [failed, b]);
+      expect(await refundRoom(f)).toBe(0);
+      if (order === "older booked") {
+        expect(await reduceRefund(old)).toBe("applied");
+        expect(await booked(f)).toEqual(once);
+      }
+      if (order === "failure first")
+        expect(await reduceRefund(failure)).toBe("applied");
+      const outcome = await reduceRefund(replacement);
+      if (order !== "failure first")
+        expect(await reduceRefund(failure)).toBe("applied");
+      if (order !== "older booked")
+        expect(await reduceRefund(old)).toBe("applied");
+      if (outcome === "waiting_for_evidence") {
+        expect(await refundRoom(f)).toBe(3000);
+        expect(await reduceRefund(replacement)).toBe("applied");
+      }
+      expect(await booked(f)).toEqual(
+        order === "older booked"
+          ? {
+              ...once,
+              entries: [-4200, -4200, -2800, -2800],
+              facts: [10000, 3000, 10000, 3000],
+            }
+          : once,
+      );
+      const versions = await booked(f);
+      for (const ref of [a, b, failed]) {
+        const duplicate = await committed(() =>
+          signed(f, "refund", ref.id, ref.status, ref.amount),
+        );
+        expect(duplicate.outcome).toBe("applied");
+      }
+      expect(await booked(f)).toEqual(versions);
+      const lines = await db.query(
+        `select posted_gift_line_id,amount_delta_cents::int cents from public.posted_gift_entries
+         where posted_gift_id=$1 and amount_delta_cents>0 order by cents desc`,
+        [f.gift],
+      );
+      expect(lines.rows).toEqual(
+        order === "older booked"
+          ? [
+              { posted_gift_line_id: f.ids[0], cents: 4200 },
+              { posted_gift_line_id: f.ids[1], cents: 2800 },
+            ]
+          : [],
+      );
+      await checkLimit(f, 3000, 3001);
+    },
+  );
+  it.each(["truncated", "missing list", "complete", "corrected total"])(
+    "reconciles a signed dashboard charge without booking its total: %s",
+    async (mode) => {
+      const f = await committed(() => fixture()),
+        op = await committed(() => parkRefund(f, 3000));
+      const a = providerRefund(f, null, 3000),
+        b = providerRefund(f, null, 4000);
+      const full = mode === "complete",
+        absent = mode === "missing list";
+      const charge = {
+        id: "ch_" + randomUUID().replaceAll("-", ""),
+        object: "charge",
+        currency: "usd",
+        payment_intent: f.pi,
+        amount_refunded: 7000,
+        refunds: absent
+          ? undefined
+          : { data: full ? [a, b] : [a], has_more: !full },
+      };
+      const snapshot = () => deliver(f, "charge.refunded", charge, 1700000000);
+      const event = await snapshot();
+      await deferRefund(event);
+      expect(await reduceRefund(event)).toBe("waiting_for_evidence");
+      await releaseAfterRead(f, op, [a, b]);
+      const duplicate = await snapshot();
+      expect.soft(await refundRoom(f)).toBe(3000);
+      expect(await reduceRefund(event)).toBe(
+        full ? "applied" : "waiting_for_evidence",
+      );
+      expect(await booked(f)).toMatchObject({
+        refunded: full ? 7000 : absent ? 0 : 3000,
+        confirmed: full ? 2 : absent ? 0 : 1,
+      });
+      if (mode === "corrected total") {
+        const corrected = await deliver(
+          f,
+          "charge.refunded",
+          {
+            ...charge,
+            amount_refunded: 3000,
+            refunds: { data: [a], has_more: false },
+          },
+          1700000100,
+        );
+        await deferRefund(corrected);
+        expect(await reduceRefund(corrected)).toBe("applied");
+        expect(await refundRoom(f)).toBe(7000);
+        return;
+      }
+      await checkLimit(f, 3000, 4000);
+      const settle = async (ref: Outside, status: string) => {
+        const result = await committed(() =>
+          signed(f, "refund", ref.id, status, ref.amount),
+        );
+        expect(result.outcome).toBe("applied");
+      };
+      if (absent) await settle(a, "succeeded");
+      await settle(b, "succeeded");
+      await deferRefund(duplicate);
+      expect(await reduceRefund(duplicate)).toBe(
+        full ? "applied" : "waiting_for_evidence",
+      );
+      expect(await booked(f)).toEqual({
+        refunded: 7000,
+        entries: [-2400, -1800, -1600, -1200],
+        confirmed: 2,
+        facts: [10000, full ? 6000 : 7000, 3000],
+      });
+      expect(await refundRoom(f)).toBe(0);
+      await settle(b, "failed");
+      await settle(b, "succeeded");
+      expect(await refundRoom(f)).toBe(4000);
+      await settle(a, "failed");
+      expect(await refundRoom(f)).toBe(7000);
+      expect(await booked(f)).toMatchObject({
+        refunded: 0,
+        confirmed: 0,
+        facts: [10000, full ? 6000 : 7000, 3000, 7000, 10000],
+      });
+    },
+  );
+  function chargeTimeline(f: PostedFixture) {
+    const charge = "ch_" + randomUUID().replaceAll("-", "");
+    const start = Math.floor(Date.now() / 1000) - 1000;
+    const member = (
+      amount: number,
+      second: number,
+      op: string | null = null,
+    ) => ({
+      ...providerRefund(f, op, amount),
+      charge,
+      created: start + second,
+      livemode: false,
+    });
+    const page = (data: Outside[], total = 7000, more = true) => ({
+      id: charge,
+      object: "charge",
+      payment_intent: f.pi,
+      currency: "usd",
+      livemode: false,
+      amount: 10000,
+      amount_refunded: total,
+      refunds: { data, has_more: more },
+    });
+    const store = (type: string, object: object, second: number) =>
+      deliver(f, type, object, start + second);
+    const apply = async (type: string, object: object, second: number) => {
+      const event = await store(type, object, second);
+      await deferRefund(event);
+      expect(await reduceRefund(event)).toBe("applied");
+      return event;
+    };
+    return { member, page, store, apply };
+  }
+  async function refundLines(f: PostedFixture, id: string) {
+    const result = await db.query(
+      `select posted_gift_line_id as line, entry_kind as kind, amount_delta_cents::int as cents
+         from public.posted_gift_entries
+        where posted_gift_id=$1 and source_key=$2||'/'||posted_gift_line_id::text
+        order by array_position($3::uuid[],posted_gift_line_id), amount_delta_cents`,
+      [f.gift, id, f.ids],
+    );
+    return result.rows;
+  }
+  async function refuseWithoutWork(f: PostedFixture, amount: number) {
+    const before = await refundWrites(f);
+    expect(await panelRefund(f, amount)).toMatchObject({
+      ok: false,
+      code: "22023",
+    });
+    expect(await refundWrites(f)).toEqual(before);
+  }
+  it.each([
+    ["on page", "failed", 0],
+    ["canceled on page", "canceled", 0],
+    ["earlier event", "failed", 30],
+    ["same second", "failed", 50],
+    ["later delivery", "failed", 60],
+  ] as const)(
+    "protects the omitted success on a mixed charge: %s",
+    async (_order, status, terminal) => {
+      const f = await committed(() => fixture()),
+        op = await committed(() => parkRefund(f, 3000));
+      const { member, page, store, apply } = chargeTimeline(f);
+      const b = member(4000, 10),
+        a = member(4000, 20),
+        c = member(3000, 40);
+      const failed = { ...a, status };
+      await apply("refund.created", a, 20);
+      if (terminal) await apply("refund.failed", failed, terminal);
+      const short = page([c, failed]);
+      const event = await store("charge.refunded", short, 50);
+      await deferRefund(event);
+      await releaseAfterRead(f, op, [c, failed, b]);
+      expect.soft(await refundRoom(f)).toBe(3000);
+      expect(await reduceRefund(event)).toBe("waiting_for_evidence");
+      const facts = terminal
+        ? [10000, 6000, 10000, 7000]
+        : [10000, 6000, 3000, 7000];
+      expect(await booked(f)).toEqual({
+        confirmed: 1,
+        refunded: 3000,
+        facts,
+        entries: [-2400, -1800, -1600, -1200],
+      });
+      expect(await refundLines(f, a.id)).toEqual([
+        { line: f.ids[0], kind: "refund_reversal", cents: -2400 },
+        { line: f.ids[0], kind: "refund_reinstatement", cents: 2400 },
+        { line: f.ids[1], kind: "refund_reversal", cents: -1600 },
+        { line: f.ids[1], kind: "refund_reinstatement", cents: 1600 },
+      ]);
+      expect(await refundLines(f, c.id)).toEqual([
+        { line: f.ids[0], kind: "refund_reversal", cents: -1800 },
+        { line: f.ids[1], kind: "refund_reversal", cents: -1200 },
+      ]);
+      expect(await refundLines(f, b.id)).toEqual([]);
+      expect.soft(await refundRoom(f)).toBe(3000);
+      await refuseWithoutWork(f, 4000);
+      await refuseWithoutWork(f, 3001);
+      const request = await panelRefund(f, 3000);
+      expect(request.rows[0]?.r.status).toBe("queued");
+      expect(await refundRoom(f)).toBe(0);
+      const duplicate = await store("charge.refunded", short, 50);
+      await deferRefund(duplicate);
+      expect(await reduceRefund(duplicate)).toBe("waiting_for_evidence");
+      await apply("refund.created", b, 10);
+      await apply("refund.updated", b, 12);
+      await apply("refund.updated", failed, 60);
+      expect(await refundLines(f, b.id)).toEqual([
+        { line: f.ids[0], kind: "refund_reversal", cents: -2400 },
+        { line: f.ids[1], kind: "refund_reversal", cents: -1600 },
+      ]);
+      expect(await booked(f)).toEqual({
+        confirmed: 2,
+        refunded: 7000,
+        facts: [...facts, 3000],
+        entries: [-2400, -2400, -1800, -1600, -1600, -1200],
+      });
+      const id = request.rows[0].r.id;
+      expect((await committed(() => claim(db, id, 900))).outcome).toBe(
+        "claimed",
+      );
+      expect(await evidence(id)).toMatchObject({
+        state: "held",
+        status: "sending",
+        provider_object_id: null,
+      });
+      expect(await refundRoom(f)).toBe(0);
+      await refuseWithoutWork(f, 1);
+      expect(await refundWrites(f)).toEqual({ reserved: 2, queued: 2 });
+    },
+  );
+  it.each(["outside refund", "pending send", "successful send"])(
+    "keeps a failed member out of a short charge behind an equal reservation: %s",
+    async (outcome) => {
+      const f = await committed(() => fixture()),
+        op = await committed(() => parkRefund(f, 4000));
+      const { member, page, store, apply } = chargeTimeline(f);
+      const pending = outcome === "pending send";
+      const b = member(
+        pending ? 2000 : 4000,
+        10,
+        outcome === "successful send" ? op : null,
+      );
+      const a = member(4000, 20),
+        failed = { ...a, status: "failed" };
+      const earlier = await waitingRefund(f, a, a.created);
+      const terminal = await waitingRefund(f, failed, a.created + 10);
+      expect(await refundRoom(f)).toBe(6000);
+      const snapshot = await store(
+        "charge.refunded",
+        page([failed], b.amount),
+        40,
+      );
+      const room = 6000 - b.amount;
+      expect.soft(await refundRoom(f)).toBe(room);
+      await deferRefund(snapshot);
+      expect(await reduceRefund(snapshot)).toBe("waiting_for_evidence");
+      expect(await primaryEvents(f, a.id)).toBeUndefined();
+      expect(await booked(f)).toEqual({
+        confirmed: 0,
+        refunded: 0,
+        facts: [10000],
+        entries: null,
+      });
+      expect(await evidence(op)).toMatchObject({
+        state: "held",
+        status: "parked",
+        provider_object_id: null,
+      });
+      if (pending) await refuseWithoutWork(f, room + 1);
+      const fake = createStripeProviderFake();
+      const items = [failed, b];
+      if (pending) items.push({ ...member(4000, 5, op), status: "pending" });
+      fake.script(refundPage(items));
+      await committed(() => runWorker(db, op, fake));
+      expect(fake.requests().map((r) => r.method)).toEqual(["GET"]);
+      if (outcome === "outside refund") {
+        const item = await committed(() => queuedRefund(f, op));
+        expect(item.refundCanAbandon).toBe(true);
+        await checkLimit(f, 2000, 2001);
+        expect(
+          (await committed(() => abandon(f.admin, op, item.generation))).ok,
+        ).toBe(true);
+        expect(await refundRoom(f)).toBe(4000);
+      }
+      expect(await reduceRefund(terminal)).toBe("applied");
+      expect(await reduceRefund(earlier)).toBe("applied");
+      expect(await refundLines(f, a.id)).toEqual([]);
+      await apply("refund.created", b, 10);
+      expect(await booked(f)).toEqual({
+        confirmed: 1,
+        refunded: b.amount,
+        entries: pending ? [-1200, -800] : [-2400, -1600],
+        facts: [10000, 10000 - b.amount],
+      });
+      if (outcome === "successful send") await checkLimit(f, 6000, 6001);
+      else {
+        if (pending)
+          expect(await evidence(op)).toMatchObject({
+            state: "held",
+            status: "linked",
+          });
+        await checkLimit(f, 4000, 4001);
+      }
+    },
+  );
+  it.each([
+    ["missing list after refund.failed", "refund.failed", "failed", true],
+    [
+      "missing list after canceled refund.updated",
+      "refund.updated",
+      "canceled",
+      true,
+    ],
+    ["omitted member after refund.failed", "refund.failed", "failed", false],
+  ] as const)(
+    "excludes a signed failed refund when a short charge omits it behind an equal reservation: %s",
+    async (_label, type, status, missingList) => {
+      const f = await committed(() => fixture()),
+        op = await committed(() => parkRefund(f, 4000));
+      const { member, page, store, apply } = chargeTimeline(f);
+      const b = member(4000, 10),
+        a = member(4000, 20),
+        failed = { ...a, status };
+      const earlier = await waitingRefund(f, a, a.created);
+      const terminal = await deliver(f, type, failed, a.created + 10);
+      await deferRefund(terminal);
+      expect(await reduceRefund(terminal)).toBe("waiting_for_evidence");
+      expect(await refundRoom(f)).toBe(6000);
+      const base = page([], 4000);
+      const charge = missingList
+        ? {
+            id: base.id,
+            object: base.object,
+            payment_intent: base.payment_intent,
+            currency: base.currency,
+            livemode: base.livemode,
+            amount: base.amount,
+            amount_refunded: base.amount_refunded,
+          }
+        : base;
+      const snapshot = await store("charge.refunded", charge, 40);
+      expect.soft(await refundRoom(f)).toBe(2000);
+      await deferRefund(snapshot);
+      expect(await reduceRefund(snapshot)).toBe("waiting_for_evidence");
+      expect(await primaryEvents(f, a.id)).toBeUndefined();
+      expect(await booked(f)).toEqual({
+        confirmed: 0,
+        refunded: 0,
+        facts: [10000],
+        entries: null,
+      });
+      await refuseWithoutWork(f, 2001);
+      const fake = createStripeProviderFake();
+      fake.script(refundPage([failed, b]));
+      await committed(() => runWorker(db, op, fake));
+      expect(fake.requests().map((r) => r.method)).toEqual(["GET"]);
+      const item = await committed(() => queuedRefund(f, op));
+      expect(item.refundCanAbandon).toBe(true);
+      await checkLimit(f, 2000, 2001);
+      expect(
+        (await committed(() => abandon(f.admin, op, item.generation))).ok,
+      ).toBe(true);
+      expect(await refundRoom(f)).toBe(4000);
+      expect(await reduceRefund(terminal)).toBe("applied");
+      expect(await reduceRefund(earlier)).toBe("applied");
+      expect(await refundLines(f, a.id)).toEqual([]);
+      expect(await refundRoom(f)).toBe(4000);
+      await apply("refund.created", b, 10);
+      expect(await booked(f)).toEqual({
+        confirmed: 1,
+        refunded: 4000,
+        entries: [-2400, -1600],
+        facts: [10000, 6000],
+      });
+      await checkLimit(f, 4000, 4001);
+    },
+  );
+  it("excludes a refund marked failed on an older page when a newer short charge omits it", async () => {
+    const f = await committed(() => fixture()),
+      op = await committed(() => parkRefund(f, 4000));
+    const { member, page, store, apply } = chargeTimeline(f);
+    const b = member(4000, 10),
+      a = member(4000, 20),
+      failed = { ...a, status: "failed" };
+    const earlier = await waitingRefund(f, a, a.created);
+    const older = await store("charge.refunded", page([failed], 2000), 30);
+    await deferRefund(older);
+    expect(await reduceRefund(older)).toBe("waiting_for_evidence");
+    expect(await refundRoom(f)).toBe(4000);
+    const newer = await store("charge.refunded", page([], 4000), 40);
+    await deferRefund(newer);
+    expect(await reduceRefund(newer)).toBe("waiting_for_evidence");
+    expect.soft(await refundRoom(f)).toBe(2000);
+    await refuseWithoutWork(f, 2001);
+    const fake = createStripeProviderFake();
+    fake.script(refundPage([failed, b]));
+    await committed(() => runWorker(db, op, fake));
+    expect(fake.requests().map((r) => r.method)).toEqual(["GET"]);
+    const item = await committed(() => queuedRefund(f, op));
+    expect(item.refundCanAbandon).toBe(true);
+    await checkLimit(f, 2000, 2001);
+    expect(
+      (await committed(() => abandon(f.admin, op, item.generation))).ok,
+    ).toBe(true);
+    expect(await refundRoom(f)).toBe(4000);
+    expect(await reduceRefund(older)).toBe("waiting_for_evidence");
+    expect(await primaryEvents(f, a.id)).toMatchObject({
+      state: "failed",
+      posted: false,
+    });
+    expect(await reduceRefund(earlier)).toBe("applied");
+    expect(await refundLines(f, a.id)).toEqual([]);
+    expect(await refundRoom(f)).toBe(4000);
+    await apply("refund.created", b, 10);
+    expect(await booked(f)).toEqual({
+      confirmed: 1,
+      refunded: 4000,
+      entries: [-2400, -1600],
+      facts: [10000, 6000],
+    });
+    await checkLimit(f, 4000, 4001);
+  });
+  it("keeps signed failure exclusions above the base floor, out of reducers, and free of double deduction", async () => {
+    const f = await committed(() => fixture());
+    await committed(async () => {
+      await enable(f.A.tenant);
+      await setPolicy(f.admin, "one_approver");
+    });
+    const { member, page, store, apply } = chargeTimeline(f);
+    const b = member(4000, 10),
+      a = member(4000, 20),
+      failed = { ...a, status: "failed" };
+    const earlier = await deliver(f, "refund.created", a, a.created);
+    const terminal = await deliver(f, "refund.failed", failed, a.created + 10);
+    expect(await refundRoom(f)).toBe(6000);
+    const base = page([], 4000);
+    const missingList = {
+      id: base.id,
+      object: base.object,
+      payment_intent: base.payment_intent,
+      currency: base.currency,
+      livemode: base.livemode,
+      amount: base.amount,
+      amount_refunded: base.amount_refunded,
+    };
+    const snapshot = await store("charge.refunded", missingList, 40);
+    await deferRefund(snapshot);
+    expect(await refundRoom(f)).toBe(6000);
+    const reducerMargin = await db.query(
+      `select private.available_dispute_cents($1,$2,'dp_probe',null,null)::int as dispute,
+              private.available_dispute_cents($1,$2,null,'re_probe',null)::int as refund`,
+      [f.A.tenant, f.intake.donationId],
+    );
+    expect(reducerMargin.rows[0]).toEqual({ dispute: 10000, refund: 10000 });
+    const disputeId = "du_" + randomUUID().replaceAll("-", "");
+    expect(
+      (
+        await committed(() =>
+          signed(f, "dispute", disputeId, "needs_response", 6500),
+        )
+      ).outcome,
+    ).toBe("applied");
+    expect(
+      (await committed(() => signed(f, "dispute", disputeId, "won", 6500)))
+        .outcome,
+    ).toBe("applied");
+    expect(await refundRoom(f)).toBe(6000);
+    await deferRefund(terminal);
+    expect(await reduceRefund(terminal)).toBe("applied");
+    await deferRefund(earlier);
+    expect(await reduceRefund(earlier)).toBe("applied");
+    expect(await booked(f)).toEqual({
+      confirmed: 0,
+      refunded: 0,
+      facts: [10000],
+      entries: null,
+    });
+    expect(await refundRoom(f)).toBe(6000);
+    await checkLimit(f, 6000, 6001);
+    await apply("refund.created", b, 10);
+    expect(await booked(f)).toEqual({
+      confirmed: 1,
+      refunded: 4000,
+      entries: [-2400, -1600],
+      facts: [10000, 6000],
+    });
+    expect(await refundRoom(f)).toBe(0);
+
+    const g = await committed(() => fixture()),
+      op = await committed(() => parkRefund(g, 4000));
+    const gTimeline = chargeTimeline(g);
+    const a2 = gTimeline.member(4000, 10),
+      failed2 = { ...a2, status: "failed" };
+    const earlier2 = await waitingRefund(g, a2, a2.created);
+    await gTimeline.store(
+      "charge.refunded",
+      gTimeline.page([{ ...a2, status: "pending" }], 0),
+      20,
+    );
+    await gTimeline.store(
+      "refund.failed",
+      { ...failed2, charge: "ch_other" },
+      25,
+    );
+    const laterFailure = await waitingRefund(g, failed2, a2.created + 40);
+    const gBase = gTimeline.page([], 4000);
+    await gTimeline.store(
+      "charge.refunded",
+      {
+        id: gBase.id,
+        object: gBase.object,
+        payment_intent: gBase.payment_intent,
+        currency: gBase.currency,
+        livemode: gBase.livemode,
+        amount: gBase.amount,
+        amount_refunded: gBase.amount_refunded,
+      },
+      30,
+    );
+    expect(await refundRoom(g)).toBe(6000);
+    await releaseAfterRead(g, op, [failed2]);
+    expect(await reduceRefund(laterFailure)).toBe("applied");
+    expect(await reduceRefund(earlier2)).toBe("applied");
+    expect(await refundRoom(g)).toBe(10000);
+  });
+  async function checkThroughLastAttempt(
+    f: PostedFixture,
+    event: string,
+    room: number,
+  ) {
+    const attempts = async () =>
+      (
+        await db.query(
+          "select process_attempts, max_attempts from public.stripe_connect_events where id=$1",
+          [event],
+        )
+      ).rows[0];
+    const initial = await attempts();
+    expect(initial).toEqual({ process_attempts: 2, max_attempts: 8 });
+    for (let i = 3; i <= 8; i++) {
+      await refuseWithoutWork(f, room + 1);
+      await reduceRefund(event);
+      expect.soft(await refundRoom(f)).toBe(room);
+    }
+    expect(await attempts()).toEqual({ process_attempts: 8, max_attempts: 8 });
+    await checkLimit(f, room, room + 1);
+  }
+  async function primaryEvents(f: PostedFixture, id: string) {
+    const result = await db.query(
+      `select first_event_id, last_event_id, state, posted
+         from private.gift_refunds where donation_id=$1 and refund_id=$2`,
+      [f.intake.donationId, id],
+    );
+    return result.rows[0];
+  }
+  it.each(["adoption first", "event first"])(
+    "retains signed evidence for a marked success through the charge retry limit: %s",
+    async (order) => {
+      const f = await committed(() => fixture()),
+        op = await committed(() => parkRefund(f, 4000));
+      const { member, page, store, apply } = chargeTimeline(f);
+      const b = member(4000, 10, op),
+        c = member(3000, 20);
+      let primary = null;
+      if (order === "adoption first") {
+        const fake = createStripeProviderFake();
+        fake.script(refundPage([c, b]));
+        await committed(() => runWorker(db, op, fake));
+        expect(fake.requests().map((r) => r.method)).toEqual(["GET"]);
+      } else primary = await apply("refund.created", b, 10);
+      expect(await evidence(op)).toMatchObject({
+        state: "confirmed",
+        status: "linked",
+        provider_object_id: b.id,
+      });
+      const event = await store("charge.refunded", page([c]), 30);
+      await deferRefund(event);
+      expect(await reduceRefund(event)).toBe("waiting_for_evidence");
+      const late = await store("refund.updated", b, 12);
+      expect(await refundRoom(f)).toBe(3000);
+      await deferRefund(late);
+      expect(await reduceRefund(late)).toBe("applied");
+      expect.soft(await refundRoom(f)).toBe(3000);
+      await apply("charge.refund.updated", b, 13);
+      expect(await primaryEvents(f, b.id)).toEqual({
+        first_event_id: primary,
+        last_event_id: primary,
+        state: "confirmed",
+        posted: true,
+      });
+      expect(await booked(f)).toEqual({
+        confirmed: 2,
+        refunded: 7000,
+        facts: [10000, 6000, 3000],
+        entries: [-2400, -1800, -1600, -1200],
+      });
+      await checkThroughLastAttempt(f, event, 3000);
+    },
+  );
+  it.each(["failure first", "success first"])(
+    "retains signed evidence for an omitted success restored later: %s",
+    async (order) => {
+      const f = await committed(() => fixture());
+      await committed(async () => {
+        await enable(f.A.tenant);
+        await setPolicy(f.admin, "one_approver");
+      });
+      const { member, page, store, apply } = chargeTimeline(f);
+      const b = member(4000, 10),
+        c = member(3000, 20);
+      const event = await store("charge.refunded", page([c]), 30);
+      await deferRefund(event);
+      expect(await reduceRefund(event)).toBe("waiting_for_evidence");
+      expect(await refundRoom(f)).toBe(3000);
+      const first =
+        order === "success first" ? await apply("refund.created", b, 10) : null;
+      const failure = await apply(
+        "refund.failed",
+        { ...b, status: "failed" },
+        50,
+      );
+      const late = await store("refund.updated", b, 12);
+      expect(await refundRoom(f)).toBe(7000);
+      await deferRefund(late);
+      expect(await reduceRefund(late)).toBe("applied");
+      expect.soft(await refundRoom(f)).toBe(7000);
+      await apply("refund.created", b, 10);
+      expect(await primaryEvents(f, b.id)).toEqual({
+        first_event_id: first ?? failure,
+        last_event_id: failure,
+        state: "failed",
+        posted: !!first,
+      });
+      expect(await booked(f)).toEqual({
+        confirmed: 1,
+        refunded: 3000,
+        facts: first ? [10000, 7000, 3000, 7000] : [10000, 7000],
+        entries: first ? [-2400, -1800, -1600, -1200] : [-1800, -1200],
+      });
+      expect(await refundLines(f, b.id)).toEqual(
+        first
+          ? [
+              { line: f.ids[0], kind: "refund_reversal", cents: -2400 },
+              { line: f.ids[0], kind: "refund_reinstatement", cents: 2400 },
+              { line: f.ids[1], kind: "refund_reversal", cents: -1600 },
+              { line: f.ids[1], kind: "refund_reinstatement", cents: 1600 },
+            ]
+          : [],
+      );
+      await checkThroughLastAttempt(f, event, 7000);
+    },
+  );
+  it("explains a short charge only with valid success evidence in its payment scope", async () => {
+    const f = await committed(() => fixture());
+    await committed(async () => {
+      await enable(f.A.tenant);
+      await setPolicy(f.admin, "one_approver");
+    });
+    const { member, page, store, apply } = chargeTimeline(f);
+    const b = member(4000, 10),
+      c = member(3000, 20);
+    const event = await store("charge.refunded", page([c]), 30);
+    await deferRefund(event);
+    expect(await reduceRefund(event)).toBe("waiting_for_evidence");
+    await apply("refund.failed", { ...b, status: "failed" }, 50);
+    const invalid = [
+      { charge: "ch_other" },
+      { payment_intent: "pi_other" },
+      { currency: "eur" },
+      { livemode: true },
+      { amount: 3999 },
+      { amount: "4000" },
+      { created: "bad" },
+      { created: b.created + 31 },
+      { metadata: { asym_operation: randomUUID() } },
+    ];
+    for (const change of invalid) {
+      const invalidEvent = await store(
+        "refund.updated",
+        { ...b, ...change },
+        12,
+      );
+      expect.soft(await refundRoom(f), JSON.stringify(change)).toBe(3000);
+      await db.query(
+        "update public.stripe_connect_events set processing_status='ignored' where id=$1",
+        [invalidEvent],
+      );
+    }
+    for (const side of [f.A, f.B]) {
+      await committed(() =>
+        storeEvent(db, side, {
+          type: "refund.updated",
+          payload: (base) => ({
+            ...base,
+            account: f.B.account,
+            data: { object: b },
+          }),
+        }),
+      );
+    }
+    const ignored = await store("refund.updated", b, 12);
+    await db.query(
+      "update public.stripe_connect_events set processing_status='ignored' where id=$1",
+      [ignored],
+    );
+    expect.soft(await refundRoom(f)).toBe(3000);
+    await refuseWithoutWork(f, 3001);
+    await apply("refund.updated", { ...b, charge: "ch_other" }, 12);
+    expect(await refundRoom(f)).toBe(3000);
+    await apply("refund.updated", b, 12);
+    expect(await refundRoom(f)).toBe(7000);
+    const updated = await store("charge.refunded", page([c], 5000), 60);
+    await deferRefund(updated);
+    expect(await reduceRefund(updated)).toBe("waiting_for_evidence");
+    expect(await refundRoom(f)).toBe(5000);
+    await apply("charge.refunded", page([c], 3000, false), 70);
+    expect(await booked(f)).toEqual({
+      confirmed: 1,
+      refunded: 3000,
+      facts: [10000, 7000],
+      entries: [-1800, -1200],
+    });
+    await checkLimit(f, 7000, 7001);
+  });
+  it("keeps a processed pending ID independent of a later equal reservation", async () => {
+    const f = await committed(() => fixture());
+    await committed(async () => {
+      await enable(f.A.tenant);
+      await setPolicy(f.admin, "one_approver");
+    });
+    const outside = providerRefund(f, null, 4000);
+    const early = await committed(() =>
+      signed(f, "refund", outside.id, "pending", 4000),
+    );
+    expect(early.outcome).toBe("applied");
+    const request = await panelRefund(f, 4000);
+    expect(request.ok, request.message).toBe(true);
+    const id = request.rows[0].r.id;
+    expect((await committed(() => claim(db, id, 900))).outcome).toBe("claimed");
+    const late = await committed(() =>
+      signed(f, "refund", outside.id, "succeeded", 4000),
+    );
+    expect(late.outcome).toBe("applied");
+    expect(await booked(f)).toEqual({
+      refunded: 4000,
+      entries: [-2400, -1600],
+      facts: [10000, 6000],
+      confirmed: 1,
+    });
+    expect(await refundRoom(f)).toBe(2000);
+    expect(await evidence(id)).toMatchObject({
+      state: "held",
+      provider_object_id: null,
+    });
+  });
+  it("excludes unrelated, malformed and ignored dashboard evidence", () =>
+    inTx(db, async () => {
+      const f = await fixture();
+      const ref = providerRefund(f, null, 3000);
+      const save = async (
+        object: object,
+        base: object = {},
+        type = "refund.updated",
+      ) =>
+        storeEvent(db, f.A, {
+          type,
+          payload: (event) => ({ ...event, ...base, data: { object } }),
+        });
+      for (const change of [
+        { payment_intent: "pi_unrelated" },
+        { id: "invalid" },
+        { currency: "eur" },
+        { livemode: true },
+        { amount: "3000" },
+        { amount: -1 },
+        { amount: 10001 },
+        { amount: 1.1 },
+        { status: "failed" },
+        { status: "pending" },
+        { status: "requires_action" },
+        { metadata: { asym_operation: randomUUID() } },
+      ])
+        await save({ ...ref, ...change });
+      for (const change of [
+        { id: "evt_other" },
+        { account: f.B.account },
+        { livemode: true },
+        { type: "charge.refunded" },
+      ])
+        await save(ref, change);
+      const ignored = await save(ref);
+      await db.query(
+        "update public.stripe_connect_events set processing_status='ignored' where id=$1",
+        [ignored.id],
+      );
+      await storeEvent(db, f.B, {
+        type: "refund.created",
+        payload: (event) => ({ ...event, data: { object: ref } }),
+      });
+      for (const change of [
+        { currency: "eur" },
+        { amount_refunded: "7000" },
+        { amount_refunded: 10001 },
+        { livemode: true },
+      ])
+        await save(
+          {
+            id: "ch_bad",
+            object: "charge",
+            payment_intent: f.pi,
+            currency: "usd",
+            amount_refunded: 7000,
+            ...change,
+          },
+          {},
+          "charge.refunded",
+        );
+      expect(await refundRoom(f)).toBe(10000);
+      await save(ref);
+      expect(await refundRoom(f)).toBe(7000);
+    }));
+  it("keeps a waiting dashboard refund out of the available balance across abandonment and posting", () =>
+    inTx(db, async () => {
+      const f = await fixture(),
+        id = await parkRefund(f),
+        outside = providerRefund(f, null);
+      const event = await signed(f, "refund", outside.id, "succeeded", 7000);
+      expect(event.outcome).toBe("waiting_for_evidence");
+      const fake = createStripeProviderFake();
+      fake.script(
+        refundPage([outside], true),
+        refundPage([providerRefund(f, null, 200)]),
+      );
+      await runWorker(db, id, fake);
+      expect(await evidence(id)).toMatchObject({
+        status: "parked",
+        state: "held",
+        proof: { complete: true, count: 2 },
+      });
+      expect((await booked(f)).confirmed).toBe(0);
+      const item = await queuedRefund(f, id);
+      expect(await refundRoom(f)).toBe(3000);
+      expect((await abandon(f.admin, id, item.generation)).ok).toBe(true);
+      expect.soft(await refundRoom(f)).toBe(3000);
+      expect(await refund(f.admin, f.gift, 4000)).toMatchObject({
+        ok: false,
+        code: "22023",
+        message: "Refund exceeds available balance",
+      });
+      expect(await booked(f)).toMatchObject({ refunded: 0, entries: null });
+      await retryOutside(f, event.eventId, 3000);
+      await signed(f, "refund", outside.id, "succeeded", 7000);
+      expect(await booked(f)).toEqual(once);
+      expect(await refundRoom(f)).toBe(3000);
+      const next = await refund(f.admin, f.gift, 3000);
+      expect(next.ok, next.message).toBe(true);
+      expect(next.rows[0].r.status).toBe("queued");
+      expect(await refundRoom(f)).toBe(0);
+      expect(fake.requests()).toHaveLength(2);
+      expect(await evidence(id)).toMatchObject({
+        state: "released",
+        status: "abandoned",
+        provider_object_id: null,
+      });
+    }));
+  it("counts distinct equal dashboard refunds once each when the read precedes their events", () =>
+    inTx(db, async () => {
+      const f = await fixture(),
+        id = await parkRefund(f, 3000),
+        first = providerRefund(f, null, 3000),
+        second = providerRefund(f, null, 3000),
+        fake = createStripeProviderFake();
+      fake.script(refundPage([first, second]));
+      await runWorker(db, id, fake);
+      const deliver = (ref: string) =>
+        signed(f, "refund", ref, "succeeded", 3000);
+      const a = await deliver(first.id),
+        duplicate = await deliver(first.id),
+        b = await deliver(second.id);
+      for (const event of [a, duplicate, b]) {
+        expect(event.outcome).toBe("waiting_for_evidence");
+      }
+      const item = await queuedRefund(f, id);
+      expect((await abandon(f.admin, id, item.generation)).ok).toBe(true);
+      expect(await refundRoom(f)).toBe(4000);
+      const other = await fixture();
+      expect(await refundRoom(other)).toBe(10000);
+      await retryOutside(f, b.eventId, 4000);
+      await retryOutside(f, a.eventId, 4000);
+      await retryOutside(f, duplicate.eventId, 4000);
+      expect(await booked(f)).toEqual({
+        refunded: 6000,
+        entries: [-1800, -1800, -1200, -1200],
+        facts: [10000, 7000, 4000],
+        confirmed: 2,
+      });
+      expect(await refundRoom(f)).toBe(4000);
+      expect(fake.requests()).toHaveLength(1);
+    }));
+  it("refuses evidence from the wrong account, a lost lease and a binding that changed during the read", () =>
+    inTx(db, async () => {
+      const f = await fixture(),
+        id = await parkRefund(f);
+      const foreign = await claim(db, id, 120);
+      expect((await queuedRefund(f, id)).refundCheck).toBe("checking");
+      const empty = {
+        result: "refund_read",
+        account: f.A.account,
+        payment_intent: f.pi,
+        complete: true,
+        refunds: [],
+      };
+      expect(
+        await report(db, id, Number(foreign.attempt), {
+          ...empty,
+          account: f.B.account,
+        }),
+      ).toMatchObject({ outcome: "parked" });
+      expect(await evidence(id)).toMatchObject({
+        proof: null,
+        state: "held",
+        delayed: true,
+      });
+      await readDue(id);
+      const lost = await claim(db, id, 120);
+      await db.query(
+        "update private.posted_refund_reservations set read_lease_until=clock_timestamp()-interval '1 second' where operation_id=$1",
+        [id],
+      );
+      expect(
+        await tryReport(db, id, Number(lost.attempt), empty),
+      ).toMatchObject({ ok: false, message: "lease_lost" });
+      await readDue(id);
+      const fake = createStripeProviderFake();
+      fake.script(refundPage([providerRefund(f, id)]));
+      await runWorker(db, id, fake, {
+        beforeReport: async () => {
+          await db.query(
+            "update public.payment_account_bindings set status='restricted',restricted_at=clock_timestamp() where id=$1",
+            [f.A.binding],
+          );
+        },
+      });
+      expect(await evidence(id)).toMatchObject({
+        proof: null,
+        status: "parked",
+        state: "held",
+      });
+      expect((await booked(f)).confirmed).toBe(0);
+    }));
+  it("keeps an incomplete, ambiguous or failed read parked and stops after eight consecutive failures", () =>
+    inTx(db, async () => {
+      const f = await fixture(),
+        id = await parkRefund(f),
+        mark = providerRefund(f, id);
+      const fake = createStripeProviderFake();
+      const failures = [
+        failBeforeSending("ETIMEDOUT"),
+        refundPage([], true),
+        refundPage([mark, providerRefund(f, id)]),
+        refundPage([{ ...mark, amount: 500 }]),
+        refundPage([{ ...mark, payment_intent: "pi_other" }]),
+        refundPage([
+          { ...mark, metadata: { asym_intake: f.intake.donationId } },
+        ]),
+        refundPage([{ ...mark, livemode: true }]),
+        answer({ status: 500, body: { error: { type: "api_error" } } }),
+      ];
+      for (const [i, failure] of failures.entries()) {
+        fake.script(failure);
+        await runWorker(db, id, fake);
+        expect(await evidence(id)).toMatchObject({
+          status: "parked",
+          state: "held",
+          read_attempt: i + 1,
+        });
+        expect(await queuedRefund(f, id)).toMatchObject({
+          refundCanAbandon: false,
+          refundCheck: i === 7 ? "exhausted" : "retry",
+        });
+        await runWorker(db, id, fake);
+        expect(fake.calls()).toBe(i + 1);
+        await readDue(id);
+      }
+      await runWorker(db, id, fake);
+      expect(fake.calls()).toBe(8);
+      expect(
+        (
+          await db.query(
+            "select id from public.money_due_work(500) where id=$1",
+            [id],
+          )
+        ).rowCount,
+      ).toBe(0);
+      expect((await booked(f)).confirmed).toBe(0);
+    }));
+  it("never reads an inactive original binding or substitutes a new binding", () =>
+    inTx(db, async () => {
+      const f = await fixture(),
+        id = await parkRefund(f),
+        fake = createStripeProviderFake();
+      for (const status of ["restricted", "disconnected"]) {
+        await db.query(
+          "update public.payment_account_bindings set status=$2,restricted_at=case when $2='restricted' then now() end,disconnected_at=case when $2='disconnected' then now() end where id=$1",
+          [f.A.binding, status],
+        );
+        await runWorker(db, id, fake);
+        expect(await queuedRefund(f, id)).toMatchObject({
+          refundCheck: status,
+          refundCanAbandon: false,
+        });
+        expect(fake.calls()).toBe(0);
+      }
+    }));
+  it("fences concurrent reads and a stale absence after another worker adopts", async () => {
+    const right = new pg.Client({ connectionString: ADMIN_URL });
+    await right.connect();
+    try {
+      await db.query("begin");
+      const f = await fixture(),
+        id = await parkRefund(f),
+        fake = createStripeProviderFake(),
+        mark = providerRefund(f, id);
+      await db.query("commit");
+      await db.query("begin");
+      const stale = await claim(db, id, 120);
+      expect(stale.outcome).toBe("refund_read");
+      await right.query("begin");
+      await right.query("set local statement_timeout='8s'");
+      const pid = await pidOf(right),
+        rival = claim(right, id, 120);
+      const blocked = await blockedBy(db, pid);
+      await db.query("commit");
+      expect(blocked).toBe(true);
+      expect((await rival).outcome).toBe("held");
+      await right.query("commit");
+      await db.query("begin");
+      await db.query(
+        "update private.posted_refund_reservations set read_lease_until=clock_timestamp()-interval '1 second',read_after=clock_timestamp()-interval '1 second' where operation_id=$1",
+        [id],
+      );
+      fake.script(refundPage([mark]));
+      await runWorker(db, id, fake);
+      expect(await booked(f)).toEqual(once);
+      const loser = await tryReport(db, id, Number(stale.attempt), {
+        result: "refund_read",
+        account: f.A.account,
+        payment_intent: f.pi,
+        complete: true,
+        refunds: [],
+      });
+      expect(loser).toMatchObject({ ok: false, message: "stale_attempt" });
+      expect(await evidence(id)).toMatchObject({
+        read_attempt: 2,
+        state: "confirmed",
+        proof: { count: 1 },
+      });
+      await db.query("commit");
+    } finally {
+      await db.query("rollback");
+      await right.query("rollback");
+      await right.end();
+    }
+  });
+  it("admits a dispute before a waiting refund but keeps that refund out of new promises", async () => {
+    const f = await committed(() => fixture());
+    await committed(async () => {
+      await enable(f.A.tenant);
+      expect((await setPolicy(f.admin, "one_approver")).ok).toBe(true);
+    });
+    const event = await deliver(
+      f,
+      "refund.updated",
+      providerRefund(f, null, 4000),
+    );
+    await deferRefund(event);
+    expect(await refundRoom(f)).toBe(6000);
+
+    const id = "du_" + randomUUID().replaceAll("-", "");
+    const dispute = (status: string) =>
+      committed(() => signed(f, "dispute", id, status, 6500));
+    expect((await dispute("needs_response")).outcome).toBe("applied");
+    expect((await panelRefund(f, 1)).code).toBe("55000");
+    expect(await reduceRefund(event)).toBe("needs_review");
+    expect((await dispute("lost")).outcome).toBe("applied");
+    expect((await dispute("lost")).outcome).toBe("applied");
+    expect(await booked(f)).toMatchObject({
+      facts: [10000, 3500],
+      confirmed: 0,
+      entries: null,
+    });
+    await refuseWithoutWork(f, 1);
+
+    expect((await dispute("won")).outcome).toBe("applied");
+    expect((await dispute("lost")).outcome).toBe("applied");
+    expect((await booked(f)).facts).toEqual([10000, 3500, 10000]);
+    const correction = await committed(async () =>
+      asCaller(
+        db,
+        f.admin,
+        "select public.correct_posted_gift($1,$2,$3,'amount_correction',$4,'Reviewed total',true) r",
+        [f.gift, await revision(f), randomUUID(), { amountCents: 3999 }],
+      ),
+    );
+    expect(correction).toMatchObject({ ok: false, code: "22023" });
+    expect(await refundWrites(f)).toEqual({ reserved: 0, queued: 0 });
+    await checkLimit(f, 6000, 6001);
+    expect(await refundWrites(f)).toEqual({ reserved: 1, queued: 1 });
+  });
+  it.each(["reservation", "pending refund", "competing dispute"])(
+    "admits a signed loss before a waiting refund only within the room left by a %s",
+    async (hold) => {
+      const f = await committed(() => fixture());
+      if (hold === "reservation") {
+        await committed(() => parkRefund(f, 3500));
+      } else {
+        const result = await committed(() =>
+          hold === "pending refund"
+            ? signed(f, "refund", providerRefund(f, null).id, "pending", 3500)
+            : signed(
+                f,
+                "dispute",
+                "dp_" + randomUUID().replaceAll("-", ""),
+                "under_review",
+                3500,
+              ),
+        );
+        expect(result.outcome).toBe("applied");
+      }
+      const event = await deliver(
+        f,
+        "refund.updated",
+        providerRefund(f, null, 4000),
+      );
+      await deferRefund(event);
+      expect(await refundRoom(f)).toBe(2500);
+      const loss = (amount: number) =>
+        committed(() =>
+          signed(
+            f,
+            "dispute",
+            "du_" + randomUUID().replaceAll("-", ""),
+            "lost",
+            amount,
+          ),
+        );
+      expect((await loss(6500)).outcome).toBe("applied");
+      expect((await loss(1)).outcome).toBe("needs_review");
+      expect((await booked(f)).facts).toEqual([10000, 3500]);
+    },
+  );
   it.each(["pending evidence", "claimed attempt"])(
     "covers a dispute and a concurrent %s before reducing the gift",
     (kind) =>

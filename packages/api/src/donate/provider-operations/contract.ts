@@ -85,6 +85,45 @@ export const refundRequestSchema = z.strictObject({
 });
 export type RefundRequest = z.infer<typeof refundRequestSchema>;
 
+export const refundReadClaim = z.strictObject({
+  outcome: z.literal("refund_read"),
+  operation_id: z.string().regex(LOWER_UUID),
+  attempt: positiveInteger,
+  provider_account: z.string().regex(CONNECTED_ACCOUNT),
+  payment_intent: z.string().regex(PAYMENT_INTENT_ID),
+  livemode: z.literal(false),
+});
+
+export const listedRefund = z.object({
+  id: z.string().regex(REFUND_ID),
+  object: z.literal("refund"),
+  payment_intent: z.string().regex(PAYMENT_INTENT_ID),
+  currency: z.string().regex(/^[a-z]{3}$/),
+  amount: positiveInteger,
+  status: z.enum([
+    "succeeded",
+    "pending",
+    "requires_action",
+    "failed",
+    "canceled",
+  ]),
+  livemode: z.literal(false).optional(),
+  account: z.string().regex(CONNECTED_ACCOUNT).optional(),
+  metadata: z
+    .object({
+      asym_operation: z.string().regex(LOWER_UUID).optional(),
+      asym_intake: z.string().regex(LOWER_UUID).optional(),
+    })
+    .refine((m) => Boolean(m.asym_operation) === Boolean(m.asym_intake)),
+});
+
+export type ListedRefund = z.infer<typeof listedRefund>;
+export type RefundReadResult = {
+  result: "refund_read";
+  account: string;
+  payment_intent: string;
+} & ({ complete: true; refunds: ListedRefund[] } | { complete: false });
+
 export const claimedSchema = z.strictObject({
   outcome: z.literal("claimed"),
   operation_id: z.string().regex(LOWER_UUID),

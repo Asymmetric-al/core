@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+
 import {
   runProviderOperation,
   type ProviderOperationRpc,
@@ -106,5 +107,75 @@ describe("connected refund dispatch", () => {
         p_result: expect.objectContaining({ result: "unknown" }),
       }),
     );
+  });
+});
+describe("reading a connected payment's refunds", () => {
+  const record = {
+    object: "refund",
+    id: refund,
+    amount: 7000,
+    currency: "usd",
+    payment_intent: pi,
+    status: "succeeded",
+    metadata,
+  };
+  const page = {
+    object: "list",
+    url: "/v1/refunds",
+    has_more: false,
+    data: [record],
+  };
+  it.each([
+    { ...page, data: [{ ...record, account: "acct_other" }] },
+    { ...page, data: [{ ...record, metadata: null }] },
+    { ...page, data: [{ ...record, payment_intent: "pi_another" }] },
+    { ...page, data: [{ ...record, livemode: true }] },
+    { ...page, data: [record, record] },
+    { ...page, has_more: undefined },
+    { ...page, has_more: true, data: [] },
+    { ...page, url: "/v1/charges" },
+  ])("rejects malformed or out-of-scope pages", async (body) => {
+    const fake = createStripeProviderFake();
+    fake.script(answer({ status: 200, body }));
+    const adapter = createStripePaymentAdapter({
+      secretKey: "sk_test_provider_fake",
+      transport: fake.transport,
+    });
+    await expect(
+      adapter.listRefunds!({ account, paymentIntent: pi, timeoutMs: 1000 }),
+    ).rejects.toThrow();
+    expect(fake.requests()).toHaveLength(1);
+  });
+  it("refuses a conflicting response account even for an empty page", async () => {
+    const fake = createStripeProviderFake();
+    fake.script(
+      answer({
+        status: 200,
+        headers: { "stripe-account": "acct_elsewhere" },
+        body: { ...page, data: [] },
+      }),
+    );
+    const adapter = createStripePaymentAdapter({
+      secretKey: "sk_test_provider_fake",
+      transport: fake.transport,
+    });
+    await expect(
+      adapter.listRefunds!({ account, paymentIntent: pi, timeoutMs: 1000 }),
+    ).rejects.toThrow();
+  });
+  it("times out a stalled second page without returning a partial answer", async () => {
+    const fake = createStripeProviderFake();
+    fake.script(
+      answer({ status: 200, body: { ...page, has_more: true } }),
+      answer({ status: 200, hangBody: true }),
+    );
+    const adapter = createStripePaymentAdapter({
+      secretKey: "sk_test_provider_fake",
+      transport: fake.transport,
+    });
+    await expect(
+      adapter.listRefunds!({ account, paymentIntent: pi, timeoutMs: 200 }),
+    ).rejects.toThrow();
+    expect(fake.requests()).toHaveLength(2);
   });
 });
