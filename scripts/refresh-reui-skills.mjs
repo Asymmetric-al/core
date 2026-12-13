@@ -99,7 +99,7 @@ function validateDisplayMetadata(content) {
 
   for (const line of lines) {
     const match =
-      /^  ([a-z_]+): ("(?:[^"\\\x00-\x1F]|\\["\\/bfnrt]|\\u[0-9a-fA-F]{4})*")$/.exec(
+      /^  ([a-z_]+): ("(?:[^"\\\u0000-\u001F]|\\["\\/bfnrt]|\\u[0-9a-fA-F]{4})*")$/.exec(
         line,
       );
 

@@ -5,7 +5,7 @@ import { createHash, createHmac, pbkdf2Sync, randomBytes } from "node:crypto";
 
 // Printable ASCII only, so SASLprep is the identity and the server derives the
 // same key the client does.
-const PASSWORD = /^[\x21-\x7E]{32,256}$/;
+const PASSWORD = /^[\u0021-\u007E]{32,256}$/;
 
 export function assertRolePassword(password, name) {
   if (typeof password !== "string" || !PASSWORD.test(password)) {

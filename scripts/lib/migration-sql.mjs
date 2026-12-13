@@ -1,8 +1,10 @@
 import { QUALIFIED_NAME_SOURCE } from "./sql-signature.mjs";
 
-const DOLLAR_TAG_RE = /\$(?:[A-Za-z_\x80-\uFFFF][A-Za-z0-9_\x80-\uFFFF]*)?\$/y;
-const WORD_START_RE = /[A-Za-z_\x80-\uFFFF]/;
-const WORD_PART_RE = /[A-Za-z0-9_$\x80-\uFFFF]/;
+const DOLLAR_TAG_RE =
+  /\$(?:[A-Za-z_\u0080-\uFFFF][A-Za-z0-9_\u0080-\uFFFF]*)?\$/y;
+
+const WORD_START_RE = /[A-Za-z_\u0080-\uFFFF]/;
+const WORD_PART_RE = /[A-Za-z0-9_$\u0080-\uFFFF]/;
 
 const ROUTINE_HEAD_RE =
   /^\s*CREATE\s+(?:OR\s+REPLACE\s+)?(?:FUNCTION|PROCEDURE)\b/i;

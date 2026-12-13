@@ -180,7 +180,7 @@ function expectSafeArtifacts(
   for (const path of paths) {
     expect([".html", ".json", ".md"]).toContain(extname(path));
     const contents = readFileSync(path, "utf-8");
-    expect(contents).not.toMatch(/<script|data:|base64|PK\x03\x04/u);
+    expect(contents).not.toMatch(/<script|data:|base64|PK\u0003\u0004/u);
 
     for (const secret of Object.values(sentinels)) {
       expect(contents).not.toContain(secret);

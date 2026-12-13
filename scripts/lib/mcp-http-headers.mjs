@@ -1,6 +1,6 @@
 export function encodeMcpHeader(value) {
   if (
-    /^[\t\x20-\x7E]*$/.test(value) &&
+    /^[\t\u0020-\u007E]*$/.test(value) &&
     value.trim() === value &&
     !(value.startsWith("=?base64?") && value.endsWith("?="))
   ) {

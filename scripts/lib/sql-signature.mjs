@@ -34,7 +34,7 @@ const SQL_TYPE_ALIASES = new Map([
   ["serial2", "smallint"],
 ]);
 
-const PLAIN_LOWER_IDENTIFIER = /^[a-z_\x80-\uFFFF][a-z0-9_$\x80-\uFFFF]*$/;
+const PLAIN_LOWER_IDENTIFIER = /^[a-z_\u0080-\uFFFF][a-z0-9_$\u0080-\uFFFF]*$/;
 
 function quotedPart(name) {
   return PLAIN_LOWER_IDENTIFIER.test(name)

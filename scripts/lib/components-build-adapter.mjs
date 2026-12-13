@@ -139,7 +139,7 @@ function* scriptCodeBlocks(content) {
 
   for (const line of content.split(/\r?\n/u)) {
     if (!fence) {
-      const opening = /^ {0,3}(\x60{3,}|~{3,})(.*)$/u.exec(line);
+      const opening = /^ {0,3}(\u0060{3,}|~{3,})(.*)$/u.exec(line);
 
       if (!opening) {
         continue;
@@ -153,7 +153,7 @@ function* scriptCodeBlocks(content) {
       continue;
     }
 
-    const closing = /^ {0,3}(\x60{3,}|~{3,})[ \t]*$/u.exec(line);
+    const closing = /^ {0,3}(\u0060{3,}|~{3,})[ \t]*$/u.exec(line);
 
     if (
       closing &&

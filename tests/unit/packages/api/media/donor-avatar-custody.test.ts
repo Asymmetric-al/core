@@ -256,9 +256,13 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
     const coverRes = await POST(makeUploadRequest({ path: "covers" }));
     expect(coverRes.status).toBe(403);
 
-    const gif = new File([Buffer.from("GIF89a\x01\x00\x01\x00")], "a.gif", {
-      type: "image/gif",
-    });
+    const gif = new File(
+      [Buffer.from("GIF89a\u0001\u0000\u0001\u0000")],
+      "a.gif",
+      {
+        type: "image/gif",
+      },
+    );
 
     const gifRes = await POST(makeUploadRequest({ file: gif }));
     expect(gifRes.status).toBe(415);

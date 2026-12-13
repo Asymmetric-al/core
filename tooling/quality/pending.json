@@ -2862,11 +2862,6 @@
     "count": 8
   },
   {
-    "rule": "unicorn/no-hex-escape",
-    "task": "RS-unicorn",
-    "count": 17
-  },
-  {
     "rule": "unicorn/no-lonely-if",
     "task": "RS-unicorn",
     "count": 11
