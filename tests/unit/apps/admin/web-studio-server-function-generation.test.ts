@@ -52,7 +52,7 @@ beforeEach(() => {
 describe("on: a server function carries the name's generation byte for byte", () => {
   it.each([
     ["6", "6"],
-    ["7 and a no-break space", "7\u00a0"],
+    ["7 and a no-break space", "7\u00A0"],
     ["07", "07"],
     ["7.0", "7.0"],
     ["no generation", undefined],

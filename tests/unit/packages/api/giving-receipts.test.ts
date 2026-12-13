@@ -32,8 +32,8 @@ describe("giving receipts", () => {
     ["USD", 2551, "$25.51"],
     ["jpy", 10_000, "¥10,000"],
     ["JPY", 10_000, "¥10,000"],
-    ["kwd", 10_000, "KWD\u00a010.000"],
-    ["KWD", 10_000, "KWD\u00a010.000"],
+    ["kwd", 10_000, "KWD\u00A010.000"],
+    ["KWD", 10_000, "KWD\u00A010.000"],
   ] as const)(
     "formats %s minor units %i using ISO-4217 currency precision (%s)",
     (currency, amount, expected) => {

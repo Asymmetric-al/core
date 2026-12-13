@@ -2843,11 +2843,6 @@
     "count": 7
   },
   {
-    "rule": "unicorn/escape-case",
-    "task": "RS-unicorn",
-    "count": 58
-  },
-  {
     "rule": "unicorn/explicit-timer-delay",
     "task": "RS-unicorn",
     "count": 4

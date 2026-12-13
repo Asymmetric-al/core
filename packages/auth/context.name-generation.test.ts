@@ -332,7 +332,7 @@ describe("on: an own-API call claims the name's generation", () => {
   );
 
   it("refuses a claim with a space inside, before or after, read untrimmed from a request double (guard)", async () => {
-    for (const claim of ["7 7", " 7", "7 ", "\t7", "7\u00a0"]) {
+    for (const claim of ["7 7", " 7", "7 ", "\t7", "7\u00A0"]) {
       mocks.rpcCalls = 0;
 
       const sent: Record<string, string> = {

@@ -228,7 +228,7 @@ export function sanitizePublicCmsHref(value: unknown) {
 
   const trimmed = value.trim();
 
-  if (!trimmed || /[\u0000-\u001f\u007f]/.test(trimmed)) {
+  if (!trimmed || /[\u0000-\u001F\u007F]/.test(trimmed)) {
     return null;
   }
 

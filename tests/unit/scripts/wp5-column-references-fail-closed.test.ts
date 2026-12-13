@@ -1175,11 +1175,11 @@ describe("WP5 scanner, fifth review: each shape the review named is read as Post
   it("reads a dollar quote whose tag holds a non-ASCII letter, which Postgres allows, up to the top of the Basic Multilingual Plane and beyond it, so a narrower range fails, and keeps its own source ASCII so no re-encoding can change a character class (review thread 4883899923)", () => {
     for (const tag of [
       "q",
-      "\u00e9",
-      "\u6f22",
-      "a\u6f22",
-      "\uffdc",
-      "\ud835\udc00",
+      "\u00E9",
+      "\u6F22",
+      "a\u6F22",
+      "\uFFDC",
+      "\uD835\uDC00",
     ]) {
       const quoted = (content: string) => `$${tag}$${content}$${tag}$`;
       expect(

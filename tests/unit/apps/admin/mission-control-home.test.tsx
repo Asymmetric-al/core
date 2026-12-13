@@ -404,7 +404,7 @@ describe("Mission Control overview", () => {
 
   it.each([
     ["JPY", 10_000, "¥10,000"],
-    ["KWD", 1230, "KWD\u00a01.230"],
+    ["KWD", 1230, "KWD\u00A01.230"],
   ])(
     "preserves %s minor-unit precision in the monthly total",
     (currency, minorUnits, expected) => {

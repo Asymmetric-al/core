@@ -19,7 +19,7 @@ async function regular(root, relative, optional = false) {
         !part ||
         part === "." ||
         part === ".." ||
-        /[\\:\u0000-\u001f\u007f]/u.test(part),
+        /[\\:\u0000-\u001F\u007F]/u.test(part),
     )
   ) {
     throw new Error("Unsafe taste preview adapter path");

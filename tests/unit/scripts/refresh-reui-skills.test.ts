@@ -209,9 +209,9 @@ describe("ReUI skill refresh staging", () => {
       `interface:\n` +
       `  display_name: ${JSON.stringify("ReUI واجهة")}\n` +
       `  short_description: ${JSON.stringify(
-        "ภาษาไทย 中文 e\u0301 فارسی می\u200cروم",
+        "ภาษาไทย 中文 e\u0301 فارسی می\u200Cروم",
       )}\n` +
-      `  default_prompt: ${JSON.stringify("हिन्दी क्\u200dष 👩\u200d💻 🚀")}\n`;
+      `  default_prompt: ${JSON.stringify("हिन्दी क्\u200Dष 👩\u200D💻 🚀")}\n`;
 
     payload.files.push({ path: "agents/openai.yaml", content: metadata });
     await writeFile(f.bundlePath, JSON.stringify(payload));
@@ -230,18 +230,18 @@ describe("ReUI skill refresh staging", () => {
   it.each([
     ["C1 control", "\u0080"],
     ["next-line control", "\u0085"],
-    ["C1 terminator", "\u009f"],
-    ["Arabic directional mark", "\u061c"],
-    ["right-to-left override", "\u202e"],
+    ["C1 terminator", "\u009F"],
+    ["Arabic directional mark", "\u061C"],
+    ["right-to-left override", "\u202E"],
     ["directional isolate", "\u2066"],
-    ["zero-width space", "\u200b"],
-    ["byte-order mark", "\ufeff"],
+    ["zero-width space", "\u200B"],
+    ["byte-order mark", "\uFEFF"],
     ["line separator", "\u2028"],
     ["paragraph separator", "\u2029"],
-    ["lone high surrogate", "\ud800"],
-    ["lone low surrogate", "\udc00"],
-    ["surrogates separated by ZWJ", "\ud800\u200d\udc00"],
-    ["surrogates separated by ZWNJ", "\ud800\u200c\udc00"],
+    ["lone high surrogate", "\uD800"],
+    ["lone low surrogate", "\uDC00"],
+    ["surrogates separated by ZWJ", "\uD800\u200D\uDC00"],
+    ["surrogates separated by ZWNJ", "\uD800\u200C\uDC00"],
   ])(
     "rejects literal and escaped unsafe Unicode display values: %s",
     async (_label, unsafe) => {
@@ -251,7 +251,7 @@ describe("ReUI skill refresh staging", () => {
 
         const token = escaped
           ? JSON.stringify(`Unsafe${unsafe}value`).replaceAll(
-              /[\u007f-\uffff]/g,
+              /[\u007F-\uFFFF]/g,
               (character) =>
                 `\\u${character.charCodeAt(0).toString(16).padStart(4, "0")}`,
             )

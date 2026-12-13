@@ -16,8 +16,8 @@ const params: AdminCrmReportParams = {
 // "Zo\u00eb M\u00fcller\u2014B\u00e4ckerei" \u2014 a non-ASCII donor/org
 // name (umlauts + em dash), written with escapes so the source stays ASCII
 // while the runtime value exercises encoding.
-const nonAsciiName = "Zo\u00eb M\u00fcller\u2014B\u00e4ckerei";
-const nbspHyperlinkPayload = '\u00a0=HYPERLINK("http://evil.example","x")';
+const nonAsciiName = "Zo\u00EB M\u00FCller\u2014B\u00E4ckerei";
+const nbspHyperlinkPayload = '\u00A0=HYPERLINK("http://evil.example","x")';
 
 const rows: CrmReportRow[] = [
   {
@@ -118,7 +118,7 @@ describe("serializeAdminCrmReportCsv — export hardening", () => {
   });
 
   it("neutralizes spreadsheet formula injection after a leading no-break space in the label column", () => {
-    expect(csv).toContain(`"'\u00a0=HYPERLINK(""http://evil.example"",""x"")"`);
+    expect(csv).toContain(`"'\u00A0=HYPERLINK(""http://evil.example"",""x"")"`);
   });
 
   it("preserves non-ASCII donor/org names verbatim", () => {

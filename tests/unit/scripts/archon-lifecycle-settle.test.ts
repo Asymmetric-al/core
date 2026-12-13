@@ -597,7 +597,7 @@ describe("executor capacity and native faults", () => {
 
       const nativeFaults = {
         ...nativeFault("native-recovery"),
-        faults: [{ transcript: "\u754c".repeat(24_000) }],
+        faults: [{ transcript: "\u754C".repeat(24_000) }],
       };
 
       if (fault === "snapshot-failure") {
@@ -714,7 +714,7 @@ describe("freeze cleanup settlement", () => {
         reusable: confirmed,
         labels: cleanup.receipt.labels,
         remaining: confirmed ? [] : ["owned-container"],
-        transcript: "\u754c".repeat(30_000),
+        transcript: "\u754C".repeat(30_000),
       };
 
       try {
@@ -1751,7 +1751,7 @@ describe("freeze cleanup settlement", () => {
     }
   });
 
-  it.each(["x", "\u754c"])(
+  it.each(["x", "\u754C"])(
     "retains an oversized %s cleanup receipt outside the bounded leased item",
     async (character) => {
       const artifactsDir = mkdtempSync(
@@ -1982,7 +1982,7 @@ describe("oversized repair settlement", () => {
     },
   );
 
-  it.each(["x", "\u754c"])(
+  it.each(["x", "\u754C"])(
     "blocks a repair larger than the UTF-8 state limit without losing its %s corrections",
     async (character) => {
       const artifactsDir = mkdtempSync(

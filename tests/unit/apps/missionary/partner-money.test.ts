@@ -16,7 +16,7 @@ describe("Partners page money display", () => {
 
   it("uses the known currency exponent without losing original minor units", () => {
     expect(formatCurrency(1000, "JPY")).toBe("¥1,000");
-    expect(formatCurrency(1234, "BHD")).toBe("BHD\u00a01.234");
+    expect(formatCurrency(1234, "BHD")).toBe("BHD\u00A01.234");
     expect(formatCurrency(Number.MAX_SAFE_INTEGER, "USD")).toBe(
       "$90,071,992,547,409.91",
     );

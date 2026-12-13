@@ -355,7 +355,7 @@ describe("on: hostile paths", () => {
       "/login%0a",
       "/login\n",
       "/login%1f",
-      "/login\u001f",
+      "/login\u001F",
     ]) {
       expect(loginRegex.test(candidate), candidate).toBe(false);
     }

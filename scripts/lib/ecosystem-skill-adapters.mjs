@@ -29,7 +29,7 @@ function checkedPath(relativePath) {
     typeof relativePath !== "string" ||
     relativePath.includes("\\") ||
     relativePath.includes(":") ||
-    /[\u0000-\u001f\u007f]/u.test(relativePath)
+    /[\u0000-\u001F\u007F]/u.test(relativePath)
   ) {
     throw new Error("Unsafe ecosystem adapter path");
   }

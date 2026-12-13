@@ -464,7 +464,7 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
     fillReason(dialog);
     fireEvent.click(within(dialog).getByRole("radio", { name: "Restricted" }));
     fireEvent.change(within(dialog).getByLabelText("Public alias"), {
-      target: { value: "\u200b\u2060 " },
+      target: { value: "\u200B\u2060 " },
     });
     fireEvent.click(within(dialog).getByRole("button", { name: "Restrict" }));
     await expect(
@@ -490,7 +490,7 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
       within(dialog).getByRole("checkbox", { name: "Do not publish" }),
     );
     fireEvent.change(within(dialog).getByLabelText("Public alias"), {
-      target: { value: "\ufeff\u00a0" },
+      target: { value: "\uFEFF\u00A0" },
     });
     fireEvent.click(within(dialog).getByRole("button", { name: "Restrict" }));
     await waitFor(() => expect(posts).toHaveLength(1));

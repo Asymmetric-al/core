@@ -133,7 +133,7 @@ afterEach(() => {
 describe("on: every REST call carries the name's generation byte for byte", () => {
   const CLAIMS: [string, Record<string, string>][] = [
     ["6", { [CLAIM]: "6" }],
-    ["7 and a no-break space", { [CLAIM]: "7\u00a0" }],
+    ["7 and a no-break space", { [CLAIM]: "7\u00A0" }],
     ["07", { [CLAIM]: "07" }],
     ["7.0", { [CLAIM]: "7.0" }],
     ["no generation", {}],

@@ -239,7 +239,7 @@ describe("production release large diff handling", () => {
   });
 
   it("passes unquoted non-ASCII changed paths to deployment impact resolution", () => {
-    const nonAsciiPath = "apps/donor/docs/caf\u00e9.md";
+    const nonAsciiPath = "apps/donor/docs/caf\u00E9.md";
 
     const sandbox = createReleaseSandbox({
       productionPaths: [nonAsciiPath],

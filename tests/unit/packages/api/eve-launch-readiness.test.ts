@@ -447,7 +447,7 @@ describe("Eve final launch readiness", () => {
     ).toBe(false);
   });
 
-  it.each([" ", "\t\n", "\u00a0"])(
+  it.each([" ", "\t\n", "\u00A0"])(
     "rejects a whitespace-only runbook path at submission (%j)",
     (path) => {
       const document = validManifest();

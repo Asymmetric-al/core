@@ -46,8 +46,8 @@ describe("AL-2671 N6 PR 1 fix round 1, R7", () => {
     ".localhost",
     "a..localhost",
     "..localhost",
-    "\u00a0localhost",
-    "localhost\u00a0",
+    "\u00A0localhost",
+    "localhost\u00A0",
   ])("(e) %j is not a loopback host", (host) => {
     expect(isLoopbackHost(host)).toBe(false);
   });

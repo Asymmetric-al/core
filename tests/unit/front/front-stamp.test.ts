@@ -160,8 +160,8 @@ describe("front stamp signing and verification", () => {
   });
 
   it("counts UTF-8 byte length for key minimum (32 bytes)", async () => {
-    const multibyte32Bytes = "\u00e9".repeat(16);
-    const multibyte30Bytes = "\u00e9".repeat(15);
+    const multibyte32Bytes = "\u00E9".repeat(16);
+    const multibyte30Bytes = "\u00E9".repeat(15);
 
     const stamp = await signFrontStamp(ORIGIN, "/admin", multibyte32Bytes, NOW);
     await expect(

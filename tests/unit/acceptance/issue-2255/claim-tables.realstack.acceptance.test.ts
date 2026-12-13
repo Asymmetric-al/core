@@ -522,7 +522,7 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
           ).code,
         ).toBe("428C9");
 
-        for (const blank of ["   ", "", " \u00a0\u3000"]) {
+        for (const blank of ["   ", "", " \u00A0\u3000"]) {
           expect(
             (
               await run(

@@ -29,7 +29,7 @@ describe("lossless canonical/provider money boundary", () => {
 
   it("keeps BHD canonical precision separate from provider last-digit restrictions", () => {
     expect(parseMoneyToMinorUnits("1.234", "BHD")).toBe(1234);
-    expect(formatMoney(1234, "BHD", "en-US")).toBe("BHD\u00a01.234");
+    expect(formatMoney(1234, "BHD", "en-US")).toBe("BHD\u00A01.234");
     expect(() => toStripeMinorUnits(1234, "BHD", "charge")).toThrow();
     expect(() => fromStripeMinorUnits(1234, "BHD", "charge")).toThrow();
     expect(toStripeMinorUnits(1230, "BHD", "charge")).toBe(1230);

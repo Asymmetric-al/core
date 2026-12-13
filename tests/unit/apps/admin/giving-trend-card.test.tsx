@@ -91,7 +91,7 @@ describe("GivingTrendCard", () => {
 
   it.each([
     ["JPY", 10_000, "¥10,000", 10_000],
-    ["KWD", 1230, "KWD\u00a01.230", 1.23],
+    ["KWD", 1230, "KWD\u00A01.230", 1.23],
   ])(
     "preserves %s minor-unit precision in exact labels",
     (currency, minorUnits, expected, majorUnits) => {

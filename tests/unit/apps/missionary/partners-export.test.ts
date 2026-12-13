@@ -70,7 +70,7 @@ describe("partnersToCsv", () => {
   it.each([
     '=HYPERLINK("http://x")',
     " =1+1",
-    "\u00a0=1+1",
+    "\u00A0=1+1",
     "+1+1",
     "-1+1",
     "+(1+1)",

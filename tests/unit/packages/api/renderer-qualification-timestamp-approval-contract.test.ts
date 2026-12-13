@@ -125,7 +125,7 @@ describe("renderer qualification timestamp and approval contract", () => {
       },
     ],
     ["padded actor", approval(" auditor", "audit")],
-    ["invisible role", approval("auditor", "audit\u200b")],
+    ["invisible role", approval("auditor", "audit\u200B")],
     ["blank statement", { ...approval("auditor", "audit"), statement: " " }],
     [
       "zone-less timestamp",

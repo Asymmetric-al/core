@@ -10,7 +10,7 @@ import { argon2Sync, randomBytes } from "node:crypto";
 // Printable ASCII without spaces. At most 72 bytes, so that the same password
 // still works if Supabase Auth ever stores it again as bcrypt, which reads only
 // the first 72 bytes.
-const LOGIN_PASSWORD = /^[\x21-\x7e]{32,72}$/;
+const LOGIN_PASSWORD = /^[\x21-\x7E]{32,72}$/;
 
 /** OWASP's Argon2id parameters: 19 MiB, two passes, one lane. */
 export const ARGON2ID_PARAMETERS = Object.freeze({

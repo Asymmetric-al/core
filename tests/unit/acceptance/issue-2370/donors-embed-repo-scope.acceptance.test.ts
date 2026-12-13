@@ -253,7 +253,7 @@ describe.each(["git", "no-index"] as const)(
         ).stdout;
 
         expect({
-          configColorsPlainGrep: plain.includes("\u001b["),
+          configColorsPlainGrep: plain.includes("\u001B["),
           verdict: verdict(root),
         }).toEqual({
           configColorsPlainGrep: true,

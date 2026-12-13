@@ -242,7 +242,7 @@ function escapeHtml(value: string): string {
 }
 
 function safeDiscordText(value: string): string {
-  return value.replaceAll("@", "@\u200b").replaceAll("`", "ˋ");
+  return value.replaceAll("@", "@\u200B").replaceAll("`", "ˋ");
 }
 
 export function renderEveEmailNotification(

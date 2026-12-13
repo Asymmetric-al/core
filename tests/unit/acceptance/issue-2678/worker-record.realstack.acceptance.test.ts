@@ -426,7 +426,7 @@ describe.skipIf(!ADMIN_URL)(
 
       try {
         const before = await audits(id.pK);
-        const result = await reveal(admin, id.pK, "  Field visit\u00a0check ");
+        const result = await reveal(admin, id.pK, "  Field visit\u00A0check ");
         expect(result.code, result.message).toBeNull();
         expect(result.rows[0]!.r).toEqual({
           party_id: id.pK,
@@ -490,7 +490,7 @@ describe.skipIf(!ADMIN_URL)(
           ).code,
         ).toBe("42501");
 
-        for (const reason of ["", "   ", "\u200b ", "\u00a0\u2003"]) {
+        for (const reason of ["", "   ", "\u200B ", "\u00A0\u2003"]) {
           await expect(reveal(admin, id.pK, reason)).resolves.toMatchObject({
             code: "22023",
             message: "A reason is required",

@@ -49,9 +49,9 @@ describe("packages/missionary/components/add-partner-form-model", () => {
     expect(
       partnerIntent({
         ...VALUES,
-        name: "Alice\u00a0 Johnson\u200b ",
+        name: "Alice\u00A0 Johnson\u200B ",
         phone: " \u2060",
-        location: "Denver,\u3000 CO\ufeff",
+        location: "Denver,\u3000 CO\uFEFF",
       }),
     ).toBe(intent);
 

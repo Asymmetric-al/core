@@ -3463,7 +3463,7 @@ describe("AL-2681 item 61 fix round: whatever changes the gift lets its key and 
       "this missionary",
     );
     expect(
-      repeatRecipient("fund", "Clean\u0000 Water\u009b\u007f Fund\n"),
+      repeatRecipient("fund", "Clean\u0000 Water\u009B\u007F Fund\n"),
     ).toBe("Clean Water Fund");
 
     const workerLink = {
@@ -3478,7 +3478,7 @@ describe("AL-2681 item 61 fix round: whatever changes the gift lets its key and 
       /We received a \$25(\.00)? gift to this missionary about 5 minutes ago\./,
     );
     freshPage();
-    configWith({ recipientName: "Field\u0007 Team\u009b North" });
+    configWith({ recipientName: "Field\u0007 Team\u009B North" });
     donateAnswers = [paidPause];
     const named = await signedInGive({ link: workerLink });
     expect(named.textContent).toMatch(

@@ -99,7 +99,7 @@ function validateDisplayMetadata(content) {
 
   for (const line of lines) {
     const match =
-      /^  ([a-z_]+): ("(?:[^"\\\x00-\x1f]|\\["\\/bfnrt]|\\u[0-9a-fA-F]{4})*")$/.exec(
+      /^  ([a-z_]+): ("(?:[^"\\\x00-\x1F]|\\["\\/bfnrt]|\\u[0-9a-fA-F]{4})*")$/.exec(
         line,
       );
 
@@ -113,7 +113,7 @@ function validateDisplayMetadata(content) {
     // Validate decoded Unicode, including escaped controls and lone surrogates.
     // ZWNJ/ZWJ remain valid for Persian/Indic spelling and joined emoji; other
     // format controls can hide or reorder display text and are not metadata.
-    const visibleValue = value.replaceAll(/[\u200c\u200d]/gu, "");
+    const visibleValue = value.replaceAll(/[\u200C\u200D]/gu, "");
 
     if (
       !visibleValue.trim() ||

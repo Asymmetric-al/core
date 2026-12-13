@@ -654,7 +654,7 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
         [owner.donor],
       );
       await db.query(
-        "UPDATE public.profiles SET display_name = E' \t\u00a0 ', full_name = E'\n  Profile Full Name \t', email = E'\r\n\t' WHERE user_id = $1",
+        "UPDATE public.profiles SET display_name = E' \t\u00A0 ', full_name = E'\n  Profile Full Name \t', email = E'\r\n\t' WHERE user_id = $1",
         [owner.user],
       );
       const tabNewline = await asCaller(db, owner, sql, [2024]);
@@ -667,11 +667,11 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
 
       await db.query(
         "UPDATE public.donors SET name = $1, email = 'victor@example.com' WHERE id = $2",
-        ["\u000b\f", owner.donor],
+        ["\u000B\f", owner.donor],
       );
       await db.query(
         "UPDATE public.profiles SET display_name = 'Slav', email = $1 WHERE user_id = $2",
-        ["\u000b", owner.user],
+        ["\u000B", owner.user],
       );
       const vBoundary = await asCaller(db, owner, sql, [2024]);
       expect(vBoundary.ok, vBoundary.message).toBe(true);

@@ -1108,7 +1108,7 @@ describe("shadcn upstream review gate", () => {
   it("normalizes ANSI, checkout roots and CRLF without hiding source changes", () => {
     expect(
       normalizePreview(
-        "\u001b[31mC:\\checkout/file\u001b[0m\r\n",
+        "\u001B[31mC:\\checkout/file\u001B[0m\r\n",
         "C:\\checkout",
       ),
     ).toBe("<repo-root>/file\n");

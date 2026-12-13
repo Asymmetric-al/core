@@ -65,7 +65,7 @@ describe("release job: Vercel steps", () => {
           `docs/large-release/${longSegment}/file-${String(index).padStart(5, "0")}.txt`,
       );
 
-      const adminPath = "apps/admin/app/caf\u00e9-page.tsx";
+      const adminPath = "apps/admin/app/caf\u00E9-page.tsx";
 
       const expectedDiffBytes = [...docsPaths, adminPath].reduce(
         (total, filePath) => total + Buffer.byteLength(filePath, "utf-8") + 1,

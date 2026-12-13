@@ -482,7 +482,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         [
           "restrict",
           id.wK!,
-          { level: "high_risk", reason: "\u200b\u2060" },
+          { level: "high_risk", reason: "\u200B\u2060" },
           400,
           "REASON_REQUIRED",
         ],
@@ -714,7 +714,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       const updated = await answer(
         await command("A", "restrict", id.wR!, {
           doNotPublish: true,
-          alias: "\u200b\u2060 \u00a0\ufeff",
+          alias: "\u200B\u2060 \u00A0\uFEFF",
           reason: "Hold publishing",
         }),
         200,

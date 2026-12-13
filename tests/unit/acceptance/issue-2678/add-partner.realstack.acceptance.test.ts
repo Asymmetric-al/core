@@ -113,9 +113,9 @@ describe.skipIf(!ADMIN_URL)(
           "authenticated",
           caller(id, "UM", "mM", "TA"),
           partner(id.TA!, key, {
-            name: " Partner\u00a0 Pat ",
-            phone: "\u00a0",
-            location: " Kampala\u200b ",
+            name: " Partner\u00A0 Pat ",
+            phone: "\u00A0",
+            location: " Kampala\u200B ",
           }),
         );
 
@@ -621,7 +621,7 @@ describe.skipIf(!ADMIN_URL)(
         const before = await counts(id.TA!);
 
         for (const fields of [
-          { name: "\u00a0\u00a0" },
+          { name: "\u00A0\u00A0" },
           { name: "P" },
           { location: "\u3000" },
           { phone: "5".repeat(51) },

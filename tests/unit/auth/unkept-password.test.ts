@@ -17,7 +17,7 @@ describe("AL-2671 N4 2c item 32: a password nobody keeps meets any rule set the 
       expect(value).toMatch(/[A-Z]/);
       expect(value).toMatch(/[0-9]/);
       expect(value).toMatch(SYMBOLS);
-      expect(value).toMatch(/^[\x21-\x7e]+$/);
+      expect(value).toMatch(/^[\x21-\x7E]+$/);
     }
 
     expect(seen.size).toBe(2000);

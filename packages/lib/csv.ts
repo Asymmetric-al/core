@@ -29,7 +29,7 @@ const FORMULA_TRIGGER_CHARS = new Set<string>([
 
 const SPREADSHEET_IGNORABLE_LEADING_CHARS = new Set<string>([
   " ",
-  "\u00a0", // no-break space
+  "\u00A0", // no-break space
 ]);
 
 function coerceToCellString(value: unknown): string {

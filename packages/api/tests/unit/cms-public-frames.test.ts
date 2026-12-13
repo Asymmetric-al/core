@@ -210,7 +210,7 @@ describe("readPublicWorkerFrame", () => {
     });
 
     it("cleans direction and control characters from an image's alternative text", async () => {
-      const updates = await readUpdates(["River\u202ebank\u0007path"]);
+      const updates = await readUpdates(["River\u202Ebank\u0007path"]);
       expect(updates?.[0]?.images).toEqual([
         { assetId: WORKER, alt: "Riverbank path" },
       ]);

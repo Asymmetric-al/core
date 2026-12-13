@@ -2,7 +2,7 @@ import { parseOperationsNames } from "@asym/env/operations-names";
 
 export const CORE_SUFFIXES = ["asymmetric.al", "asymmetrical.org"] as const;
 
-const PRINTABLE_ASCII = /^[\x21-\x7e]+$/;
+const PRINTABLE_ASCII = /^[\x21-\x7E]+$/;
 const HOST_NAME = /^[a-z0-9-]+(?:\.[a-z0-9-]+)*$/;
 const IPV6_TEXT = /^[0-9a-f:.]*:[0-9a-f:.]*$/;
 

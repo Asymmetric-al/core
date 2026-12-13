@@ -1130,7 +1130,7 @@ describe.skipIf(!ADMIN_URL)(
           const target = await readyGovernance();
           const before = await launchState(A);
 
-          for (const path of ["\t", "\u00a0", " \t\u2003\ufeff"]) {
+          for (const path of ["\t", "\u00A0", " \t\u2003\uFEFF"]) {
             const doc = document(target);
             doc.runbooks[0]!.path = path;
             expect(eveLaunchManifestDocumentSchema.safeParse(doc).success).toBe(

@@ -321,7 +321,7 @@ describe.skipIf(!ADMIN_URL)(
         );
       }));
 
-    it.each(["ab", "x".repeat(501), "\u00a0\u3000\ufeff"])(
+    it.each(["ab", "x".repeat(501), "\u00A0\u3000\uFEFF"])(
       "rejects invalid trimmed reason %#",
       (reason) =>
         inTx(db, async () => {
@@ -340,7 +340,7 @@ describe.skipIf(!ADMIN_URL)(
             asker,
             gift.id,
             "amount_correction",
-            "\u3000new value\u00a0",
+            "\u3000new value\u00A0",
             true,
             false,
             key,

@@ -598,7 +598,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
         code: "INVALID_INPUT",
       });
 
-      for (const reason of ["", "   ", "\u00a0\u2003\n"]) {
+      for (const reason of ["", "   ", "\u00A0\u2003\n"]) {
         const blank = await handler(
           post(`/api/admin/workers/${WORKER}/x`, { ...body, reason }),
           params(),
@@ -901,14 +901,14 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
   });
 
   it.each([
-    ["a zero-width space", "\u200b"],
-    ["no-break and em spaces", "\u00a0\u2003"],
-    ["a byte-order mark and a word joiner", "\ufeff\u2060"],
-    ["a Mongolian vowel separator and a joiner", "\u180e\u200d"],
+    ["a zero-width space", "\u200B"],
+    ["no-break and em spaces", "\u00A0\u2003"],
+    ["a byte-order mark and a word joiner", "\uFEFF\u2060"],
+    ["a Mongolian vowel separator and a joiner", "\u180E\u200D"],
     ["a Hangul filler", "\u3164"],
     ["a Braille blank", "\u2800"],
-    ["tag characters", "\u{e0020}\u{e0041}"],
-    ["spaces, a tab and a zero-width space", " \t\u200b "],
+    ["tag characters", "\u{E0020}\u{E0041}"],
+    ["spaces, a tab and a zero-width space", " \t\u200B "],
   ])(
     "restrict treats an alias of %s, which the database's safety normalization reduces to nothing, as no alias and sends p_public_alias null, so it cannot clear the stored alias (review fix)",
     async (_label, alias) => {
@@ -950,13 +950,13 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
     await POST_RESTRICT(
       post(`/api/admin/workers/${WORKER}/restrict`, {
         level: "restricted",
-        alias: "\u200bHeron\u00a0",
+        alias: "\u200BHeron\u00A0",
         reason: "Review",
       }),
       params(),
     );
     expect(rpc.mock.calls[1]?.[1]).toMatchObject({
-      p_public_alias: "\u200bHeron\u00a0",
+      p_public_alias: "\u200BHeron\u00A0",
     });
   });
 

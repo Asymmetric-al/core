@@ -18,7 +18,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
 );
 
 const WRITER = "public.donor_party_for_insert(uuid,uuid,text,text)";
-const NBSP = "\u00a0";
+const NBSP = "\u00A0";
 
 async function tx<T>(db: pg.Client, fn: () => Promise<T>) {
   await db.query("begin");
@@ -315,7 +315,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(first.display_name).toBe("Jo Guest");
         expect(second.id).not.toBe(first.id);
         expect(
-          (await call(`${NBSP}\u200b${NBSP}`, ` ${NBSP}mail@example.test`))
+          (await call(`${NBSP}\u200B${NBSP}`, ` ${NBSP}mail@example.test`))
             .display_name,
         ).toBe("mail@example.test");
         expect((await call(`${NBSP}\t`, `\u3000`)).display_name).toBe(
@@ -385,14 +385,14 @@ describe.skipIf(!ADMIN_URL)(
         for (const blank of [
           NBSP,
           `${NBSP} ${NBSP}`,
-          "\u200b",
+          "\u200B",
           "\u3000\t",
           "",
         ]) {
           expect([blank, await insert(blank, "x-1")]).toEqual([blank, "23514"]);
         }
 
-        for (const blank of [NBSP, "\u2028", "\ufeff"]) {
+        for (const blank of [NBSP, "\u2028", "\uFEFF"]) {
           expect([blank, await insert("crm", blank)]).toEqual([blank, "23514"]);
         }
 
