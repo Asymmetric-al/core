@@ -9,8 +9,9 @@ import {
   type EffectiveContributionResult,
 } from "./effective-values";
 import {
+  asPostedContributionRowsClient,
   loadStaffPostedContributionRows,
-  type PostedContributionRowsClient,
+  type PostedContributionRowsSourceClient,
   type StaffPostedContributionRow,
 } from "./posted-rows";
 import { resolveContributionProfileLabel } from "./profile-label";
@@ -382,7 +383,7 @@ export async function loadSharedContributionRowInputs(
     readMissionaryLabels?: (
       ids: string[],
     ) => Promise<Map<string, string | null>>;
-    postedClient?: PostedContributionRowsClient;
+    postedClient?: PostedContributionRowsSourceClient;
     extraFundIds?: Array<string | null | undefined>;
     extraMissionaryIds?: Array<string | null | undefined>;
   },
@@ -489,11 +490,18 @@ export async function loadSharedContributionRowInputs(
   const postedDonationIdList = lineBasedDonationIds.filter((id) =>
     postedHeaderDonationIds.has(id),
   );
+  const fallbackPostedClient =
+    "rpc" in client && typeof client.rpc === "function"
+      ? asPostedContributionRowsClient(
+          client as unknown as PostedContributionRowsSourceClient,
+        )
+      : undefined;
   const postedRowsByDonationId =
     postedDonationIdList.length > 0
       ? await loadStaffPostedContributionRows(
-          input.postedClient ??
-            (client as Partial<PostedContributionRowsClient>),
+          input.postedClient
+            ? asPostedContributionRowsClient(input.postedClient)
+            : fallbackPostedClient,
           input.tenantId,
           postedDonationIdList,
         )

@@ -38,8 +38,9 @@ import {
   mapContributionAdjustmentRow,
 } from "../contribution-shared/effective-values";
 import {
+  asPostedContributionRowsClient,
   loadStaffPostedContributionRows,
-  type PostedContributionRowsClient,
+  type PostedContributionRowsSourceClient,
 } from "../contribution-shared/posted-rows";
 import { resolveContributionProfileLabel } from "../contribution-shared/profile-label";
 
@@ -420,7 +421,7 @@ async function loadContributionOperationDetail(input: {
   tenantId: string;
   contributionId: string;
   withHolds?: boolean;
-  postedClient?: PostedContributionRowsClient;
+  postedClient?: PostedContributionRowsSourceClient;
 }): Promise<ContributionDetail> {
   const donationResult = await input.supabaseAdmin
     .from("donations")
@@ -635,7 +636,7 @@ async function loadContributionOperationDetail(input: {
   if (isPostedLineBasedGift) {
     if (input.postedClient) {
       const postedRows = await loadStaffPostedContributionRows(
-        input.postedClient,
+        asPostedContributionRowsClient(input.postedClient),
         input.tenantId,
         [input.contributionId],
       );
@@ -921,7 +922,7 @@ export async function loadContributionDetailFromSupabase(input: {
   supabaseAdmin: SupabaseAdmin;
   tenantId: string;
   contributionId: string;
-  postedClient?: PostedContributionRowsClient;
+  postedClient?: PostedContributionRowsSourceClient;
 }): Promise<ContributionDetail> {
   return loadContributionOperationDetail(input);
 }

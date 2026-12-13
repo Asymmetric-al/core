@@ -105,15 +105,59 @@ type QueryError = { code?: string; message: string; hint?: string } | null;
 
 interface PostingCommandsSessionClient {
   rpc(
-    fn:
-      | "review_staged_gift_allocations"
-      | "relink_staged_gift_donor"
-      | "approve_and_post_staged_gift"
-      | "set_auto_posting_enabled"
-      | "resolve_gift_hold"
-      | "set_large_gift_threshold",
-    args: Record<string, unknown>,
+    fn: "review_staged_gift_allocations",
+    args: {
+      p_tenant_id: string;
+      p_staged_gift_id: string;
+      p_allocations: z.infer<typeof allocationLineSchema>[];
+      p_expected_updated_at: string;
+      p_reason: string;
+    },
   ): Promise<{ data: Record<string, unknown> | null; error: QueryError }>;
+  rpc(
+    fn: "relink_staged_gift_donor",
+    args: {
+      p_tenant_id: string;
+      p_staged_gift_id: string;
+      p_donor_id: string;
+      p_expected_updated_at: string;
+      p_reason: string;
+    },
+  ): Promise<{ data: Record<string, unknown> | null; error: QueryError }>;
+  rpc(
+    fn: "approve_and_post_staged_gift",
+    args: {
+      p_tenant_id: string;
+      p_staged_gift_id: string;
+      p_expected_updated_at: string;
+      p_idempotency_key: string;
+      p_reason: string;
+    },
+  ): Promise<{ data: Record<string, unknown> | null; error: QueryError }>;
+  rpc(
+    fn: "set_auto_posting_enabled",
+    args: {
+      p_tenant_id: string;
+      p_enabled: boolean;
+      p_reason: string;
+    },
+  ): Promise<{ data: Record<string, unknown> | null; error: QueryError }>;
+  rpc(
+    fn: "resolve_gift_hold",
+    args: {
+      p_tenant_id: string;
+      p_hold_id: string;
+      p_reason: string;
+    },
+  ): Promise<{ data: unknown; error: QueryError }>;
+  rpc(
+    fn: "set_large_gift_threshold",
+    args: {
+      p_tenant_id: string;
+      p_threshold_cents: number | null;
+      p_reason: string;
+    },
+  ): Promise<{ data: unknown; error: QueryError }>;
 }
 
 const REASON_REQUIRED = "A reason of 3 to 500 characters is required.";

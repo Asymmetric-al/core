@@ -136,6 +136,7 @@ DECLARE
   observed timestamptz;
   listed jsonb:=p_result->'refunds';
   matched jsonb;
+  observed_succeeded jsonb;
   n integer;
   proof jsonb;
   decision text;
@@ -170,8 +171,26 @@ BEGIN
   -- One malformed row invalidates the entire answer, including an apparent match.
   IF work.binding='active' AND p_result->'complete'='true'::jsonb AND jsonb_typeof(listed)='array'
      AND p_result->>'account'=work.provider_account_ref AND p_result->>'payment_intent'=work.stripe_payment_intent_id THEN
-    SELECT count(*), (jsonb_agg(f) FILTER (WHERE f#>>'{metadata,asym_operation}'=p_operation::text))->0
-      INTO n,matched FROM jsonb_array_elements(listed) f
+    SELECT count(*),
+      (jsonb_agg(f) FILTER (WHERE f#>>'{metadata,asym_operation}'=p_operation::text))->0,
+      coalesce(
+        jsonb_agg(
+          jsonb_build_object(
+            'id',f->>'id',
+            'amount',CASE WHEN jsonb_typeof(f->'amount')='number' AND f->>'amount' ~ '^[1-9][0-9]{0,14}$'
+                          THEN (f->>'amount')::bigint END
+          )
+          || CASE WHEN jsonb_typeof(f->'metadata')='object' AND f->'metadata'?'asym_operation'
+                  THEN jsonb_build_object('operation_id',f#>>'{metadata,asym_operation}')
+                  ELSE '{}'::jsonb END
+          ORDER BY f->>'id'
+        ) FILTER (
+          WHERE f->>'status'='succeeded'
+            AND coalesce(f#>>'{metadata,asym_operation}','')<>p_operation::text
+        ),
+        '[]'::jsonb
+      )
+      INTO n,matched,observed_succeeded FROM jsonb_array_elements(listed) f
     HAVING count(*)<=2000 AND count(DISTINCT f->>'id')=count(*)
       AND count(*) FILTER (WHERE f#>>'{metadata,asym_operation}'=p_operation::text)<=1
       AND coalesce(bool_and((
@@ -201,6 +220,7 @@ BEGIN
   proof:=jsonb_build_object('id',gen_random_uuid(),'account',work.provider_account_ref,
     'payment_intent',work.stripe_payment_intent_id,'observed_at',observed,'attempt',p_attempt,'complete',true,'count',n);
   IF matched IS NOT NULL THEN proof:=proof||jsonb_build_object('refund',matched); END IF;
+  IF observed_succeeded<>'[]'::jsonb THEN proof:=proof||jsonb_build_object('observed_succeeded',observed_succeeded); END IF;
   UPDATE private.posted_refund_reservations SET read_answer=proof,read_lease_until=NULL,
     read_failures=0,read_after=CASE WHEN matched IS NULL THEN observed+interval '1 hour' ELSE 'infinity'::timestamptz END
     WHERE tenant_id=p_tenant AND operation_id=p_operation;
@@ -234,7 +254,7 @@ LANGUAGE sql STABLE PARALLEL UNSAFE SECURITY INVOKER SET search_path='' AS $obse
    WITH unsettled AS MATERIALIZED (
      SELECT x.* FROM public.stripe_connect_events x
      WHERE x.tenant_id=d.tenant_id AND x.provider_account_id=d.provider_account_ref AND x.livemode=d.livemode
-       AND x.processing_status IN ('received','processing','failed','deferred')
+       AND x.processing_status IN ('received','processing','failed','deferred','dead_letter')
        AND x.event_type IN ('refund.created','refund.updated','charge.refund.updated','charge.refunded')
        AND x.raw_payload#>>'{data,object,payment_intent}'=d.stripe_payment_intent_id
    )
@@ -454,9 +474,13 @@ DECLARE
        CROSS JOIN LATERAL jsonb_array_elements(CASE
          WHEN e.event_type<>'charge.refunded' THEN jsonb_build_array(obj)
          WHEN jsonb_typeof(obj#>'{refunds,data}')='array' THEN obj#>'{refunds,data}' ELSE '[]'::jsonb END) item
-       WHERE EXISTS (SELECT 1 FROM snapshots)
+       WHERE (EXISTS (SELECT 1 FROM snapshots) OR EXISTS (
+           SELECT 1 FROM private.posted_refund_reservations v
+           WHERE v.tenant_id=d.tenant_id AND v.donation_id=d.id
+             AND v.read_answer->'complete'='true'::jsonb
+             AND jsonb_typeof(v.read_answer->'observed_succeeded')='array'))
          AND e.tenant_id=d.tenant_id AND e.provider_account_id=d.provider_account_ref AND e.livemode=d.livemode
-         AND e.processing_status IN ('received','processing','failed','deferred','processed')
+         AND e.processing_status IN ('received','processing','failed','deferred','dead_letter','processed')
          AND e.event_type IN ('refund.created','refund.updated','refund.failed','charge.refund.updated','charge.refunded')
          AND e.raw_payload#>>'{data,object,payment_intent}'=d.stripe_payment_intent_id
          AND e.raw_payload->>'id'=e.stripe_event_id AND e.raw_payload->>'type'=e.event_type
@@ -515,6 +539,89 @@ DECLARE
          GROUP BY e.refund_id,f.refund_id
        ) identified ON true
        GROUP BY s.charge_id,s.observed_at,s.charge_total
+     ), observed_refunds AS MATERIALIZED (
+       SELECT obs->>'id' AS refund_id,
+         min((v.read_answer->>'observed_at')::timestamptz) AS first_seen,
+         max((obs->>'amount')::bigint) AS cents
+       FROM private.posted_refund_reservations v
+       CROSS JOIN LATERAL jsonb_array_elements(
+         CASE WHEN jsonb_typeof(v.read_answer->'observed_succeeded')='array'
+              THEN v.read_answer->'observed_succeeded' ELSE '[]'::jsonb END
+       ) obs
+       WHERE v.tenant_id=d.tenant_id AND v.donation_id=d.id
+         AND v.read_answer->'complete'='true'::jsonb
+         AND v.read_answer->>'account'=d.provider_account_ref
+         AND v.read_answer->>'payment_intent'=d.stripe_payment_intent_id
+         AND jsonb_typeof(obs)='object'
+         AND obs->>'id' ~ '^re_[A-Za-z0-9]+$'
+         AND jsonb_typeof(obs->'amount')='number'
+         AND CASE WHEN obs->>'amount' ~ '^[1-9][0-9]{0,14}$'
+                  THEN (obs->>'amount')::bigint<=d.amount ELSE false END
+         AND (obs->>'id') IS DISTINCT FROM p_refund
+         AND NOT (obs?'operation_id' AND EXISTS (
+           SELECT 1 FROM private.posted_refund_reservations own
+           WHERE own.tenant_id=d.tenant_id AND own.donation_id=d.id
+             AND own.operation_id::text=obs->>'operation_id' AND own.state='held'))
+         AND NOT EXISTS (SELECT 1 FROM private.gift_refunds f
+           WHERE f.tenant_id=d.tenant_id AND f.donation_id=d.id AND f.refund_id=obs->>'id')
+         AND NOT EXISTS (SELECT 1 FROM private.posted_refund_reservations rv
+           WHERE rv.tenant_id=d.tenant_id AND rv.donation_id=d.id AND rv.refund_id=obs->>'id')
+         AND NOT EXISTS (SELECT 1 FROM public.contribution_refund_attempts a
+           WHERE a.tenant_id=d.tenant_id AND a.donation_id=d.id AND a.provider_reference_id=obs->>'id'
+             AND (a.state='claimed' OR a.provider_outcome->>'status' IN ('pending','requires_action','local_update_failed')))
+         AND NOT EXISTS (SELECT 1 FROM evidence e WHERE e.refund_id=obs->>'id')
+         AND NOT EXISTS (SELECT 1 FROM failures fl WHERE fl.refund_id=obs->>'id')
+         AND NOT EXISTS (
+           SELECT 1 FROM public.stripe_connect_events newer
+           WHERE newer.tenant_id=d.tenant_id AND newer.provider_account_id=d.provider_account_ref AND newer.livemode=d.livemode
+             AND newer.processing_status='processed' AND newer.event_type='charge.refunded'
+             AND newer.raw_payload->>'id'=newer.stripe_event_id AND newer.raw_payload->>'type'=newer.event_type
+             AND newer.raw_payload->>'account'=newer.provider_account_id AND newer.raw_payload->'livemode'=to_jsonb(newer.livemode)
+             AND newer.raw_payload#>>'{data,object,payment_intent}'=d.stripe_payment_intent_id
+             AND newer.raw_payload#>'{data,object,refunds,has_more}'='false'::jsonb
+             AND newer.received_at>(v.read_answer->>'observed_at')::timestamptz
+             AND EXISTS (
+               SELECT 1 FROM public.stripe_connect_events older
+               WHERE older.tenant_id=d.tenant_id AND older.provider_account_id=d.provider_account_ref AND older.livemode=d.livemode
+                 AND older.event_type='charge.refunded'
+                 AND older.raw_payload#>>'{data,object,id}'=newer.raw_payload#>>'{data,object,id}'
+                 AND older.event_created_at<newer.event_created_at)
+             AND NOT EXISTS (
+               SELECT 1 FROM jsonb_array_elements(CASE
+                 WHEN jsonb_typeof(newer.raw_payload#>'{data,object,refunds,data}')='array'
+                 THEN newer.raw_payload#>'{data,object,refunds,data}' ELSE '[]'::jsonb END) item
+               WHERE item->>'id'=obs->>'id' AND item->>'status'='succeeded'))
+       GROUP BY obs->>'id'
+     ), live_with_read AS (
+       SELECT r.refund_id,r.first_seen,r.cents,(
+         SELECT count(*) FROM private.posted_refund_reservations v
+         JOIN public.donation_saga_outbox o ON o.tenant_id=v.tenant_id AND o.id=v.operation_id
+         WHERE v.tenant_id=d.tenant_id AND v.donation_id=d.id AND v.state='held'
+           AND v.refund_id IS NULL AND v.amount=r.cents AND o.first_sent_at IS NOT NULL
+           AND (o.first_sent_at<=r.first_seen OR o.created_at=r.first_seen)
+       ) AS sends
+       FROM (
+         SELECT r.refund_id,r.first_seen,r.cents FROM arrivals r
+         WHERE EXISTS (SELECT 1 FROM observed_refunds)
+           AND NOT EXISTS (SELECT 1 FROM failures fl WHERE fl.refund_id=r.refund_id)
+         UNION ALL
+         SELECT r.refund_id,r.first_seen,r.cents FROM observed_refunds r
+       ) r
+     ), read_claim AS (
+       SELECT CASE WHEN EXISTS (SELECT 1 FROM observed_refunds) THEN greatest(0,
+         coalesce((
+           SELECT sum(cents*refunds) FROM (
+             SELECT cents,greatest(0,max(observed-sends)) AS refunds FROM (
+               SELECT cents,sends,count(*) OVER (PARTITION BY cents ORDER BY first_seen) AS observed
+               FROM live_with_read
+             ) active GROUP BY cents
+           ) by_amount
+         ),0)-coalesce((
+           SELECT sum(f.amount) FROM private.gift_refunds f
+           WHERE f.tenant_id=d.tenant_id AND f.donation_id=d.id AND f.state='confirmed'
+             AND EXISTS (SELECT 1 FROM failures fl WHERE fl.refund_id=f.refund_id AND fl.cents=f.amount)
+         ),0)
+       ) ELSE 0 END AS cents
      ), claims AS (
        -- Keep the full hold for unbooked IDs. For each short page also
        -- cover its gap with only the IDs that can still be successes on it.
@@ -522,16 +629,21 @@ DECLARE
        SELECT excluded_ids,max(missing) AS missing FROM gaps WHERE missing>0 GROUP BY excluded_ids
        UNION ALL SELECT NULL::text[],0
      )
-     SELECT max(c.missing+uncovered.cents) FROM claims c CROSS JOIN LATERAL (
-       -- A later send cannot cover an earlier refund. At each arrival keep
-       -- the excess over possible sends, counting each send at most once.
-       SELECT coalesce(sum(cents*refunds),0) AS cents FROM (
-         SELECT cents,greatest(0,max(observed-sends)) AS refunds FROM (
-           SELECT cents,sends,count(*) OVER (PARTITION BY cents ORDER BY first_seen) AS observed
-           FROM arrivals WHERE array_position(c.excluded_ids,refund_id) IS NULL
-         ) active GROUP BY cents
-       ) by_amount
-     ) uncovered
+     SELECT greatest(
+       coalesce((
+         SELECT max(c.missing+uncovered.cents) FROM claims c CROSS JOIN LATERAL (
+           -- A later send cannot cover an earlier refund. At each arrival keep
+           -- the excess over possible sends, counting each send at most once.
+           SELECT coalesce(sum(cents*refunds),0) AS cents FROM (
+             SELECT cents,greatest(0,max(observed-sends)) AS refunds FROM (
+               SELECT cents,sends,count(*) OVER (PARTITION BY cents ORDER BY first_seen) AS observed
+               FROM arrivals WHERE array_position(c.excluded_ids,refund_id) IS NULL
+             ) active GROUP BY cents
+           ) by_amount
+         ) uncovered
+       ),0),
+       (SELECT cents FROM read_claim)
+     )
    ),0) END-coalesce(q.reserved,0)$new$;
 BEGIN
   IF strpos(body,revised)>0 THEN RETURN; END IF;

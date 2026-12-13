@@ -6,6 +6,7 @@ import { useLocaleFormat } from "@asym/lib/hooks/use-locale-format";
 import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
 import { Badge } from "@asym/ui/components/shadcn/badge";
 import { Button } from "@asym/ui/components/shadcn/button";
+import { Card, CardContent } from "@asym/ui/components/shadcn/card";
 import {
   Field,
   FieldError,
@@ -116,26 +117,24 @@ function GiftHoldCard({
   const titleId = useId();
 
   return (
-    <div
-      role="group"
-      aria-labelledby={titleId}
-      className="flex flex-col gap-4 rounded-lg border p-4"
-    >
-      <div className="flex flex-col gap-1">
-        <p id={titleId} className="text-sm font-medium text-foreground">
-          {holdTitle(hold.reason)}
-        </p>
-        {hold.label ? (
-          <p className="text-sm text-muted-foreground">{hold.label}</p>
-        ) : null}
-        {hold.createdAt ? (
-          <p className="text-xs text-muted-foreground">
-            Held since {formatDateTime(hold.createdAt)}
+    <Card role="group" aria-labelledby={titleId}>
+      <CardContent className="flex flex-col gap-4">
+        <div className="flex flex-col gap-1">
+          <p id={titleId} className="text-sm font-medium text-foreground">
+            {holdTitle(hold.reason)}
           </p>
-        ) : null}
-      </div>
-      {canResolve ? <ResolveHoldForm holdId={hold.id} /> : null}
-    </div>
+          {hold.label ? (
+            <p className="text-sm text-muted-foreground">{hold.label}</p>
+          ) : null}
+          {hold.createdAt ? (
+            <p className="text-xs text-muted-foreground">
+              Held since {formatDateTime(hold.createdAt)}
+            </p>
+          ) : null}
+        </div>
+        {canResolve ? <ResolveHoldForm holdId={hold.id} /> : null}
+      </CardContent>
+    </Card>
   );
 }
 

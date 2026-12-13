@@ -403,10 +403,13 @@ export async function createDonorLogin(
 
 export async function removeDonorLogin(id: string) {
   const auth = localAuth();
-  await fetch(`${auth.url}/auth/v1/admin/users/${id}`, {
+  const removed = await fetch(`${auth.url}/auth/v1/admin/users/${id}`, {
     method: "DELETE",
     headers: auth.headers,
   });
+  if (!removed.ok && removed.status !== 404) {
+    throw new Error(`removing the journey login answered ${removed.status}`);
+  }
 }
 
 export const CORE_DONOR_HOST = "localhost";

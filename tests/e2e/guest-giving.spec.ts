@@ -152,10 +152,27 @@ async function withDonorLogin(
     }
     await run(email, password, login);
   } finally {
-    await db
-      .query("DELETE FROM public.account_links WHERE user_id = $1", [login])
-      .catch(() => undefined);
-    await removeDonorLogin(login);
+    let cleanupError: unknown;
+    try {
+      await db.query("DELETE FROM public.account_links WHERE user_id = $1", [
+        login,
+      ]);
+    } catch (error) {
+      cleanupError = error;
+    }
+    try {
+      await removeDonorLogin(login);
+    } catch (error) {
+      cleanupError = cleanupError
+        ? new AggregateError(
+            [cleanupError, error],
+            "Failed to clean up donor login",
+          )
+        : error;
+    }
+    if (cleanupError) {
+      throw cleanupError;
+    }
   }
 }
 

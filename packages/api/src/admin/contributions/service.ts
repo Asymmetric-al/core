@@ -18,7 +18,7 @@ import type {
   AdminContributionsListResponse,
   AdminContributionsSummary,
 } from "./types";
-import type { PostedContributionRowsClient } from "../contribution-shared/posted-rows";
+import type { PostedContributionRowsSourceClient } from "../contribution-shared/posted-rows";
 import type {
   AdminSupabaseFluentFilterBuilder,
   SupabaseColumn,
@@ -454,7 +454,7 @@ export async function listAdminContributions(
   supabaseAdmin: AdminSupabase,
   tenantId: string,
   params: AdminContributionsParams,
-  options?: { postedClient?: PostedContributionRowsClient },
+  options?: { postedClient?: PostedContributionRowsSourceClient },
 ): Promise<AdminContributionsListResponse> {
   const rows = await fetchFilteredDonationRows(
     supabaseAdmin,

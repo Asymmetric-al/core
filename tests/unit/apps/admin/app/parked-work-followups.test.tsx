@@ -2,6 +2,7 @@
 import { ownApiFetch } from "@asym/database/own-api";
 import { getQueryClient, QueryProvider } from "@asym/database/providers";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -274,7 +275,15 @@ it("clears a withdrawn abandon action so the form does not auto-open when absenc
 it.each(["adopted", "failed"] as const)(
   "keeps polling linked pending refunds and stops once the check reaches %s",
   async (terminalCheck) => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({
+      toFake: [
+        "setTimeout",
+        "clearTimeout",
+        "setInterval",
+        "clearInterval",
+        "Date",
+      ],
+    });
     try {
       let reads = 0;
       vi.mocked(ownApiFetch).mockImplementation(async () => {
@@ -294,14 +303,29 @@ it.each(["adopted", "failed"] as const)(
           next: null,
         });
       });
+      const flushQuery = async () => {
+        for (
+          let step = 0;
+          step < 50 && getQueryClient().isFetching() > 0;
+          step += 1
+        ) {
+          await new Promise((resolve) => setImmediate(resolve));
+        }
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(1);
+        });
+      };
       const ui = show();
-      await vi.advanceTimersByTimeAsync(0);
+      await flushQuery();
       expect(reads).toBe(1);
       expect(
         ui.getByText("The provider has the refund. Waiting for confirmation."),
       ).toBeTruthy();
 
-      await vi.advanceTimersByTimeAsync(30_000);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30_000);
+      });
+      await flushQuery();
       expect(reads).toBe(2);
       expect(
         ui.getByText(
@@ -311,7 +335,10 @@ it.each(["adopted", "failed"] as const)(
         ),
       ).toBeTruthy();
 
-      await vi.advanceTimersByTimeAsync(60_000);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(60_000);
+      });
+      await flushQuery();
       expect(reads).toBe(2);
     } finally {
       vi.useRealTimers();

@@ -17,7 +17,7 @@ SET LOCAL lock_timeout = '1s';
 SET LOCAL statement_timeout = '3s';
 CREATE INDEX IF NOT EXISTS posted_refund_payment_events
  ON public.stripe_connect_events(tenant_id,provider_account_id,livemode,processing_status,event_created_at)
- WHERE (processing_status IN ('received','processing','failed','deferred')
+ WHERE (processing_status IN ('received','processing','failed','deferred','dead_letter')
         AND event_type IN ('refund.created','refund.updated','charge.refund.updated','charge.refunded'))
     OR (processing_status='processed' AND event_type='charge.refunded');
 COMMIT;

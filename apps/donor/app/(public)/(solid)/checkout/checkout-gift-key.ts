@@ -461,13 +461,15 @@ export function createGiftBook(
       const priorOwnerOnly = readKey(shared, GIFT_KEY_PREFIX + ownerOnly);
       if (
         (priorOwnerOnly.state === "found" &&
-          priorOwnerOnly.entry.target === target) ||
+          priorOwnerOnly.entry.target === target &&
+          unsettled(priorOwnerOnly.entry)) ||
         (held &&
           (held.checkoutOwner ?? held.owner) === owner &&
           held.digest === ownerOnly &&
           (priorOwnerOnly.state === "missing" ||
             (priorOwnerOnly.state === "found" &&
-              priorOwnerOnly.entry.key === held.key)))
+              priorOwnerOnly.entry.key === held.key &&
+              unsettled(priorOwnerOnly.entry))))
       )
         return ownerOnly;
     }

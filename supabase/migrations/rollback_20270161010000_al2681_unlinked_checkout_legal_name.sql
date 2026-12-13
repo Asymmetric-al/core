@@ -1,10 +1,12 @@
 -- Rollback for 20270161010000_al2681_unlinked_checkout_legal_name.sql.
--- Restores tenant_guard.signed_in_gift (from 20270108010000),
--- tenant_guard.auto_post_staged_gift (from 20270120010000), and
--- public.staged_gift_holds_reason_check (from 20270103010000).
+-- Restores tenant_guard.signed_in_gift (from 20270108010000) and
+-- tenant_guard.auto_post_staged_gift (from 20270120010000).
+-- Leaves the expanded public.staged_gift_holds_reason_check constraint intact:
+-- public.staged_gift_holds has an immutability trigger (20261127030100) that
+-- blocks DELETE and reason edits, so historical 'donor_legal_name_missing' hold
+-- rows remain valid and must not be removed or invalidated.
 -- Run as the migrating postgres role after rolling back application builds that
--- depend on needs_legal_name and ensuring no 'donor_legal_name_missing' rows
--- exist in public.staged_gift_holds.
+-- depend on needs_legal_name.
 
 BEGIN;
 
@@ -981,22 +983,5 @@ $function$;
 
 RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
-
-ALTER TABLE public.staged_gift_holds
-  DROP CONSTRAINT staged_gift_holds_reason_check,
-  ADD CONSTRAINT staged_gift_holds_reason_check
-    CHECK (reason IN (
-      'name_mismatch',
-      'possible_duplicate',
-      'restricted_worker',
-      'large_gift',
-      'threshold_currency_unknown',
-      'auto_post_failed',
-      'dispute_review',
-      'provider_adoption_review'
-    )) NOT VALID;
-
-ALTER TABLE public.staged_gift_holds
-  VALIDATE CONSTRAINT staged_gift_holds_reason_check;
 
 COMMIT;

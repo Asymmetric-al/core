@@ -1,9 +1,11 @@
+import { sharedContributionCorrectionStateSchema } from "./row-schema";
 import { ApiHttpError } from "../../shared/api-http-error";
 
 import type { SharedContributionCorrectionState } from "./row-contract";
 import type { LineBasedGiftLine } from "../../shared/line-based-gifts";
+import type { RequestSessionClient } from "../../shared/request-session-client";
 
-type RawPostedRowsRpcClient = {
+export interface PostedContributionRowsClient {
   rpc(
     fn: "staff_posted_contribution_rows",
     args: { p_tenant_id: string; p_donation_ids: string[] },
@@ -11,11 +13,20 @@ type RawPostedRowsRpcClient = {
     data: unknown;
     error: { message?: string | null } | null;
   }>;
-};
+}
 
-export type PostedContributionRowsClient =
-  | RawPostedRowsRpcClient
-  | { rpc: (...args: never[]) => unknown };
+export type PostedContributionRowsSourceClient =
+  | PostedContributionRowsClient
+  | Pick<RequestSessionClient, "rpc">;
+
+export function asPostedContributionRowsClient(
+  client: PostedContributionRowsSourceClient,
+): PostedContributionRowsClient {
+  return {
+    rpc: (fn, args) =>
+      (client as unknown as PostedContributionRowsClient).rpc(fn, args),
+  };
+}
 
 export interface StaffPostedContributionRow {
   donationId: string;
@@ -23,12 +34,6 @@ export interface StaffPostedContributionRow {
   lineCount: number;
   lines: LineBasedGiftLine[];
 }
-
-const VALID_CORRECTION_STATES = new Set<SharedContributionCorrectionState>([
-  "none",
-  "pending",
-  "applied",
-]);
 
 const MAX_POSTED_CONTRIBUTION_ROW_BATCH = 100;
 
@@ -105,19 +110,15 @@ export function parseStaffPostedContributionRows(
       );
     }
 
-    if (
-      typeof item.correction_state !== "string" ||
-      !VALID_CORRECTION_STATES.has(
-        item.correction_state as SharedContributionCorrectionState,
-      )
-    ) {
+    const parsedCorrectionState =
+      sharedContributionCorrectionStateSchema.safeParse(item.correction_state);
+    if (!parsedCorrectionState.success) {
       throw new ApiHttpError(
         500,
         "Invalid correction state in posted contribution rows.",
       );
     }
-    const correctionState =
-      item.correction_state as SharedContributionCorrectionState;
+    const correctionState = parsedCorrectionState.data;
 
     const lineCount = parsePositiveInteger(item.line_count, "line_count");
     if (!Array.isArray(item.lines) || item.lines.length !== lineCount) {
@@ -220,13 +221,10 @@ export async function loadStaffPostedContributionRows(
     throw new ApiHttpError(500, "Posted contribution row reader unavailable.");
   }
 
-  const { data, error } = await (client as RawPostedRowsRpcClient).rpc(
-    "staff_posted_contribution_rows",
-    {
-      p_tenant_id: tenantId,
-      p_donation_ids: uniqueIds,
-    },
-  );
+  const { data, error } = await client.rpc("staff_posted_contribution_rows", {
+    p_tenant_id: tenantId,
+    p_donation_ids: uniqueIds,
+  });
   if (error) {
     throw new ApiHttpError(
       500,

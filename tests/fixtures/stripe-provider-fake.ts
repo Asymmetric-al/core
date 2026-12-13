@@ -91,6 +91,17 @@ export type StripeProviderFakeOptions = {
   wait?: (ms: number) => Promise<void>;
 };
 
+const isMetadataRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+function decodeRefundMetadata(value: unknown): Record<string, unknown> {
+  if (value === undefined) return {};
+  if (!isMetadataRecord(value)) {
+    throw new TypeError("Refund metadata must be an object.");
+  }
+  return value;
+}
+
 const WINDOW_MS = 24 * 60 * 60 * 1000;
 
 type Stored = {
@@ -536,10 +547,7 @@ export function createStripeProviderFake(
                     row.id === payment && row.account === request.account,
                 )?.currency ?? "usd",
               payment_intent: payment,
-              metadata: (request.body.metadata ?? {}) as Record<
-                string,
-                unknown
-              >,
+              metadata: decodeRefundMetadata(request.body.metadata),
               status: "succeeded",
             };
             refunds.unshift({ account: request.account, refund });

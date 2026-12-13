@@ -2,13 +2,15 @@
 -- AL-2681: unlinked signed-in checkout legal name signal and auto-post guard.
 --
 -- 1. public.staged_gift_holds_reason_check: expand the allowed hold reasons to
---    accept 'donor_legal_name_missing' (added NOT VALID, then validated).
+--    accept 'donor_legal_name_missing' (added NOT VALID here; validated in
+--    20270161020000_al2681_validate_hold_reason_check.sql).
 -- 2. tenant_guard.signed_in_gift(uuid, jsonb, text, jsonb): in p_step = 'config',
 --    include boolean needs_legal_name, which is true when the signed-in login
---    has no linked donor row in public.account_links -> public.donors with a
---    non-blank donors.name in p_tenant_id, and false when already linked to a
---    named donor. Strictly scoped to the caller's own account_links row so it
---    never reveals unclaimed donors or another donor's name.
+--    has no linked donor row in public.account_links in p_tenant_id, and false
+--    when already linked (matching settlement, which applies submitted contact
+--    names only when unlinked). Strictly scoped to the caller's own
+--    account_links row so it never reveals unclaimed donors or another donor's
+--    name.
 -- 3. tenant_guard.auto_post_staged_gift(uuid, uuid): before posting a
 --    non-anonymous staged gift, if the donor's name is NULL or blank, record a
 --    'donor_legal_name_missing' hold instead of permanently posting an
@@ -27,11 +29,13 @@
 --    AND c.conname = 'staged_gift_holds_reason_check';
 -- Check ends
 --
--- Down: roll the application back to a build that does not read needs_legal_name
--- and ensure no open or historical 'donor_legal_name_missing' rows remain in
--- public.staged_gift_holds, then run
--- rollback_20270161010000_al2681_unlinked_checkout_legal_name.sql as the
--- migrating postgres role.
+-- Down: roll the application back to a build that does not read needs_legal_name,
+-- then run rollback_20270161010000_al2681_unlinked_checkout_legal_name.sql as
+-- the migrating postgres role. Because public.staged_gift_holds enforces
+-- immutability (blocking DELETE and reason edits), the rollback restores both
+-- functions while leaving the expanded staged_gift_holds_reason_check
+-- constraint intact so historical 'donor_legal_name_missing' hold rows remain
+-- valid and must not be removed.
 
 BEGIN;
 
@@ -51,9 +55,6 @@ ALTER TABLE public.staged_gift_holds
       'provider_adoption_review',
       'donor_legal_name_missing'
     )) NOT VALID;
-
-ALTER TABLE public.staged_gift_holds
-  VALIDATE CONSTRAINT staged_gift_holds_reason_check;
 
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;
@@ -234,16 +235,8 @@ BEGIN
     v_needs_legal_name := NOT EXISTS (
       SELECT 1
         FROM public.account_links AS al
-        JOIN public.donors AS d
-          ON d.tenant_id = al.tenant_id
-         AND d.party_id = al.party_id
        WHERE al.tenant_id = p_tenant_id
          AND al.user_id = v_user
-         AND d.name IS NOT NULL
-         AND pg_catalog.btrim(
-               d.name,
-               E' \t\n\r\u000B\f\u00A0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF'
-             ) <> ''
     );
     RETURN pg_catalog.jsonb_build_object(
       'connected_account_id', v_config.connected_account_id,

@@ -270,6 +270,10 @@ function ParkedItem({
   } else if (item.kind === "operation") {
     actions.push("retry", "abandon");
   }
+  const activeAction = action && actions.includes(action) ? action : null;
+  if (action !== null && activeAction === null) {
+    setAction(null);
+  }
   const requested = money(item.amount, item.currency),
     actual = money(item.collectedAmount, item.collectedCurrency);
   return (
@@ -309,11 +313,11 @@ function ParkedItem({
               : "Waiting for verified payment evidence."}
         </p>
       )}
-      {action && actions.includes(action) ? (
+      {activeAction ? (
         <DecisionForm
-          key={action}
+          key={activeAction}
           item={item}
-          action={action}
+          action={activeAction}
           cancel={() => setAction(null)}
           stale={() => {
             setChanged(true);
@@ -362,7 +366,12 @@ export function ParkedWorkQueue() {
     getNextPageParam: (page) => page.next ?? undefined,
     refetchInterval: (query) =>
       query.state.data?.pages.some((page) =>
-        page.items.some((item) => item.refundCheck && item.state === "parked"),
+        page.items.some(
+          (item) =>
+            Boolean(item.refundCheck) &&
+            (item.state === "parked" ||
+              (item.state === "linked" && item.refundCheck === "pending")),
+        ),
       )
         ? 30_000
         : false,

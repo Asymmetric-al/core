@@ -94,6 +94,13 @@ export const refundReadClaim = z.strictObject({
   livemode: z.literal(false),
 });
 
+const listedRefundMetadata = z
+  .object({
+    asym_operation: z.string().regex(LOWER_UUID).optional(),
+    asym_intake: z.string().regex(LOWER_UUID).optional(),
+  })
+  .refine((m) => Boolean(m.asym_operation) === Boolean(m.asym_intake));
+
 export const listedRefund = z.object({
   id: z.string().regex(REFUND_ID),
   object: z.literal("refund"),
@@ -109,12 +116,7 @@ export const listedRefund = z.object({
   ]),
   livemode: z.literal(false).optional(),
   account: z.string().regex(CONNECTED_ACCOUNT).optional(),
-  metadata: z
-    .object({
-      asym_operation: z.string().regex(LOWER_UUID).optional(),
-      asym_intake: z.string().regex(LOWER_UUID).optional(),
-    })
-    .refine((m) => Boolean(m.asym_operation) === Boolean(m.asym_intake)),
+  metadata: listedRefundMetadata.nullable().transform((m) => m ?? {}),
 });
 
 export type ListedRefund = z.infer<typeof listedRefund>;
