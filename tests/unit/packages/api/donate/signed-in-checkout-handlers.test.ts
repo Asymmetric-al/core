@@ -254,7 +254,7 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
       expect(t.calls[0]!.args.p_missionary_id).toBe(WORKER);
     });
 
-    it("AL-2681 E1-3: signed-in intake passes trimmed legal first and last name to the designation wrapper, maps blank names to null, and refuses control characters with 400", async () => {
+    it("AL-2681: signed-in intake passes trimmed legal first and last name to the designation wrapper, maps blank names to null, and refuses control characters with 400", async () => {
       const t = intake(SIGNED_IN_FLOW, ACTOR);
       const response = await t.handler(
         post(
@@ -672,7 +672,7 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
       ]);
     });
 
-    it("AL-2681 E1-3: signed-in config exposes needsLegalName when returned by the database and omits it when absent", async () => {
+    it("AL-2681: signed-in config exposes needsLegalName when returned by the database and omits it when absent", async () => {
       for (const flag of [true, false]) {
         const t = config(
           {

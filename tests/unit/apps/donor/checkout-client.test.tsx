@@ -5177,7 +5177,7 @@ describe("AL-2671 N5 part 2 PR 2 round 2: an earlier payment that may exist keep
   });
 });
 
-describe("AL-2681 E1-3: signed-in checkout collects legal name only when needsLegalName is true", () => {
+describe("AL-2681: signed-in checkout collects legal name only when needsLegalName is true", () => {
   const signedInProps = () =>
     props({
       surface: "donor_account",

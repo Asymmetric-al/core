@@ -140,7 +140,7 @@ describe("the checkout's gift-key book names its locks and records exactly as be
     },
   );
 
-  it("AL-2681 E1-3: signed-in gift claims distinguish legal name edits so retries after fixing a typo take a fresh key", async () => {
+  it("AL-2681: signed-in gift claims distinguish legal name edits so retries after fixing a typo take a fresh key", async () => {
     const shared = memoryStorage();
     const tab = memoryStorage();
     const book = createGiftBook({

@@ -4,16 +4,6 @@ import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
-  CORE_DONOR_NAME,
-  actorOf,
-  answer,
-  giver,
-  settledDonor,
-  world,
-  type Giver,
-  type Side,
-} from "../issue-2671/n5-2-signed-in-checkout-harness";
-import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
   asCaller,
@@ -30,6 +20,16 @@ import {
   type Row,
   type Staff,
 } from "./wp8a-rest2a-harness";
+import {
+  CORE_DONOR_NAME,
+  actorOf,
+  answer,
+  giver,
+  settledDonor,
+  world,
+  type Giver,
+  type Side,
+} from "../issue-2671/n5-2-signed-in-checkout-harness";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -39,13 +39,13 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 const TAX_ID = "99-0011223";
 
 describe.skipIf(!ADMIN_URL)(
-  "AL-2681 E1-3: signed-in unlinked checkout collects legal name and auto-post guards missing donor legal name (real stack, single session, rolled back)",
+  "AL-2681: signed-in unlinked checkout collects legal name and auto-post guards missing donor legal name (real stack, single session, rolled back)",
   () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
 
     beforeAll(async () => {
       vi.stubGlobal("fetch", () => {
-        throw new Error("Unexpected external fetch in E1-3 acceptance test");
+        throw new Error("Unexpected external fetch in AL-2681 acceptance test");
       });
       await db.connect();
     });
@@ -71,7 +71,7 @@ describe.skipIf(!ADMIN_URL)(
         await asCaller(
           db,
           admin,
-          "SELECT public.set_auto_posting_enabled($1, true, 'Enable auto-posting for E1-3') AS r",
+          "SELECT public.set_auto_posting_enabled($1, true, 'Enable auto-posting for AL-2681') AS r",
           [admin.tenant],
         ),
       );
@@ -238,7 +238,7 @@ describe.skipIf(!ADMIN_URL)(
           needs_legal_name: true,
         });
 
-        const unclaimedEmail = uniqueEmail("unclaimed-e13");
+        const unclaimedEmail = uniqueEmail("unclaimed-unlinked");
         await existingDonor(db, w.A, {
           name: "Ada Lovelace",
           email: unclaimedEmail,
@@ -308,7 +308,7 @@ describe.skipIf(!ADMIN_URL)(
         const adminA = await staff(db, w.A, "admin");
         await enableAutoPost(adminA);
 
-        const email = uniqueEmail("case-a-e13");
+        const email = uniqueEmail("case-a-unlinked");
         const existingId = await existingDonor(db, w.A, {
           name: "Ada Lovelace",
           email,

@@ -41,7 +41,7 @@ describe("AL-2681 WP8b PR 3, P1 (c): a gift hold carries the words staff see", (
     ]);
   });
 
-  it("AL-2681 E1-3: a hold for missing donor legal name carries clear words for staff", async () => {
+  it("AL-2681: a hold for missing donor legal name carries clear words for staff", async () => {
     const holds = await loadGiftHolds(
       holdsClient([hold("h4", "donor_legal_name_missing")]),
       "tenant-a",
