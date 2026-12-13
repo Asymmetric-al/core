@@ -6,9 +6,7 @@ import type {
   EveEngineeringMonitorEvidence,
 } from "@asym/api/eve/engineering-monitors";
 
-export interface EveMonitorGithubReader {
-  <T>(path: string): Promise<T>;
-}
+export type EveMonitorGithubReader = <T>(path: string) => Promise<T>;
 
 function limit(config: EveEngineeringMonitorConfig): number {
   const value = config.threshold.maxItems;
