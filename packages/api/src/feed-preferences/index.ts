@@ -125,7 +125,7 @@ async function findDonorByAuthenticatedUser(
       return { status: "multiple-donors" };
     }
 
-    throw new Error(error.message || "Failed to resolve donor context");
+    throw new Error("Failed to resolve donor context", { cause: error });
   }
 
   const rows = (data ?? []).filter(

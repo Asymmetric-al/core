@@ -2,9 +2,12 @@ import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const TENANT = "00000000-0000-4000-8000-0000000000a1";
+const OTHER_TENANT = "00000000-0000-4000-8000-0000000000b2";
 const TARGET_ROW = "00000000-0000-4000-8000-00000000a0a3";
 const POST_ID = "50000000-0000-4000-8000-000000000001";
+const OTHER_POST_ID = "50000000-0000-4000-8000-000000000002";
 const DEMO_USER_ID = "60000000-0000-4000-8000-000000000001";
+const OTHER_USER_ID = "60000000-0000-4000-8000-000000000002";
 
 const state = vi.hoisted(() => ({
   auth: vi.fn(),
@@ -59,9 +62,11 @@ vi.mock(
   }),
 );
 
+import { POST as revokeMembershipPOST } from "../../../../../packages/api/src/admin/members/revoke";
 import { POST as changeRolePOST } from "../../../../../packages/api/src/admin/members/role";
 import { POST as cleanupDemoUsersPOST } from "../../../../../packages/api/src/auth/cleanup-demo-users";
 import { GET as postCommentsGET } from "../../../../../packages/api/src/posts/comments";
+import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
 
 import type { AuthContext } from "../../../../../packages/auth/context";
 
@@ -111,6 +116,23 @@ function roleRequest() {
       expectedUpdatedAt: "2026-11-23T09:00:00.000Z",
     }),
   });
+}
+
+function revokeRequest() {
+  return new NextRequest(
+    "https://admin.asymmetric.al/api/admin/members/revoke",
+    {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: "Bearer member-command-fixture",
+      },
+      body: JSON.stringify({
+        membershipId: TARGET_ROW,
+        reason: "Role review",
+      }),
+    },
+  );
 }
 
 describe("handler database error sanitization regressions (AL-2671)", () => {
@@ -199,9 +221,10 @@ describe("handler database error sanitization regressions (AL-2671)", () => {
           expect(parsed.code).toBe(expectedCode);
         }
 
-        expect(JSON.stringify(consoleSpy.mock.calls)).not.toContain(
-          "secret@example.test",
-        );
+        const logged = JSON.stringify(consoleSpy.mock.calls);
+        expect(logged).not.toContain("secret@example.test");
+        expect(logged).not.toContain("tenant_memberships");
+        expect(logged).not.toContain(rawMessage);
       } finally {
         consoleSpy.mockRestore();
       }
@@ -230,6 +253,37 @@ describe("handler database error sanitization regressions (AL-2671)", () => {
     expect(JSON.stringify(body)).not.toContain("raw rls detail");
   });
 
+  it("POST /api/admin/members/role and /revoke return the fixed allowlisted last-administrator refusal without echoing raw text", async () => {
+    const rpcMock = vi.fn().mockResolvedValue({
+      data: null,
+      error: {
+        code: "42501",
+        message:
+          "This is the organization's last administrator; make someone else an administrator first (extra internal detail)",
+      },
+    });
+
+    state.sessionClient.mockResolvedValue({ rpc: rpcMock });
+
+    const roleRes = await changeRolePOST(roleRequest());
+    expect(roleRes.status).toBe(403);
+    const roleBody = await roleRes.text();
+    expect(roleBody).not.toContain("extra internal detail");
+    expect(JSON.parse(roleBody)).toMatchObject({
+      error:
+        "This is the organization's last administrator; make someone else an administrator first",
+    });
+
+    const revokeRes = await revokeMembershipPOST(revokeRequest());
+    expect(revokeRes.status).toBe(403);
+    const revokeBody = await revokeRes.text();
+    expect(revokeBody).not.toContain("extra internal detail");
+    expect(JSON.parse(revokeBody)).toMatchObject({
+      error:
+        "This is the organization's last administrator; make someone else an administrator first",
+    });
+  });
+
   it("GET /api/posts/[postId]/comments strips raw PostgreSQL details from logs and never returns raw database text", async () => {
     const consoleSpy = vi
       .spyOn(console, "error")
@@ -242,15 +296,18 @@ describe("handler database error sanitization regressions (AL-2671)", () => {
         details: "Key (email)=(secret@example.test) already exists.",
       };
 
-      const chain = {
-        eq: () => chain,
-        maybeSingle: vi
-          .fn()
-          .mockResolvedValue({ data: null, error: postError }),
-      };
+      const failingPostsClient = strictTableClient(
+        {
+          posts: [
+            { id: POST_ID, tenant_id: TENANT },
+            { id: OTHER_POST_ID, tenant_id: OTHER_TENANT },
+          ],
+        },
+        { failures: { posts: postError } },
+      );
 
       state.sessionClient.mockResolvedValue({
-        from: () => ({ select: () => chain }),
+        ...failingPostsClient,
         rpc: vi.fn(),
       });
 
@@ -271,15 +328,15 @@ describe("handler database error sanitization regressions (AL-2671)", () => {
 
       consoleSpy.mockClear();
 
-      const postOkChain = {
-        eq: () => postOkChain,
-        maybeSingle: vi
-          .fn()
-          .mockResolvedValue({ data: { id: POST_ID }, error: null }),
-      };
+      const okPostsClient = strictTableClient({
+        posts: [
+          { id: POST_ID, tenant_id: TENANT },
+          { id: POST_ID, tenant_id: OTHER_TENANT },
+        ],
+      });
 
       state.sessionClient.mockResolvedValue({
-        from: () => ({ select: () => postOkChain }),
+        ...okPostsClient,
         rpc: vi.fn().mockResolvedValue({
           data: null,
           error: {
@@ -300,9 +357,10 @@ describe("handler database error sanitization regressions (AL-2671)", () => {
       const rpcFailBody = await rpcFailRes.text();
       expect(rpcFailBody).not.toContain("row-level security");
       expect(rpcFailBody).not.toContain("hidden-user-secret");
-      expect(JSON.stringify(consoleSpy.mock.calls)).not.toContain(
-        "hidden-user-secret",
-      );
+      const rpcLogged = JSON.stringify(consoleSpy.mock.calls);
+      expect(rpcLogged).not.toContain("hidden-user-secret");
+      expect(rpcLogged).not.toContain("row-level security");
+      expect(rpcLogged).not.toContain("post_comments");
     } finally {
       consoleSpy.mockRestore();
     }
@@ -352,15 +410,31 @@ describe("handler database error sanitization regressions (AL-2671)", () => {
       consoleSpy.mockClear();
       const old = new Date(Date.now() - 48 * 60 * 60 * 1000).toISOString();
 
-      const emptyQuery = {
-        select: () => emptyQuery,
-        eq: () => Promise.resolve({ data: [], error: null }),
-        in: () => Promise.resolve({ data: [], count: 0, error: null }),
-      };
+      const cleanupTables = strictTableClient({
+        account_links: [
+          { user_id: OTHER_USER_ID, party_id: "p-1", tenant_id: TENANT },
+          { user_id: OTHER_USER_ID, party_id: "p-2", tenant_id: OTHER_TENANT },
+        ],
+        missionaries: [
+          { id: "m-1", profile_id: OTHER_USER_ID, tenant_id: TENANT },
+          { id: "m-2", profile_id: OTHER_USER_ID, tenant_id: OTHER_TENANT },
+        ],
+        donors: [
+          { id: "d-1", profile_id: OTHER_USER_ID, tenant_id: TENANT },
+          { id: "d-2", profile_id: OTHER_USER_ID, tenant_id: OTHER_TENANT },
+        ],
+        profiles: [
+          { id: OTHER_USER_ID, tenant_id: TENANT },
+          {
+            id: "60000000-0000-4000-8000-000000000003",
+            tenant_id: OTHER_TENANT,
+          },
+        ],
+      });
 
       state.adminClient.mockReturnValue({
         client: {
-          from: () => emptyQuery,
+          ...cleanupTables,
           rpc: vi.fn().mockResolvedValue({ data: [], error: null }),
           auth: {
             admin: {
@@ -401,7 +475,10 @@ describe("handler database error sanitization regressions (AL-2671)", () => {
       const delFailBody = await delFailRes.text();
       expect(delFailBody).not.toContain("account_links_user_id_fkey");
       expect(delFailBody).not.toContain("secret-id");
-      expect(JSON.stringify(consoleSpy.mock.calls)).not.toContain("secret-id");
+      const delLogged = JSON.stringify(consoleSpy.mock.calls);
+      expect(delLogged).not.toContain("secret-id");
+      expect(delLogged).not.toContain("account_links_user_id_fkey");
+      expect(delLogged).not.toContain("foreign key constraint");
     } finally {
       consoleSpy.mockRestore();
     }

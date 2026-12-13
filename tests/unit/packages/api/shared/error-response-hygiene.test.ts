@@ -88,6 +88,84 @@ function isErrorLikeName(name: string | null): boolean {
   return name !== null && /^(?:error|err|cause|[a-zA-Z0-9_]*Error)$/.test(name);
 }
 
+function isSafeInstanceofCheck(
+  expr: ts.Expression,
+  baseExprText: string,
+  sf: ts.SourceFile,
+): boolean {
+  const unwrapped = unwrapExpression(expr);
+
+  if (ts.isBinaryExpression(unwrapped)) {
+    if (unwrapped.operatorToken.kind === ts.SyntaxKind.InstanceOfKeyword) {
+      const left = unwrapExpression(unwrapped.left);
+      const right = unwrapExpression(unwrapped.right);
+
+      return (
+        left.getText(sf) === baseExprText &&
+        ts.isIdentifier(right) &&
+        SAFE_INSTANCEOF_ERROR_CLASSES.has(right.text)
+      );
+    }
+
+    if (
+      unwrapped.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken
+    ) {
+      return (
+        isSafeInstanceofCheck(unwrapped.left, baseExprText, sf) ||
+        isSafeInstanceofCheck(unwrapped.right, baseExprText, sf)
+      );
+    }
+  }
+
+  return false;
+}
+
+function isNegatedSafeInstanceofCheck(
+  expr: ts.Expression,
+  baseExprText: string,
+  sf: ts.SourceFile,
+): boolean {
+  const unwrapped = unwrapExpression(expr);
+
+  if (
+    ts.isPrefixUnaryExpression(unwrapped) &&
+    unwrapped.operator === ts.SyntaxKind.ExclamationToken
+  ) {
+    return isSafeInstanceofCheck(unwrapped.operand, baseExprText, sf);
+  }
+
+  if (
+    ts.isBinaryExpression(unwrapped) &&
+    unwrapped.operatorToken.kind === ts.SyntaxKind.BarBarToken
+  ) {
+    return (
+      isNegatedSafeInstanceofCheck(unwrapped.left, baseExprText, sf) ||
+      isNegatedSafeInstanceofCheck(unwrapped.right, baseExprText, sf)
+    );
+  }
+
+  return false;
+}
+
+function statementDefinitelyExits(stmt: ts.Statement): boolean {
+  if (ts.isReturnStatement(stmt) || ts.isThrowStatement(stmt)) {
+    return true;
+  }
+
+  if (ts.isBlock(stmt)) {
+    return stmt.statements.some((inner) => statementDefinitelyExits(inner));
+  }
+
+  if (ts.isIfStatement(stmt) && stmt.elseStatement) {
+    return (
+      statementDefinitelyExits(stmt.thenStatement) &&
+      statementDefinitelyExits(stmt.elseStatement)
+    );
+  }
+
+  return false;
+}
+
 function isInsideSafeInstanceofGuard(
   node: ts.Node,
   baseExprText: string,
@@ -97,20 +175,27 @@ function isInsideSafeInstanceofGuard(
 
   while (current) {
     if (ts.isIfStatement(current)) {
-      const condText = current.expression.getText(sf);
+      const inThen =
+        current.thenStatement.pos <= node.pos &&
+        node.end <= current.thenStatement.end;
 
-      for (const cls of SAFE_INSTANCEOF_ERROR_CLASSES) {
-        if (condText.includes(`${baseExprText} instanceof ${cls}`)) {
-          const inThen =
-            current.thenStatement.pos <= node.pos &&
-            node.end <= current.thenStatement.end;
+      if (
+        inThen &&
+        isSafeInstanceofCheck(current.expression, baseExprText, sf)
+      ) {
+        return true;
+      }
 
-          const negated = condText.includes(
-            `!(${baseExprText} instanceof ${cls})`,
-          );
+      const inElse =
+        current.elseStatement !== undefined &&
+        current.elseStatement.pos <= node.pos &&
+        node.end <= current.elseStatement.end;
 
-          if (inThen && !negated) return true;
-        }
+      if (
+        inElse &&
+        isNegatedSafeInstanceofCheck(current.expression, baseExprText, sf)
+      ) {
+        return true;
       }
     }
 
@@ -118,17 +203,12 @@ function isInsideSafeInstanceofGuard(
       for (const stmt of current.statements) {
         if (stmt.end > node.pos) break;
 
-        if (ts.isIfStatement(stmt)) {
-          const stmtCond = stmt.expression.getText(sf);
-
-          for (const cls of SAFE_INSTANCEOF_ERROR_CLASSES) {
-            if (
-              stmtCond.includes(`!(${baseExprText} instanceof ${cls})`) &&
-              /\b(?:throw|return)\b/.test(stmt.thenStatement.getText(sf))
-            ) {
-              return true;
-            }
-          }
+        if (
+          ts.isIfStatement(stmt) &&
+          isNegatedSafeInstanceofCheck(stmt.expression, baseExprText, sf) &&
+          statementDefinitelyExits(stmt.thenStatement)
+        ) {
+          return true;
         }
       }
     }
@@ -282,9 +362,15 @@ describe("API error response hygiene structural guard (AL-2671)", () => {
   it("detector catches raw error.message inside NextResponse.json and permits ApiHttpError and Zod issue messages", () => {
     const unsafeSnippet = `
       import { NextResponse } from "next/server";
-      export function bad(error: { message: string }, res: { error?: { message: string } }, authorError: unknown) {
+      export function bad(error: { message: string }, res: { error?: { message: string } }, authorError: unknown, retry: boolean) {
         if (error) return NextResponse.json({ error: error.message }, { status: 500 });
         if (res.error) return NextResponse.json({ error: res.error?.message }, { status: 409 });
+        if (error instanceof ApiHttpError || error instanceof Error) {
+          return NextResponse.json({ error: error.message }, { status: 500 });
+        }
+        if (!(authorError instanceof ApiHttpError)) {
+          if (retry) return null;
+        }
         return NextResponse.json({ error: (authorError as Error).message }, { status: 500 });
       }
     `;
@@ -294,15 +380,21 @@ describe("API error response hygiene structural guard (AL-2671)", () => {
         "synthetic-unsafe.ts",
         unsafeSnippet,
       ),
-    ).toHaveLength(3);
+    ).toHaveLength(4);
 
     const safeSnippet = `
       import { NextResponse } from "next/server";
-      export function good(error: unknown, parsed: { error: { issues: { message: string }[] } }) {
-        if (error instanceof ApiHttpError) {
+      export function good(error: unknown, cause: unknown, parsed: { error: { issues: { message: string }[] } }) {
+        if (error instanceof ApiHttpError && error.status === 400) {
           return NextResponse.json({ error: error.message }, { status: error.status });
         }
-        return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Invalid" }, { status: 400 });
+        if (!(cause instanceof CommentsForReaderError)) {
+          throw cause;
+        }
+        return NextResponse.json(
+          { error: cause.message, validation: parsed.error.issues[0]?.message ?? "Invalid" },
+          { status: 400 },
+        );
       }
     `;
 

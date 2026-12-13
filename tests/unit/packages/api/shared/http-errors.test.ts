@@ -212,6 +212,21 @@ describe("toErrorResponse and toApiHttpError database error sanitization (AL-267
     expect(await raw409Response.json()).toEqual({
       error: "Conflict with an existing record.",
     });
+
+    const paddedStatusOnly = {
+      status: 400,
+      message: '  raw column "secret_column" violation  ',
+    };
+
+    const paddedStatusOnlyResponse = toErrorResponse(
+      paddedStatusOnly,
+      'raw column "secret_column" violation',
+    );
+
+    expect(paddedStatusOnlyResponse.status).toBe(400);
+    expect(await paddedStatusOnlyResponse.json()).toEqual({
+      error: "Invalid request.",
+    });
   });
 
   it("does not treat a database error whose message mentions Forbidden as a plain auth refusal", async () => {
@@ -411,6 +426,65 @@ describe("logApiError and reportOperationFailure structured log sanitization (AL
         "super-secret-value",
       );
       expect(JSON.stringify(consoleSpy.mock.calls)).not.toContain("raw leak");
+    } finally {
+      consoleSpy.mockRestore();
+    }
+  });
+
+  it("logApiError preserves validated database error codes through toApiHttpError and Error.cause without logging raw details", () => {
+    const consoleSpy = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+
+    try {
+      const normalized = toApiHttpError(
+        {
+          code: "42P01",
+          message: 'relation "secret_table" does not exist',
+          details: "Key (email)=(secret@example.test) leaked",
+        },
+        "Failed to load donor portal",
+      );
+
+      logApiError("donor.portal.read", normalized);
+
+      expect(consoleSpy).toHaveBeenCalledWith(
+        "[donor.portal.read] Request failed",
+        {
+          operation: "donor.portal.read",
+          name: "ApiHttpError",
+          code: "42P01",
+        },
+      );
+      const normalizedLogged = JSON.stringify(consoleSpy.mock.calls);
+      expect(normalizedLogged).not.toContain("secret_table");
+      expect(normalizedLogged).not.toContain("secret@example.test");
+      expect(normalizedLogged).not.toContain("does not exist");
+
+      consoleSpy.mockClear();
+
+      const wrapped = new Error("Failed to resolve donor context", {
+        cause: {
+          code: "42P01",
+          message: 'relation "secret_donors" does not exist',
+          details: "secret-cause-detail",
+        },
+      });
+
+      logApiError("feed-preferences.get", wrapped);
+
+      expect(consoleSpy).toHaveBeenCalledWith(
+        "[feed-preferences.get] Request failed",
+        {
+          operation: "feed-preferences.get",
+          name: "Error",
+          code: "42P01",
+        },
+      );
+      const wrappedLogged = JSON.stringify(consoleSpy.mock.calls);
+      expect(wrappedLogged).not.toContain("secret_donors");
+      expect(wrappedLogged).not.toContain("secret-cause-detail");
+      expect(wrappedLogged).not.toContain("Failed to resolve donor context");
     } finally {
       consoleSpy.mockRestore();
     }

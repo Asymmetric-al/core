@@ -227,11 +227,12 @@ function safeFallbackMessage(
   }
 
   const trimmed = fallbackMessage.trim();
+  const trimmedRaw = rawMessage?.trim() ?? null;
 
   const isExplicitSafeFallback =
     trimmed.length > 0 &&
     trimmed !== "Internal error" &&
-    (!rawMessage || !trimmed.includes(rawMessage));
+    (!trimmedRaw || !trimmed.includes(trimmedRaw));
 
   if (isExplicitSafeFallback) {
     return trimmed;
@@ -358,7 +359,13 @@ export function toApiHttpError(
   const databaseError = getDatabaseErrorFromUnknown(error);
 
   if (databaseError) {
-    return new ApiHttpError(databaseError.status, databaseError.message);
+    return new ApiHttpError(
+      databaseError.status,
+      databaseError.message,
+      undefined,
+      undefined,
+      { cause: error },
+    );
   }
 
   const status = getStatusFromUnknown(error) ?? 500;
@@ -369,7 +376,9 @@ export function toApiHttpError(
     getRawErrorMessage(error),
   );
 
-  return new ApiHttpError(status, message);
+  return new ApiHttpError(status, message, undefined, undefined, {
+    cause: error,
+  });
 }
 
 function workspaceRefusal(error: unknown): ApiHttpError | null {
@@ -463,13 +472,22 @@ function safeErrorName(error: unknown): string {
     : "Error";
 }
 
-function safeErrorCode(error: unknown): string | null {
-  const rawCode =
-    error && typeof error === "object" && "code" in error ? error.code : null;
+function safeErrorCode(error: unknown, depth = 0): string | null {
+  if (depth > 5 || !error || typeof error !== "object") {
+    return null;
+  }
 
-  return typeof rawCode === "string" && SAFE_ERROR_CODE_PATTERN.test(rawCode)
-    ? rawCode
-    : null;
+  const rawCode = "code" in error ? error.code : null;
+
+  if (typeof rawCode === "string" && SAFE_ERROR_CODE_PATTERN.test(rawCode)) {
+    return rawCode;
+  }
+
+  if ("cause" in error && error.cause !== error) {
+    return safeErrorCode(error.cause, depth + 1);
+  }
+
+  return null;
 }
 
 export function logApiError(operation: string, error: unknown): void {

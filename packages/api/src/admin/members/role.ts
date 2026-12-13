@@ -116,8 +116,16 @@ export const POST = withOperation(
       }
 
       if (error?.code === "42501") {
+        const isLastAdminRefusal =
+          typeof error.message === "string" &&
+          error.message.includes("make someone else an administrator first");
+
         return NextResponse.json(
-          { error: "You do not have permission to update this member's role." },
+          {
+            error: isLastAdminRefusal
+              ? "This is the organization's last administrator; make someone else an administrator first"
+              : "You do not have permission to update this member's role.",
+          },
           { status: 403, headers: NO_STORE_HEADERS },
         );
       }
