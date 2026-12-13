@@ -1,14 +1,14 @@
 {
   "summary": {
-    "total": 2625,
-    "moduleMocks": 2625,
+    "total": 2634,
+    "moduleMocks": 2634,
     "namespaceSpies": 0,
     "byCategory": {
-      "core-internal": 1982,
+      "core-internal": 1991,
       "external-boundary": 642,
       "dynamic": 1
     },
-    "byWorkspace": { "tests": 2555, "packages/api": 37, "packages/auth": 33 },
+    "byWorkspace": { "tests": 2564, "packages/api": 37, "packages/auth": 33 },
     "byExternalSpecifier": {
       "@supabase/ssr": 91,
       "next/navigation": 85,
@@ -23412,6 +23412,96 @@
       "method": "vi.mock",
       "specifier": "next/cache",
       "category": "external-boundary"
+    },
+    {
+      "file": "tests/unit/packages/api/shared/handler-error-sanitization.test.ts",
+      "line": 19,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "@asym/env",
+      "category": "core-internal"
+    },
+    {
+      "file": "tests/unit/packages/api/shared/handler-error-sanitization.test.ts",
+      "line": 23,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "@asym/auth/staff-session",
+      "category": "core-internal"
+    },
+    {
+      "file": "tests/unit/packages/api/shared/handler-error-sanitization.test.ts",
+      "line": 32,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "@asym/auth/context",
+      "category": "core-internal"
+    },
+    {
+      "file": "tests/unit/packages/api/shared/handler-error-sanitization.test.ts",
+      "line": 39,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "@asym/database/supabase/server",
+      "category": "core-internal"
+    },
+    {
+      "file": "tests/unit/packages/api/shared/handler-error-sanitization.test.ts",
+      "line": 43,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "@asym/database/supabase/admin",
+      "category": "core-internal"
+    },
+    {
+      "file": "tests/unit/packages/api/shared/handler-error-sanitization.test.ts",
+      "line": 47,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "@asym/lib/audit/logger",
+      "category": "core-internal"
+    },
+    {
+      "file": "tests/unit/packages/api/shared/handler-error-sanitization.test.ts",
+      "line": 51,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "@asym/lib/monitoring/sentry",
+      "category": "core-internal"
+    },
+    {
+      "file": "tests/unit/packages/api/shared/handler-error-sanitization.test.ts",
+      "line": 55,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "../../../../../packages/api/src/shared/request-session-client",
+      "category": "core-internal"
+    },
+    {
+      "file": "tests/unit/packages/api/shared/http-errors.test.ts",
+      "line": 16,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "@asym/lib/monitoring/sentry",
+      "category": "core-internal"
     },
     {
       "file": "tests/unit/packages/api/staff-guarded-acts.test.ts",
