@@ -322,8 +322,8 @@ export function createAdvancedFilterFn<TData>(
 
     if (filter.logic === "and") {
       return results.every(Boolean);
-    } else {
-      return results.some(Boolean);
     }
+
+    return results.some(Boolean);
   };
 }

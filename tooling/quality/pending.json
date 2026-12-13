@@ -693,12 +693,6 @@
     "count": 4
   },
   {
-    "rule": "eslint/no-else-return",
-    "workspace": "packages/ui",
-    "task": "RS-packages-ui",
-    "count": 1
-  },
-  {
     "rule": "eslint/no-empty",
     "task": "RS-javascript",
     "count": 12
