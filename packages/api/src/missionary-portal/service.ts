@@ -545,7 +545,10 @@ export async function getMissionaryPortalSnapshot(
 }
 
 export async function listMissionaryTasks(
-  input: ScopedClient & { donorId?: string | null },
+  input: ScopedClient & {
+    donorId?: string | null;
+    mapTask?: typeof mapMissionaryTask;
+  },
 ): Promise<MissionaryPortalTask[]> {
   let query = input.sessionClient
     .rpc("missionary_own_tasks")
@@ -561,7 +564,9 @@ export async function listMissionaryTasks(
     "Unable to load missionary tasks",
   );
 
-  return rows.map((row) => mapMissionaryTask(toTaskRow(row)));
+  const mapTask = input.mapTask ?? mapMissionaryTask;
+
+  return rows.map((row) => mapTask(toTaskRow(row)));
 }
 
 export async function writeMissionaryTask(

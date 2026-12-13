@@ -27,6 +27,7 @@ export const policyFiles = [
   "tooling/eslint-config/own-api.mjs",
   "tooling/quality/no-comments.mjs",
   "tooling/eslint-config/no-comments.mjs",
+  "tooling/quality/no-mock-evasion.mjs",
   "scripts/verify/lint-pending.mts",
   "tests/fixtures/base-ui-compliance/tsconfig.json",
 ];

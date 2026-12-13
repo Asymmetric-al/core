@@ -1,0 +1,357 @@
+import { execFileSync } from "node:child_process";
+import { readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { isDeepStrictEqual } from "node:util";
+
+import ts from "typescript";
+
+import { formatSource } from "../lib/format-source.mts";
+
+const repo = path.resolve(import.meta.dirname, "../..");
+
+const record =
+  "openspec/changes/adopt-ultracite-quality-toolchain/records/module-mock-inventory.json";
+
+export type MockCategory = "core-internal" | "external-boundary" | "dynamic";
+
+export type MockEntry = {
+  file: string;
+  line: number;
+  column: number;
+  workspace: string;
+  kind: "module-mock" | "namespace-spy";
+  method: string;
+  specifier: string;
+  category: MockCategory;
+};
+
+export type MockInventory = {
+  summary: {
+    total: number;
+    moduleMocks: number;
+    namespaceSpies: number;
+    byCategory: Record<MockCategory, number>;
+    byWorkspace: Record<string, number>;
+    byExternalSpecifier: Record<string, number>;
+  };
+  entries: MockEntry[];
+};
+
+const MOCK_METHODS = new Set(["mock", "doMock", "unstable_mockModule"]);
+
+const TEST_FILE_PATTERN =
+  /^(?:tests\/unit\/.*\.test\.tsx?|packages\/api\/tests\/unit\/.*\.test\.tsx?|packages\/auth\/.*\.test\.ts|apps\/factory-console\/tests\/.*\.test\.ts|tests\/integration\/api-contract\/.*\.test\.ts|packages\/(?:api|auth)\/tests\/oracles\/.*\.oracle\.ts|tests\/unit\/acceptance\/issue-2206\/probe\/.*\.probe\.ts)$/;
+
+function workspaceOf(file: string) {
+  const parts = file.split("/");
+
+  if (parts[0] === "tests") {
+    return "tests";
+  }
+
+  if (parts.length >= 2 && (parts[0] === "apps" || parts[0] === "packages")) {
+    return `${parts[0]}/${parts[1]}`;
+  }
+
+  return parts[0] ?? "root";
+}
+
+export function classifySpecifier(specifier: string | null): MockCategory {
+  if (specifier === null) {
+    return "dynamic";
+  }
+
+  if (
+    specifier.startsWith(".") ||
+    specifier.startsWith("@/") ||
+    specifier.startsWith("@asym/") ||
+    specifier === "@payload-config"
+  ) {
+    return "core-internal";
+  }
+
+  return "external-boundary";
+}
+
+function unwrap(expr: ts.Expression): ts.Expression {
+  let current = expr;
+
+  while (
+    ts.isParenthesizedExpression(current) ||
+    ts.isAsExpression(current) ||
+    ts.isTypeAssertionExpression(current) ||
+    ts.isNonNullExpression(current) ||
+    ts.isSatisfiesExpression(current)
+  ) {
+    current = current.expression;
+  }
+
+  return current;
+}
+
+function sortedRecord(map: Map<string, number>): Record<string, number> {
+  return Object.fromEntries(
+    [...map.entries()].sort((left, right) => {
+      if (right[1] !== left[1]) {
+        return right[1] - left[1];
+      }
+
+      if (left[0] < right[0]) {
+        return -1;
+      }
+
+      if (left[0] > right[0]) {
+        return 1;
+      }
+
+      return 0;
+    }),
+  );
+}
+
+export function collectModuleMocks(
+  root: string,
+  files: string[],
+): MockInventory {
+  const entries: MockEntry[] = [];
+
+  for (const file of files) {
+    const absolute = path.resolve(root, file);
+    const sourceText = readFileSync(absolute, "utf-8");
+
+    if (
+      !sourceText.includes("mock") &&
+      !sourceText.includes("Mock") &&
+      !sourceText.includes("spyOn")
+    ) {
+      continue;
+    }
+
+    const source = ts.createSourceFile(
+      file,
+      sourceText,
+      ts.ScriptTarget.Latest,
+      true,
+    );
+
+    const namespaces = new Map<string, string | null>();
+
+    const collectNamespaces = (node: ts.Node) => {
+      if (
+        ts.isImportDeclaration(node) &&
+        ts.isStringLiteral(node.moduleSpecifier) &&
+        node.importClause?.namedBindings &&
+        ts.isNamespaceImport(node.importClause.namedBindings)
+      ) {
+        namespaces.set(
+          node.importClause.namedBindings.name.text,
+          node.moduleSpecifier.text,
+        );
+      } else if (
+        ts.isVariableDeclaration(node) &&
+        ts.isIdentifier(node.name) &&
+        node.initializer
+      ) {
+        const init = unwrap(node.initializer);
+
+        if (
+          ts.isAwaitExpression(init) &&
+          ts.isCallExpression(init.expression) &&
+          init.expression.expression.kind === ts.SyntaxKind.ImportKeyword
+        ) {
+          const arg = init.expression.arguments[0];
+          const unwrappedArg = arg ? unwrap(arg) : null;
+
+          const spec =
+            unwrappedArg && ts.isStringLiteralLike(unwrappedArg)
+              ? unwrappedArg.text
+              : null;
+
+          namespaces.set(node.name.text, spec);
+        }
+      }
+
+      ts.forEachChild(node, collectNamespaces);
+    };
+
+    collectNamespaces(source);
+
+    const visit = (node: ts.Node) => {
+      if (
+        ts.isCallExpression(node) &&
+        ts.isPropertyAccessExpression(node.expression)
+      ) {
+        const receiver = unwrap(node.expression.expression);
+        const methodName = node.expression.name.text;
+
+        if (
+          ts.isIdentifier(receiver) &&
+          (receiver.text === "vi" || receiver.text === "jest")
+        ) {
+          if (MOCK_METHODS.has(methodName)) {
+            const firstArg = node.arguments[0];
+            const unwrappedArg = firstArg ? unwrap(firstArg) : null;
+
+            const specifier =
+              unwrappedArg && ts.isStringLiteralLike(unwrappedArg)
+                ? unwrappedArg.text
+                : null;
+
+            const { line, character } = source.getLineAndCharacterOfPosition(
+              node.getStart(source),
+            );
+
+            entries.push({
+              file,
+              line: line + 1,
+              column: character + 1,
+              workspace: workspaceOf(file),
+              kind: "module-mock",
+              method: `${receiver.text}.${methodName}`,
+              specifier: specifier ?? "<dynamic>",
+              category: classifySpecifier(specifier),
+            });
+          } else if (methodName === "spyOn") {
+            const firstArg = node.arguments[0];
+            const unwrappedArg = firstArg ? unwrap(firstArg) : null;
+
+            if (
+              unwrappedArg &&
+              ts.isIdentifier(unwrappedArg) &&
+              namespaces.has(unwrappedArg.text)
+            ) {
+              const target = namespaces.get(unwrappedArg.text) ?? null;
+
+              const { line, character } = source.getLineAndCharacterOfPosition(
+                node.getStart(source),
+              );
+
+              entries.push({
+                file,
+                line: line + 1,
+                column: character + 1,
+                workspace: workspaceOf(file),
+                kind: "namespace-spy",
+                method: `${receiver.text}.spyOn`,
+                specifier: target ?? "<dynamic>",
+                category: classifySpecifier(target),
+              });
+            }
+          }
+        }
+      }
+
+      ts.forEachChild(node, visit);
+    };
+
+    visit(source);
+  }
+
+  entries.sort((left, right) => {
+    if (left.file !== right.file) {
+      return left.file < right.file ? -1 : 1;
+    }
+
+    if (left.line !== right.line) {
+      return left.line - right.line;
+    }
+
+    if (left.column !== right.column) {
+      return left.column - right.column;
+    }
+
+    if (left.method !== right.method) {
+      return left.method < right.method ? -1 : 1;
+    }
+
+    return 0;
+  });
+
+  const byCategory: Record<MockCategory, number> = {
+    "core-internal": 0,
+    "external-boundary": 0,
+    dynamic: 0,
+  };
+
+  const byWorkspace = new Map<string, number>();
+  const byExternalSpecifier = new Map<string, number>();
+  let moduleMocks = 0;
+  let namespaceSpies = 0;
+
+  for (const entry of entries) {
+    byCategory[entry.category] += 1;
+    byWorkspace.set(
+      entry.workspace,
+      (byWorkspace.get(entry.workspace) ?? 0) + 1,
+    );
+
+    if (entry.kind === "module-mock") {
+      moduleMocks += 1;
+    } else {
+      namespaceSpies += 1;
+    }
+
+    if (entry.category === "external-boundary") {
+      byExternalSpecifier.set(
+        entry.specifier,
+        (byExternalSpecifier.get(entry.specifier) ?? 0) + 1,
+      );
+    }
+  }
+
+  return {
+    summary: {
+      total: entries.length,
+      moduleMocks,
+      namespaceSpies,
+      byCategory,
+      byWorkspace: sortedRecord(byWorkspace),
+      byExternalSpecifier: sortedRecord(byExternalSpecifier),
+    },
+    entries,
+  };
+}
+
+export function checkModuleMockInventory(
+  current: MockInventory,
+  recorded: string,
+) {
+  if (!isDeepStrictEqual(current, JSON.parse(recorded))) {
+    throw new Error(
+      "Module mock inventory differs from source. Review the diff after running with --write.",
+    );
+  }
+}
+
+if (import.meta.main) {
+  const mode = process.argv[2] ?? "--check";
+
+  if (!["--check", "--write"].includes(mode) || process.argv.length > 3) {
+    throw new Error("Expected --check or --write");
+  }
+
+  const files = execFileSync(
+    "git",
+    ["ls-files", "-c", "-z", "--", "tests", "packages", "apps"],
+    { cwd: repo, encoding: "utf-8" },
+  )
+    .split("\0")
+    .filter((file) => TEST_FILE_PATTERN.test(file))
+    .sort();
+
+  const current = collectModuleMocks(repo, files);
+  const target = path.join(repo, record);
+
+  if (mode === "--write") {
+    writeFileSync(
+      target,
+      await formatSource(target, JSON.stringify(current), "trusted"),
+    );
+  } else {
+    checkModuleMockInventory(current, readFileSync(target, "utf-8"));
+  }
+
+  console.log(
+    `Module mock inventory: ${current.summary.total} entries (${current.summary.moduleMocks} module mocks, ${current.summary.namespaceSpies} namespace spies; core-internal=${current.summary.byCategory["core-internal"]}, external-boundary=${current.summary.byCategory["external-boundary"]}, dynamic=${current.summary.byCategory.dynamic})`,
+  );
+}

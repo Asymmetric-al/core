@@ -32,6 +32,14 @@ export function releaseFailure(
     : { operation: "release-claim", requestId };
 }
 
+export interface InboundRecoveryDeps {
+  decryptResendApiKey?: typeof decryptResendApiKey;
+  isInboundTenantActive?: typeof isInboundTenantActive;
+  listReceivedEmails?: typeof listReceivedEmails;
+  storeInboundMessage?: typeof storeInboundMessage;
+  dispatchInboundMessage?: typeof dispatchInboundMessage;
+}
+
 export class DeferredRecoveryError extends Error {
   constructor(readonly failures: DeferredRecoveryFailure[]) {
     super("inbound_recovery_outcome_record_failed");
@@ -44,9 +52,17 @@ export async function recoverInboundReplies(
   verifiedAt: string,
   apiKey: string,
   reportFailure?: (failure: DeferredRecoveryFailure) => void,
+  deps?: InboundRecoveryDeps,
 ): Promise<"deferred" | undefined> {
-  if (!(await isInboundTenantActive(client, tenantId))) return "deferred";
-  const messages = await listReceivedEmails(apiKey, MAX_MESSAGES);
+  const checkActive = deps?.isInboundTenantActive ?? isInboundTenantActive;
+  const listMessages = deps?.listReceivedEmails ?? listReceivedEmails;
+  const storeMessage = deps?.storeInboundMessage ?? storeInboundMessage;
+
+  const dispatchMessage =
+    deps?.dispatchInboundMessage ?? dispatchInboundMessage;
+
+  if (!(await checkActive(client, tenantId))) return "deferred";
+  const messages = await listMessages(apiKey, MAX_MESSAGES);
   const cutoff = Date.now() - LOOKBACK_MS;
   let incomplete = false;
 
@@ -61,7 +77,7 @@ export async function recoverInboundReplies(
     if (received < cutoff) continue;
 
     try {
-      const { data, error } = await storeInboundMessage(
+      const { data, error } = await storeMessage(
         client,
         {
           id: mail.id,
@@ -92,7 +108,7 @@ export async function recoverInboundReplies(
       }
 
       try {
-        const result = await dispatchInboundMessage(
+        const result = await dispatchMessage(
           client,
           tenantId,
           data.id,
@@ -125,7 +141,10 @@ export async function resumeDeferredInboundRecovery(
   client: AdminSupabaseClient,
   _now: Date,
   limit: number,
+  deps?: InboundRecoveryDeps,
 ) {
+  const decryptKey = deps?.decryptResendApiKey ?? decryptResendApiKey;
+
   const { data, error } = await client
     .from("tenant_email_settings")
     .select(
@@ -156,8 +175,9 @@ export async function resumeDeferredInboundRecovery(
         client,
         settings.tenant_id,
         settings.connection_verified_at,
-        decryptResendApiKey(settings.resend_api_key_encrypted),
+        decryptKey(settings.resend_api_key_encrypted),
         (failure) => failures.push(failure),
+        deps,
       );
 
       if (recovery === "deferred") continue;

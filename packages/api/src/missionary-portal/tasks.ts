@@ -2,6 +2,7 @@ import { type AuthenticatedContext } from "@asym/auth/context";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
+import type { mapMissionaryTask } from "./model";
 import { listMissionaryTasks, writeMissionaryTask } from "./service";
 import { ensureJsonBody } from "../shared/http-errors";
 import { missionaryScope } from "../shared/missionary-authority";
@@ -40,21 +41,28 @@ const createTaskSchema = z
   })
   .strict();
 
-export const GET = withOperation(
-  async ({ sessionClient, auth, request }) => {
-    const ctx = auth as AuthenticatedContext;
-    const donorId = new URL(request.url).searchParams.get("donorId");
+export function createMissionaryTasksGetHandler(deps?: {
+  mapTask?: typeof mapMissionaryTask;
+}) {
+  return withOperation(
+    async ({ sessionClient, auth, request }) => {
+      const ctx = auth as AuthenticatedContext;
+      const donorId = new URL(request.url).searchParams.get("donorId");
 
-    const tasks = await listMissionaryTasks({
-      sessionClient,
-      ...missionaryScope(ctx),
-      donorId: donorId === null ? null : requireRouteUuid(donorId),
-    });
+      const tasks = await listMissionaryTasks({
+        sessionClient,
+        ...missionaryScope(ctx),
+        donorId: donorId === null ? null : requireRouteUuid(donorId),
+        mapTask: deps?.mapTask,
+      });
 
-    return NextResponse.json({ tasks });
-  },
-  { roleClasses: ["missionary"] },
-);
+      return NextResponse.json({ tasks });
+    },
+    { roleClasses: ["missionary"] },
+  );
+}
+
+export const GET = createMissionaryTasksGetHandler();
 
 export const POST = withOperation(
   async ({ sessionClient, auth, request }) => {

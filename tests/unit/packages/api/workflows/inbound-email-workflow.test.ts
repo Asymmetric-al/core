@@ -1,9 +1,8 @@
 import { InngestTestEngine } from "@inngest/test";
 import { getAdminClient } from "@asym/database/supabase/admin";
 import { getReceivedEmail, listReceivedEmailAttachments } from "@asym/email";
-import * as inboundAdapter from "../../../../../packages/api/src/workflows/adapters/inbound-email";
 import { EMAIL_INBOUND_PROCESS_EVENT } from "../../../../../packages/api/src/workflows/events";
-import { inboundEmailProcessing } from "../../../../../packages/api/src/workflows/functions/inbound-email-processing";
+import { createInboundEmailProcessing } from "../../../../../packages/api/src/workflows/functions/inbound-email-processing";
 import { describe, expect, it, vi } from "vitest";
 
 import { POST as retryInbound } from "../../../../../packages/api/src/admin/support-hub/inbound-retry";
@@ -358,52 +357,48 @@ describe.each([
         .mockClear()
         .mockResolvedValue({ success: true, data: [] });
 
-      const routing = vi
-        .spyOn(inboundAdapter, "routeReadyInboundEmail")
-        .mockResolvedValue({
-          status: "skipped",
-          conversationId: null,
-          messageId: null,
-          reason: "fixture",
-        });
+      const routing = vi.fn().mockResolvedValue({
+        status: "skipped",
+        conversationId: null,
+        messageId: null,
+        reason: "fixture",
+      });
 
-      try {
-        const { result, error } = await new InngestTestEngine({
-          function: inboundEmailProcessing,
-        }).execute({
-          events: [
-            {
-              name: EMAIL_INBOUND_PROCESS_EVENT,
-              data: {
-                schemaVersion: 1,
-                workflowName: EMAIL_INBOUND_PROCESS_EVENT,
-                tenantId: TENANT_ID,
-                subject: { type: "email_inbound_message", id: ROW_ID },
-                dispatchRequestId: CLAIM_ID,
-              },
+      const { result, error } = await new InngestTestEngine({
+        function: createInboundEmailProcessing({
+          routeReadyInboundEmail: routing,
+        }),
+      }).execute({
+        events: [
+          {
+            name: EMAIL_INBOUND_PROCESS_EVENT,
+            data: {
+              schemaVersion: 1,
+              workflowName: EMAIL_INBOUND_PROCESS_EVENT,
+              tenantId: TENANT_ID,
+              subject: { type: "email_inbound_message", id: ROW_ID },
+              dispatchRequestId: CLAIM_ID,
             },
-          ],
-          steps: completedSteps.slice(0, count),
-        });
+          },
+        ],
+        steps: completedSteps.slice(0, count),
+      });
 
-        expect(error).toBeUndefined();
+      expect(error).toBeUndefined();
 
-        if (ownsLink) {
-          expect(result).toMatchObject({ routing: { status: "skipped" } });
-          expect(body).toHaveBeenCalledTimes(count === 1 ? 1 : 0);
-          expect(attachments).toHaveBeenCalledTimes(count <= 2 ? 1 : 0);
-          expect(mock.updates).toHaveLength(3 - count);
-          expect(routing).toHaveBeenCalledOnce();
-        } else {
-          expect(result).toEqual({ superseded: true });
-          expect(mock.from).not.toHaveBeenCalledWith("tenants");
-          expect(body).not.toHaveBeenCalled();
-          expect(attachments).not.toHaveBeenCalled();
-          expect(mock.updates).toEqual([]);
-          expect(routing).not.toHaveBeenCalled();
-        }
-      } finally {
-        routing.mockRestore();
+      if (ownsLink) {
+        expect(result).toMatchObject({ routing: { status: "skipped" } });
+        expect(body).toHaveBeenCalledTimes(count === 1 ? 1 : 0);
+        expect(attachments).toHaveBeenCalledTimes(count <= 2 ? 1 : 0);
+        expect(mock.updates).toHaveLength(3 - count);
+        expect(routing).toHaveBeenCalledOnce();
+      } else {
+        expect(result).toEqual({ superseded: true });
+        expect(mock.from).not.toHaveBeenCalledWith("tenants");
+        expect(body).not.toHaveBeenCalled();
+        expect(attachments).not.toHaveBeenCalled();
+        expect(mock.updates).toEqual([]);
+        expect(routing).not.toHaveBeenCalled();
       }
     },
   );

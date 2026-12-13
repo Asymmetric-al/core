@@ -1,0 +1,219 @@
+import { spawnSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import {
+  lintSamples,
+  policyFixture,
+  removeFixture,
+  root,
+  timeout,
+} from "../../fixtures/quality/launcher.ts";
+
+describe("MK-1 module mock evasion rules", () => {
+  let directory = "";
+
+  beforeAll(() => {
+    directory = policyFixture();
+  }, timeout);
+
+  afterAll(() => {
+    if (directory) {
+      removeFixture(tmpdir(), directory);
+    }
+  });
+
+  it(
+    "rejects aliased vi, namespace vitest, namespace spyOn, and restricted vi methods",
+    () => {
+      const samples = new Map<string, string>([
+        [
+          "tests/unit/mk1-evasion-alias.test.ts",
+          `import { expect, it, vi, vi as renamedVi } from "vitest";
+
+renamedVi.mock("./target");
+
+vi["mock"]("./target");
+
+const alias = vi;
+const transitive = alias;
+const { doMock } = vi;
+const extracted = vi.mock;
+
+it("evades via aliases", () => {
+  alias.mock("./target");
+  transitive["doMock"]("./target");
+  doMock("./target");
+  extracted("./target");
+  expect(true).toBe(true);
+});
+`,
+        ],
+        [
+          "tests/unit/mk1-evasion-vitest-ns.test.ts",
+          `import * as testApi from "vitest";
+
+const { vi: renamed } = testApi;
+
+testApi.it("evades via vitest namespace", async () => {
+  testApi.vi.mock("./target");
+  renamed.doMock("./target");
+  const dynamicVitest = await import("vitest");
+  dynamicVitest.vi.mock("./target");
+  testApi.expect(true).toBe(true);
+});
+`,
+        ],
+        [
+          "tests/unit/mk1-evasion-spy-ns.test.ts",
+          `import * as subject from "./subject";
+import * as testApi from "vitest";
+import { expect, it, vi } from "vitest";
+
+const aliasedSubject = subject;
+const { spyOn } = vi;
+
+it("evades via module namespace spyOn", async () => {
+  vi.spyOn(subject, "run");
+  vi.spyOn(aliasedSubject, "run");
+  testApi.vi.spyOn(subject, "run");
+  spyOn(subject, "run");
+  const dynamic = await import("./subject");
+  vi.spyOn(dynamic, "run");
+  const actual = await vi.importActual("./subject");
+  vi.spyOn(actual, "run");
+  expect(true).toBe(true);
+});
+`,
+        ],
+        [
+          "tests/unit/mk1-restricted-methods.test.ts",
+          `import { expect, it, vi } from "vitest";
+
+vi.unmock("./target");
+
+it("uses denied vi mock methods", async () => {
+  vi.mockObject({ run: () => 1 });
+  await vi.importMock("./target");
+  expect(true).toBe(true);
+});
+`,
+        ],
+      ]);
+
+      const diagnostics = lintSamples(directory, samples, 1);
+
+      const byFile = (file: string) =>
+        diagnostics
+          .filter((row) => row.filename === file)
+          .map((row) => row.code);
+
+      expect(byFile("tests/unit/mk1-evasion-alias.test.ts")).toEqual([
+        "core-testing(no-mock-evasion)",
+        "core-testing(no-mock-evasion)",
+        "core-testing(no-mock-evasion)",
+        "core-testing(no-mock-evasion)",
+        "core-testing(no-mock-evasion)",
+        "core-testing(no-mock-evasion)",
+      ]);
+
+      expect(byFile("tests/unit/mk1-evasion-vitest-ns.test.ts")).toEqual([
+        "core-testing(no-mock-evasion)",
+        "core-testing(no-mock-evasion)",
+        "core-testing(no-mock-evasion)",
+      ]);
+
+      expect(byFile("tests/unit/mk1-evasion-spy-ns.test.ts")).toEqual([
+        "core-testing(no-mock-evasion)",
+        "core-testing(no-mock-evasion)",
+        "core-testing(no-mock-evasion)",
+        "core-testing(no-mock-evasion)",
+        "core-testing(no-mock-evasion)",
+        "core-testing(no-mock-evasion)",
+      ]);
+
+      expect(byFile("tests/unit/mk1-restricted-methods.test.ts")).toEqual([
+        "vitest(no-restricted-vi-methods)",
+        "vitest(no-restricted-vi-methods)",
+        "vitest(no-restricted-vi-methods)",
+      ]);
+    },
+    timeout,
+  );
+
+  it(
+    "accepts clean spies on objects and globals, normal namespace calls, and shadowed bindings",
+    () => {
+      const samples = new Map<string, string>([
+        [
+          "tests/unit/mk1-clean-spies.test.ts",
+          `import * as subject from "./subject";
+import { expect, it, vi } from "vitest";
+
+function helper(vi: { mock(target: string): void }) {
+  vi.mock("./shadowed");
+}
+
+function spyShadowed(subject: { run(): number }) {
+  return vi.spyOn(subject, "run");
+}
+
+it("allows legitimate spies and namespace usage", () => {
+  const local = { run: () => 1, mock: (_name: string) => undefined };
+  const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+  const run = vi.spyOn(local, "run");
+  const shadowed = spyShadowed(local);
+
+  helper(local);
+  local.mock("not-vitest");
+  expect(typeof subject).toBe("object");
+  expect(local.run()).toBe(1);
+  expect(log).toBeDefined();
+  expect(run).toHaveBeenCalledTimes(1);
+  expect(shadowed).toBeDefined();
+});
+`,
+        ],
+      ]);
+
+      const diagnostics = lintSamples(directory, samples, 0);
+
+      expect(diagnostics).toEqual([]);
+    },
+    timeout,
+  );
+
+  it(
+    "deletes an inherited STRIPE_SECRET_KEY in tests/setup/unit-env.ts",
+    () => {
+      const result = spawnSync(
+        process.execPath,
+        [
+          path.join(root, "node_modules/vitest/vitest.mjs"),
+          "run",
+          "tests/unit/unit-test-harness.test.ts",
+          "-t",
+          "clears STRIPE_SECRET_KEY in unit-env setup",
+        ],
+        {
+          cwd: root,
+          encoding: "utf-8",
+          timeout: timeout - 10_000,
+          env: {
+            ...process.env,
+            STRIPE_SECRET_KEY: "sk_test_mk1_probe_should_be_deleted",
+          },
+        },
+      );
+
+      if (result.error) {
+        throw result.error;
+      }
+
+      expect(result.status).toBe(0);
+    },
+    timeout,
+  );
+});

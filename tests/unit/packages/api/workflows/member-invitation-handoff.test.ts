@@ -8,7 +8,7 @@ import {
   recordInvitationFailure,
 } from "../../../../../packages/api/src/identity/auth-mail-store";
 import { MEMBER_INVITATION_EVENT } from "../../../../../packages/api/src/workflows/events";
-import * as ledger from "../../../../../packages/api/src/workflows/ledger";
+import type { WorkflowDispatchRequest } from "../../../../../packages/api/src/workflows/ledger";
 
 const admin = vi.hoisted(() => vi.fn());
 
@@ -51,18 +51,18 @@ it.each(["read", "claim", "send"])(
     );
 
     admin.mockReturnValue({ client, error: null });
-    const dispatch = vi.spyOn(ledger, "dispatchWithWorkClaim");
+    const dispatch = vi.fn();
 
     if (failure === "claim")
       dispatch.mockRejectedValue(new Error("private diagnostic"));
     else
       dispatch.mockResolvedValue({
         outcome: "failed",
-        request: {} as ledger.WorkflowDispatchRequest,
+        request: {} as WorkflowDispatchRequest,
         error: "private diagnostic",
       });
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    await handOffMemberInvitation(ref);
+    await handOffMemberInvitation(ref, { dispatchWithWorkClaim: dispatch });
     expect(warn).toHaveBeenCalledExactlyOnceWith(
       "[members] invitation_dispatch_deferred",
       { requestId: ref.id },

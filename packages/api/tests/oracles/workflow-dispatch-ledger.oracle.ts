@@ -18,7 +18,6 @@ import {
   type InboxFault,
   type InboxMessage,
 } from "./workflow-ledger-table";
-import * as envelopeGuard from "../../src/workflows/envelope-guard";
 import { inngest } from "../../src/workflows/inngest/client";
 import {
   createOrReuseDispatchRequest,
@@ -637,7 +636,6 @@ async function runDispatch(
   const steps: Step[] = [];
   let clock = epoch;
   let receipt = 0;
-  const formatRejection = vi.spyOn(envelopeGuard, "envelopeInvalidMessage");
 
   function isValidationRejection(error: unknown) {
     if (error instanceof ZodError)
@@ -646,11 +644,7 @@ async function runDispatch(
 
     return (
       typeof diagnostic === "string" &&
-      diagnostic.length > 0 &&
-      (/^workflow_envelope_invalid\b/.test(diagnostic) ||
-        formatRejection.mock.results.some(
-          (result) => result.type === "return" && result.value === diagnostic,
-        ))
+      /^workflow_envelope_invalid\b/.test(diagnostic)
     );
   }
 
@@ -669,7 +663,6 @@ async function runDispatch(
 
   try {
     for (const [index, command] of plan.entries()) {
-      formatRejection.mockClear();
       let scanTime = clock;
 
       if (command.kind === "scan" && command.when === "due")
@@ -922,7 +915,6 @@ async function runDispatch(
   } catch (error) {
     observe("history", { steps, crash: String(error) });
   } finally {
-    formatRejection.mockRestore();
     vi.useRealTimers();
   }
 }

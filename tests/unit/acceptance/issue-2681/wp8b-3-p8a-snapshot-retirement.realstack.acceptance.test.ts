@@ -5,7 +5,6 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 
-import * as mailProvider from "@asym/email";
 import {
   getRedirectUrl,
   getRewrittenUrl,
@@ -39,14 +38,12 @@ import { applyContributionCorrection } from "../../../../packages/api/src/admin/
 import * as receiptDeliveryModule from "../../../../packages/api/src/admin/contribution-operations/receipt-delivery";
 import * as contributionOperationsRoute from "../../../../packages/api/src/admin/contribution-operations/route";
 import * as viewerProjectionModule from "../../../../packages/api/src/admin/contribution-operations/viewer-projection";
-import * as emailCrypto from "../../../../packages/api/src/email/crypto";
 import {
   deliverMail,
   mailClient,
   requestDigest,
 } from "../../../../packages/api/src/email/gateway";
 import { runMailPart } from "../../../../packages/api/src/email/mail-part";
-import * as emailSettingsStore from "../../../../packages/api/src/email/settings-store";
 import * as givingReceipts from "../../../../packages/api/src/giving/receipts";
 import { sessionCookiePolicy } from "../../../../packages/database/session-cookie";
 
@@ -445,35 +442,15 @@ describe.skipIf(!ADMIN_URL)(
 
     function spyMail() {
       const sendSpy = vi
-        .spyOn(mailProvider, "sendEmail")
-        .mockImplementation(async () => ({
-          success: true,
-          messageId: `msg-unexpected-${randomUUID()}`,
-          correlationId: `corr-unexpected-${randomUUID()}`,
-          recipientCount: 1,
-          retryCount: 0,
-        }));
-
-      const settingsSpy = vi
-        .spyOn(emailSettingsStore, "readTenantEmailSettings")
-        .mockResolvedValue({
-          is_connected: true,
-          resend_api_key_encrypted: "enc",
-          default_from_email: "receipts@example.test",
-          default_from_name: "Org",
-          reply_to_email: null,
-        } as never);
-
-      const decryptSpy = vi
-        .spyOn(emailCrypto, "decryptResendApiKey")
-        .mockReturnValue("re_test_key");
+        .spyOn(globalThis, "fetch")
+        .mockImplementation(async () => {
+          throw new Error("unexpected provider send");
+        });
 
       return {
         sendSpy,
         restore: () => {
           sendSpy.mockRestore();
-          settingsSpy.mockRestore();
-          decryptSpy.mockRestore();
         },
       };
     }

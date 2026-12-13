@@ -24,6 +24,8 @@ process.env.PAYLOAD_SECRET = "unit-test-payload-secret";
 /** Prevent CMS/auth unit tests from opening real Supabase when .env.local sets a service role key. */
 delete process.env.SUPABASE_SERVICE_ROLE_KEY;
 
+delete process.env.STRIPE_SECRET_KEY;
+
 const localStorageDescriptor = Object.getOwnPropertyDescriptor(
   globalThis,
   "localStorage",

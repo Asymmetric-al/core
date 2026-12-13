@@ -35,7 +35,12 @@ const { browserSentry, capturedEnvelopes, spyState } = vi.hoisted(() => {
   return {
     browserSentry: req(entry) as typeof SentrySdk,
     capturedEnvelopes: [] as unknown[],
-    spyState: { interceptInitWithSpy: false },
+    spyState: {
+      interceptInitWithSpy: false,
+      routerTransitionSpy: null as
+        | null
+        | ((href: string, navigationType: string) => void),
+    },
   };
 });
 
@@ -45,6 +50,15 @@ const Sentry = browserSentry;
 
 vi.mock("@sentry/nextjs", () => ({
   ...browserSentry,
+  captureRouterTransitionStart: (href: string, navigationType: string) => {
+    if (spyState.routerTransitionSpy) {
+      spyState.routerTransitionSpy(href, navigationType);
+
+      return;
+    }
+
+    browserSentry.captureRouterTransitionStart(href, navigationType);
+  },
   init: (options?: Parameters<typeof browserSentry.init>[0]) => {
     if (!spyState.interceptInitWithSpy) return browserSentry.init(options);
 
@@ -66,6 +80,7 @@ const originalUrl = window.location.href;
 
 afterEach(async () => {
   spyState.interceptInitWithSpy = false;
+  spyState.routerTransitionSpy = null;
   capturedEnvelopes.length = 0;
   clearPendingInviteFragment();
   Sentry.getCurrentScope().clearBreadcrumbs();
@@ -173,11 +188,8 @@ describe("real Sentry browser HTTP context under Core's collection policy", () =
 
   it("the donor app's router-transition hook takes a payment's client secret out of the address it reports (AL-2681 closing round Q6(c))", async () => {
     vi.resetModules();
-    const sentry = await import("@sentry/nextjs");
-
-    const spy = vi
-      .spyOn(sentry, "captureRouterTransitionStart")
-      .mockImplementation(() => undefined);
+    const spy = vi.fn<(href: string, navigationType: string) => void>();
+    spyState.routerTransitionSpy = spy;
 
     const mod = await import("../../../../apps/donor/instrumentation-client");
     const secret = ["pi_3Router", "secret", "Q6c"].join("_");

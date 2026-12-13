@@ -552,7 +552,23 @@ const playwrightRules: DummyRuleMap = {
   "playwright/no-skipped-test": ["error", { allowConditional: true }],
 };
 
-const vitestRules = vitest.overrides[0]?.rules ?? {};
+const vitestRules: DummyRuleMap = {
+  ...vitest.overrides[0]?.rules,
+  "vitest/no-restricted-vi-methods": [
+    "error",
+    {
+      mockObject:
+        "Design 4.5 (MK-1): replace module mocking with dependency injection or a boundary test double.",
+      importMock:
+        "Design 4.5 (MK-1): replace module mocking with dependency injection or a boundary test double.",
+      unmock:
+        "Design 4.5 (MK-1): replace module mocking with dependency injection or a boundary test double.",
+      unstable_mockModule:
+        "Design 4.5 (MK-1): replace module mocking with dependency injection or a boundary test double.",
+    },
+  ],
+  "core-testing/no-mock-evasion": "error",
+};
 
 const profiles: DummyRuleMap[] = [
   { ...core.rules, ...antiSlop.rules },
@@ -1019,6 +1035,10 @@ export default defineConfig({
       specifier: "./tooling/quality/tenant-navigation.mjs",
     },
     { name: "core", specifier: "./tooling/quality/no-comments.mjs" },
+    {
+      name: "core-testing",
+      specifier: "./tooling/quality/no-mock-evasion.mjs",
+    },
     { name: "query", specifier: "@tanstack/eslint-plugin-query" },
     { name: "playwright", specifier: "eslint-plugin-playwright" },
   ],

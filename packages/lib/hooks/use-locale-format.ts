@@ -1,6 +1,13 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
+import {
+  createContext,
+  createElement,
+  useContext,
+  useSyncExternalStore,
+} from "react";
+
+import type { ReactNode } from "react";
 
 const emptySubscribe = () => () => {};
 
@@ -176,8 +183,21 @@ const BROWSER_FORMATTERS = createLocaleFormatters(
  * en-US/UTC environment (identical text on both sides); the very next client
  * render switches to the visitor's locale and time zone.
  */
+const LocaleFormatContext = createContext<LocaleFormatters | null>(null);
+
+export function LocaleFormatProvider({
+  value,
+  children,
+}: {
+  value: LocaleFormatters;
+  children: ReactNode;
+}) {
+  return createElement(LocaleFormatContext.Provider, { value }, children);
+}
+
 export function useLocaleFormat(): LocaleFormatters {
+  const override = useContext(LocaleFormatContext);
   const hydrated = useIsHydrated();
 
-  return hydrated ? BROWSER_FORMATTERS : SERVER_FORMATTERS;
+  return override ?? (hydrated ? BROWSER_FORMATTERS : SERVER_FORMATTERS);
 }
