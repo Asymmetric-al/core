@@ -493,14 +493,13 @@ What each leftover row means, and the two honest ways out:
   made through the product: neither link writer adds a second login to a Party
   that already has one (the claim refuses a Party with any link; the invitation
   acceptance refuses a Party linked to another login, and a link to the same
-  login stays as it is); only direct SQL makes it. Before this migration the
-  worker answered for the one login its `profile_id` named; after it the worker
-  answers for neither login, and the children keyed earlier (donors, posts,
-  follows, follower requests and tasks) keep their stored key until a later
-  write re-keys them. `private.ministry_assignment_key_report()` (run as a role
-  with BYPASSRLS) counts these Parties in its `missionaries` row and their
-  children as `invalid`. The way out is a staff decision on which login keeps
-  the link; the other link is removed before the release.
+  login stays as it is); only direct SQL makes it. After worker-key derivation
+  ends (`20270176010000_wp5_worker_keys_expand.sql`, AL-2678 / AL-2671), stored
+  `ministry_assignment_id` keys stay on the worker across link changes, readers
+  answer by link (matching the ledger tables), and commands refuse both logins
+  (`worker_record_not_set_up`) while more than one link points at the worker's
+  Party. The way out is a staff decision on which login keeps the link; the
+  other link is removed.
 
 There is no automatic linking: the catch-up skipped these rows because the
 answer is not safe to guess.

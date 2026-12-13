@@ -505,7 +505,7 @@ describe.skipIf(!ADMIN_URL)(
         const secondLogin = randomUUID();
 
         await db.query(
-          "insert into auth.users (id, email, email_confirmed_at) values ($1, 'second-login-' || $1 || '@example.test', now())",
+          "insert into auth.users (id, email, email_confirmed_at) values ($1::uuid, 'second-login-' || $1::text || '@example.test', now())",
           [secondLogin],
         );
         await db.query(

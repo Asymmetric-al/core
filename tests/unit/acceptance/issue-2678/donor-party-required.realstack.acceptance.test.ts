@@ -4,13 +4,14 @@ import { readFileSync } from "node:fs";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { checkSql, downSql } from "./assignment-keys.helpers";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
   asRole,
   keepAs,
   caller,
+  checkSql,
+  downSql,
   fixtureIds,
   fixtureSql,
   migration,
@@ -66,7 +67,7 @@ describe.skipIf(!ADMIN_URL)(
     beforeAll(() => db.connect());
     afterAll(() => db.end());
 
-    it("1. after r5b, donors.party_id is NOT NULL, the temporary fill trigger and its function are absent, and no role or path can commit a donor without a Party (D-18, AL-2678 WP5 claim A: the provenance trigger zy_donor_email_provenance, which writes only private.donor_email_provenance, is the one other trigger on donors)", () =>
+    it("1. after r5b, donors.party_id is NOT NULL, the temporary fill trigger and its function are absent, and no role or path can commit a donor without a Party (D-18, AL-2678 WP5 claim A: the provenance trigger zy_donor_email_provenance writes only private.donor_email_provenance; D-18, AL-2678 worker-keys expand: zz_wp5_assignment_key_{insert,update} are dropped once commands write ministry_assignment_id directly)", () =>
       tx(db, async () => {
         await db.query(fixtureSql(id));
 
@@ -82,8 +83,6 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(triggers.rows.map((r) => r.tgname)).toEqual([
           "zy_donor_email_provenance",
-          "zz_wp5_assignment_key_insert",
-          "zz_wp5_assignment_key_update",
         ]);
 
         const fn = await db.query(

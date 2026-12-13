@@ -44,7 +44,7 @@ export function migrationLines(file: string, from: number, to: number) {
 }
 
 export function downSql(file: string) {
-  const text = readFileSync(file, "utf8");
+  const text = readFileSync(file, "utf8").replaceAll("\r\n", "\n");
   const start = text.indexOf("-- Down begins\n");
   const end = text.indexOf("-- Down ends\n");
 
@@ -53,8 +53,8 @@ export function downSql(file: string) {
   return text
     .slice(start, end)
     .split(/\r?\n/)
-    .filter((line) => line.startsWith("--   "))
-    .map((line) => line.slice("--   ".length))
+    .filter((line) => line.startsWith("--   ") || line === "--")
+    .map((line) => (line === "--" ? "" : line.slice("--   ".length)))
     .map((line) => {
       const include = /^\\lines (\d+)-(\d+) of (\S+)$/.exec(line);
 
@@ -66,7 +66,7 @@ export function downSql(file: string) {
 }
 
 export function checkSql(file: string) {
-  const text = readFileSync(file, "utf8");
+  const text = readFileSync(file, "utf8").replaceAll("\r\n", "\n");
   const start = text.indexOf("-- Check begins\n");
   const end = text.indexOf("-- Check ends\n");
 
