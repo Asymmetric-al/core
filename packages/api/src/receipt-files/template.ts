@@ -95,7 +95,7 @@ function addressText(address: Record<string, unknown> | null): string[] {
     return [];
   }
 
-  const pick = (keys: ReadonlyArray<string>) => {
+  const pick = (keys: readonly string[]) => {
     for (const key of keys) {
       const value = address[key];
 

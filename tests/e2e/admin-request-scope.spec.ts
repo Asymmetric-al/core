@@ -83,12 +83,12 @@ async function serveScopedMemberCare(
   scopes: Record<string, CareScope>,
   hold?: { path: RegExp; until: Promise<void> },
 ) {
-  const seen: Array<{
+  const seen: {
     path: string;
     tenant?: string;
     assignment?: string;
     refused?: boolean;
-  }> & {
+  }[] & {
     heldSettled?: Promise<"delivered" | "failed">;
   } = [];
 
@@ -411,18 +411,18 @@ async function signedInUser(route: Route): Promise<string | null> {
 
 async function serveCareBySession(
   page: Page,
-  people: Array<{
+  people: {
     userId: string;
-    memberships: Array<{ id: string; tenantId: string }>;
-  }>,
+    memberships: { id: string; tenantId: string }[];
+  }[],
   rows: Record<string, ReturnType<typeof personnel> | null>,
 ) {
-  const calls: Array<{
+  const calls: {
     request: Request;
     signedIn: string | null;
     tenant?: string;
     assignment?: string;
-  }> = [];
+  }[] = [];
 
   await page.route("**/api/admin/member-care/**", async (route) => {
     const headers = route.request().headers();
@@ -558,7 +558,7 @@ test("two tabs, every run: after a second-tab sign-in, the first tab sends its o
   });
 
   let heldDocuments = 0;
-  const viewsWhileHeld: Array<{ people: boolean; notice: boolean }> = [];
+  const viewsWhileHeld: { people: boolean; notice: boolean }[] = [];
   await page.exposeBinding(
     "reportRequestScopeView",
     (_source, view: { people: boolean; notice: boolean }) => {

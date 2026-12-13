@@ -59,7 +59,7 @@ function detailAnswer({
   holds,
   canResolveHolds,
 }: {
-  holds: Array<typeof openHold | typeof resolvedHold>;
+  holds: (typeof openHold | typeof resolvedHold)[];
   canResolveHolds?: boolean;
 }) {
   const base = fullContributionDetail(DONATION_ID);
@@ -97,7 +97,7 @@ function stubRoutes({
   detailReads,
   resolve,
 }: {
-  detailReads: Array<ReturnType<typeof detailAnswer>>;
+  detailReads: ReturnType<typeof detailAnswer>[];
   resolve?: (body: unknown) => Response | Promise<Response>;
 }) {
   let reads = 0;

@@ -1,6 +1,6 @@
 export interface BrowserStores {
-  local: Array<[string, string | null]>;
-  session: Array<[string, string | null]>;
+  local: [string, string | null][];
+  session: [string, string | null][];
   cookie: string;
   databases: unknown[];
   unreadable: string[];
@@ -8,7 +8,7 @@ export interface BrowserStores {
 
 export async function readBrowserStores(): Promise<BrowserStores> {
   const entries = (storage: Storage) => {
-    const out: Array<[string, string | null]> = [];
+    const out: [string, string | null][] = [];
 
     for (let i = 0; i < storage.length; i += 1) {
       const key = storage.key(i);

@@ -68,7 +68,7 @@ import {
 function LocationsMapLegend({ locations }: { locations: Location[] }) {
   const presentTypes = new Set(locations.map((location) => location.type));
 
-  const types = (Object.keys(MARKER_LABELS) as Array<Location["type"]>).filter(
+  const types = (Object.keys(MARKER_LABELS) as Location["type"][]).filter(
     (type) => presentTypes.has(type),
   );
 

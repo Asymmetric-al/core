@@ -22,7 +22,7 @@ const {
   // `email_suppressions` are chainable and driven by mutable `state`.
   const state: {
     donor: Record<string, unknown> | null;
-    suppressions: Array<{ suppression_type: string }>;
+    suppressions: { suppression_type: string }[];
   } = { donor: null, suppressions: [] };
 
   const hostState: { host: string | null } = { host: null };
@@ -32,10 +32,10 @@ const {
   const makeQuery = (
     result: unknown,
     listed: unknown = result,
-    narrowed: (filters: Array<[string, unknown]>) => unknown = () => listed,
+    narrowed: (filters: [string, unknown][]) => unknown = () => listed,
   ) => {
     const chain: Record<string, unknown> = {};
-    const filters: Array<[string, unknown]> = [];
+    const filters: [string, unknown][] = [];
     chain.select = vi.fn(() => chain);
     chain.eq = vi.fn((column: string, value: unknown) => {
       filters.push([column, value]);
@@ -84,9 +84,9 @@ const {
     getFirstBlockingDeliverabilityWarningMock: vi.fn(
       (
         warnings:
-          | Array<{
+          | {
               severity?: "info" | "warning" | "error";
-            }>
+            }[]
           | undefined,
       ) => warnings?.find((warning) => warning.severity === "error"),
     ),
@@ -243,7 +243,7 @@ function createRequest(body: unknown): NextRequest {
 }
 
 describe("api/email/templates/test-send", () => {
-  let logs: Array<Record<string, unknown>>;
+  let logs: Record<string, unknown>[];
 
   const rpc =
     vi.fn<

@@ -13,7 +13,7 @@ function fakeAdmin(
   postedLines: Row[] = [],
 ) {
   const limits: number[] = [];
-  const rpcs: Array<{ fn: string; args: Row }> = [];
+  const rpcs: { fn: string; args: Row }[] = [];
 
   const client = {
     rpc: (fn: string, args: Row) => {

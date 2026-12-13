@@ -334,7 +334,7 @@ export async function listDueEveEngineeringMonitorsForWorker(input: {
   limit: number;
   now: string;
   supabaseAdmin: AdminSupabaseClient;
-}): Promise<Array<{ id: string; tenantId: string }>> {
+}): Promise<{ id: string; tenantId: string }[]> {
   const { data, error } = await commandClient(input.supabaseAdmin).rpc(
     "list_due_eve_engineering_monitors",
     {

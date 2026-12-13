@@ -260,7 +260,7 @@ export async function removeTwoTenants(db: pg.Client, fx: Fixture) {
         [tenants],
       );
 
-      for (const r of found.rows as Array<{ tenant_id: string }>) {
+      for (const r of found.rows as { tenant_id: string }[]) {
         pinned.add(r.tenant_id);
       }
     }

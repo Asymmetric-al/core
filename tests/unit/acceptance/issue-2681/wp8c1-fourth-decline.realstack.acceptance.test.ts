@@ -87,12 +87,12 @@ describe.skipIf(!ADMIN_URL)(
             WHERE donation_id = $1 AND request_kind = 'cancel_payment'`,
           [donationId],
         )
-      ).rows as Array<{
+      ).rows as {
         id: string;
         idempotency_key: string;
         status: string;
         request_params: Record<string, unknown>;
-      }>;
+      }[];
     }
 
     async function stagedCount(client: pg.Client, donationId: string) {

@@ -6,8 +6,8 @@ const state = vi.hoisted(() => ({
   headers: new Headers(),
   demoOnly: true,
   visitor: [] as unknown[],
-  screen: [] as Array<{ nextPath: string | null; demoOnly: boolean }>,
-  forgotPasswordHref: [] as Array<string | null | undefined>,
+  screen: [] as { nextPath: string | null; demoOnly: boolean }[],
+  forgotPasswordHref: [] as (string | null | undefined)[],
 }));
 
 vi.mock("next/headers", () => ({
@@ -57,7 +57,7 @@ const { default: LoginPage } =
 const OPS = "ops.test";
 
 type Element = {
-  props: { children: Array<{ type: unknown; props: unknown }> };
+  props: { children: { type: unknown; props: unknown }[] };
 };
 
 async function render(next: string) {

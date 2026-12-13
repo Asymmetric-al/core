@@ -50,7 +50,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   `AL-2671 SQL gift intake on PostgreSQL (seed ${SEED}, ${GIFT_RUNS} generated and ${CONSTRUCTED_GIFTS} constructed gifts)`,
   () => {
-    let gifts: Array<{ c: GiftCase; owed: Owed; seen: GiftSeen }> = [];
+    let gifts: { c: GiftCase; owed: Owed; seen: GiftSeen }[] = [];
     let world: World;
 
     const { db, setup, close, call, footprint, linesOf, commitChecks } =

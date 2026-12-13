@@ -248,7 +248,7 @@ describe.skipIf(!ADMIN_URL)(
               "SELECT lines_snapshot FROM public.gift_receipt_facts WHERE id = $1",
               [postedFactId],
             )
-          ).rows[0].lines_snapshot as Array<Record<string, unknown>>;
+          ).rows[0].lines_snapshot as Record<string, unknown>[];
 
           expect(snap[0]).toMatchObject({
             fund_id: fundB,
@@ -888,7 +888,7 @@ describe.skipIf(!ADMIN_URL)(
             "SELECT lines_snapshot FROM public.gift_receipt_facts WHERE id = $1",
             [postedFactId],
           )
-        ).rows[0].lines_snapshot as Array<Record<string, unknown>>;
+        ).rows[0].lines_snapshot as Record<string, unknown>[];
 
         expect(snap).toHaveLength(1);
         expect(snap[0]).toMatchObject({

@@ -11,7 +11,7 @@ import { listE2EAuthAssignments } from "../../../packages/auth/principal/e2e-ass
 
 const T = "6f1c2a4e-9b3d-4c5e-8f7a-0b1c2d3e4f5a";
 
-const NOT_CANONICAL: Array<[string, string | null]> = [
+const NOT_CANONICAL: [string, string | null][] = [
   ["null", null],
   ["the empty string", ""],
   ["spaces", "   "],

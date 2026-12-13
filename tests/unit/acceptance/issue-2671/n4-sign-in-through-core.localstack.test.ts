@@ -603,7 +603,7 @@ describe.skipIf(!READY)(
         );
 
         const { messages } = (await search.json()) as {
-          messages?: Array<{ ID: string }>;
+          messages?: { ID: string }[];
         };
 
         const id = messages?.[0]?.ID;

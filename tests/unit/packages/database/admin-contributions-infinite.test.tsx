@@ -168,7 +168,7 @@ function renderGrid(errors: Error[]) {
 }
 
 async function expectRows(
-  read: () => Array<{ id: string }>,
+  read: () => { id: string }[],
   errors: Error[],
   ids: string[],
 ) {

@@ -139,7 +139,7 @@ describe.skipIf(!ADMIN_URL)(
             ORDER BY payment_object_id, kind`,
           [tenant],
         )
-      ).rows as Array<Record<string, unknown>>;
+      ).rows as Record<string, unknown>[];
     }
 
     async function comparisonTasks(tenant: string) {
@@ -154,7 +154,7 @@ describe.skipIf(!ADMIN_URL)(
             WHERE t.tenant_id = $1 AND t.issue_type = 'payment_comparison_case'`,
           [tenant],
         )
-      ).rows as Array<{ id: string; status: string; links: string[] }>;
+      ).rows as { id: string; status: string; links: string[] }[];
     }
 
     async function cursorOf(accountRow: string) {
@@ -230,7 +230,7 @@ describe.skipIf(!ADMIN_URL)(
           payments_cursor: null,
         });
         expect(
-          (first.opened as Array<{ kind: string; payment_object_id: string }>)
+          (first.opened as { kind: string; payment_object_id: string }[])
             .map((o) => `${o.payment_object_id}:${o.kind}`)
             .sort(),
         ).toEqual(
@@ -658,9 +658,9 @@ describe.skipIf(!ADMIN_URL)(
         await intakeWith(w.B, "completed", shared.id);
         const bBefore = digest(await moneyOnly(db, w.B.tenant));
         const r = await compare(accountRow, page([shared]));
-        expect(
-          (r.opened as Array<{ kind: string }>).map((o) => o.kind),
-        ).toEqual(["unmatched_payment"]);
+        expect((r.opened as { kind: string }[]).map((o) => o.kind)).toEqual([
+          "unmatched_payment",
+        ]);
         await expect(comparisonCases(w.B.tenant)).resolves.toEqual([]);
         expect(digest(await moneyOnly(db, w.B.tenant))).toBe(bBefore);
       }));
@@ -682,7 +682,7 @@ describe.skipIf(!ADMIN_URL)(
               WHERE tenant_id = $1 AND issue_type = 'payment_account_drift' ORDER BY created_at`,
             [tenant],
           )
-        ).rows as Array<{ id: string; status: string }>;
+        ).rows as { id: string; status: string }[];
       }
 
       it("an access-lost reading stamps the account and opens one drift task, binding kept; the next tick answers already_flagged; a task staff moved to in progress is reused (item 25)", () =>
@@ -973,7 +973,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(
-          (result.opened as Array<{ kind: string; payment_object_id: string }>)
+          (result.opened as { kind: string; payment_object_id: string }[])
             .map((o) => `${o.payment_object_id}:${o.kind}`)
             .sort(),
         ).toEqual(
@@ -1014,9 +1014,9 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(
-          (
-            first.opened as Array<{ kind: string; payment_object_id: string }>
-          ).map((o) => `${o.payment_object_id}:${o.kind}`),
+          (first.opened as { kind: string; payment_object_id: string }[]).map(
+            (o) => `${o.payment_object_id}:${o.kind}`,
+          ),
         ).toEqual([`${untimed.id}:effect_missing_in_core`]);
         await compare(accountRow, page([untimed], true, null, now() + 1800));
         expect(

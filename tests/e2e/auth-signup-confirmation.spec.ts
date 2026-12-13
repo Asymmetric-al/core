@@ -36,7 +36,7 @@ test.beforeAll(async () => {
   }
 });
 
-const authCookie = (cookies: Array<{ name: string }>) =>
+const authCookie = (cookies: { name: string }[]) =>
   cookies.some((cookie) => /^sb-.+-auth-token(\.\d+)?$/.test(cookie.name));
 
 test("a new address registers only after arriving from the organization's website, by Core's mailed link, and lands signed in", async ({

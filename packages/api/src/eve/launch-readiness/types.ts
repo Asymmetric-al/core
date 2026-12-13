@@ -133,25 +133,25 @@ export interface EveLaunchEvidence {
 }
 
 export interface EveLaunchManifestDocument {
-  composition: Array<{
+  composition: {
     checkId: EveLaunchCompositionCheckId;
     evidence: EveLaunchEvidence;
-  }>;
+  }[];
   expiresAt: string;
   generatedAt: string;
   observations: string[];
-  reversal: Array<{
+  reversal: {
     checkId: EveLaunchReversalCheckId;
     evidence: EveLaunchEvidence;
-  }>;
-  runbooks: Array<{
+  }[];
+  runbooks: {
     evidence: EveLaunchEvidence;
     owner: string;
     path: string;
     runbookId: EveLaunchRunbookId;
-  }>;
+  }[];
   schemaVersion: "eve-launch-manifest-v1";
-  slices: Array<{
+  slices: {
     acceptanceEvidence: EveLaunchEvidence;
     implementationRevision: string;
     operationalEvidence: EveLaunchEvidence;
@@ -159,7 +159,7 @@ export interface EveLaunchManifestDocument {
     runbookId: EveLaunchRunbookId;
     sliceId: EveLaunchSliceId;
     status: "draft_only" | "implemented" | "open_work";
-  }>;
+  }[];
   target: EveLaunchTarget;
 }
 

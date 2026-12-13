@@ -12,7 +12,7 @@ const mocks = vi.hoisted(() => ({
   view: {
     status: { isLoading: false, error: null as string | null },
     donors: {
-      all: [] as Array<{ id: string }>,
+      all: [] as { id: string }[],
       hasMore: false,
       isLoadingMore: false,
     },

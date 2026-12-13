@@ -911,9 +911,10 @@ function ContributionSummarySection({
 interface HeldBulkReceipt {
   token: string;
   rows: Contribution[];
-  records: ReadonlyArray<
-    Pick<Contribution, "id" | "receiptStatus" | "stagedGiftId">
-  >;
+  records: readonly Pick<
+    Contribution,
+    "id" | "receiptStatus" | "stagedGiftId"
+  >[];
   excludedCount: number;
   includeResends: boolean;
   continuation: ContributionBatchResponse | null;

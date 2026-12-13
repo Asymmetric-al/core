@@ -57,7 +57,7 @@ function fund(id: string, name: string, overrides: Record<string, unknown>) {
   };
 }
 
-let funds = [] as Array<ReturnType<typeof fund>>;
+let funds = [] as ReturnType<typeof fund>[];
 
 function defaultFunds() {
   return [

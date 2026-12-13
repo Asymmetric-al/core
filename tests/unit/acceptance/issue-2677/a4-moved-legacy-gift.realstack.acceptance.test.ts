@@ -335,7 +335,7 @@ describe.skipIf(!ADMIN_URL)(
       tables: Record<string, Record<string, unknown>[]>,
     ) {
       const builder = (source: Record<string, unknown>[]) => {
-        const filters: Array<(row: Record<string, unknown>) => boolean> = [];
+        const filters: ((row: Record<string, unknown>) => boolean)[] = [];
         const orders: string[] = [];
         let window: [number, number] | null = null;
         let selection = "";
@@ -918,12 +918,12 @@ describe.skipIf(!ADMIN_URL)(
         expect(response.status).toBe(200);
 
         const staff: {
-          donations: Array<{
+          donations: {
             id: string;
             amount: number;
             status: string;
             donor_id: string | null;
-          }>;
+          }[];
         } = await response.json();
 
         const home = projectMetricsMoney(

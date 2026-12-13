@@ -184,12 +184,12 @@ it.each(cases)(
     const report = JSON.parse(result.stdout) as {
       outcome: string;
       candidateSha: string;
-      diagnostics: Array<{
+      diagnostics: {
         file: string;
         owner: string;
         token: string;
         correction: string;
-      }>;
+      }[];
     };
 
     expect(report).toMatchObject({ candidateSha: sha, outcome: "failed" });

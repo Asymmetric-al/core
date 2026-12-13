@@ -57,7 +57,7 @@ vi.mock("@asym/database/supabase/admin", () => ({
 }));
 
 const { registered, registerFailures } = vi.hoisted(() => ({
-  registered: [] as Array<{ id: string; tenantId: string }>,
+  registered: [] as { id: string; tenantId: string }[],
   registerFailures: [] as Error[],
 }));
 
@@ -2233,9 +2233,12 @@ describe.skipIf(!required && !configured)(
       ).toBe(200);
       const multiUnderB = await upload(multiUser, tenantB, mMultiB);
 
-      const refusals: Array<
-        [string, CreatedUser, ReturnType<typeof actor>, string]
-      > = [
+      const refusals: [
+        string,
+        CreatedUser,
+        ReturnType<typeof actor>,
+        string,
+      ][] = [
         ["B's asset from A", staffA, actor(staffA, tenantA, mStaffA), readyB],
         ["a random id", staffA, actor(staffA, tenantA, mStaffA), randomUUID()],
         [
@@ -2425,7 +2428,7 @@ describe.skipIf(!required && !configured)(
 
       const a1Claim = (
         claimRes.data as {
-          claims: Array<{ claim_id: string; storage_keys: string[] }>;
+          claims: { claim_id: string; storage_keys: string[] }[];
         }
       ).claims.find((c) => c.storage_keys.includes(a1.masterKey));
 

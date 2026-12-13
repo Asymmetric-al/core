@@ -16,7 +16,7 @@ vi.mock("../../../scripts/load-workspace-env.mjs", () => ({
   loadWorkspaceEnvironment: () => ({}),
 }));
 
-type Rule = { source: string; headers: Array<{ key: string; value: string }> };
+type Rule = { source: string; headers: { key: string; value: string }[] };
 
 type App = "admin" | "donor" | "missionary";
 

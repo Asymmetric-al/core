@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
-  after: [] as Array<() => Promise<void> | void>,
+  after: [] as (() => Promise<void> | void)[],
   person: null as { id: string; email: string } | null,
   check: vi.fn(),
   sender: vi.fn(),

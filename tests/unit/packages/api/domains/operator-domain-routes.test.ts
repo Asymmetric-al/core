@@ -927,7 +927,7 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
     expect(res.status).toBe(200);
 
     const body = (await res.json()) as {
-      attempts: Array<{ id: string }>;
+      attempts: { id: string }[];
       omitted_rows?: { domains: number; attempts: number };
     };
 
@@ -1023,7 +1023,7 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
     expect(res.status).toBe(200);
 
     const body = (await res.json()) as {
-      domains: Array<{ host: string; expected_project: string }>;
+      domains: { host: string; expected_project: string }[];
       omitted_rows: { domains: number; attempts: number };
     };
 

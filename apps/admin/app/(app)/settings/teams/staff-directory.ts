@@ -54,10 +54,10 @@ export function routeErrorText(payload: unknown): string | null {
   return readRouteRefusal(payload).error;
 }
 
-export const STAFF_SUBROLE_OPTIONS: ReadonlyArray<{
+export const STAFF_SUBROLE_OPTIONS: readonly {
   value: StaffSubroleValue;
   label: string;
-}> = [
+}[] = [
   { value: "development", label: "Fundraising" },
   { value: "finance", label: "Finance" },
   { value: "hr", label: "HR" },

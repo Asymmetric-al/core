@@ -77,13 +77,11 @@ function createLocalE2EPostedRowsClient(
       }
 
       const lineBasedIds = new Set(
-        ((lineBasedResult.data ?? []) as Array<{ id: string }>).map(
-          (row) => row.id,
-        ),
+        ((lineBasedResult.data ?? []) as { id: string }[]).map((row) => row.id),
       );
 
       const gifts = (
-        (postedResult.data ?? []) as Array<{ id: string; donation_id: string }>
+        (postedResult.data ?? []) as { id: string; donation_id: string }[]
       )
         .filter((row) => lineBasedIds.has(row.donation_id))
         .sort((left, right) =>
@@ -138,26 +136,26 @@ function createLocalE2EPostedRowsClient(
 
       const lineCounts = new Map<string, number>();
 
-      for (const row of (postedLinesResult.data ?? []) as Array<{
+      for (const row of (postedLinesResult.data ?? []) as {
         posted_gift_id: string;
-      }>) {
+      }[]) {
         lineCounts.set(
           row.posted_gift_id,
           (lineCounts.get(row.posted_gift_id) ?? 0) + 1,
         );
       }
 
-      const requestRows = (requestsResult.data ?? []) as Array<{
+      const requestRows = (requestsResult.data ?? []) as {
         posted_gift_id: string;
         requested_by_profile_id: string | null;
         status: string;
-      }>;
+      }[];
 
       const appliedPostedGiftIds = new Set([
         ...(
-          (correctionEntriesResult.data ?? []) as Array<{
+          (correctionEntriesResult.data ?? []) as {
             posted_gift_id: string;
-          }>
+          }[]
         ).map((row) => row.posted_gift_id),
         ...requestRows
           .filter((row) => row.status === "decision_approved")

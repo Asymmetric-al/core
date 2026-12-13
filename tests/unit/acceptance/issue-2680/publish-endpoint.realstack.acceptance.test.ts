@@ -30,7 +30,7 @@ vi.mock("@supabase/ssr", () => ({
       _url: string,
       _key: string,
       options: {
-        cookies?: { getAll: () => Array<{ name: string; value: string }> };
+        cookies?: { getAll: () => { name: string; value: string }[] };
       },
     ) => {
       const token =

@@ -283,8 +283,8 @@ function sanitizeLexicalNodes(
   nodes: unknown[],
   ctx: SerializeContext,
   sourceLabel: string,
-): Array<Record<string, unknown>> {
-  const out: Array<Record<string, unknown>> = [];
+): Record<string, unknown>[] {
+  const out: Record<string, unknown>[] = [];
 
   for (const child of nodes) {
     out.push(...sanitizeLexicalNode(child, ctx, sourceLabel));
@@ -297,7 +297,7 @@ function sanitizeLexicalNode(
   node: unknown,
   ctx: SerializeContext,
   sourceLabel: string,
-): Array<Record<string, unknown>> {
+): Record<string, unknown>[] {
   if (!node || typeof node !== "object" || Array.isArray(node)) {
     return [];
   }

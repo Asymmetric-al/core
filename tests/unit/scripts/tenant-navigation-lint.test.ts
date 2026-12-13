@@ -32,7 +32,7 @@ const HELPERS = [
   ["packages/database", "document-reload.ts"],
 ] as const;
 
-const OFFENDING: ReadonlyArray<[string, string]> = [
+const OFFENDING: readonly [string, string][] = [
   [
     "next/link",
     'import Link from "next/link";\nexport const A = () => <Link href="/crm">x</Link>;',
@@ -111,7 +111,7 @@ const OFFENDING: ReadonlyArray<[string, string]> = [
   ["<form action>", 'export const A = () => <form action="/search">x</form>;'],
 ];
 
-const ALLOWED: ReadonlyArray<[string, string]> = [
+const ALLOWED: readonly [string, string][] = [
   [
     "TenantLink",
     'import { TenantLink } from "@asym/auth/tenant-navigation";\nexport const A = () => <TenantLink href="/crm">x</TenantLink>;',

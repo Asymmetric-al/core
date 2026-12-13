@@ -105,7 +105,7 @@ describe.skipIf(!ADMIN_URL)(
         [userId],
       );
 
-      return r.rows as Array<{ added_by: string; reason: string }>;
+      return r.rows as { added_by: string; reason: string }[];
     }
 
     async function audits(userId: string) {
@@ -114,7 +114,7 @@ describe.skipIf(!ADMIN_URL)(
         [userId],
       );
 
-      return r.rows as Array<Record<string, unknown>>;
+      return r.rows as Record<string, unknown>[];
     }
 
     it("adds a login by email, writes one audit row with no tenant naming the actor and the reason, and adds nothing the second time", async () => {
@@ -219,10 +219,10 @@ describe.skipIf(!ADMIN_URL)(
       const list = run(["list"]);
       expect(list.status, list.stderr).toBe(0);
 
-      const listed = list.result as unknown as Array<{
+      const listed = list.result as unknown as {
         user_id: string;
         email: string;
-      }>;
+      }[];
 
       expect(listed.map((o) => o.user_id)).toContain(b.id);
       expect(listed.map((o) => o.user_id)).not.toContain(a.id);

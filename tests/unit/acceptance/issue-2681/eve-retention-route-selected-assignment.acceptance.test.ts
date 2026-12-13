@@ -60,7 +60,7 @@ const savedEnv = Object.fromEntries(
   ENV_KEYS.map((key) => [key, process.env[key]]),
 );
 
-const dataApi: Array<{ url: string; headers: Headers }> = [];
+const dataApi: { url: string; headers: Headers }[] = [];
 
 beforeEach(() => {
   Object.assign(process.env, {

@@ -192,7 +192,7 @@ function InboxDefaultSelection({
   label: string;
   description: string;
   emptyLabel: string;
-  options: ReadonlyArray<{ id: string; name: string }>;
+  options: readonly { id: string; name: string }[];
   noun: string;
   loadState: { isLoading: boolean; isError: boolean; refetch: () => unknown };
   value: string | null;

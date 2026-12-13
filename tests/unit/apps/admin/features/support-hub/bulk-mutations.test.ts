@@ -12,7 +12,7 @@ const HELD = "An earlier change here may have been made.";
 const FAILURE = "Could not mark every conversation resolved.";
 const SUCCESS = "Marked 3 conversations resolved.";
 
-function outcomes(...results: Array<"made" | "unknown" | "refused" | "held">) {
+function outcomes(...results: ("made" | "unknown" | "refused" | "held")[]) {
   return runBulkMutations(results, async (result) => {
     if (result === "unknown") {
       throw new UnknownOutcomeError(MAY_HAVE_BEEN_MADE);

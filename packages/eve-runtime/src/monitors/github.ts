@@ -54,7 +54,7 @@ async function postDeduplicatedComment(input: {
   const marker = `<!-- eve:engineering-monitor:${input.dedupeKey} -->`;
 
   const comments = await eveGithubRequest<
-    Array<{ body?: string; html_url?: string; id?: number }>
+    { body?: string; html_url?: string; id?: number }[]
   >({
     installationId: input.installationId,
     method: "GET",

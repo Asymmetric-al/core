@@ -277,7 +277,7 @@ export async function readPublishHosts(
   }
 
   if (Array.isArray(data)) {
-    for (const row of data as Array<{ host?: unknown }>) {
+    for (const row of data as { host?: unknown }[]) {
       const normalized =
         typeof row?.host === "string" ? normalizeCoreHost(row.host) : null;
 
@@ -311,7 +311,7 @@ export async function readLiveSitePages(
   const paths = new Map<string, string>();
 
   if (Array.isArray(data)) {
-    for (const row of data as Array<{ doc_id?: unknown; path?: unknown }>) {
+    for (const row of data as { doc_id?: unknown; path?: unknown }[]) {
       if (
         typeof row?.doc_id === "string" &&
         row.doc_id.length > 0 &&

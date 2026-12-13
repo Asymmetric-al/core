@@ -23,7 +23,7 @@ let resolveCrmGridLayout: (input: {
   tiers: Visibility[];
   overrides: Visibility;
   keepVisible?: string[];
-  fillMinimums?: Array<number | undefined>;
+  fillMinimums?: (number | undefined)[];
 }) => Layout;
 
 let crmGridLayoutColumns: (columns: never) => LayoutColumn[];
@@ -252,11 +252,11 @@ describe("CRM records column budget", () => {
     const { getCrmColumns, CRM_COLUMN_TIERS } =
       await import("../../../../../apps/admin/app/(app)/crm/columns");
 
-    const columns = getCrmColumns({ onViewRecord: () => {} }) as Array<{
+    const columns = getCrmColumns({ onViewRecord: () => {} }) as {
       id?: string;
       accessorKey?: string;
       meta?: { headerTitle?: string };
-    }>;
+    }[];
 
     const ids = columns.map((column) => column.id ?? column.accessorKey);
     // The list API always returns these as null.

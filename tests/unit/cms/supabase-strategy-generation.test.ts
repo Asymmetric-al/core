@@ -131,7 +131,7 @@ afterEach(() => {
 });
 
 describe("on: every REST call carries the name's generation byte for byte", () => {
-  const CLAIMS: Array<[string, Record<string, string>]> = [
+  const CLAIMS: [string, Record<string, string>][] = [
     ["6", { [CLAIM]: "6" }],
     ["7 and a no-break space", { [CLAIM]: "7\u00a0" }],
     ["07", { [CLAIM]: "07" }],
@@ -286,7 +286,7 @@ describe("on: the E2E bypass compares the generation alike", () => {
   }
 
   it("refuses 6, and a read without a generation, with scope_mismatch (base: served)", async () => {
-    const claims: Array<Record<string, string>> = [{ [CLAIM]: "6" }, {}];
+    const claims: Record<string, string>[] = [{ [CLAIM]: "6" }, {}];
 
     for (const claim of claims) {
       const { strategy, payload } = fakes(false);

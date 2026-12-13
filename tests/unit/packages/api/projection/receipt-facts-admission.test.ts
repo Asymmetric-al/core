@@ -108,7 +108,7 @@ describe("WP8b PR 2a receipt facts and posted tables field-policy admission", ()
 
     const fakeSession = {
       from: () => {
-        const filters: Array<(row: (typeof fakeRows)[number]) => boolean> = [];
+        const filters: ((row: (typeof fakeRows)[number]) => boolean)[] = [];
 
         const query = {
           select: () => query,

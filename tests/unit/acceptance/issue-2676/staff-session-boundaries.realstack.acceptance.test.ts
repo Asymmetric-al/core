@@ -207,7 +207,7 @@ describe.skipIf(!ADMIN_URL)(
           )
         ).result.attempt.id;
 
-        const commands: Array<[string, unknown[]]> = [
+        const commands: [string, unknown[]][] = [
           [
             "select public.start_domain_verification($1,$2,$3,array['website']::text[],'production')",
             [org.tenantId, `shop.${org.host}`, org.siteId],

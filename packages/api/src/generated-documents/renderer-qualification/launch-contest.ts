@@ -864,9 +864,10 @@ export function buildPhase18RendererContestInput(
   input: Phase18ContestFreezeInput,
 ): RendererQualificationCharterInput {
   const open_corpus: QualificationCaseManifest[] = (
-    Object.entries(OPEN_CASE_DEFINITIONS) as Array<
-      [OpenCaseId, (typeof OPEN_CASE_DEFINITIONS)[OpenCaseId]]
-    >
+    Object.entries(OPEN_CASE_DEFINITIONS) as [
+      OpenCaseId,
+      (typeof OPEN_CASE_DEFINITIONS)[OpenCaseId],
+    ][]
   ).map(([case_id, definition]) => ({
     case_id,
     visibility: "open",
@@ -890,9 +891,10 @@ export function buildPhase18RendererContestInput(
   }));
 
   const held_back_corpus: QualificationCaseManifest[] = (
-    Object.entries(HELD_BACK_CASE_DEFINITIONS) as Array<
-      [HeldBackCaseId, (typeof HELD_BACK_CASE_DEFINITIONS)[HeldBackCaseId]]
-    >
+    Object.entries(HELD_BACK_CASE_DEFINITIONS) as [
+      HeldBackCaseId,
+      (typeof HELD_BACK_CASE_DEFINITIONS)[HeldBackCaseId],
+    ][]
   ).map(([case_id, definition]) => ({
     case_id,
     visibility: "held_back",

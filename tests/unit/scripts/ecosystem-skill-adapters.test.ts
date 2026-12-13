@@ -63,14 +63,14 @@ async function fixture() {
   const overlays = JSON.parse(
     await readFile(path.join(root, overlaysPath), "utf-8"),
   ) as {
-    skills: Array<{ name: string; upstreamFrontmatter: string }>;
-    prefixes: Array<{ path: string }>;
+    skills: { name: string; upstreamFrontmatter: string }[];
+    prefixes: { path: string }[];
   };
 
   const guidance = JSON.parse(
     await readFile(path.join(root, guidancePath), "utf-8"),
   ) as {
-    replacements: Array<{ path: string; upstream: string; core: string }>;
+    replacements: { path: string; upstream: string; core: string }[];
   };
 
   for (const skill of overlays.skills) {
@@ -132,7 +132,7 @@ async function fixture() {
       path.join(root, "scripts/refresh-overlays/shadcn-ui-data-table.json"),
       "utf-8",
     ),
-  ) as Array<{ upstream: string; core: string }>;
+  ) as { upstream: string; core: string }[];
 
   for (const replacement of tableReplacements) {
     expect(table).toContain(replacement.core);

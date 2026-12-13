@@ -25,7 +25,7 @@ const UNKNOWN = new UnknownOutcomeError("The change may have been made.");
 type Read = { isSuccess: boolean; data?: unknown };
 
 function reads() {
-  const answers: Array<(read: Read) => void> = [];
+  const answers: ((read: Read) => void)[] = [];
 
   const refetch = vi.fn(
     () =>
@@ -230,7 +230,7 @@ describe("one rule A for every screen: a write whose outcome is unknown is held 
   });
 
   it("a write made while the first read is still loading is released only by a read that began after it", async () => {
-    const answers: Array<(value: unknown) => void> = [];
+    const answers: ((value: unknown) => void)[] = [];
 
     const queryFn = vi.fn(
       () => new Promise((resolve) => answers.push(resolve)),

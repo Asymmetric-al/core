@@ -132,7 +132,7 @@ function dropBracketProblems(downSql: string) {
   return problems;
 }
 
-const CREATE_BRACKET_ORDER: Array<[string, RegExp]> = [
+const CREATE_BRACKET_ORDER: [string, RegExp][] = [
   [
     "GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard",
     /\bGRANT\s+CREATE\s+ON\s+SCHEMA\s+tenant_guard\s+TO\s+tenant_guard\s*;/gi,

@@ -717,7 +717,7 @@ describe("preview-database Vercel gate, setup-step wiring and routing (AL-2671)"
       /\|&|&>>/,
     ];
 
-    const checkedSteps: Array<[string, WorkflowStep | undefined]> = [
+    const checkedSteps: [string, WorkflowStep | undefined][] = [
       ["Gate PR", deployStepByName("Gate PR")],
       ...previewSteps
         .filter((step) => typeof step.run === "string")

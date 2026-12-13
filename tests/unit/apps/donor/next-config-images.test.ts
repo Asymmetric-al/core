@@ -10,7 +10,7 @@ const { hasLocalMatch } = require(
   }),
 ) as {
   hasLocalMatch: (
-    patterns: Array<{ pathname?: string; search?: string }> | undefined,
+    patterns: { pathname?: string; search?: string }[] | undefined,
     url: string,
   ) => boolean;
 };

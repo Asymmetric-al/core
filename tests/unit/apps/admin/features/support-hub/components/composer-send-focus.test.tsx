@@ -118,7 +118,7 @@ const MESSAGES_PATH =
   "/api/admin/support/conversations/conversation-1/messages";
 
 function holdRequests() {
-  const waiting: Array<(response: Response) => void> = [];
+  const waiting: ((response: Response) => void)[] = [];
 
   const fetchMock = vi.fn(
     (_path: string, _init?: RequestInit) =>
@@ -210,7 +210,7 @@ function answer(status: number, body: unknown) {
 type Plan = (() => Response) | "wait";
 
 function planRequests(reads: Plan[], sends: Plan[]) {
-  const waiting: Array<(response: Response) => void> = [];
+  const waiting: ((response: Response) => void)[] = [];
 
   const take = (plans: Plan[]) => {
     const plan = plans.shift() ?? "wait";
@@ -738,7 +738,7 @@ const DETAIL = "GET /api/admin/support/conversations/conversation-1";
 const ASSIGN = "PATCH /api/admin/support/conversations/conversation-1/assign";
 
 function holdByRequest() {
-  const waiting = new Map<string, Array<(response: Response) => void>>();
+  const waiting = new Map<string, ((response: Response) => void)[]>();
 
   const fetchMock = vi.fn(
     (path: string, init?: RequestInit) =>

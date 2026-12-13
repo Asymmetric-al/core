@@ -88,7 +88,7 @@ function nextUpdateId(): string {
  * Gives tests exact control over in-flight windows for coalescing checks.
  */
 function gateSetReaction(inner: EngagementTransport) {
-  let queued: Array<() => void> = [];
+  let queued: (() => void)[] = [];
   let started = 0;
 
   const transport: EngagementTransport = {

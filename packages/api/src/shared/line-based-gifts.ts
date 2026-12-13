@@ -374,10 +374,10 @@ export async function loadPostedGiftAnonymityForStaff(
       throw new Error(error.message || "Unable to load posted gift anonymity");
     }
 
-    for (const row of (Array.isArray(data) ? data : []) as Array<{
+    for (const row of (Array.isArray(data) ? data : []) as {
       posted_gift_id?: unknown;
       is_anonymous?: unknown;
-    }>) {
+    }[]) {
       if (typeof row.posted_gift_id === "string") {
         result.set(row.posted_gift_id, row.is_anonymous !== false);
       }
@@ -444,9 +444,9 @@ export async function loadOpenAttributionHeldDonationIds(
     throw new Error(error.message || "Unable to load gift attribution holds");
   }
 
-  for (const row of (Array.isArray(data) ? data : []) as Array<{
+  for (const row of (Array.isArray(data) ? data : []) as {
     donation_id?: unknown;
-  }>) {
+  }[]) {
     if (typeof row.donation_id === "string") {
       held.add(row.donation_id);
     }

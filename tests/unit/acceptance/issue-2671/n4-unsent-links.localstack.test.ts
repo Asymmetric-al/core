@@ -30,8 +30,8 @@ it.runIf(REQUIRED && !READY)(
 
 const h = vi.hoisted(() => ({
   jar: new Map<string, string>(),
-  tasks: [] as Array<() => Promise<void> | void>,
-  sent: [] as Array<{ to: string; text: string }>,
+  tasks: [] as (() => Promise<void> | void)[],
+  sent: [] as { to: string; text: string }[],
   withdraw: new Set<string>(),
   suppress: async (_tenant: string, _email: string): Promise<void> => {},
   messages: 0,

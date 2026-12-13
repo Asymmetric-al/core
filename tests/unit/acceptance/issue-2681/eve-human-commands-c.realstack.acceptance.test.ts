@@ -241,9 +241,9 @@ describe.skipIf(!ADMIN_URL)(
           evidence: proof(`reversal/${checkId}`),
         })),
         runbooks: (
-          Object.keys(EVE_LAUNCH_RUNBOOKS) as Array<
-            keyof typeof EVE_LAUNCH_RUNBOOKS
-          >
+          Object.keys(
+            EVE_LAUNCH_RUNBOOKS,
+          ) as (keyof typeof EVE_LAUNCH_RUNBOOKS)[]
         ).map((runbookId) => ({
           evidence: proof(`runbook/${runbookId}`),
           owner: "Eve operations",

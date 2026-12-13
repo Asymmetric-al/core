@@ -279,7 +279,7 @@ describe.skipIf(!ADMIN_URL)(
           lines: [{ fund: w.A.fund, amount: 1000 }],
         };
 
-        const cases: Array<[string, GiftRequest, string]> = [
+        const cases: [string, GiftRequest, string][] = [
           [
             "an unclaimed host",
             { ...ok, host: "nowhere.give.example.test" },

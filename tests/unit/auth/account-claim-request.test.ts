@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => {
   const state = {
-    after: [] as Array<() => Promise<void> | void>,
+    after: [] as (() => Promise<void> | void)[],
     entry: vi.fn(),
     sender: vi.fn(),
     take: vi.fn(),
@@ -17,11 +17,11 @@ const h = vi.hoisted(() => {
     deliver: vi.fn(),
     getUser: vi.fn(),
     answer: vi.fn(),
-    calls: [] as Array<{
+    calls: [] as {
       name: string;
       args: Record<string, unknown>;
       headers: Record<string, string>;
-    }>,
+    }[],
   };
 
   const client = () => ({
@@ -265,7 +265,7 @@ describe("AL-2678 WP5 claim B: asking, signed in on Core's donor name, for a lin
   });
 
   it("answers a login with a record, one without or already linked, an outage opening the claim, a limited one, a suppressed one, one whose lease is held, an organization with no sender and a failed send with one status, body and headers, before any work that depends on the address", async () => {
-    const cases: Array<() => void> = [
+    const cases: (() => void)[] = [
       () => undefined,
       () => h.issue.mockResolvedValueOnce(null),
       () =>

@@ -13,7 +13,7 @@ import { afterEach, beforeEach, expect, it } from "vitest";
 import { UnsavedChangesGuard } from "../../../../packages/ui/components/primitives/unsaved-changes-guard";
 
 // Each click on a link, and whether it was let through to navigate.
-let clicks: Array<{ href: string; allowed: boolean }> = [];
+let clicks: { href: string; allowed: boolean }[] = [];
 
 const record = (event: MouseEvent) => {
   const link = (event.target as Element).closest("a");

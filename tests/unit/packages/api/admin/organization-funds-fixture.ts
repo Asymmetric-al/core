@@ -82,12 +82,12 @@ function matchesTerm(row: Row, term: string): boolean {
 }
 
 export class QueryBuilder implements PromiseLike<{ data: Row[]; error: null }> {
-  private filters: Array<(row: Row) => boolean> = [];
-  private orders: Array<{
+  private filters: ((row: Row) => boolean)[] = [];
+  private orders: {
     column: string;
     ascending: boolean;
     nullsFirst: boolean;
-  }> = [];
+  }[] = [];
   private rangeWindow: { from: number; to: number } | null = null;
   private limitCount: number | null = null;
 

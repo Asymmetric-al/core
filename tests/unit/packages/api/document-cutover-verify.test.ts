@@ -102,7 +102,7 @@ describe("verifyDocumentCutoverEnvironmentProof", () => {
   });
 
   it("fails when the procedure references, owner, outcome, or approval change", async () => {
-    const mutations: Array<(proof: DocumentCutoverEnvironmentProof) => void> = [
+    const mutations: ((proof: DocumentCutoverEnvironmentProof) => void)[] = [
       (proof) => {
         proof.procedures.resetRebuild.pinnedVersion = "2";
       },

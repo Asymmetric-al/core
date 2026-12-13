@@ -18,11 +18,11 @@ interface MoveTables {
   agent?: Record<string, unknown> | null;
   agentError?: { code: string };
   batch?: Record<string, unknown> | null;
-  acquire?: Array<{ acquired: boolean; claim_id?: string }>;
+  acquire?: { acquired: boolean; claim_id?: string }[];
 }
 
 function createMoveClientMock(tables: MoveTables) {
-  const writes: Array<{ table: string; op: string; values?: unknown }> = [];
+  const writes: { table: string; op: string; values?: unknown }[] = [];
   let conversationLookupId: string | null = null;
 
   function chainFor(table: string) {
@@ -130,13 +130,13 @@ function createMoveClientMock(tables: MoveTables) {
 }
 
 function auditRowsFrom(
-  writes: Array<{ table: string; op: string; values?: unknown }>,
-): Array<{ verb: string; metadata: Record<string, unknown> }> {
+  writes: { table: string; op: string; values?: unknown }[],
+): { verb: string; metadata: Record<string, unknown> }[] {
   return writes
     .filter((write) => write.table === "support_audit_log")
     .flatMap((write) =>
       Array.isArray(write.values) ? write.values : [write.values],
-    ) as Array<{ verb: string; metadata: Record<string, unknown> }>;
+    ) as { verb: string; metadata: Record<string, unknown> }[];
 }
 
 function conversationRow(overrides: Record<string, unknown> = {}) {
@@ -205,11 +205,11 @@ describe("audited support conversation move (#296)", () => {
 
     expect(audits).toHaveLength(1);
 
-    const markerRows = audits[0]?.values as Array<{
+    const markerRows = audits[0]?.values as {
       verb: string;
       conversation_id: string;
       metadata: Record<string, unknown>;
-    }>;
+    }[];
 
     expect(Array.isArray(markerRows)).toBe(true);
     expect(markerRows).toHaveLength(2);

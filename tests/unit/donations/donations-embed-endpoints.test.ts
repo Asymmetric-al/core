@@ -29,7 +29,7 @@ const s = vi.hoisted(() => ({
   tables: new Map<string, Row[]>(),
   requests: [] as URL[],
   methods: [] as string[],
-  rpcBodies: [] as Array<{ fn: string; body: Record<string, unknown> }>,
+  rpcBodies: [] as { fn: string; body: Record<string, unknown> }[],
   /** Makes every donations request fail with develop's real PGRST200 body. */
   failDonations: false,
   failLinks: false,
@@ -242,7 +242,7 @@ describe("#2269 REST /api/donations (U)", () => {
     expect(res.status).toBe(200);
 
     const body = (await res.json()) as {
-      donations: Array<Record<string, unknown>>;
+      donations: Record<string, unknown>[];
     };
 
     expect(body).toEqual({

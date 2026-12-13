@@ -55,7 +55,7 @@ describe("AL-2681 PR 2a: the anonymous config read's route (W8-R18) (D-18, AL-26
   });
 
   it("every other case is the same generic unavailable: switch off, no key, a live key, no database, no row, an error, two rows, a malformed body", async () => {
-    const cases: Array<[string, ReturnType<typeof setup>, unknown]> = [
+    const cases: [string, ReturnType<typeof setup>, unknown][] = [
       [
         "switch off",
         setup({ enabled: () => false }),
@@ -160,7 +160,7 @@ describe("AL-2681 PR 2a: the anonymous config read's route (W8-R18) (D-18, AL-26
           );
         },
       },
-    ] as Array<Partial<GivingConfigDeps>>) {
+    ] as Partial<GivingConfigDeps>[]) {
       const s = setup(over);
       const res = await s.handler(request({ targets: [{ fundId: FUND }] }));
       expect(res.status).toBe(503);

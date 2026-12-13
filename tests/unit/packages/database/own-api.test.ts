@@ -129,7 +129,7 @@ describe("ownApiDownload", () => {
       "URL",
       Object.assign(URL, { createObjectURL, revokeObjectURL }),
     );
-    const clicks: Array<{ href: string; download: string }> = [];
+    const clicks: { href: string; download: string }[] = [];
 
     const click = vi
       .spyOn(HTMLAnchorElement.prototype, "click")

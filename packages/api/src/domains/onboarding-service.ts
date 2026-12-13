@@ -804,7 +804,7 @@ async function checkBeforeDeadline(
     ),
   );
 
-  const requests: Array<Record<string, unknown>> = [];
+  const requests: Record<string, unknown>[] = [];
   let refused = true;
   let outage = false;
   let unfinished = false;

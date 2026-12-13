@@ -157,7 +157,7 @@ vi.mock("@supabase/ssr", () => ({
 
 type Rule = (
   args: Record<string, unknown>,
-) => Promise<Array<{ path: string; message: string }>>;
+) => Promise<{ path: string; message: string }[]>;
 
 let pageFamilyRule: Rule;
 
@@ -197,7 +197,7 @@ function judge(
   });
 }
 
-const paths = async (refusals: Promise<Array<{ path: string }>>) =>
+const paths = async (refusals: Promise<{ path: string }[]>) =>
   (await refusals).map((item) => item.path);
 
 describe("test 6: each page family's rule, checked on the caller's own session", () => {

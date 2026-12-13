@@ -1013,7 +1013,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const fundA = orgFund.id as string;
 
-        const commandCalls: Array<[string, unknown[]]> = [
+        const commandCalls: [string, unknown[]][] = [
           [
             "SELECT public.create_organization_fund($1, $2, 'Unauthorized', 'unrestricted', 'hidden', NULL) AS r",
             [fx.A.tenant, fx.A.entity],
@@ -1046,7 +1046,7 @@ describe.skipIf(!ADMIN_URL)(
           ["donor", donorA],
           ["org B admin with org A tenant", adminB],
           ["ungranted platform operator", operatorNoMembership],
-        ] as Array<[string, Staff]>) {
+        ] as [string, Staff][]) {
           for (const [sql, params] of commandCalls) {
             const res = await asCaller(db, caller, sql, params);
             expect(res.ok, `${label} -> ${sql}`).toBe(false);
@@ -1069,7 +1069,7 @@ describe.skipIf(!ADMIN_URL)(
           ["donor", donorA],
           ["org B admin", adminB],
           ["ungranted platform operator", operatorNoMembership],
-        ] as Array<[string, Staff]>) {
+        ] as [string, Staff][]) {
           const readA = await asCaller(
             db,
             caller,

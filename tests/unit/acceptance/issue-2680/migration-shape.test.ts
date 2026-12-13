@@ -155,12 +155,12 @@ function missingTenantGuardCreateBrackets(text: string): string[] {
   let transactionStart: { grantees: Set<string>; grantLine: number } | null =
     null;
 
-  const savepoints: Array<{
+  const savepoints: {
     name: string;
     grantees: Set<string>;
     inTenantGuardRole: boolean;
     grantLine: number;
-  }> = [];
+  }[] = [];
 
   const normalizeSavepointName = (raw: string) => {
     const name = raw.trim();
@@ -224,7 +224,7 @@ function missingTenantGuardCreateBrackets(text: string): string[] {
   let start = 0;
   let line = 1;
   let stmtLine = 1;
-  const statements: Array<{ text: string; line: number }> = [];
+  const statements: { text: string; line: number }[] = [];
 
   for (let i = 0; i < cleaned.length; i += 1) {
     const ch = cleaned[i];
@@ -420,10 +420,10 @@ function missingTenantGuardCreateBrackets(text: string): string[] {
 function unbracketedTenantGuardHandOvers(text: string) {
   const body = statements(text);
 
-  const events: Array<
+  const events: (
     | { pos: number; kind: "grant" | "revoke" }
     | { pos: number; kind: "owner"; sig: string }
-  > = [];
+  )[] = [];
 
   for (const m of body.matchAll(
     /GRANT\s+CREATE\s+ON\s+SCHEMA\s+"?tenant_guard"?\s+TO\s+"?tenant_guard"?\s*;/gi,

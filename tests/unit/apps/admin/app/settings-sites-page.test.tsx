@@ -92,9 +92,9 @@ function deferred<T>() {
 }
 
 const server = {
-  reads: [] as Array<Reply | Promise<Reply>>,
+  reads: [] as (Reply | Promise<Reply>)[],
   lastRead: { status: 200, body: settings() } as Reply,
-  posts: {} as Record<string, Array<Reply | Promise<Reply>>>,
+  posts: {} as Record<string, (Reply | Promise<Reply>)[]>,
 };
 
 const NOT_JSON = Symbol("a body that is not JSON");

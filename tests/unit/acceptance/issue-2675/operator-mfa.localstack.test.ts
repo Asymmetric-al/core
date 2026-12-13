@@ -885,7 +885,7 @@ describe.skipIf(!READY)(
       expect(claims(operatorAal2).aal).toBe("aal2");
       const listed = await picker(operatorAal2, DEMO, scoped(DEMO));
       expect(listed.status, JSON.stringify(listed.json)).toBe(200);
-      const people = listed.json as Array<Record<string, unknown>>;
+      const people = listed.json as Record<string, unknown>[];
       expect(people).toContainEqual(
         expect.objectContaining({ id: operator.id, email: operator.email }),
       );
@@ -901,7 +901,7 @@ describe.skipIf(!READY)(
       expect(rows.status, JSON.stringify(rows.json)).toBe(200);
       expect(Array.isArray(rows.json)).toBe(true);
 
-      for (const row of rows.json as Array<Record<string, unknown>>) {
+      for (const row of rows.json as Record<string, unknown>[]) {
         expect(row.tenant_id).toBeNull();
       }
     });
@@ -910,7 +910,7 @@ describe.skipIf(!READY)(
       expect(claims(operatorAal1).aal).toBe("aal1");
       expect(claims(personAal2).aal).toBe("aal2");
 
-      const refusals: Array<[string, () => ReturnType<typeof read>, string]> = [
+      const refusals: [string, () => ReturnType<typeof read>, string][] = [
         [
           "picker at aal1",
           () => picker(operatorAal1, DEMO, scoped(DEMO)),

@@ -45,7 +45,7 @@ const MISSIONARY_PROJECTED_FIELDS = [
 type DonorAvatarStateClient = {
   rpc(fn: "donor_own_avatar_state"): PromiseLike<{
     data:
-      | Array<{ state?: string | null; asset_id?: string | null }>
+      | { state?: string | null; asset_id?: string | null }[]
       | { state?: string | null; asset_id?: string | null }
       | null;
     error: { code?: string; hint?: string | null; message: string } | null;

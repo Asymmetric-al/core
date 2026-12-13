@@ -410,13 +410,13 @@ describe("OpenSpec skill provenance", () => {
     const audit = JSON.parse(
       readRepoFile("docs/ai/skill-source-audit.json"),
     ) as {
-      skills: Array<{
+      skills: {
         name: string;
         examinedRef: string;
         lockHash: string;
         adaptations: string[];
-        reviewEvidence: Array<{ examinedRef: string }>;
-      }>;
+        reviewEvidence: { examinedRef: string }[];
+      }[];
     };
 
     const lock = JSON.parse(readRepoFile("skills-lock.json")) as {

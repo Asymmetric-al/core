@@ -12,7 +12,7 @@ import {
 } from "../../../../../packages/api/src/upload/image";
 import type { ProfileImageType } from "../../../../../packages/api/src/upload/image";
 
-const bytes = (...values: Array<number | string>) =>
+const bytes = (...values: (number | string)[]) =>
   new Uint8Array(
     values.flatMap((value) =>
       typeof value === "string" ? [...Buffer.from(value, "latin1")] : [value],

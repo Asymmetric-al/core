@@ -110,7 +110,7 @@ describe("AL-2677 WP4b Wave 2B: guardrails and service-role allowlist", () => {
     const allowlist = JSON.parse(
       readFileSync("docs/security/service-role-client-allowlist.json", "utf-8"),
     ) as {
-      entries: Array<{ file: string; kind: string; count: number }>;
+      entries: { file: string; kind: string; count: number }[];
     };
 
     const eveApiEntries = allowlist.entries.filter((e) =>
@@ -163,7 +163,7 @@ describe("AL-2677 WP4b Wave 2B: guardrails and service-role allowlist", () => {
         "docs/security/rls-deny-by-default-exceptions.json",
         "utf-8",
       ),
-    ) as { entries: Array<{ table: string }> };
+    ) as { entries: { table: string }[] };
 
     const listed = new Set(exceptions.entries.map((e) => e.table));
 
@@ -731,7 +731,7 @@ describe.skipIf(!ADMIN_URL)(
           ],
         );
 
-        const workerCalls: Array<[string, unknown[]]> = [
+        const workerCalls: [string, unknown[]][] = [
           [
             "SELECT public.read_eve_notification_worker_context($1::uuid) AS r",
             [notifIdA],

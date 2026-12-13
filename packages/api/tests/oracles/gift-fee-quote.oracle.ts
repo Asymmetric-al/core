@@ -16,7 +16,7 @@ const PUBLISHED_RATES: Record<GiftPaymentMethod, Rate> = {
   ach: { permille: 8n, fixedCents: 0n, capCents: 500n },
 };
 
-const METHODS: ReadonlyArray<GiftPaymentMethod> = ["card", "wallet", "ach"];
+const METHODS: readonly GiftPaymentMethod[] = ["card", "wallet", "ach"];
 
 const LARGEST = BigInt(Number.MAX_SAFE_INTEGER);
 
@@ -68,7 +68,7 @@ function thousandthsOfEstimate(rate: Rate, charged: bigint): bigint {
     : uncapped;
 }
 
-function allowedEstimates(rate: Rate, charged: number): Array<number> {
+function allowedEstimates(rate: Rate, charged: number): number[] {
   const exact = thousandthsOfEstimate(rate, BigInt(charged));
   const below = exact / 1000n;
 
@@ -92,13 +92,13 @@ function coverMayOverflow(rate: Rate, gift: number): boolean {
 
 type Owed = { rate: Rate; gift: number; refusalAllowed: boolean };
 
-const seenAt = (trace: ReadonlyArray<Observation>, checkpoint: string) =>
+const seenAt = (trace: readonly Observation[], checkpoint: string) =>
   trace.find((observation) => observation.checkpoint === checkpoint)?.value as
     | Outcome
     | undefined;
 
 const replaceAt = (
-  trace: ReadonlyArray<Observation>,
+  trace: readonly Observation[],
   checkpoint: string,
   value: unknown,
 ) =>
@@ -112,7 +112,7 @@ const quoteOf = (outcome: Outcome | undefined): QuoteSeen | undefined =>
   outcome !== undefined && "quote" in outcome ? outcome.quote : undefined;
 
 const withQuote = (
-  trace: ReadonlyArray<Observation>,
+  trace: readonly Observation[],
   change: (quote: QuoteSeen) => QuoteSeen,
 ) => {
   const quote = quoteOf(seenAt(trace, "quoted"));
@@ -216,7 +216,7 @@ const achCapBinds = (request: QuoteRequest) =>
   request.method === "ach" &&
   (request.coverFees ? request.gift > 62_000 : request.gift > 62_500);
 
-function quoteRequestStates(request: QuoteRequest): Array<string> {
+function quoteRequestStates(request: QuoteRequest): string[] {
   return [
     ...(request.gift === 10_000 &&
     request.method === "card" &&
@@ -242,7 +242,7 @@ const quoteRequest = (
 
 function checkEstimate(
   request: QuoteRequest,
-  trace: ReadonlyArray<Observation>,
+  trace: readonly Observation[],
   owed: Owed,
 ): Verdict {
   const outcome = seenAt(trace, "quoted");
@@ -439,7 +439,7 @@ const giftRequests: fc.Arbitrary<GiftRequest> = fc.record({
 const ANY_METHOD_ONE_CENT = "a one-cent gift without cover";
 const LARGE_GIFT_WITHOUT_COVER = "a gift near the safe limit without cover";
 
-const giftWithoutCoverStates = (request: GiftRequest): Array<string> => [
+const giftWithoutCoverStates = (request: GiftRequest): string[] => [
   ...(request.gift === 1 ? [ANY_METHOD_ONE_CENT] : []),
   ...(request.method === "ach" && request.gift > 62_500 ? [ACH_CAP_BINDS] : []),
   ...(owedFor(request).refusalAllowed ? [LARGE_GIFT_WITHOUT_COVER] : []),
@@ -452,7 +452,7 @@ const quoteWithoutCover = (
 
 function checkChargeIsGift(
   _request: GiftRequest,
-  trace: ReadonlyArray<Observation>,
+  trace: readonly Observation[],
   owed: Owed,
 ): Verdict {
   const outcome = seenAt(trace, "quoted");
@@ -545,7 +545,7 @@ const ACH_COVER_AT_THE_CAP = "an ACH gift whose covered charge the cap binds";
 const ACH_COVER_EDGE = "an ACH gift covered exactly at the cap";
 const COVER_PAST_THE_SAFE_LIMIT = "a covered charge past the safe limit";
 
-const coveredStates = (request: GiftRequest): Array<string> => [
+const coveredStates = (request: GiftRequest): string[] => [
   ...safeChargeEdges
     .filter(
       (edge) => edge.method === request.method && edge.gift === request.gift,
@@ -571,7 +571,7 @@ const quoteWithCover = (
 
 function checkCoverNetsGift(
   request: GiftRequest,
-  trace: ReadonlyArray<Observation>,
+  trace: readonly Observation[],
   owed: Owed,
 ): Verdict {
   const outcome = seenAt(trace, "quoted");
@@ -785,7 +785,7 @@ const cardOrWalletRequests: fc.Arbitrary<CardOrWallet> = fc.record({
 const WALLET_WITH_COVER = "a wallet gift with cover";
 const WALLET_WITHOUT_COVER = "a wallet gift without cover";
 
-const cardOrWalletStates = (request: CardOrWallet): Array<string> => [
+const cardOrWalletStates = (request: CardOrWallet): string[] => [
   request.coverFees ? WALLET_WITH_COVER : WALLET_WITHOUT_COVER,
 ];
 
@@ -809,15 +809,12 @@ const quoteCardAndWallet = (
     wallet: outcomeOf(request.gift, request.coverFees, "wallet"),
   });
 
-const observedPair = (trace: ReadonlyArray<Observation>) =>
+const observedPair = (trace: readonly Observation[]) =>
   trace.find((observation) => observation.checkpoint === "quoted")?.value as
     | { card: Outcome; wallet: Outcome }
     | undefined;
 
-function withWallet(
-  trace: ReadonlyArray<Observation>,
-  change: Partial<QuoteSeen>,
-) {
+function withWallet(trace: readonly Observation[], change: Partial<QuoteSeen>) {
   const pair = observedPair(trace);
   const wallet = quoteOf(pair?.wallet);
 
@@ -833,7 +830,7 @@ function withWallet(
 
 function checkWalletAsCard(
   _request: CardOrWallet,
-  trace: ReadonlyArray<Observation>,
+  trace: readonly Observation[],
 ): Verdict {
   const seen = observedPair(trace);
 
@@ -969,7 +966,7 @@ const UNSAFE_POSITIVE = "a positive unsafe integer";
 const UNSAFE_NEGATIVE = "a negative unsafe integer";
 const OTHER_FRACTION = "another fractional cent";
 
-function uncountedGiftStates(gift: number): Array<string> {
+function uncountedGiftStates(gift: number): string[] {
   if (Number.isNaN(gift)) {
     return ["not a number"];
   }
@@ -1031,7 +1028,7 @@ function quoteUncountedGift(
 
 function checkUncountedRefused(
   _gift: number,
-  trace: ReadonlyArray<Observation>,
+  trace: readonly Observation[],
   owed: Outcome,
 ): Verdict {
   for (const method of METHODS) {

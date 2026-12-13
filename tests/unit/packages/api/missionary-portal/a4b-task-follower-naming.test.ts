@@ -12,7 +12,7 @@ import type * as AuthModule from "../../../../../packages/auth/context";
 const fake = vi.hoisted(() => ({
   rows: [] as unknown[],
   row: null as unknown,
-  selects: [] as Array<{ name: string; columns: string | undefined }>,
+  selects: [] as { name: string; columns: string | undefined }[],
 }));
 
 const tenant = "00000000-0000-4000-8000-0000000000b1";
@@ -80,7 +80,7 @@ const OLD_NAMED_SIGNALS = {
   donor_is_restricted_party: false,
 };
 
-const WITHOUT_A_NAME: Array<[string, Record<string, unknown>]> = [
+const WITHOUT_A_NAME: [string, Record<string, unknown>][] = [
   ["absent, with the old columns saying named", { ...OLD_NAMED_SIGNALS }],
   ["absent", {}],
   ["null", { donor_named_to_worker: null }],

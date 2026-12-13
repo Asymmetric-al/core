@@ -480,7 +480,7 @@ describe("AL-2676 WP3b part 3: the Sites and brand routes (T3)", () => {
     },
   );
 
-  const REFUSED_NAMES: Array<[string, string]> = [
+  const REFUSED_NAMES: [string, string][] = [
     ["empty", ""],
     ["a leading space", " a"],
     ["a trailing space", "a "],
@@ -523,7 +523,7 @@ describe("AL-2676 WP3b part 3: the Sites and brand routes (T3)", () => {
 
   const ASTRAL = "\u{1F30D}";
 
-  const ACCEPTED_NAMES: Array<[string, string]> = [
+  const ACCEPTED_NAMES: [string, string][] = [
     [
       "160 code points with an astral character counted once",
       `${ASTRAL}${"a".repeat(159)}`,
@@ -561,7 +561,7 @@ describe("AL-2676 WP3b part 3: the Sites and brand routes (T3)", () => {
     expect(args[label === "create" ? "p_name" : "p_display_name"]).toBe(value);
   });
 
-  const ERROR_MAP: Array<[string, string, number, string | null]> = [
+  const ERROR_MAP: [string, string, number, string | null][] = [
     ["read", "42501", 403, "NOT_PERMITTED"],
     ["read", "22004", 500, "SITES_UNAVAILABLE"],
     ["read", "PGRST202", 500, "SITES_UNAVAILABLE"],

@@ -14,7 +14,7 @@ import {
 const root = process.cwd();
 const RULE = "tenant-navigation(no-prefixless-navigation)";
 
-const BUILT_WITH_AN_ID: ReadonlyArray<[string, string]> = [
+const BUILT_WITH_AN_ID: readonly [string, string][] = [
   [
     "a template starting with the tenant",
     "export const a = (tenantId: string) => `/${tenantId}/donors`;",
@@ -41,7 +41,7 @@ const BUILT_WITH_AN_ID: ReadonlyArray<[string, string]> = [
   ],
 ];
 
-const NOT_AN_ID_PATH: ReadonlyArray<[string, string]> = [
+const NOT_AN_ID_PATH: readonly [string, string][] = [
   [
     "an API path naming the tenant later",
     "export const a = (tenantId: string) => `/api/tenants/${tenantId}`;",

@@ -69,11 +69,11 @@ function outcomeOf(run: () => number): ObservedOutcome {
   }
 }
 
-const seenAt = (trace: ReadonlyArray<Observation>, checkpoint: string) =>
+const seenAt = (trace: readonly Observation[], checkpoint: string) =>
   trace.find((observation) => observation.checkpoint === checkpoint)?.value;
 
 const replaceAt = (
-  trace: ReadonlyArray<Observation>,
+  trace: readonly Observation[],
   checkpoint: string,
   value: unknown,
 ) =>
@@ -106,7 +106,7 @@ const planExactAmount = (amount: ExactAmount): ExactPlan => ({
 
 const owedUnits = (plan: ExactPlan): Outcome => ({ units: plan.units });
 
-function exactAmountStates(plan: ExactPlan): Array<string> {
+function exactAmountStates(plan: ExactPlan): string[] {
   const exponent = tableExponent(plan.code);
 
   return [
@@ -130,7 +130,7 @@ const parseExactAmount = (
 
 const checkParsed =
   (law: string) =>
-  (_plan: unknown, trace: ReadonlyArray<Observation>, owed: Outcome) =>
+  (_plan: unknown, trace: readonly Observation[], owed: Outcome) =>
     differs("parsed", law, seenAt(trace, "parsed"), owed) ?? pass;
 
 const checkExactUnits = checkParsed("exact units");
@@ -237,7 +237,7 @@ const owedWholeUnits = (plan: WholeAmount): Outcome => ({
   units: Number(BigInt(plan.whole) * 10n ** BigInt(tableExponent(plan.code))),
 });
 
-const wholeAmountStates = (plan: WholeAmount): Array<string> => [
+const wholeAmountStates = (plan: WholeAmount): string[] => [
   ...(tableExponent(plan.code) === 3 ? [WHOLE_NUMBER_IN_THREE_DECIMALS] : []),
   ...(plan.whole < 0 ? [NEGATIVE_WHOLE_NUMBER] : []),
 ];
@@ -345,7 +345,7 @@ function owedFractionalUnits(plan: FractionalPlan): Outcome {
   return { units: Number(plan.negative ? -magnitude : magnitude) };
 }
 
-const fractionalStates = (plan: FractionalPlan): Array<string> => [
+const fractionalStates = (plan: FractionalPlan): string[] => [
   ...(plan.negative ? [NEGATIVE_FRACTION] : []),
   ...(tableExponent(plan.code) === 3 ? [FRACTION_IN_THREE_DECIMALS] : []),
   ...(plan.whole === 0 ? [FRACTION_ALONE] : []),
@@ -465,7 +465,7 @@ function planFinerAmount(amount: FinerAmount): FinerPlan {
 
 const owedRefusal = (): Outcome => REFUSED;
 
-function finerAmountStates(plan: FinerPlan): Array<string> {
+function finerAmountStates(plan: FinerPlan): string[] {
   return [
     ...(plan.zerosBefore === 0 && plan.zerosAfter === 0
       ? [ONE_DIGIT_TOO_FINE]
@@ -492,7 +492,7 @@ function parseFinerAmount(
 
 function checkPrecisionRefused(
   _plan: FinerPlan,
-  trace: ReadonlyArray<Observation>,
+  trace: readonly Observation[],
   owed: Outcome,
 ) {
   return (
@@ -627,7 +627,7 @@ function planUnsafeAmount(amount: UnsafeAmount): UnsafePlan {
   };
 }
 
-const unsafeAmountStates = (plan: UnsafePlan): Array<string> => [
+const unsafeAmountStates = (plan: UnsafePlan): string[] => [
   ...(plan.beyond === 1 && !plan.negative ? [ONE_PAST_THE_LIMIT] : []),
   ...(plan.negative ? [PAST_THE_NEGATIVE_LIMIT] : []),
   ...(plan.negative && plan.beyond === 1 ? [ONE_BELOW_THE_LIMIT] : []),
@@ -714,15 +714,15 @@ type CurrencyCall =
   | { entry: "parse"; amount: number | string }
   | { entry: "send" | "read"; amount: number; operation: StripeMoneyOperation };
 
-const OPERATIONS: ReadonlyArray<StripeMoneyOperation> = ["charge", "payout"];
+const OPERATIONS: readonly StripeMoneyOperation[] = ["charge", "payout"];
 
-const currencyCalls: ReadonlyArray<CurrencyCall> = [
+const currencyCalls: readonly CurrencyCall[] = [
   { entry: "parse", amount: "1" },
   { entry: "parse", amount: "-1.25" },
   { entry: "parse", amount: 2 },
   { entry: "parse", amount: 0 },
   { entry: "parse", amount: 1.25 },
-  ...OPERATIONS.flatMap((operation): Array<CurrencyCall> => [
+  ...OPERATIONS.flatMap((operation): CurrencyCall[] => [
     { entry: "send", amount: 123, operation },
     { entry: "read", amount: 123, operation },
   ]),
@@ -730,7 +730,7 @@ const currencyCalls: ReadonlyArray<CurrencyCall> = [
 
 type UnknownCurrency = { name: string; code: string; call: CurrencyCall };
 
-const unknownCurrencies: ReadonlyArray<UnknownCurrency> = UNKNOWN_CODES.flatMap(
+const unknownCurrencies: readonly UnknownCurrency[] = UNKNOWN_CODES.flatMap(
   (code) =>
     currencyCalls.map((call) => ({
       name: `${code || "(empty)"} ${call.entry} ${call.entry === "parse" ? typeof call.amount : call.operation} ${call.amount}`,
@@ -763,7 +763,7 @@ function tryUnknownCurrency(
 
 function checkCurrencyRefused(
   _plan: UnknownCurrency,
-  trace: ReadonlyArray<Observation>,
+  trace: readonly Observation[],
   owed: Outcome,
 ) {
   return (
@@ -820,7 +820,7 @@ type InvalidValue = {
   nonFinite?: "nan" | "up" | "down";
 };
 
-const invalidValues: ReadonlyArray<InvalidValue> = [
+const invalidValues: readonly InvalidValue[] = [
   { name: "an empty string", text: "" },
   { name: "words", text: "ten dollars" },
   { name: "exponent notation", text: "1e3", exactUnits: 100000 },
@@ -856,11 +856,11 @@ const parseInvalidValue = (
     ),
   );
 
-type ParseChoices = ReadonlyArray<Outcome>;
+type ParseChoices = readonly Outcome[];
 
 function checkParseChoices(
   law: string,
-  trace: ReadonlyArray<Observation>,
+  trace: readonly Observation[],
   allowed: ParseChoices,
 ) {
   const actual = seenAt(trace, "parsed");
@@ -883,7 +883,7 @@ function allowedInputValues(plan: InvalidValue): ParseChoices {
 
 function checkInputValue(
   _plan: InvalidValue,
-  trace: ReadonlyArray<Observation>,
+  trace: readonly Observation[],
   allowed: ParseChoices,
 ) {
   return checkParseChoices("valid values", trace, allowed);
@@ -960,7 +960,7 @@ function allowedWidthUnits(plan: WrittenDecimal): ParseChoices {
 const SHORT_FRACTION = "a nonzero fractional digit at less than full width";
 const SURPLUS_ZEROS = "only zero digits beyond the currency precision";
 
-function widthStates(plan: WrittenDecimal): Array<string> {
+function widthStates(plan: WrittenDecimal): string[] {
   return [
     ...(plan.places > 0 &&
     plan.places < plan.exponent &&
@@ -983,7 +983,7 @@ function parseWrittenWidth(
 
 function checkWrittenWidth(
   _plan: WrittenDecimal,
-  trace: ReadonlyArray<Observation>,
+  trace: readonly Observation[],
   allowed: ParseChoices,
 ) {
   return checkParseChoices("written precision", trace, allowed);
@@ -1153,7 +1153,7 @@ function owedProviderAmount(plan: ProviderAmount): Outcome {
     : unitsOrRefusal(amount);
 }
 
-function sendingStates(plan: ProviderAmount): Array<string> {
+function sendingStates(plan: ProviderAmount): string[] {
   const rules = tableRules(plan.code, plan.operation);
   const amount = sameValueAt(plan.units, rules.canonical, rules.provider);
 
@@ -1186,7 +1186,7 @@ const sendToProvider = (
 
 const checkSent = (
   _plan: ProviderAmount,
-  trace: ReadonlyArray<Observation>,
+  trace: readonly Observation[],
   owed: Outcome,
 ) => differs("sent", "same value", seenAt(trace, "sent"), owed) ?? pass;
 
@@ -1325,7 +1325,7 @@ function owedCanonicalAmount(plan: ProviderAmount): Outcome {
   );
 }
 
-function readingStates(plan: ProviderAmount): Array<string> {
+function readingStates(plan: ProviderAmount): string[] {
   const rules = tableRules(plan.code, plan.operation);
 
   return [
@@ -1352,7 +1352,7 @@ const readFromProvider = (
 
 const checkRead = (
   _plan: ProviderAmount,
-  trace: ReadonlyArray<Observation>,
+  trace: readonly Observation[],
   owed: Outcome,
 ) => differs("read", "same value", seenAt(trace, "read"), owed) ?? pass;
 
@@ -1505,7 +1505,7 @@ function runTableJourney(
 
 function checkTableJourney(
   _plan: TablePlan,
-  trace: ReadonlyArray<Observation>,
+  trace: readonly Observation[],
   expected: ReadonlyMap<string, Outcome>,
 ) {
   const observed = new Map(

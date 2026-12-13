@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const fixture = vi.hoisted(() => ({
   cookies: new Map<string, string>(),
-  rows: [] as Array<{ tenant: string; role: string }>,
+  rows: [] as { tenant: string; role: string }[],
   rowReads: 0,
 }));
 

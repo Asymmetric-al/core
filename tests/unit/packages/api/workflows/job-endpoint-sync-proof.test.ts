@@ -194,9 +194,9 @@ describe("the job endpoint starts a sync only on proof (AL-2671)", () => {
       const sync = body as {
         url: string;
         deployId?: string;
-        functions: Array<{
+        functions: {
           steps: Record<string, { runtime: { url: string } }>;
-        }>;
+        }[];
       };
 
       expect(sync.url).toBe(registered);

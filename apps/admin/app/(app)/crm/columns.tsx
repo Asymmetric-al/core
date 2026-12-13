@@ -140,7 +140,7 @@ function cellTagsIncludeAny(
 interface ColumnOptions {
   onViewRecord: (row: CrmGridRow) => void;
   /** Retained for callers; tag filter options now live in the toolbar. */
-  tagOptions?: Array<{ label: string; value: string }>;
+  tagOptions?: { label: string; value: string }[];
 }
 
 function TextCell({

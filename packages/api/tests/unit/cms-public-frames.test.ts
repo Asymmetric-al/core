@@ -9,7 +9,7 @@ const HOST = "site-a.localhost:3168";
 const state = vi.hoisted(() => ({
   answer: { data: [] as unknown, error: null as unknown },
   stalled: false,
-  calls: [] as Array<{ fn: string; args: Record<string, unknown> }>,
+  calls: [] as { fn: string; args: Record<string, unknown> }[],
   signals: [] as AbortSignal[],
 }));
 

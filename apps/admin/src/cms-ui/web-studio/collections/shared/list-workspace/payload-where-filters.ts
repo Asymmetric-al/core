@@ -634,7 +634,7 @@ function readCondition(
  * `and`/`or` cannot be shown as one flat row, so it marks the read as lossy.
  */
 function readClauses(clauses: unknown[]): {
-  pairs: Array<[string, unknown]>;
+  pairs: [string, unknown][];
   lossy: boolean;
 } {
   let lossy = false;
@@ -667,7 +667,7 @@ function readWhere(
   const byId = new Map(definitions.map((field) => [field.id, field]));
   // The where as an OR of AND groups of field clauses: Payload's own shape,
   // which the grouped builder shows group by group.
-  let pairGroups: Array<Array<[string, unknown]>> = [];
+  let pairGroups: [string, unknown][][] = [];
   let exact = true;
 
   if (where && typeof where === "object") {

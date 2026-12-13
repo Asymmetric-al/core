@@ -49,9 +49,9 @@ interface ScanClientOptions {
   deferredOutcomeRejects?: boolean;
   deferredOutcomeNotAwaited?: boolean;
   settingsReadFails?: boolean;
-  inboxRows?: Array<{ id: string; tenant_id: string; resend_email_id: string }>;
+  inboxRows?: { id: string; tenant_id: string; resend_email_id: string }[];
   tenantStatusFails?: boolean;
-  acquireResults: Array<{ acquired: boolean; claim_id?: string }>;
+  acquireResults: { acquired: boolean; claim_id?: string }[];
 }
 
 type Call = [string, ...unknown[]];
@@ -209,8 +209,7 @@ function createScanClientMock(options: ScanClientOptions) {
     return query;
   });
 
-  const recordedInboxOutcomes: Array<{ settingsId: string; outcome: string }> =
-    [];
+  const recordedInboxOutcomes: { settingsId: string; outcome: string }[] = [];
 
   const rpc = vi.fn();
   // Guarded RPCs echo the tenant they ran for (#2250).

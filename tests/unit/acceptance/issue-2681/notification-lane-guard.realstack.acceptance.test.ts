@@ -343,7 +343,7 @@ describe.skipIf(!ADMIN_URL)(
       const record = await laneRecord(db, a.tenant);
       const token = randomUUID();
 
-      const calls: Array<[string, unknown[]]> = [
+      const calls: [string, unknown[]][] = [
         [
           "SELECT tenant_guard.claim_eve_notification_record($1, $2, 120)",
           [a.tenant, record],
@@ -400,10 +400,10 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(publicLane.rows.length).toBeGreaterThan(0);
 
-      for (const row of publicLane.rows as Array<{
+      for (const row of publicLane.rows as {
         sig: string;
         names: string[];
-      }>) {
+      }[]) {
         expect({
           sig: row.sig,
           tenantArgs: row.names.filter((name) => name.includes("tenant")),

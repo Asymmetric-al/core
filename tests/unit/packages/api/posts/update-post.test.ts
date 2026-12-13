@@ -10,7 +10,7 @@ import type * as AuthModule from "../../../../../packages/auth/context";
 const s = vi.hoisted(() => ({
   auth: null as unknown,
   rpc: vi.fn(),
-  reads: [] as Array<[string, ...unknown[]]>,
+  reads: [] as [string, ...unknown[]][],
   row: null as Record<string, unknown> | null,
   serviceKeyUsed: vi.fn(),
 }));

@@ -95,7 +95,7 @@ describe("CMS collection contracts (D-18: WP6 part 2b replaces the ten prototype
       defaultValue: "standard",
     });
     expect(
-      (fields.family!.options as Array<{ value: string }>).map(
+      (fields.family!.options as { value: string }[]).map(
         (option) => option.value,
       ),
     ).toEqual(["standard", "missionary", "project"]);

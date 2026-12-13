@@ -343,7 +343,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       );
 
       expect(listRes.status).toBe(200);
-      const list = (await listRes.json()) as Array<Record<string, unknown>>;
+      const list = (await listRes.json()) as Record<string, unknown>[];
       const listed = list.find((row) => row.id === invite.invitation_id);
       expect(listed).toBeDefined();
       expect(listed).not.toHaveProperty("verifier_hash");
@@ -587,11 +587,11 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       const CRM_MSG =
         "Forbidden: CRM table preferences require a CRM role in this tenant.";
 
-      const calls: ReadonlyArray<{
+      const calls: readonly {
         rpc: string;
         message: string;
         body: (tag: string, deleteViewId?: string) => Record<string, unknown>;
-      }> = [
+      }[] = [
         {
           rpc: "tenant_member_directory",
           message:
@@ -682,11 +682,11 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           )
         ).rows[0];
 
-        const refusalVariants: ReadonlyArray<{
+        const refusalVariants: readonly {
           label: string;
           tenant?: string;
           assignment?: string;
-        }> = [
+        }[] = [
           {
             label: "wrong-tenant-named",
             tenant: tenantId,
@@ -758,11 +758,11 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           pref_audit: 0,
         });
 
-        const servedTwins: ReadonlyArray<{
+        const servedTwins: readonly {
           label: string;
           tenant: string;
           assignment?: string;
-        }> = [
+        }[] = [
           { label: "tenant-only", tenant: tenantB },
           {
             label: "matching-tenant-and-assignment",
@@ -789,14 +789,14 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
             if (call.rpc === "tenant_member_directory") {
               expect(
-                (payload as Array<{ membership_id: string }>).map(
+                (payload as { membership_id: string }[]).map(
                   (r) => r.membership_id,
                 ),
               ).toContain(adminBMembershipId);
             } else if (call.rpc === "tenant_membership_invitations") {
-              expect(
-                (payload as Array<{ id: string }>).map((r) => r.id),
-              ).toContain(plantedInvitationId);
+              expect((payload as { id: string }[]).map((r) => r.id)).toContain(
+                plantedInvitationId,
+              );
             } else if (call.rpc === "create_crm_table_named_view") {
               const created = payload as { id: string; tenant_id: string };
               expect(created).toMatchObject({ tenant_id: tenantB });
@@ -1005,10 +1005,10 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
       expect(staffDirRes.status).toBe(200);
 
-      const directory = (await staffDirRes.json()) as Array<{
+      const directory = (await staffDirRes.json()) as {
         membership_id: string;
         updated_at: string;
-      }>;
+      }[];
 
       const staffRow = directory.find(
         (row) => row.membership_id === staffMembershipId,

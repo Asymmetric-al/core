@@ -190,7 +190,7 @@ describe("#2067 approval path — owners from allowlist.json, never allowedOwner
         path.join(REPO_ROOT, "docs/ops/document-cutover/allowlist.json"),
         "utf-8",
       ),
-    ) as { owners: Array<{ id: string; role: string }> };
+    ) as { owners: { id: string; role: string }[] };
 
     const [owner] = allowlist.owners;
 

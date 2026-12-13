@@ -131,7 +131,7 @@ function extrasFromPayload(
   return extras;
 }
 
-function representedKeys(entries: Array<[string, unknown]>): Set<string> {
+function representedKeys(entries: [string, unknown][]): Set<string> {
   return new Set(
     entries.filter(([, value]) => value !== undefined).map(([key]) => key),
   );

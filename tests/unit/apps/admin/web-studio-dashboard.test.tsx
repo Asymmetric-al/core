@@ -114,7 +114,7 @@ function fakePayload({
       const ids =
         (
           where as {
-            and: Array<{ parent?: { in?: string[] } }>;
+            and: { parent?: { in?: string[] } }[];
           }
         ).and.find((clause) => clause.parent)?.parent?.in ?? [];
 

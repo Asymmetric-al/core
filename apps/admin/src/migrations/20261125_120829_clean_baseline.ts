@@ -198,7 +198,7 @@ type Db = MigrateUpArgs["db"];
 
 async function names(db: Db, query: ReturnType<typeof sql>): Promise<string[]> {
   const result = (await db.execute(query)) as unknown as {
-    rows: Array<{ name: string }>;
+    rows: { name: string }[];
   };
 
   return result.rows.map((row) => row.name);
@@ -268,7 +268,7 @@ export async function guardPrototypeCatalog(db: Db): Promise<void> {
         )
         .join(" UNION ALL "),
     ),
-  )) as unknown as { rows: Array<{ name: string; rows: string | number }> };
+  )) as unknown as { rows: { name: string; rows: string | number }[] };
 
   const occupied = counts.rows
     .filter((row) => Number(row.rows) > 0)

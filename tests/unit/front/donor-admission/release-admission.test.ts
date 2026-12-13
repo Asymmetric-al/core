@@ -313,7 +313,7 @@ describe.each([
       expect(forwarded(res, NAME)).toBeNull();
     });
 
-    it.each<[string, Array<string | null>]>([
+    it.each<[string, (string | null)[]]>([
       ["/", ["/"]],
       ["/about-us", ["/about-us"]],
       ["/privacy", [null]],

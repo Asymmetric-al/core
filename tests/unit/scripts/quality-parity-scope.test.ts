@@ -377,7 +377,7 @@ test(
         path.join(root, "tooling/quality/parity-rules.json"),
         "utf-8",
       ),
-    ) as Array<{ files: string[]; rules: string[] }>;
+    ) as { files: string[]; rules: string[] }[];
 
     const expected = new Map<string, string[]>();
 

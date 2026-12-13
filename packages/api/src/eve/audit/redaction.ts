@@ -11,7 +11,7 @@ const SENSITIVE_KEY_PATTERN =
 const AUTHORITATIVE_KEY_PATTERN =
   /^(?:actor|actorId|actor_id|identityMode|identity_mode|initiator|initiatorId|initiator_id|policy|result)$/i;
 
-const SECRET_VALUE_PATTERNS: Array<[RegExp, string]> = [
+const SECRET_VALUE_PATTERNS: [RegExp, string][] = [
   [
     /\b(password|secret|token|api.?key|private.?key|cookie|authorization)\s*[:=]\s*[^\s,;]+/gi,
     "$1: [redacted]",
@@ -27,7 +27,7 @@ const SECRET_VALUE_PATTERNS: Array<[RegExp, string]> = [
   [/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, "[redacted-email]"],
 ];
 
-const NUMBER_VALUE_PATTERNS: Array<[RegExp, string]> = [
+const NUMBER_VALUE_PATTERNS: [RegExp, string][] = [
   [/\+?\d(?:[(). -]*\d){9,14}\b/g, "[redacted-phone]"],
   [/\b(?:\d[ -]*?){13,19}\b/g, "[redacted-payment-number]"],
 ];

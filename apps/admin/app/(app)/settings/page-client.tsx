@@ -33,7 +33,7 @@ type AdminDestination = {
   requiredCapability?: string;
 };
 
-const SECTIONS: Array<{ title: string; items: AdminDestination[] }> = [
+const SECTIONS: { title: string; items: AdminDestination[] }[] = [
   {
     title: "People and access",
     items: [

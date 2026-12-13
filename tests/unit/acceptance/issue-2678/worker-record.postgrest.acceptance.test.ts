@@ -59,10 +59,10 @@ const s = vi.hoisted(() => ({ auth: null as unknown }));
 
 const mailed = vi.hoisted(
   () =>
-    [] as Array<{
+    [] as {
       email: string;
       invitation: { selector: string; verifier: string };
-    }>,
+    }[],
 );
 
 vi.mock("../../../../packages/api/src/auth/invitation-link", async (orig) => ({

@@ -11,7 +11,7 @@ import type { SupportReportSeries } from "../../../../../../../apps/admin/featur
 function series(
   slice: SupportReportSeries["slice"],
   total: number,
-  buckets: Array<[key: string, label: string, value: number]> = [],
+  buckets: [key: string, label: string, value: number][] = [],
   unit: SupportReportSeries["unit"] = "count",
 ): SupportReportSeries {
   return {

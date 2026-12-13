@@ -60,7 +60,7 @@ function fakeRpc(
   due: Due[] | { error: string },
   answers: Record<string, unknown> = {},
 ) {
-  const calls: Array<{ fn: string; args: Record<string, unknown> }> = [];
+  const calls: { fn: string; args: Record<string, unknown> }[] = [];
 
   const rpc = vi.fn(async (fn: string, args: Record<string, unknown>) => {
     calls.push({ fn, args });
@@ -464,7 +464,7 @@ describe("AL-2681 PR 2a: the money schedule, one step-free function on the */30 
     );
 
     const result = (await moneyScheduleHandler({ step } as never)) as {
-      parts: Array<{ status: string }>;
+      parts: { status: string }[];
     };
 
     expect(adminClient.rpc.mock.calls.map((c) => c[0])).toEqual([
@@ -656,7 +656,7 @@ describe("AL-2681 PR 2b: the schedule purges the limit's expired rows and keeps 
     );
 
     let now = 0;
-    const budgets: Array<number | undefined> = [];
+    const budgets: (number | undefined)[] = [];
 
     const runOperation = vi.fn(async (input: { budgetMs?: number }) => {
       budgets.push(input.budgetMs);
@@ -2137,13 +2137,13 @@ describe("AL-2681 WP8b 2a-worker: the schedule posts an organization's clean gif
   ];
 
   function postingRpc(
-    answers: Array<
+    answers: (
       | { data: unknown; error: null }
       | { data: null; error: { code?: string; message: string } }
       | Error
-    >,
+    )[],
   ) {
-    const calls: Array<{ fn: string; args: Record<string, unknown> }> = [];
+    const calls: { fn: string; args: Record<string, unknown> }[] = [];
 
     const due = answers.map((_, i) => ({
       kind: "auto_post",
@@ -2976,15 +2976,13 @@ describe("AL-2681 the payments comparison pass (PR 2901 review, outcome 2): one 
   });
 
   type Page = {
-    payments: Array<{ id: string }>;
+    payments: { id: string }[];
     complete: boolean;
     next_cursor: string | null;
     created_gte?: number;
   };
 
-  function providerAndDatabase(
-    payments: Array<{ id: string; created: number }>,
-  ) {
+  function providerAndDatabase(payments: { id: string; created: number }[]) {
     const stored: { cursor: string | null; windowFrom: number | null } = {
       cursor: null,
       windowFrom: null,
@@ -3130,7 +3128,7 @@ describe("AL-2681 the payments comparison pass (PR 2901 review, outcome 2): one 
     try {
       vi.setSystemTime(T0 * 1000);
 
-      const cases: Array<[unknown, number]> = [
+      const cases: [unknown, number][] = [
         [{ payments_cursor: null, payments_window_from: null }, T0 - WINDOW],
         [
           {

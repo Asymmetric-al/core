@@ -16,7 +16,7 @@ const {
 } = vi.hoisted(() => {
   const state: {
     donor: Record<string, unknown> | null;
-    suppressions: Array<{ suppression_type: string }>;
+    suppressions: { suppression_type: string }[];
     suppressionsFail: boolean;
   } = { donor: null, suppressions: [], suppressionsFail: false };
 
@@ -72,9 +72,9 @@ const {
     getFirstBlockingDeliverabilityWarningMock: vi.fn(
       (
         warnings:
-          | Array<{
+          | {
               severity?: "info" | "warning" | "error";
-            }>
+            }[]
           | undefined,
       ) => warnings?.find((warning) => warning.severity === "error"),
     ),
@@ -181,7 +181,7 @@ const accepted = {
 };
 
 describe("api/email/test-send", () => {
-  let logs: Array<Record<string, unknown>>;
+  let logs: Record<string, unknown>[];
   let rpc: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {

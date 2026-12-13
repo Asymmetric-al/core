@@ -2,7 +2,7 @@ import { eveLaunchTargetSchema } from "./schema";
 
 import type { EveActiveModelPolicyBinding, EveLaunchTarget } from "./types";
 
-function configuredValue(...values: Array<string | undefined>) {
+function configuredValue(...values: (string | undefined)[]) {
   return values.map((value) => value?.trim()).find(Boolean);
 }
 

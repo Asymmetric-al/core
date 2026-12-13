@@ -506,11 +506,11 @@ describe.skipIf(!ADMIN_URL)(
       }));
 
     it("R4 & F5: concurrent role changes on the same membership (sub-role+sub-role, flag+flag, flag+sub-role) with expected_updated_at refuse the loser with 40001; a call that omits expected_updated_at is refused with 22004 (AL-2677 WP4b L4)", async () => {
-      const combos: Array<{
+      const combos: {
         name: string;
         reqA: { staff: string; admin: boolean };
         reqB: { staff: string; admin: boolean };
-      }> = [
+      }[] = [
         {
           name: "sub-role + sub-role",
           reqA: { staff: "mobilizer", admin: false },

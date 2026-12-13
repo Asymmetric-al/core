@@ -373,9 +373,10 @@ async function tunnelRefusesWithNoBody(
 async function refusesServiceWorkerRequests(
   request: APIRequestContext,
   entryPath: string,
-  extraStaticPaths: ReadonlyArray<
-    string | { path: string; expectedBody: string }
-  >,
+  extraStaticPaths: readonly (
+    | string
+    | { path: string; expectedBody: string }
+  )[],
   redirectPath: string,
 ) {
   const entry = await request.fetch(entryPath, { maxRedirects: 0 });

@@ -1192,7 +1192,7 @@ describe("reviewed installed skill inventory", () => {
         path.join(repoRoot, "docs/ai/skill-source-audit.json"),
         "utf-8",
       ),
-    ) as { skills: Array<{ name: string }> };
+    ) as { skills: { name: string }[] };
 
     const audited = new Set(audit.skills.map((skill) => skill.name));
 
@@ -1236,11 +1236,11 @@ describe("reviewed installed skill inventory", () => {
   it("keeps all reviewed ecosystem adapters configured for reinstall recovery", () => {
     const overlays = JSON.parse(
       readRepoFile("scripts/refresh-overlays/ecosystem-core-overlays.json"),
-    ) as { skills: Array<{ name: string; overlay: string }> };
+    ) as { skills: { name: string; overlay: string }[] };
 
     const guidance = JSON.parse(
       readRepoFile("scripts/refresh-overlays/ecosystem-core-guidance.json"),
-    ) as { replacements: Array<{ path: string }> };
+    ) as { replacements: { path: string }[] };
 
     expect(overlays.skills.map((skill) => skill.name).sort()).toEqual(
       reviewedEcosystemSkills.map((skill) => skill.name).sort(),
@@ -1366,12 +1366,12 @@ describe("reviewed installed skill inventory", () => {
     ) as {
       schemaVersion: number;
       baselineCommit: string;
-      skills: Array<{
+      skills: {
         name: string;
         status: string;
         entrypointHash?: string;
         treeHash: string;
-      }>;
+      }[];
     };
 
     expect(audit.schemaVersion).toBe(1);
@@ -1421,7 +1421,7 @@ describe("reviewed installed skill inventory", () => {
       readRepoFile("docs/ai/skill-source-audit.json"),
     ) as {
       counts: { lockEntries: number };
-      skills: Array<{ name: string; lockHash: string | null }>;
+      skills: { name: string; lockHash: string | null }[];
     };
 
     const disagreements = audit.skills

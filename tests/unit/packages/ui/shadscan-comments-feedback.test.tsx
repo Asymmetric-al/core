@@ -88,10 +88,10 @@ it("communicates pending comment submission without allowing a duplicate", async
 });
 
 function pendingPosts() {
-  const posts: Array<{
+  const posts: {
     accept: (value: { persisted: false }) => void;
     fail: (error: Error) => void;
-  }> = [];
+  }[] = [];
 
   const addComment = vi.fn(
     () =>

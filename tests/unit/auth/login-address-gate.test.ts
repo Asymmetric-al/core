@@ -93,7 +93,7 @@ describe("AL-2671 N4 2c (ruling D3, rule 5; issue 2852's gate): one function set
   });
 });
 
-const BYPASSES: Array<[string, Record<string, string>]> = [
+const BYPASSES: [string, Record<string, string>][] = [
   [
     "an address update whose argument is a variable",
     {

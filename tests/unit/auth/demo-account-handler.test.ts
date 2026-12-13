@@ -270,7 +270,7 @@ describe("api/auth/demo-account", () => {
   });
 });
 
-const MISCONFIGURED_TENANTS: Array<[string, string | undefined]> = [
+const MISCONFIGURED_TENANTS: [string, string | undefined][] = [
   ["unset", undefined],
   ["empty", ""],
   ["a leading space", ` ${T}`],

@@ -44,12 +44,12 @@ function containsAll(haystack: unknown, needle: unknown): boolean {
 
 /** A donations query that filters, orders and pages like PostgREST. */
 function donationsTable(rows: Row[], failAtFrom?: number) {
-  const calls: Array<{ from: number; to: number }> = [];
+  const calls: { from: number; to: number }[] = [];
   const selected: string[] = [];
 
   const reader = {
     from() {
-      const filters: Array<(row: Row) => boolean> = [];
+      const filters: ((row: Row) => boolean)[] = [];
       const orders: string[] = [];
       let window: { from: number; to: number } | null = null;
 

@@ -288,11 +288,11 @@ describe("release job: Vercel steps", () => {
   it("builds all three apps when buildAll is true regardless of live commits", () => {
     const live = "b".repeat(40);
 
-    const cases: Array<{
+    const cases: {
       name: string;
       liveCommits: Record<string, string | null | undefined>;
       listChangedFiles: (commit: string) => string[];
-    }> = [
+    }[] = [
       {
         name: "live commits equal to the release commit",
         liveCommits: { admin: sha, donor: sha, missionary: sha },

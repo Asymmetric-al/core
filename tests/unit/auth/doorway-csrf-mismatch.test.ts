@@ -98,9 +98,10 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-const mismatches: ReadonlyArray<
-  readonly [string, (cookie: string, other: string) => string]
-> = [
+const mismatches: readonly (readonly [
+  string,
+  (cookie: string, other: string) => string,
+])[] = [
   ["another doorway page's token", (_cookie, other) => other],
   ["the cookie's token with its last character changed", changedLastCharacter],
   ["the cookie's token with one character more", (cookie) => `${cookie}A`],

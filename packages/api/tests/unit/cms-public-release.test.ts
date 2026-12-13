@@ -13,8 +13,8 @@ const state = vi.hoisted(() => ({
   admitAnswer: { data: [] as unknown, error: null as unknown },
   answer: { data: [] as unknown, error: null as unknown },
   stalledRpc: null as "admit_public_request_v2" | "read_public_release" | null,
-  calls: [] as Array<{ fn: string; args: Record<string, unknown> }>,
-  signals: [] as Array<{ fn: string; signal: AbortSignal }>,
+  calls: [] as { fn: string; args: Record<string, unknown> }[],
+  signals: [] as { fn: string; signal: AbortSignal }[],
   lives: [] as unknown[],
   tags: [] as string[],
 }));

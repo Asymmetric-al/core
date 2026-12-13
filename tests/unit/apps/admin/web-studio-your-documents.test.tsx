@@ -144,7 +144,7 @@ function setup({
   savePin,
 }: {
   pinned?: DashboardDocument[];
-  storedPins?: Array<{ id: string | number; collectionSlug: string }>;
+  storedPins?: { id: string | number; collectionSlug: string }[];
   failLoad?: boolean;
   /** Held open to observe the row while its unpin saves. */
   savePin?: Promise<void>;

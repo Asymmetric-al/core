@@ -71,7 +71,7 @@ describe("AL-2677 WP4b Wave 2A static contract: retired allowlist, deleted route
 
     const allowlist = JSON.parse(
       readRepoFile("docs/security/service-role-client-allowlist.json"),
-    ) as { entries: Array<{ file: string; kind: string; count: number }> };
+    ) as { entries: { file: string; kind: string; count: number }[] };
 
     const remainingFiles = new Set(
       allowlist.entries.map((entry) => entry.file),

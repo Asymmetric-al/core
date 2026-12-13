@@ -25,8 +25,8 @@ const sweep = () => import("../../../scripts/cms/sweep-site-presentations.mjs");
 
 function recordingQuery(answers: {
   tables?: { presentations: boolean; sites: boolean };
-  presentations?: Array<{ id: string; tenant: string }>;
-  sites?: Array<{ id: string; tenantId: string }>;
+  presentations?: { id: string; tenant: string }[];
+  sites?: { id: string; tenantId: string }[];
 }) {
   const reads: string[] = [];
 

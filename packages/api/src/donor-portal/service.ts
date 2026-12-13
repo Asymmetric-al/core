@@ -234,7 +234,7 @@ type PortalRpcClient = {
     fn: "donor_own_avatar_state",
   ): PromiseLike<
     SupabaseResult<
-      | Array<{ state?: string | null; asset_id?: string | null }>
+      | { state?: string | null; asset_id?: string | null }[]
       | { state?: string | null; asset_id?: string | null }
     >
   >;

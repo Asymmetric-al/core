@@ -239,7 +239,7 @@ async function resolveTarget(
 function refusalResponse(error: unknown): Response | null {
   if (error instanceof ValidationError) {
     const errors =
-      (error.data as { errors?: Array<{ path?: string; message?: string }> })
+      (error.data as { errors?: { path?: string; message?: string }[] })
         ?.errors ?? [];
 
     const slug = errors

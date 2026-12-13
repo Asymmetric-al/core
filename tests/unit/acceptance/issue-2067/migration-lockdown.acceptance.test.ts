@@ -48,7 +48,7 @@ const BOOTSTRAP_SQL = path.join(
 /** `bigint` / `table (a bigint, b bigint)` -> column types; null if not parseable. */
 function resultColumns(
   returnsClause: string,
-): Array<{ name: string; type: string }> | null {
+): { name: string; type: string }[] | null {
   const clause = returnsClause.trim().toLowerCase();
 
   if (/^setof\b/.test(clause)) {
@@ -76,7 +76,7 @@ function resultColumns(
   return scalar ? [{ name: "", type: (scalar[1] as string).trim() }] : null;
 }
 
-function argumentList(args: string): Array<{ name: string; type: string }> {
+function argumentList(args: string): { name: string; type: string }[] {
   if (!args.trim()) {
     return [];
   }
@@ -107,7 +107,7 @@ interface MigrationFunction {
   body: string;
 }
 
-function documentCutoverMigrations(): Array<{ file: string; sql: string }> {
+function documentCutoverMigrations(): { file: string; sql: string }[] {
   return readdirSync(MIGRATIONS_DIR)
     .filter((name) => /^\d{14}_.*\.sql$/.test(name))
     .sort()

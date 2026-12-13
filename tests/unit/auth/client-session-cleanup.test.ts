@@ -305,7 +305,7 @@ describe("sign-out clears scoped browser storage keys while preserving guest che
     const { subscribeToClientAuthState } =
       await import("../../../packages/auth/client-session");
 
-    const states: Array<{ user: unknown }> = [];
+    const states: { user: unknown }[] = [];
 
     const unsubscribe503 = subscribeToClientAuthState((s) => states.push(s), {
       includeProfile: false,
@@ -369,7 +369,7 @@ describe("sign-out clears scoped browser storage keys while preserving guest che
     );
 
     const mod = await import("../../../packages/auth/client-session");
-    const states: Array<{ user: unknown }> = [];
+    const states: { user: unknown }[] = [];
 
     const unsubscribe = mod.subscribeToClientAuthState((s) => states.push(s), {
       includeProfile: false,
@@ -436,7 +436,7 @@ describe("sign-out clears scoped browser storage keys while preserving guest che
     );
 
     const mod = await import("../../../packages/auth/client-session");
-    const states: Array<{ user: unknown }> = [];
+    const states: { user: unknown }[] = [];
 
     const unsubscribe = mod.subscribeToClientAuthState((s) => states.push(s), {
       includeProfile: false,

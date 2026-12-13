@@ -620,7 +620,7 @@ describe("shadcn upstream review gate", () => {
     });
 
     it("names the CLI's own reason with URL credentials and proxy userinfo redacted", async () => {
-      const cases: Array<[string, string, string[]]> = [
+      const cases: [string, string, string[]][] = [
         [
           publicFailure(401).replace(
             ".json",

@@ -120,9 +120,9 @@ function recordingClient(
     answers?: Record<string, Record<string, unknown>>;
   } = {},
 ) {
-  const rpcs: Array<[string, Record<string, unknown>]> = [];
-  const reads: Array<{ table: string; calls: Array<[string, unknown[]]> }> = [];
-  const objectReads: Array<[string, string, string]> = [];
+  const rpcs: [string, Record<string, unknown>][] = [];
+  const reads: { table: string; calls: [string, unknown[]][] }[] = [];
+  const objectReads: [string, string, string][] = [];
 
   const tableRows: Record<string, unknown> = {
     tenant_email_settings: {
@@ -282,7 +282,7 @@ function recordingClient(
         : { data: null, error: { message: "unexpected" } };
     }),
     from: vi.fn((table: string) => {
-      const read = { table, calls: [] as Array<[string, unknown[]]> };
+      const read = { table, calls: [] as [string, unknown[]][] };
       reads.push(read);
       const answer = { data: tableRows[table] ?? null, error: null };
 
@@ -871,7 +871,7 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
         ),
         "utf-8",
       ),
-    ) as { entries: Array<{ file: string; reason: string }> };
+    ) as { entries: { file: string; reason: string }[] };
 
     const reason = entries.find(
       (entry) =>
@@ -887,7 +887,7 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
   });
 
   it("a notice or an updated receipt is not taken up in P3, and a receipt whose source cannot be read stays for the next run: nothing is called or changed", async () => {
-    const calls: Array<[string, unknown]> = [];
+    const calls: [string, unknown][] = [];
 
     const client = {
       rpc: vi.fn(async (fn: string, args: unknown) => {

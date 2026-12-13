@@ -229,7 +229,7 @@ describe.skipIf(!READY)(
       const removed = await remove([path]);
       expect(removed.status, removed.body.toString("utf-8")).toBe(200);
       expect(
-        (removed.json as Array<{ name: string }>).map((object) => object.name),
+        (removed.json as { name: string }[]).map((object) => object.name),
       ).toEqual([path]);
       expect((await download(path)).status).not.toBe(200);
     });

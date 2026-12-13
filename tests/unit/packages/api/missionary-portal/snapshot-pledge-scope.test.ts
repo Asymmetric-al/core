@@ -47,8 +47,8 @@ function fakeDatabase(
       throw Error(`Unexpected RPC ${name}`);
     },
     from(table: string) {
-      const filters: Array<(row: Row) => boolean> = [];
-      const orders: Array<{ column: string; ascending: boolean }> = [];
+      const filters: ((row: Row) => boolean)[] = [];
+      const orders: { column: string; ascending: boolean }[] = [];
       let window: [number, number] = [0, Number.POSITIVE_INFINITY];
 
       const rows = () =>

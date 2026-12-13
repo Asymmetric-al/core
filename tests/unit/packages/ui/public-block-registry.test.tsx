@@ -111,7 +111,7 @@ describe("public block registry", () => {
     expect(new Set(PUBLIC_BLOCK_TYPES).size).toBe(PUBLIC_BLOCK_TYPES.length);
   });
 
-  it.each(Object.keys(EXAMPLE_BLOCKS) as Array<keyof typeof EXAMPLE_BLOCKS>)(
+  it.each(Object.keys(EXAMPLE_BLOCKS) as (keyof typeof EXAMPLE_BLOCKS)[])(
     "renders a %s block through the registry",
     (type) => {
       render(

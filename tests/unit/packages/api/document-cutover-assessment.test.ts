@@ -17,7 +17,7 @@ import {
 import type { DocumentCutoverBlockingCode } from "../../../../packages/api/src/document-cutover";
 
 function reasonCodes(
-  blockingReasons: Array<{ code: DocumentCutoverBlockingCode }>,
+  blockingReasons: { code: DocumentCutoverBlockingCode }[],
 ): DocumentCutoverBlockingCode[] {
   return blockingReasons.map((reason) => reason.code);
 }
@@ -115,10 +115,10 @@ describe("assessDocumentCutoverEnvironment", () => {
   });
 
   it("stops the line for storage objects, external URLs, and active jobs", async () => {
-    const cases: Array<{
+    const cases: {
       seed: (fixture: DocumentEnvironmentFixture) => void;
       code: DocumentCutoverBlockingCode;
-    }> = [
+    }[] = [
       {
         seed: (fixture) =>
           fixture.seedStorageObject("tenant-a/artifacts/receipt.pdf"),
@@ -248,10 +248,10 @@ describe("assessDocumentCutoverEnvironment", () => {
   });
 
   it("maps detector failures, permission errors, unknown schema, and timeouts to stop-the-line", async () => {
-    const failureCases: Array<{
+    const failureCases: {
       override: () => Promise<never> | Promise<unknown>;
       expected: DocumentCutoverBlockingCode;
-    }> = [
+    }[] = [
       {
         override: async () => {
           throw new Error("connection reset");

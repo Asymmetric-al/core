@@ -52,7 +52,7 @@ function SupportTicketFilterForm({
   queues,
 }: {
   params: { queueId?: string; search?: string; status?: string };
-  queues: ReadonlyArray<{ id: string; label: string }>;
+  queues: readonly { id: string; label: string }[];
 }) {
   return (
     <form

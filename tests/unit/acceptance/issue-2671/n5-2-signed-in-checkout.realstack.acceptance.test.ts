@@ -1320,7 +1320,7 @@ describe.skipIf(!ADMIN_URL)(
       const guestBegin = (
         host: string,
         key: string,
-        lines: Array<{ fund: string; amount: number }>,
+        lines: { fund: string; amount: number }[],
         contact: Record<string, unknown>,
       ) => asGuest(BEGIN_SQL, beginArgs({ host, key, lines, contact }));
 

@@ -39,7 +39,7 @@ interface Reference {
   from: string;
   target: string;
   form: Form;
-  bindings: Array<{ imported: string; local: string }>;
+  bindings: { imported: string; local: string }[];
 }
 
 interface Site {

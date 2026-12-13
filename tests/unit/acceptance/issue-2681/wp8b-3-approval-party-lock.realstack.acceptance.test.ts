@@ -156,7 +156,7 @@ describe.skipIf(!ADMIN_URL)(
       ).rows as Row[];
 
       return rows.flatMap((row) =>
-        (row.lines_snapshot as Array<Record<string, unknown>>).map((line) => ({
+        (row.lines_snapshot as Record<string, unknown>[]).map((line) => ({
           missionary_id: line.missionary_id,
           label: line.label,
         })),

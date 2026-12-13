@@ -40,7 +40,7 @@ const API_PATH = /^\/(?:api|web-studio\/api|eve\/v1)(?:\/|$)/;
 
 const BASE_SEGMENTS = ["/admin", "/missionary"] as const;
 
-const FORWARDED_SUBTREES: ReadonlyArray<readonly [from: string, to: string]> = [
+const FORWARDED_SUBTREES: readonly (readonly [from: string, to: string])[] = [
   ["/mc", ""],
 ];
 

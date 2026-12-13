@@ -197,7 +197,7 @@ const throwsAfterSending: Answer = async () => {
 };
 
 describe("a payment account write whose outcome is unknown is never offered again until what is stored has been read (rule A)", () => {
-  const onboardingUnknown: Array<[string, Answer]> = [
+  const onboardingUnknown: [string, Answer][] = [
     ["an answer cut off", async () => cutOff('{"intent":', 201)],
     ["a request that threw after it was sent", throwsAfterSending],
     [
@@ -348,7 +348,7 @@ describe("a payment account write whose outcome is unknown is never offered agai
     },
   );
 
-  const taxIdUnknown: Array<[string, Answer]> = [
+  const taxIdUnknown: [string, Answer][] = [
     ["an answer cut off", async () => cutOff('{"result":')],
     ["an empty answer", async () => json({})],
     [

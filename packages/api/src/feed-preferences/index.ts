@@ -56,7 +56,7 @@ interface DonorIdentity {
 
 type FeedContextRpcClient = {
   rpc(fn: "donor_own_feed_context"): PromiseLike<{
-    data: Array<{ donor_id?: string | null }> | null;
+    data: { donor_id?: string | null }[] | null;
     error: { code?: string; message?: string } | null;
   }>;
 };

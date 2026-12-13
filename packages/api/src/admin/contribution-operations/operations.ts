@@ -265,7 +265,7 @@ async function maybeFetchTenantRow(input: {
   return isRecord(data) ? data : null;
 }
 
-function uniqueReferenceIds(ids: Array<string | null | undefined>): string[] {
+function uniqueReferenceIds(ids: (string | null | undefined)[]): string[] {
   return Array.from(
     new Set(
       ids.filter((id): id is string => typeof id === "string" && id !== ""),
@@ -278,12 +278,12 @@ export async function loadDesignationSetData(input: {
   tenantId: string;
   stagedGiftId: string | null;
   donationFundId: string | null;
-  extraFundIds: Array<string | null | undefined>;
-  extraMissionaryIds: Array<string | null | undefined>;
+  extraFundIds: (string | null | undefined)[];
+  extraMissionaryIds: (string | null | undefined)[];
 }): Promise<{
   allocations: DesignationAllocationInput[];
   funds: DesignationFundInput[];
-  missionaries: Array<{ id: string; display_name: string | null }>;
+  missionaries: { id: string; display_name: string | null }[];
 }> {
   const allocationsResult = input.stagedGiftId
     ? await input.supabaseAdmin
@@ -380,12 +380,12 @@ function collectEffectiveReferenceIds(input: {
   effective: { fundId: string | null; missionaryId: string | null };
   effectiveDesignationLines: EffectiveContributionDesignationLines | null;
 }): {
-  fundIds: Array<string | null | undefined>;
-  missionaryIds: Array<string | null | undefined>;
+  fundIds: (string | null | undefined)[];
+  missionaryIds: (string | null | undefined)[];
 } {
-  const fundIds: Array<string | null | undefined> = [input.effective.fundId];
+  const fundIds: (string | null | undefined)[] = [input.effective.fundId];
 
-  const missionaryIds: Array<string | null | undefined> = [
+  const missionaryIds: (string | null | undefined)[] = [
     input.effective.missionaryId,
   ];
 
@@ -1047,7 +1047,7 @@ async function findMissingReferenceIds(input: {
   }
 
   const found = new Set(
-    ((data ?? []) as Array<{ id: string }>).map((row) => row.id),
+    ((data ?? []) as { id: string }[]).map((row) => row.id),
   );
 
   return input.ids.filter((id) => !found.has(id));
@@ -1075,11 +1075,11 @@ async function findUnavailableNewFundIds(input: {
   }
 
   return (
-    (data ?? []) as Array<{
+    (data ?? []) as {
       id: string;
       is_active: boolean | null;
       public_visibility: string | null;
-    }>
+    }[]
   )
     .filter(
       (fund) => fund.is_active === false || fund.public_visibility === "hidden",

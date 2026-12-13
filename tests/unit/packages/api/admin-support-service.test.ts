@@ -274,7 +274,7 @@ describe("admin support service tenant isolation", () => {
       },
     ];
 
-    const filters: Array<(row: (typeof rows)[number]) => boolean> = [];
+    const filters: ((row: (typeof rows)[number]) => boolean)[] = [];
 
     const builder = {
       select: () => builder,

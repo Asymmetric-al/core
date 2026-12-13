@@ -1208,7 +1208,7 @@ describe("edit hook process", () => {
 // These pin the edit hook's own entries, not the whole files: other settings
 // and other hooks may be added beside them.
 describe("harness hook configuration", () => {
-  type Entry = { matcher?: string; hooks: Array<Record<string, unknown>> };
+  type Entry = { matcher?: string; hooks: Record<string, unknown>[] };
 
   const editHooks = (groups: Entry[] = []) =>
     groups.flatMap((group) =>

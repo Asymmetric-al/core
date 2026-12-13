@@ -49,7 +49,7 @@ vi.mock("@supabase/ssr", () => ({
     options: {
       cookies: {
         setAll: (
-          cookies: Array<{ name: string; value: string }>,
+          cookies: { name: string; value: string }[],
           headers: Record<string, string>,
         ) => void;
       };

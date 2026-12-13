@@ -86,7 +86,7 @@ export type Row = {
   updated_at: string;
 };
 
-export type Reader = { listActiveAssignments(): Promise<ReadonlyArray<Row>> };
+export type Reader = { listActiveAssignments(): Promise<readonly Row[]> };
 
 export type Resolve = (
   input: {

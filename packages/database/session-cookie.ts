@@ -352,7 +352,7 @@ async function sessionSignalFor(sessionId: string): Promise<string> {
 
 export async function sessionSignalOfCookies(
   policy: SessionCookiePolicy,
-  cookies: ReadonlyArray<{ name: string; value?: string }>,
+  cookies: readonly { name: string; value?: string }[],
 ): Promise<string | null> {
   const jar = new Map<string, string>();
 
@@ -369,7 +369,7 @@ export async function sessionSignalOfCookies(
 
 async function companions(
   policy: SessionCookiePolicy,
-  current: ReadonlyArray<{ name: string; value?: string }>,
+  current: readonly { name: string; value?: string }[],
   writes: SessionCookieWrite[],
 ): Promise<SessionCookieWrite[]> {
   const jar = new Map<string, string>();

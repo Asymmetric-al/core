@@ -301,7 +301,7 @@ export async function removeLeftWorlds(
           AND a.livemode = false`,
       [[accounts.A1, accounts.A2, accounts.B1]],
     )
-  ).rows as Array<{ account: string; slug: string }>;
+  ).rows as { account: string; slug: string }[];
 
   const order = [accounts.A1, accounts.A2, accounts.B1];
   bound.sort((x, y) => order.indexOf(x.account) - order.indexOf(y.account));
@@ -633,7 +633,7 @@ export async function stubStripeAtTheNetwork(page: Page): Promise<string[]> {
 export async function paymentIntentsOn(
   account: string,
   since: number,
-): Promise<Array<{ id: string; amount: number; status: string }>> {
+): Promise<{ id: string; amount: number; status: string }[]> {
   const key = assertStripeTestModeKey(process.env.STRIPE_SECRET_KEY ?? "");
 
   const query = new URLSearchParams({
@@ -659,12 +659,12 @@ export async function paymentIntentsOn(
   }
 
   const page = (await response.json()) as {
-    data?: Array<{
+    data?: {
       id: string;
       amount: number;
       status: string;
       livemode: boolean;
-    }>;
+    }[];
   };
 
   return (page.data ?? []).map((intent) => {

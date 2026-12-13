@@ -15,7 +15,7 @@ const state = vi.hoisted(() => ({
   signedIn: {} as unknown,
   cookie: undefined as string | undefined,
   headers: new Headers(),
-  set: [] as Array<Record<string, unknown>>,
+  set: [] as Record<string, unknown>[],
 }));
 
 vi.mock("server-only", () => ({}));
@@ -271,9 +271,9 @@ describe("on: both choosers list the name's rows only", () => {
     const choices = await loadWebStudioOrganizationChoices();
     expect(choices).toMatchObject({ kind: "ok" });
     expect(
-      (
-        choices as { organizations: Array<{ tenantId: string }> }
-      ).organizations.map((organization) => organization.tenantId),
+      (choices as { organizations: { tenantId: string }[] }).organizations.map(
+        (organization) => organization.tenantId,
+      ),
     ).toEqual([TA]);
   });
 

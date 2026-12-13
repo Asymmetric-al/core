@@ -974,7 +974,7 @@ describe("the operator domains panel reads its routes' answers through their sch
   });
 
   function readsHeldAfterTheFirst() {
-    const answers: Array<(body: unknown) => void> = [];
+    const answers: ((body: unknown) => void)[] = [];
     h.fetch.mockImplementation(async (_url: string, init?: RequestInit) => {
       if ((init?.method ?? "GET") !== "GET") {
         throw new TypeError("Failed to fetch");

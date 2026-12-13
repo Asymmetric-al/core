@@ -360,7 +360,7 @@ it("saves a switch's changes in click order, so a slow save can't win", async ()
 });
 
 it("ignores an older switch failure while the latest choice is saving", async () => {
-  const reject: Array<(error: Error) => void> = [];
+  const reject: ((error: Error) => void)[] = [];
   fixture.mutateAsync.mockImplementation(
     () => new Promise<void>((_resolve, fail) => reject.push(fail)),
   );
@@ -386,7 +386,7 @@ it("ignores an older switch failure while the latest choice is saving", async ()
 });
 
 it("preserves privacy save order when the donor leaves and reopens the tab", async () => {
-  const finish: Array<() => void> = [];
+  const finish: (() => void)[] = [];
   fixture.mutateAsync.mockImplementation(
     () => new Promise<void>((resolve) => finish.push(resolve)),
   );

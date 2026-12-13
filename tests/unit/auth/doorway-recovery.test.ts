@@ -2,11 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
   jar: new Map<string, string>(),
-  sets: [] as Array<{
+  sets: [] as {
     name: string;
     value: string;
     options?: Record<string, unknown>;
-  }>,
+  }[],
   open: vi.fn(),
   confirm: vi.fn(),
   stash: vi.fn(),

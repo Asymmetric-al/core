@@ -1144,12 +1144,12 @@ describe("Eve retention controls", () => {
     });
   });
 
-  const leftBehind: Array<{
+  const leftBehind: {
     label: string;
     removeFails: boolean;
     failed: number;
     answers: Record<string, Answer>;
-  }> = [
+  }[] = [
     {
       label: "its finalize was answered busy",
       removeFails: false,
@@ -1722,7 +1722,7 @@ describe("Eve retention controls", () => {
       created_at: typeof created === "number" ? at(created) : created,
     });
 
-    const rows: Record<string, Array<Record<string, unknown>>> = {
+    const rows: Record<string, Record<string, unknown>[]> = {
       eve_retention_categories: [
         {
           category: "replay",
@@ -1785,9 +1785,7 @@ describe("Eve retention controls", () => {
     return { rows, event, artifact };
   }
 
-  async function loadView(
-    rows: Record<string, Array<Record<string, unknown>>>,
-  ) {
+  async function loadView(rows: Record<string, Record<string, unknown>[]>) {
     const { from } = strictTableClient(rows);
 
     const { loadEveRetentionAdminView } =

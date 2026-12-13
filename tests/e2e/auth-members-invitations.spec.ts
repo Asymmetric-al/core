@@ -486,7 +486,7 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
     expect(mailpitRes.status).toBe(200);
 
     const mailpitBody = (await mailpitRes.json()) as {
-      messages?: Array<{ To?: Array<{ Address?: string }> }>;
+      messages?: { To?: { Address?: string }[] }[];
     };
 
     const inviteeEmails = new Set(

@@ -57,7 +57,7 @@ function createSummariesClientMock(options: {
   reviewRows?: unknown[];
   errorTable?: string;
 }) {
-  const tenantFilters: Array<{ table: string; tenantId: unknown }> = [];
+  const tenantFilters: { table: string; tenantId: unknown }[] = [];
 
   const resolveTableData = (table: string): unknown[] => {
     if (table === "donation_saga_outbox") {

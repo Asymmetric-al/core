@@ -137,7 +137,7 @@ process.stdout.write(JSON.stringify(outcome));
 
 function loadFixture(
   root: string,
-  entries: Array<{ name: string; file: string }>,
+  entries: { name: string; file: string }[],
   externals: string[],
 ): Outcome {
   return outcomeOf(

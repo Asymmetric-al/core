@@ -20,7 +20,7 @@ const h = vi.hoisted(() => ({
 
 vi.mock("@asym/database/supabase/admin", () => {
   function query(table: string) {
-    const filters: Array<(row: Row) => boolean> = [];
+    const filters: ((row: Row) => boolean)[] = [];
     let limit = Infinity;
 
     const builder = {

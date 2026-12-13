@@ -35,7 +35,7 @@ afterEach(() => {
 });
 
 function setup(
-  stored: Array<{ id: string | number; collectionSlug: string }>,
+  stored: { id: string | number; collectionSlug: string }[],
   save?: Promise<void>,
 ) {
   let items = stored;
@@ -137,7 +137,7 @@ it("sends Payload only each pinned document's id and collection", async () => {
   expect(posts).toHaveLength(1);
 
   const body = JSON.parse(String(posts[0]![1]!.body)) as {
-    value: { items: Array<Record<string, unknown>> };
+    value: { items: Record<string, unknown>[] };
   };
 
   expect(Object.keys(body)).toEqual(["value"]);

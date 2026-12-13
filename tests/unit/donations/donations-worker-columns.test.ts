@@ -169,7 +169,7 @@ async function listedWorker() {
   const response = await GET(request("GET"));
 
   const body = (await response.json()) as {
-    donations: Array<{ missionary: Row & { profile: Row } }>;
+    donations: { missionary: Row & { profile: Row } }[];
   };
 
   expect(response.status, JSON.stringify(body)).toBe(200);

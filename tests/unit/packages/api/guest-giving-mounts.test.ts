@@ -53,7 +53,7 @@ describe("AL-2681 PR 2a: what is mounted and what is not", () => {
     expect(admitted.headers.get("x-middleware-next")).toBe("1");
 
     const vercel = JSON.parse(read("apps/admin/vercel.json")) as {
-      rewrites: Array<{ source: string; destination: string }>;
+      rewrites: { source: string; destination: string }[];
     };
 
     expect(vercel.rewrites).toContainEqual({

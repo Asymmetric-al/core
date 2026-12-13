@@ -178,7 +178,7 @@ const memoryView = {
   requestId: "request-1",
 };
 
-const cases: Array<{
+const cases: {
   name: string;
   Screen: ComponentType;
   path: string;
@@ -186,7 +186,7 @@ const cases: Array<{
   refused: string;
   wrong: unknown;
   unknown: { what: string; body: unknown };
-}> = [
+}[] = [
   {
     name: "engineering monitors",
     Screen: EveEngineeringMonitorsPanel,
@@ -414,7 +414,7 @@ async function addMemory() {
   fireEvent.submit(title);
 }
 
-const changes: Array<{
+const changes: {
   name: string;
   Screen: ComponentType;
   path: string;
@@ -422,7 +422,7 @@ const changes: Array<{
   wrong: unknown;
   refused: string;
   change: () => Promise<void>;
-}> = [
+}[] = [
   {
     name: "launch readiness",
     Screen: EveLaunchReadinessPanel,

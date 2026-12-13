@@ -39,7 +39,7 @@ function stripeErrorDetail(error: unknown): string {
     return "";
   }
 
-  const fields: Array<[string, unknown]> = [
+  const fields: [string, unknown][] = [
     ["type", "type" in error ? error.type : undefined],
     ["rawType", "rawType" in error ? error.rawType : undefined],
     ["code", "code" in error ? error.code : undefined],

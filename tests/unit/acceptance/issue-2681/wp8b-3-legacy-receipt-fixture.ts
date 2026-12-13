@@ -23,7 +23,7 @@ export interface LegacyReceiptSnapshotFixtureContent {
     missionaryId: string | null;
     paymentStatus: string;
   };
-  designationLines: Array<{
+  designationLines: {
     id: string;
     amountCents: number;
     fundId: string | null;
@@ -31,7 +31,7 @@ export interface LegacyReceiptSnapshotFixtureContent {
     missionaryId: string | null;
     missionaryName: string | null;
     memo: string | null;
-  }>;
+  }[];
   affectedFields: string[];
   adjustmentId: string | null;
   generatedAt: string;

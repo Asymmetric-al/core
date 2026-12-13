@@ -51,7 +51,7 @@ function collectSourceFiles(dir: string, out: string[] = []): string[] {
 }
 
 function findFulfilBoundaryReferences(
-  entries: ReadonlyArray<{ rel: string; text: string }>,
+  entries: readonly { rel: string; text: string }[],
 ): {
   moduleImporters: string[];
   dbFunctionCallers: string[];

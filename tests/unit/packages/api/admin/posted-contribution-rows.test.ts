@@ -502,10 +502,10 @@ describe("GET /api/admin/contributions posted rows session routing", () => {
     expect(response.status).toBe(200);
 
     const body = (await response.json()) as {
-      rows: Array<{
+      rows: {
         id: string;
         shared: { amountCents: number; correctionState: string };
-      }>;
+      }[];
     };
 
     expect(body.rows).toHaveLength(1);
@@ -537,10 +537,10 @@ describe("GET /api/admin/contributions posted rows session routing", () => {
     expect(response.status).toBe(200);
 
     const body = (await response.json()) as {
-      rows: Array<{
+      rows: {
         id: string;
         shared: { amountCents: number; correctionState: string };
-      }>;
+      }[];
     };
 
     expect(body.rows).toHaveLength(1);

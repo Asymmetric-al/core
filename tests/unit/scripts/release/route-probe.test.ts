@@ -233,9 +233,10 @@ describe("AL-2671 route probe: it only asks", () => {
     expect(result).toEqual({ asked: 3, failures: [] });
     expect(request).toHaveBeenCalledTimes(3);
 
-    for (const [input, init] of request.mock.calls as unknown as Array<
-      [URL, RequestInit]
-    >) {
+    for (const [input, init] of request.mock.calls as unknown as [
+      URL,
+      RequestInit,
+    ][]) {
       expect(String(input)).toMatch(
         /^https:\/\/donor-1\.vercel\.app\/donor-prefix\/api\/[abc]$/,
       );
@@ -377,7 +378,7 @@ describe("AL-2671 route probe: release 9 is stopped, develop passes (a server an
   const askAs = (
     release: "9" | "develop",
     app: string,
-    routes: Array<{ app: string; path: string; file: string }>,
+    routes: { app: string; path: string; file: string }[],
   ) =>
     probeRoutes({
       url: origin,
@@ -466,7 +467,7 @@ describe("AL-2671 route probe fix round: the protection value, the budget and th
     });
     expect(request).toHaveBeenCalledTimes(2);
 
-    for (const [input] of request.mock.calls as unknown as Array<[URL]>) {
+    for (const [input] of request.mock.calls as unknown as [URL][]) {
       expect(new URL(String(input)).origin).toBe("https://donor-1.vercel.app");
     }
   });

@@ -92,7 +92,7 @@ const compareValues = (a: unknown, b: unknown) =>
     : String(a).localeCompare(String(b));
 
 export class StrictTableQuery implements PromiseLike<Result> {
-  private readonly filters: Array<(row: Row) => boolean> = [];
+  private readonly filters: ((row: Row) => boolean)[] = [];
   private readonly sorts: Sort[] = [];
   private bounds: [number, number] = [0, Infinity];
   private max = Infinity;

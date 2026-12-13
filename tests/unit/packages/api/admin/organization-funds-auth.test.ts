@@ -182,7 +182,7 @@ describe("AL-2681 WP8d PR 1 (R8e): real withOperation authorization (403) and cr
       params: Promise.resolve({ fundId: CROSS_ORG_FUND }),
     };
 
-    const calls: Array<[string, Promise<Response>]> = [
+    const calls: [string, Promise<Response>][] = [
       [
         "POST create (cross-org entity)",
         createFund(

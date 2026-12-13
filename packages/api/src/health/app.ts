@@ -29,7 +29,7 @@ const NO_STORE_HEADERS = {
   "Cache-Control": "no-store",
 } as const;
 
-function firstNonEmpty(...values: Array<string | undefined>) {
+function firstNonEmpty(...values: (string | undefined)[]) {
   for (const value of values) {
     if (typeof value === "string" && value.trim().length > 0) {
       return value.trim();

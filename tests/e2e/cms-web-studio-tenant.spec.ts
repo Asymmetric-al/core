@@ -499,7 +499,7 @@ async function expectNoStoredTitle(page: Page, stamp: string, where: string) {
   expect.soft(response.status(), `${where}: status`).toBe(200);
 
   const body = (await response.json()) as {
-    docs?: Array<{ key?: unknown; value?: unknown }>;
+    docs?: { key?: unknown; value?: unknown }[];
     hasNextPage?: unknown;
   };
 
@@ -669,8 +669,8 @@ async function switchRecordingResponses(page: Page, tenant: string) {
   const inFlight = new Set<Request>();
   const documentOf = new Map<Request, number>();
   let openDocument = 0;
-  const reads: Array<Promise<ReceivedBody>> = [];
-  const fetched: Array<{ key: string; url: string; status: number }> = [];
+  const reads: Promise<ReceivedBody>[] = [];
+  const fetched: { key: string; url: string; status: number }[] = [];
   const bodies: ReceivedBody[] = [];
   let lastStart = Date.now();
 
@@ -881,8 +881,8 @@ test("@cms a person in two organizations sees each one's pages, documents and me
   );
   await signIn(page);
   const stamp = `wsten-${Date.now()}`;
-  const created: Array<[string, "pages", string]> = [];
-  const relabelled: Array<[string, string, string]> = [];
+  const created: [string, "pages", string][] = [];
+  const relabelled: [string, string, string][] = [];
   const failures: unknown[] = [];
 
   try {
@@ -1822,7 +1822,7 @@ test('@cms the overview\'s "Your documents" card lists what the person viewed, i
   await signIn(page);
   await enter(page, DEMO);
   const stamp = `wsdash-${Date.now()}`;
-  const created: Array<[string, string]> = [];
+  const created: [string, string][] = [];
   const title = page.getByRole("textbox", { name: /^Title/ }).first();
 
   try {
@@ -2054,7 +2054,7 @@ test("@cms a server function from a page opened for one organization, after anot
   await signIn(page);
   await enter(page, DEMO);
   const stamp = `wsfn-${Date.now()}`;
-  const created: Array<[string, string]> = [];
+  const created: [string, string][] = [];
   const title = page.getByRole("textbox", { name: /^Title/ }).first();
 
   try {
@@ -2208,7 +2208,7 @@ test("@cms a link from Mission Control into Web Studio asks before working in an
 test("@cms Web Studio's missionary and fund pickers, and a saved document's missionary label, name only the selected organization's (D-18: WP6 part 2b offers both pickers in New page, by starter; JC6)", async ({
   page,
 }) => {
-  const seen: Array<[string, string | undefined, string | undefined]> = [];
+  const seen: [string, string | undefined, string | undefined][] = [];
 
   const rows: Record<string, { missionary: string; fund: string }> = {
     [DEMO]: { missionary: "Demo Missionary", fund: "Demo Fund" },
@@ -2296,7 +2296,7 @@ test("@cms Web Studio's missionary and fund pickers, and a saved document's miss
     ).toBe(true);
   }
 
-  const planted: Array<[string, string]> = [];
+  const planted: [string, string][] = [];
 
   try {
     for (const [tenant, other] of [
@@ -2441,7 +2441,7 @@ async function draftPreviewPage(page: Page) {
       `${base}/web-studio/api/pages?draft=true&depth=0&limit=1&where[slug][equals]=local-cms-draft-preview`,
       { headers: NO_IDLE_CONNECTION },
     )
-  ).json()) as { docs: Array<{ id: string }> };
+  ).json()) as { docs: { id: string }[] };
 
   const id = listed.docs[0]?.id;
 
@@ -2467,7 +2467,7 @@ async function versionsOf(page: Page, id: string) {
       `${base}/web-studio/api/pages/versions?depth=0&limit=10&sort=createdAt&where[parent][equals]=${id}`,
       { headers: NO_IDLE_CONNECTION },
     )
-  ).json()) as { docs: Array<{ id: string }> };
+  ).json()) as { docs: { id: string }[] };
 
   return body.docs.map((doc) => String(doc.id));
 }

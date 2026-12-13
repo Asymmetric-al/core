@@ -24,7 +24,7 @@ const SITE = "https://give.example.org";
 const METHODS = ["DELETE", "GET", "HEAD", "OPTIONS", "PATCH", "POST", "PUT"];
 
 const upstream = vi.hoisted(() => ({
-  calls: [] as Array<{ url: string; init: RequestInit }>,
+  calls: [] as { url: string; init: RequestInit }[],
   answer: (() => new Response('{"id":"x"}', { status: 200 })) as () =>
     | Response
     | Promise<Response>,
@@ -34,7 +34,7 @@ type NameState = "admitted" | "ready" | "gone" | "unavailable";
 
 const names = vi.hoisted(() => ({
   state: {} as Record<string, NameState>,
-  asked: [] as Array<{ fn: string; host: string; path?: string | null }>,
+  asked: [] as { fn: string; host: string; path?: string | null }[],
 }));
 
 vi.mock("@asym/database/supabase/config", () => ({

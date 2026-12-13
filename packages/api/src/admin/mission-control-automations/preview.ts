@@ -13,15 +13,15 @@ export async function createAutomationPreview(input: {
   fetchCandidates: () => Promise<AutomationRecord[]>;
 }) {
   const candidates = await input.fetchCandidates();
-  const matchedRecords: Array<{ id: string }> = [];
+  const matchedRecords: { id: string }[] = [];
 
-  const proposedChanges: Array<{
+  const proposedChanges: {
     recordId: string;
     action: string;
     details: Record<string, unknown>;
-  }> = [];
+  }[] = [];
 
-  const skippedRecords: Array<{ id: string; reason: string }> = [];
+  const skippedRecords: { id: string; reason: string }[] = [];
 
   for (const record of candidates) {
     const evaluation = evaluateAutomationRule({

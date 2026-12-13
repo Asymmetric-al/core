@@ -35,7 +35,7 @@ import type { ReactNode } from "react";
 
 export type EveTab = "overview" | "approvals" | "policy" | "connections";
 
-export const EVE_TABS: ReadonlyArray<{ value: EveTab; label: string }> = [
+export const EVE_TABS: readonly { value: EveTab; label: string }[] = [
   { value: "overview", label: "Overview" },
   { value: "approvals", label: "Approvals and budgets" },
   { value: "policy", label: "Policy and memory" },
@@ -143,12 +143,12 @@ const WORKSPACE_SECTIONS = [
     label: "Emergency controls",
     description: "Stop Eve at once; every use is recorded",
   },
-] as const satisfies ReadonlyArray<{
+] as const satisfies readonly {
   id: string;
   tab: EveTab;
   label: string;
   description: string;
-}>;
+}[];
 
 /**
  * Records the open tab in `?tab=` (none for Overview). A section chosen from

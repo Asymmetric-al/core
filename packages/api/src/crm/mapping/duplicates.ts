@@ -11,7 +11,7 @@ import type {
   DuplicateScore,
 } from "./types";
 
-function uniqueStrings(values: Array<string | null>): string[] {
+function uniqueStrings(values: (string | null)[]): string[] {
   return [
     ...new Set(values.filter((value): value is string => Boolean(value))),
   ];

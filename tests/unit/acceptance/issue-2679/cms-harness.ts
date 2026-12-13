@@ -103,7 +103,7 @@ export async function bootCmsStack() {
   const admin = new pg.Client({ connectionString: ADMIN_URL });
   await admin.connect();
 
-  const created: Array<[string, string]> = [];
+  const created: [string, string][] = [];
 
   const person = async (
     tenantId: string,
@@ -173,7 +173,7 @@ export async function bootCmsStack() {
   const navigation = async (
     tenantId: string,
     siteId: string,
-    items: Array<Record<string, unknown>> = [
+    items: Record<string, unknown>[] = [
       { label: "Out", href: "https://x.test/a" },
     ],
   ) => {
@@ -273,7 +273,7 @@ export async function bootCmsStack() {
       const value = error as {
         name?: string;
         status?: number;
-        data?: { errors?: Array<{ path?: string; message?: string }> };
+        data?: { errors?: { path?: string; message?: string }[] };
         message?: string;
       };
 

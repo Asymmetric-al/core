@@ -97,20 +97,20 @@ export interface ContributionDetailInput {
     updatedAt?: string | null;
     holds?: GiftHold[];
   } | null;
-  auditEvents?: Array<{
+  auditEvents?: {
     id: string;
     actionType: string;
     sourceSurface: string;
     reason: string | null;
     createdAt: string;
-  }>;
-  corrections?: Array<{
+  }[];
+  corrections?: {
     id: string;
     correctionType: string;
     status: string;
-  }>;
+  }[];
   /** Correction requests linked to this donation (ADR-CD-005). */
-  correctionRequests?: Array<{
+  correctionRequests?: {
     id: string;
     actionType: string;
     status: string;
@@ -134,7 +134,7 @@ export interface ContributionDetailInput {
      * from the revision fingerprint like the receipt fields.
      */
     proposedChange?: CorrectionChangeLine[] | null;
-  }>;
+  }[];
   /** Applied/reversed adjustment records linked to this donation (ADR-CD-004). */
   adjustments?: ContributionAdjustmentRecord[];
   /** Allocation rows backing the designation set (staged_gift_allocations). */
@@ -144,10 +144,10 @@ export interface ContributionDetailInput {
   /** Fund metadata for designation lines (subtype derivation). */
   allocationFunds?: DesignationFundInput[];
   /** Missionary display names for designation lines. */
-  allocationMissionaries?: Array<{
+  allocationMissionaries?: {
     id: string;
     display_name: string | null;
-  }>;
+  }[];
   /** Parent and child CRM record links for this donation (ADR-CD-012). */
   crmLinks?: CrmPostLinkInput[];
   /**

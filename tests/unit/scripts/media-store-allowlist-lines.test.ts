@@ -13,7 +13,7 @@ describe("#2773 (WP6 rest, pull request 2): the media store's allowlist entry po
         path.join(root, "docs/security/service-role-client-allowlist.json"),
         "utf-8",
       ),
-    ) as { entries: Array<{ file: string; count: number; lines: number[] }> };
+    ) as { entries: { file: string; count: number; lines: number[] }[] };
 
     const entry = allowlist.entries.find((item) => item.file === MEDIA_STORE);
     expect(entry).toBeDefined();

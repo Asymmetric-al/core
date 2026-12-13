@@ -9,10 +9,10 @@ export type SupportSnoozeOptionKey =
   | "tomorrow-morning"
   | "in-7-days";
 
-export const SUPPORT_SNOOZE_OPTIONS: ReadonlyArray<{
+export const SUPPORT_SNOOZE_OPTIONS: readonly {
   key: SupportSnoozeOptionKey;
   label: string;
-}> = [
+}[] = [
   { key: "in-1-hour", label: "In 1 hour" },
   { key: "in-4-hours", label: "In 4 hours" },
   { key: "tomorrow-morning", label: "Tomorrow morning" },

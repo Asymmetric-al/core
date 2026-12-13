@@ -98,7 +98,7 @@ function makeAuth(who: Who): AuthContext {
 type Answer = { data?: unknown; error?: { code: string; message: string } };
 
 function stubSession(answers: Record<string, Answer>) {
-  const reads: Array<[string, ...unknown[]]> = [];
+  const reads: [string, ...unknown[]][] = [];
 
   const rpc = vi.fn((fn: string) => {
     let bounds: [number, number] | null = null;

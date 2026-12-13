@@ -5,9 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { agentsMock, inboxesMock, labelsMock, routeStateMock, setStateMock } =
   vi.hoisted(() => ({
-    agentsMock: { current: [] as Array<{ id: string; name: string }> },
-    inboxesMock: { current: [] as Array<{ id: string; name: string }> },
-    labelsMock: { current: [] as Array<{ id: string; name: string }> },
+    agentsMock: { current: [] as { id: string; name: string }[] },
+    inboxesMock: { current: [] as { id: string; name: string }[] },
+    labelsMock: { current: [] as { id: string; name: string }[] },
     routeStateMock: {
       current: {
         from: "2026-04-01T00:00:00.000Z",

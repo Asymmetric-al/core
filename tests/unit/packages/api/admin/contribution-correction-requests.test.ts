@@ -31,9 +31,9 @@ interface RequestRow extends Record<string, unknown> {
 
 interface StubState {
   request: RequestRow;
-  auditInserts: Array<Record<string, unknown>>;
+  auditInserts: Record<string, unknown>[];
   storedReceiptDecision?: string;
-  insertedRequests?: Array<Record<string, unknown>>;
+  insertedRequests?: Record<string, unknown>[];
 }
 
 function pendingRequest(): RequestRow {
@@ -59,12 +59,10 @@ function pendingRequest(): RequestRow {
   };
 }
 
-function correctionRequestRows(
-  state: StubState,
-): Array<Record<string, unknown>> {
+function correctionRequestRows(state: StubState): Record<string, unknown>[] {
   const inserted = state.insertedRequests ?? [];
 
-  const rows: Array<Record<string, unknown>> = [
+  const rows: Record<string, unknown>[] = [
     ...inserted,
     ...(inserted.some((row) => row.id === state.request.id)
       ? []

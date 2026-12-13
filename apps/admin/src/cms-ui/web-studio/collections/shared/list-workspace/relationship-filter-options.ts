@@ -20,7 +20,7 @@ type RelationshipFieldLike = {
 /** Top-level relationships to a single collection, keyed by field name. */
 export function filterableRelationships(
   fields: readonly unknown[],
-): Array<{ name: string; relationTo: string }> {
+): { name: string; relationTo: string }[] {
   return fields.flatMap((raw) => {
     const field = (raw ?? {}) as RelationshipFieldLike;
 
@@ -56,7 +56,7 @@ export async function loadRelationshipFilterOptions({
   fetcher,
   signal,
 }: {
-  relationships: ReadonlyArray<{ name: string; relationTo: string }>;
+  relationships: readonly { name: string; relationTo: string }[];
   apiURL: string;
   titleFieldOf: (collectionSlug: string) => string;
   fetcher?: typeof fetch;
@@ -86,7 +86,7 @@ export async function loadRelationshipFilterOptions({
         }
 
         const body = (await response.json()) as {
-          docs?: Array<Record<string, unknown>>;
+          docs?: Record<string, unknown>[];
         };
 
         const options: FilterOption[] = (body.docs ?? []).flatMap((doc) => {

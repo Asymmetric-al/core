@@ -11,7 +11,7 @@ import {
 type Row = Record<string, unknown>;
 
 class QueryBuilder implements PromiseLike<{ data: Row[]; error: null }> {
-  private filters: Array<(row: Row) => boolean> = [];
+  private filters: ((row: Row) => boolean)[] = [];
   private limitCount: number | null = null;
   private orderColumn: string | null = null;
   private orderAscending = true;
@@ -451,7 +451,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
       tenantId: "tenant-1",
     });
 
-    const total = (rows: Array<{ amountCents: number }>) =>
+    const total = (rows: { amountCents: number }[]) =>
       rows.reduce((sum, row) => sum + row.amountCents, 0);
 
     expect(total(detail.support.byFund)).toBe(2000);

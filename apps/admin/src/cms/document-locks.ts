@@ -116,7 +116,7 @@ async function documentsInOrganization(
     overrideAccess: false,
     req,
     where,
-  })) as { docs: Array<{ id: Id }> };
+  })) as { docs: { id: Id }[] };
 
   return new Set(docs.map((doc) => String(doc.id)));
 }
@@ -161,9 +161,9 @@ export const lockAccessInOrganization: Access = async ({ req }) => {
     where: {},
   });
 
-  const byCollection = new Map<string, Array<{ lock: string; doc: string }>>();
+  const byCollection = new Map<string, { lock: string; doc: string }[]>();
 
-  for (const row of docs as Array<{ id: Id; document?: Relation }>) {
+  for (const row of docs as { id: Id; document?: Relation }[]) {
     const slug = row.document?.relationTo;
     const doc = idOf(row.document?.value);
 

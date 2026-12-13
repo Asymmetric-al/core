@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 const { capturedOptions } = vi.hoisted(() => ({
-  capturedOptions: [] as Array<Record<string, unknown>>,
+  capturedOptions: [] as Record<string, unknown>[],
 }));
 
 vi.mock("../../../../../packages/api/src/shared/with-operation", () => ({
@@ -46,7 +46,7 @@ function makeRpcClient(
   },
 ) {
   const rpc = vi.fn(async () => result);
-  const calls: Array<[string, ...unknown[]]> = [];
+  const calls: [string, ...unknown[]][] = [];
   const query: Record<string, unknown> = {};
 
   for (const method of ["select", "eq", "is", "order"]) {

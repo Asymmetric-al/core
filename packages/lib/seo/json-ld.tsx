@@ -4,10 +4,10 @@ function serializeJsonLd(value: unknown): string {
 
 interface BreadcrumbJsonLdProps {
   origin: string;
-  items: Array<{
+  items: {
     name: string;
     href: string;
-  }>;
+  }[];
 }
 
 export function BreadcrumbJsonLd({ origin, items }: BreadcrumbJsonLdProps) {

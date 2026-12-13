@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const admin = vi.hoisted(() => ({
-  calls: [] as Array<[string, Record<string, unknown>]>,
+  calls: [] as [string, Record<string, unknown>][],
   answer: null as unknown,
   error: null as unknown,
 }));

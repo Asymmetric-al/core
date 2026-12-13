@@ -41,7 +41,7 @@ interface BranchProtectionResponse {
     required_approving_review_count?: number;
   } | null;
   required_status_checks?: {
-    checks?: Array<{ app_id?: number; context?: string }>;
+    checks?: { app_id?: number; context?: string }[];
     contexts?: string[];
     strict?: boolean;
   } | null;
@@ -106,7 +106,7 @@ async function changedPaths(input: EveStrictAutoMergeInput): Promise<{
   const paths: string[] = [];
 
   for (let page = 1; page <= 30; page += 1) {
-    const response = await eveGithubRequest<Array<{ filename?: string }>>({
+    const response = await eveGithubRequest<{ filename?: string }[]>({
       installationId: input.installationId,
       method: "GET",
       path: `${root(input)}/pulls/${input.pullRequestNumber}/files?per_page=100&page=${page}`,
@@ -207,12 +207,12 @@ async function observedChecks(
 
   for (let page = 1; page <= 30; page += 1) {
     const response = await eveGithubRequest<{
-      check_runs?: Array<{
+      check_runs?: {
         app?: { id?: number };
         conclusion?: string | null;
         name?: string;
         status?: string;
-      }>;
+      }[];
     }>({
       installationId: input.installationId,
       method: "GET",
@@ -240,7 +240,7 @@ async function observedChecks(
   }
 
   const statuses = await eveGithubRequest<{
-    statuses?: Array<{ context?: string; state?: string }>;
+    statuses?: { context?: string; state?: string }[];
   }>({
     installationId: input.installationId,
     method: "GET",
@@ -265,12 +265,12 @@ async function observedReviews(
 
   for (let page = 1; page <= 30; page += 1) {
     const response = await eveGithubRequest<
-      Array<{
+      {
         commit_id?: string | null;
         state?: string;
         submitted_at?: string | null;
         user?: { login?: string; type?: string } | null;
-      }>
+      }[]
     >({
       installationId: input.installationId,
       method: "GET",
@@ -368,7 +368,7 @@ export async function escalateEveStrictAutoMerge(input: {
   const repositoryRoot = `/repos/${githubPathPart(input.owner)}/${githubPathPart(input.repo)}`;
 
   for (let page = 1; page <= 30; page += 1) {
-    const comments = await eveGithubRequest<Array<{ body?: string }>>({
+    const comments = await eveGithubRequest<{ body?: string }[]>({
       installationId: input.installationId,
       method: "GET",
       path: `${repositoryRoot}/issues/${input.evidence.pullRequestNumber}/comments?per_page=100&page=${page}`,

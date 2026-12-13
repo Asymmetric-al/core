@@ -40,16 +40,16 @@ interface FormOption {
 export interface OrganizationChooserOrganization<Option = LinkOption> {
   tenantId: string;
   name: string;
-  options: ReadonlyArray<Option>;
+  options: readonly Option[];
 }
 
 type OrganizationChooserProps =
   | {
-      organizations: ReadonlyArray<OrganizationChooserOrganization>;
+      organizations: readonly OrganizationChooserOrganization[];
       choose?: undefined;
     }
   | {
-      organizations: ReadonlyArray<OrganizationChooserOrganization<FormOption>>;
+      organizations: readonly OrganizationChooserOrganization<FormOption>[];
       /**
        * Web Studio (plan 5.2): its organization is one signed cookie for the
        * whole of Web Studio, so each option posts the choice to `action`,

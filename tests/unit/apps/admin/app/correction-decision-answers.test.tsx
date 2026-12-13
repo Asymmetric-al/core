@@ -61,7 +61,7 @@ const request: ContributionCorrectionRequestView = {
 };
 
 function reads() {
-  const answers: Array<(isSuccess: boolean) => void> = [];
+  const answers: ((isSuccess: boolean) => void)[] = [];
 
   const refetch = vi.fn(
     () =>

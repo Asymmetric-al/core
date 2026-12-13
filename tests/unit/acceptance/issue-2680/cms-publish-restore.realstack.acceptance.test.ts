@@ -37,7 +37,7 @@ vi.mock("@supabase/ssr", () => ({
       _url: string,
       _key: string,
       options: {
-        cookies?: { getAll: () => Array<{ name: string; value: string }> };
+        cookies?: { getAll: () => { name: string; value: string }[] };
       },
     ) => {
       const token =
@@ -128,7 +128,7 @@ type AdminQuery = {
   query: (
     sql: string,
     params: unknown[],
-  ) => Promise<{ rows: Array<Record<string, unknown>> }>;
+  ) => Promise<{ rows: Record<string, unknown>[] }>;
 };
 
 async function liveReleaseId(

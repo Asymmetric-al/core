@@ -187,13 +187,13 @@ function DonorContactChannels({
             preferred: false,
             color: "zinc",
           },
-        ] as const satisfies ReadonlyArray<{
+        ] as const satisfies readonly {
           icon: typeof Mail;
           label: string;
           value: string | undefined;
           preferred?: boolean;
           color: ContactColor;
-        }>
+        }[]
       ).map((item, i) => (
         <motion.div
           key={item.label}

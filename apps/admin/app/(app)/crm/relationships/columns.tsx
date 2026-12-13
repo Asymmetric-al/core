@@ -43,7 +43,7 @@ const CRM_RELATIONSHIP_SPARSE_COLUMNS = {
   commitmentAmountCents: false,
 } as const;
 
-const CRM_RELATIONSHIP_NARROW_TIERS: Array<Record<string, boolean>> = [
+const CRM_RELATIONSHIP_NARROW_TIERS: Record<string, boolean>[] = [
   CRM_RELATIONSHIP_SPARSE_COLUMNS,
   { ...CRM_RELATIONSHIP_SPARSE_COLUMNS, location: false },
   {
@@ -79,7 +79,7 @@ const CRM_RELATIONSHIP_TIER_SETS = {
  */
 export function crmRelationshipColumnTiers(
   rows: readonly CrmRelationshipRow[],
-): Array<Record<string, boolean>> {
+): Record<string, boolean>[] {
   if (rows.length === 0) {
     return CRM_RELATIONSHIP_TIER_SETS.neither;
   }

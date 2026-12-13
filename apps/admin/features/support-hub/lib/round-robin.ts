@@ -10,10 +10,10 @@ interface RoundRobinInput {
   /** Agents to skip (e.g. furlough, off-duty, current assignee). */
   excludeAgentIds?: string[];
   /** Statuses that count toward an agent's load. Defaults to active states. */
-  loadStatuses?: ReadonlyArray<SupportConversation["status"]>;
+  loadStatuses?: readonly SupportConversation["status"][];
 }
 
-const DEFAULT_LOAD_STATUSES: ReadonlyArray<SupportConversation["status"]> = [
+const DEFAULT_LOAD_STATUSES: readonly SupportConversation["status"][] = [
   "open",
   "pending",
 ];
@@ -66,7 +66,7 @@ export function selectNextRoundRobinAgent({
 function computeLoadCounts(
   conversations: SupportConversation[],
   inboxId: string | null,
-  loadStatuses: ReadonlyArray<SupportConversation["status"]>,
+  loadStatuses: readonly SupportConversation["status"][],
   eligibleAgents: SupportAssignee[],
 ): Map<string, number> {
   const statusSet = new Set(loadStatuses);

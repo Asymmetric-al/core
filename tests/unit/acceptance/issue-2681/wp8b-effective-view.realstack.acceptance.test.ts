@@ -1283,7 +1283,7 @@ describe.skipIf(!ADMIN_URL)(
             "SELECT donor_id, donor_total_given::text AS donor_total_given FROM public.missionary_workspace_follower_requests($1, $2)",
             [fx.A.tenant, assignmentId],
           )
-        ).rows as Array<{ donor_id: string; donor_total_given: string }>;
+        ).rows as { donor_id: string; donor_total_given: string }[];
 
         await role(db, null);
 
@@ -1454,14 +1454,14 @@ describe.skipIf(!ADMIN_URL)(
             "SELECT donor_id, donor_total_given::text AS donor_total_given FROM public.missionary_workspace_follower_requests($1, $2)",
             [fx.A.tenant, workerA.assignmentId],
           )
-        ).rows as Array<{ donor_id: string; donor_total_given: string }>;
+        ).rows as { donor_id: string; donor_total_given: string }[];
 
         const rowsB = (
           await db.query(
             "SELECT donor_id, donor_total_given::text AS donor_total_given FROM public.missionary_workspace_follower_requests($1, $2)",
             [fx.A.tenant, workerB.assignmentId],
           )
-        ).rows as Array<{ donor_id: string; donor_total_given: string }>;
+        ).rows as { donor_id: string; donor_total_given: string }[];
 
         await role(db, null);
 
@@ -1714,7 +1714,7 @@ describe.skipIf(!ADMIN_URL)(
     function makeLiveAdminClient(adminDb: pg.Client): AdminSupabaseClient {
       return {
         from: (table: string) => {
-          const filters: Array<{ col: string; val: unknown }> = [];
+          const filters: { col: string; val: unknown }[] = [];
 
           const chain: Record<string, unknown> = {
             select: () => chain,
@@ -2256,7 +2256,7 @@ describe.skipIf(!ADMIN_URL)(
               "SELECT adjustment_id FROM public.contribution_receipt_snapshots WHERE tenant_id = $1 AND donation_id = $2",
               [fx.A.tenant, donationId],
             )
-          ).rows as Array<{ adjustment_id: string }>;
+          ).rows as { adjustment_id: string }[];
 
           expect(snaps).toEqual([{ adjustment_id: adjNewer }]);
         }));
@@ -2324,7 +2324,7 @@ describe.skipIf(!ADMIN_URL)(
               "SELECT adjustment_id FROM public.contribution_receipt_snapshots WHERE tenant_id = $1 AND donation_id = $2",
               [fx.A.tenant, donationId],
             )
-          ).rows as Array<{ adjustment_id: string }>;
+          ).rows as { adjustment_id: string }[];
 
           expect(snaps).toEqual([{ adjustment_id: adjHigh }]);
         }));
@@ -4542,11 +4542,11 @@ describe.skipIf(!ADMIN_URL)(
           "public.apply_contribution_adjustment_locked(uuid,uuid,text,jsonb,text,uuid,text,text,text,uuid,uuid,text,jsonb)",
         ];
 
-        const restored: Array<{
+        const restored: {
           sig: string;
           owner: string;
           acl: string[];
-        }> = [
+        }[] = [
           {
             sig: "public.search_crm_donors(uuid,text)",
             owner: "postgres",

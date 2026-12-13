@@ -474,7 +474,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const claims = (
           claimRes.rows[0] as {
-            r: { claims: Array<{ storage_keys: string[] }> };
+            r: { claims: { storage_keys: string[] }[] };
           }
         ).r.claims;
 

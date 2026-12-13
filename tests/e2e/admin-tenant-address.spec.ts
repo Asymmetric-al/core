@@ -616,7 +616,7 @@ test.describe("production build", () => {
             },
           }),
     );
-    const prefetches: Array<{ path: string; body: Promise<string> }> = [];
+    const prefetches: { path: string; body: Promise<string> }[] = [];
     page.on("response", (response) => {
       const request = response.request();
 
@@ -726,7 +726,7 @@ test.describe("production build", () => {
   }) => {
     await serveMemberCareFixtures(page);
     const home = `/${DEMO}`;
-    const prefetches: Array<{ path: string; body: Promise<string> }> = [];
+    const prefetches: { path: string; body: Promise<string> }[] = [];
     page.on("response", (response) => {
       const request = response.request();
 

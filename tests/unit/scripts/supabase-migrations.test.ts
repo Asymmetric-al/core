@@ -580,11 +580,11 @@ else if (sql.startsWith("-- field-policy-manifest-gate:v1")) {
     },
   );
 
-  const capturedCalls: Array<{
+  const capturedCalls: {
     args: string[];
     stdinSql: string | null;
     pg: Record<string, string>;
-  }> = existsSync(calls)
+  }[] = existsSync(calls)
     ? readFileSync(calls, "utf-8")
         .trim()
         .split("\n")
@@ -976,11 +976,11 @@ describe(suite, () => {
     expect(setupSql.endsWith("\nCOMMIT;")).toBe(true);
     expect(setupSql).toContain("PASSWORD 'pw''123'");
 
-    const calls: Array<{
+    const calls: {
       databaseUrl: string;
       args: string[];
       input?: string;
-    }> = [];
+    }[] = [];
 
     const errors: string[] = [];
 

@@ -46,8 +46,8 @@ type MatcherEntry =
   | string
   | {
       source: string;
-      has?: Array<{ type: string; key: string; value?: string }>;
-      missing?: Array<{ type: string; key: string; value?: string }>;
+      has?: { type: string; key: string; value?: string }[];
+      missing?: { type: string; key: string; value?: string }[];
     };
 
 const SERVICE_WORKER_MATCHER: MatcherEntry = {

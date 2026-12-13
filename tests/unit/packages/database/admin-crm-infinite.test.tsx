@@ -70,12 +70,12 @@ function wrapperCapturing(errors: Error[]) {
   };
 }
 
-function rowIds(rows: Array<{ id: string }>) {
+function rowIds(rows: { id: string }[]) {
   return rows.map((row) => row.id);
 }
 
 async function expectRows(
-  read: () => Array<{ id: string }>,
+  read: () => { id: string }[],
   errors: Error[],
   ids: string[],
 ) {

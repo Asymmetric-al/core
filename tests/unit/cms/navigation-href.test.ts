@@ -1,8 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 
-type Rule = (args: {
-  merged: Record<string, unknown>;
-}) => Array<{ path: string }>;
+type Rule = (args: { merged: Record<string, unknown> }) => { path: string }[];
 
 let isSafeExternalHref: (href: string) => boolean;
 let navigationItemsRule: Rule;

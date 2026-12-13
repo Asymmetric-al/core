@@ -86,7 +86,7 @@ const SPEC_ROLE_SCOPED_MISSION_CONTROL =
   'openspec/specs/platform-boundaries/spec.md § Role-Scoped Surface Boundaries :: "If an action requires organizational operational depth, broad record visibility, cross-role coordination, finance-sensitive handling, approval control, or tenant-wide administration, it MUST belong in Mission Control first."';
 
 type Outcome =
-  | { readonly granted: ReadonlyArray<string> }
+  | { readonly granted: readonly string[] }
   | { readonly refused: string };
 
 const REFUSED: Outcome = { refused: "CapabilityResolutionError" };
@@ -98,7 +98,7 @@ type Hat =
 
 type AssignmentHat = Hat | { readonly role: "staff"; readonly staffRole: null };
 
-const HATS: ReadonlyArray<Hat> = [
+const HATS: readonly Hat[] = [
   { role: "donor", staffRole: null },
   { role: "missionary", staffRole: null },
   { role: "staff", staffRole: "finance" },
@@ -132,7 +132,7 @@ const HAT_INDEXES = [
   MEMBER_CARE,
 ];
 
-const ALL_ASSIGNMENT_HATS: ReadonlyArray<AssignmentHat> = [
+const ALL_ASSIGNMENT_HATS: readonly AssignmentHat[] = [
   ...HATS,
   UNSPECIALIZED_STAFF_HAT,
 ];
@@ -173,7 +173,7 @@ const labelOfAssignmentHat = (hat: AssignmentHat): string =>
 const byCodeUnit = (left: string, right: string) =>
   left < right ? -1 : left > right ? 1 : 0;
 
-const EVERY_CAPABILITY: ReadonlyArray<string> =
+const EVERY_CAPABILITY: readonly string[] =
   Object.keys(CAPABILITY_REGISTRY).sort(byCodeUnit);
 
 const holds = (subject: GrantSubjectKey, capability: string) =>
@@ -181,7 +181,7 @@ const holds = (subject: GrantSubjectKey, capability: string) =>
     CAPABILITY_BUNDLES[bundle].some((granted) => granted === capability),
   );
 
-const unionOf = (subjects: ReadonlyArray<GrantSubjectKey>): Outcome => ({
+const unionOf = (subjects: readonly GrantSubjectKey[]): Outcome => ({
   granted: EVERY_CAPABILITY.filter((capability) =>
     subjects.some((subject) => holds(subject, capability)),
   ),
@@ -205,11 +205,11 @@ function outcomeOf(run: () => unknown): Outcome {
   }
 }
 
-const seenAt = (trace: ReadonlyArray<Observation>, checkpoint: string) =>
+const seenAt = (trace: readonly Observation[], checkpoint: string) =>
   trace.find((observation) => observation.checkpoint === checkpoint)?.value;
 
 const replaceAt = (
-  trace: ReadonlyArray<Observation>,
+  trace: readonly Observation[],
   checkpoint: string,
   value: unknown,
 ) =>
@@ -223,8 +223,8 @@ const withinAllowed =
   (checkpoint: string, law: string) =>
   (
     _plan: unknown,
-    trace: ReadonlyArray<Observation>,
-    allowed: ReadonlyArray<unknown>,
+    trace: readonly Observation[],
+    allowed: readonly unknown[],
   ) => {
     const seen = seenAt(trace, checkpoint);
 
@@ -305,7 +305,7 @@ type LocalHistory = {
   at: number;
 };
 
-function localEntries(history: LocalHistory): Array<Entry> {
+function localEntries(history: LocalHistory): Entry[] {
   if (history.hat === null) return [];
   const hat = hatAt(history.hat);
 
@@ -330,7 +330,7 @@ function localEntries(history: LocalHistory): Array<Entry> {
 
 type ContextPlan = {
   readonly context: SelectedGrantContext;
-  readonly entries: ReadonlyArray<Entry>;
+  readonly entries: readonly Entry[];
   readonly nearMiss: boolean;
   readonly blankTenant: boolean;
   readonly nonStringTenant: boolean;
@@ -338,7 +338,7 @@ type ContextPlan = {
 
 const planOf = (
   tenantId: string,
-  entries: ReadonlyArray<Entry>,
+  entries: readonly Entry[],
   flags: {
     nearMiss?: boolean;
     blankTenant?: boolean;
@@ -352,7 +352,7 @@ const planOf = (
   nonStringTenant: flags.nonStringTenant ?? false,
 });
 
-const subjectsOf = (entries: ReadonlyArray<Entry>) =>
+const subjectsOf = (entries: readonly Entry[]) =>
   entries.map((entry) => entry.subject);
 
 const applyingSubjects = (plan: ContextPlan) =>
@@ -392,11 +392,11 @@ const ROW_AFTER_GRANT = "the row after a named grant";
 const planLocal = (history: LocalHistory) =>
   planOf(history.tenant, localEntries(history));
 
-const owedUnion = (plan: ContextPlan): ReadonlyArray<Outcome> => [
+const owedUnion = (plan: ContextPlan): readonly Outcome[] => [
   unionOf(applyingSubjects(plan)),
 ];
 
-function localStates(plan: ContextPlan): Array<string> {
+function localStates(plan: ContextPlan): string[] {
   const kinds = plan.entries.map((entry) => entry.source.kind);
   const named = kinds.filter((kind) => kind === "named").length;
   const rowIndex = kinds.indexOf("assignment");
@@ -539,7 +539,7 @@ type ForeignSource = { hat: number | "admin"; tenant: ForeignKind; at: number };
 
 type ForeignHistory = {
   local: LocalHistory;
-  foreign: Array<ForeignSource>;
+  foreign: ForeignSource[];
 };
 
 function foreignTenant(local: string, kind: ForeignKind): unknown {
@@ -592,7 +592,7 @@ function planForeign(history: ForeignHistory): ContextPlan {
   });
 }
 
-const owedRefusalOrApplicable = (plan: ContextPlan): ReadonlyArray<Outcome> => [
+const owedRefusalOrApplicable = (plan: ContextPlan): readonly Outcome[] => [
   REFUSED,
   unionOf(applyingSubjects(plan)),
 ];
@@ -613,7 +613,7 @@ const FOREIGN_WOULD_ADD = "a foreign source that would add a capability";
 const ONLY_FOREIGN = "only foreign sources";
 const ONLY_FOREIGN_ASSIGNMENT = "a single foreign assignment alone";
 
-function foreignStates(plan: ContextPlan): Array<string> {
+function foreignStates(plan: ContextPlan): string[] {
   const own = plan.entries.some((entry) => entry.applies);
   const first = plan.entries[0];
   const last = plan.entries.at(-1);
@@ -789,21 +789,14 @@ type InactiveHistory = {
   hat: number;
   admins: number;
   at: number;
-  off: Array<boolean>;
+  off: boolean[];
   first: number;
   spelling: number;
 };
 
 const ABSENT = Symbol("no active flag");
 
-const NOT_ACTIVE: ReadonlyArray<unknown> = [
-  false,
-  ABSENT,
-  null,
-  0,
-  "",
-  undefined,
-];
+const NOT_ACTIVE: readonly unknown[] = [false, ABSENT, null, 0, "", undefined];
 
 const SUSPENDED = 0;
 const NO_FLAG = 1;
@@ -849,7 +842,7 @@ const INACTIVE_WOULD_ADD = "an inactive source that would add a capability";
 const NOTHING_ACTIVE = "no active source";
 const NOT_SAID_ACTIVE = "a source whose active flag is not a boolean";
 
-function inactiveStates(plan: ContextPlan): Array<string> {
+function inactiveStates(plan: ContextPlan): string[] {
   const off = plan.entries.filter((entry) => !entry.applies);
 
   return [
@@ -966,7 +959,7 @@ oracleProperty({
 
 type RowsHistory = {
   tenant: string;
-  hats: Array<number>;
+  hats: number[];
   admins: number;
   at: number;
 };
@@ -997,14 +990,14 @@ function planRows(history: RowsHistory): ContextPlan {
   ]);
 }
 
-const owedRefusalOrNothing = (): ReadonlyArray<Outcome> => [REFUSED, NOTHING];
+const owedRefusalOrNothing = (): readonly Outcome[] => [REFUSED, NOTHING];
 
 const SAME_HAT_TWICE = "two rows of the same hat";
 const STAFF_AND_MEMBER = "a staff row beside a member row";
 const THREE_ROWS = "three rows";
 const ROWS_WITH_ADMINISTRATION = "two rows with tenant administration";
 
-function rowsStates(plan: ContextPlan): Array<string> {
+function rowsStates(plan: ContextPlan): string[] {
   const rows = plan.entries.filter(
     (entry) => entry.source.kind === "assignment",
   );
@@ -1158,7 +1151,7 @@ const unknownGrant = (subject: unknown) => ({
 
 const rawUnknown = (value: unknown): UnknownEntry => ({ kind: "raw", value });
 
-const unknownCases: ReadonlyArray<UnknownCase> = [
+const unknownCases: readonly UnknownCase[] = [
   {
     name: "a donor row with a sub-role",
     entry: rawUnknown(unknownRow("donor", "finance")),
@@ -1434,7 +1427,7 @@ function planUnknown(history: UnknownCase): UnknownPlan {
   };
 }
 
-const owedWithoutUnknown = (plan: UnknownPlan): ReadonlyArray<Outcome> => [
+const owedWithoutUnknown = (plan: UnknownPlan): readonly Outcome[] => [
   REFUSED,
   plan.beside === null ? NOTHING : unionOf([subjectOfHat(hatAt(plan.beside))]),
 ];
@@ -1517,7 +1510,7 @@ const adminGrantIn = (tenantId: unknown) => ({
   tenantId,
 });
 
-const noTenantCases: ReadonlyArray<NoTenantCase> = [
+const noTenantCases: readonly NoTenantCase[] = [
   {
     name: "an empty tenant with sources of the empty tenant",
     context: { tenantId: "", sources: [financeRowIn(""), adminGrantIn("")] },
@@ -1601,7 +1594,7 @@ type DormantOverrideCase = {
   readonly payloadKind: "array" | "object" | "primitive";
 };
 
-const dormantOverrideCases: ReadonlyArray<DormantOverrideCase> = [
+const dormantOverrideCases: readonly DormantOverrideCase[] = [
   {
     name: "empty context with array override adding people.erase",
     hat: null,
@@ -1704,7 +1697,7 @@ const dormantOverrideCases: ReadonlyArray<DormantOverrideCase> = [
 
 type DormantOverridePlan = {
   readonly context: SelectedGrantContext;
-  readonly subjects: ReadonlyArray<GrantSubjectKey>;
+  readonly subjects: readonly GrantSubjectKey[];
   readonly override: unknown;
   readonly payloadKind: "array" | "object" | "primitive";
   readonly hasMember: boolean;
@@ -1740,7 +1733,7 @@ const OVERRIDE_PRIMITIVE = "primitive or null override payload";
 const OVERRIDE_BESIDE_MEMBER = "override beside a member row";
 const OVERRIDE_BESIDE_ADMIN = "override beside tenant administration";
 
-function dormantOverrideStates(plan: DormantOverridePlan): Array<string> {
+function dormantOverrideStates(plan: DormantOverridePlan): string[] {
   return [
     ...(plan.payloadKind === "array" ? [OVERRIDE_ARRAY] : []),
     ...(plan.payloadKind === "object" ? [OVERRIDE_OBJECT] : []),
@@ -1750,9 +1743,10 @@ function dormantOverrideStates(plan: DormantOverridePlan): Array<string> {
   ];
 }
 
-const owedDormantOverride = (
-  plan: DormantOverridePlan,
-): ReadonlyArray<Outcome> => [REFUSED, unionOf(plan.subjects)];
+const owedDormantOverride = (plan: DormantOverridePlan): readonly Outcome[] => [
+  REFUSED,
+  unionOf(plan.subjects),
+];
 
 const resolveWithOverride = (
   plan: DormantOverridePlan,
@@ -1832,7 +1826,7 @@ type AssignmentCase = {
   readonly tenantId: string;
 };
 
-const assignmentCases: ReadonlyArray<AssignmentCase> = TENANTS.flatMap(
+const assignmentCases: readonly AssignmentCase[] = TENANTS.flatMap(
   (tenantId) => {
     const suffix = tenantId === TENANT_A ? "" : " in uuid tenant";
 
@@ -1858,7 +1852,7 @@ const FLAG_ON_CARE = "tenant administration on the member-care row";
 const UUID_TENANT = "a uuid tenant identifier";
 const UNSPECIALIZED_STAFF_STATE = "an unspecialized staff row";
 
-function assignmentStates(history: AssignmentCase): Array<string> {
+function assignmentStates(history: AssignmentCase): string[] {
   const hat = hatAt(history.hat);
 
   return [
@@ -1890,7 +1884,7 @@ const resolveAssignment = (
   );
 };
 
-const owedForAssignment = (history: AssignmentCase): ReadonlyArray<Outcome> => {
+const owedForAssignment = (history: AssignmentCase): readonly Outcome[] => {
   const hat = hatAt(history.hat);
 
   const bundles = unionOf([
@@ -1979,7 +1973,7 @@ const invalidAssignment = (
   ...overrides,
 });
 
-const invalidAssignmentCases: ReadonlyArray<InvalidAssignmentCase> = [
+const invalidAssignmentCases: readonly InvalidAssignmentCase[] = [
   {
     name: "empty tenant on staff:finance",
     category: "empty_tenant",
@@ -2139,9 +2133,7 @@ const INVALID_NON_STRING_TENANT =
 const INVALID_MEMBER_SUBROLE = "a member assignment carrying a staff sub-role";
 const INVALID_UNKNOWN_ROLE = "an unknown role or sub-role on an assignment";
 
-function invalidAssignmentStates(
-  history: InvalidAssignmentCase,
-): Array<string> {
+function invalidAssignmentStates(history: InvalidAssignmentCase): string[] {
   if (history.category === "empty_tenant") return [INVALID_EMPTY_TENANT];
 
   if (history.category === "missing_or_non_string_tenant")
@@ -2232,7 +2224,7 @@ type AssignmentWithUnspecializedCase = {
   readonly flagged: boolean;
 };
 
-const assignmentWithUnspecializedCases: ReadonlyArray<AssignmentWithUnspecializedCase> =
+const assignmentWithUnspecializedCases: readonly AssignmentWithUnspecializedCase[] =
   ALL_ASSIGNMENT_HAT_INDEXES.flatMap((index) => {
     const label = labelOfAssignmentHat(assignmentHatAt(index));
 
@@ -2248,7 +2240,7 @@ const assignmentWithUnspecializedCases: ReadonlyArray<AssignmentWithUnspecialize
 
 function assignmentWithUnspecializedStates(
   history: AssignmentWithUnspecializedCase,
-): Array<string> {
+): string[] {
   const hat = assignmentHatAt(history.hat);
 
   return [
@@ -2296,7 +2288,7 @@ const resolveCare = (
 
 const owedCare = (
   history: AssignmentWithUnspecializedCase,
-): ReadonlyArray<CareOutcome> => {
+): readonly CareOutcome[] => {
   const hat = assignmentHatAt(history.hat);
 
   if (hat.role === "staff" && hat.staffRole === null)
@@ -2401,7 +2393,7 @@ const resolveWideningApproval = (
 
 const owedNoWideningApproval = (
   history: AssignmentWithUnspecializedCase,
-): ReadonlyArray<WideningOutcome> => {
+): readonly WideningOutcome[] => {
   const hat = assignmentHatAt(history.hat);
 
   if (hat.role === "staff" && hat.staffRole === null)
@@ -2466,7 +2458,7 @@ type DefaultHolder = (hat: Hat, administers: boolean) => boolean;
 const tenantAdministrator: DefaultHolder = (_hat, administers) => administers;
 const everyStaffSubRole: DefaultHolder = (hat) => hat.role === "staff";
 
-const DEFAULT_HOLDERS: ReadonlyArray<readonly [string, DefaultHolder]> = [
+const DEFAULT_HOLDERS: readonly (readonly [string, DefaultHolder])[] = [
   ["care.access", (hat) => hat.staffRole === "member_care"],
   ["imports.commit", tenantAdministrator],
   ["partners.add", (hat) => hat.role === "missionary"],
@@ -2483,13 +2475,13 @@ const DEFAULT_HOLDERS: ReadonlyArray<readonly [string, DefaultHolder]> = [
   ],
 ];
 
-const heldBy = (hat: Hat, administers: boolean): Array<string> =>
+const heldBy = (hat: Hat, administers: boolean): string[] =>
   DEFAULT_HOLDERS.filter(([, isHolder]) => isHolder(hat, administers)).map(
     ([capability]) => capability,
   );
 
 type HeldOutcome =
-  | { readonly held: ReadonlyArray<string> }
+  | { readonly held: readonly string[] }
   | { readonly refused: string };
 
 function heldOf(outcome: Outcome): HeldOutcome {
@@ -2525,7 +2517,7 @@ const resolveDefaultHolders = (
 
 const owedDefaultHolders = (
   history: AssignmentCase,
-): ReadonlyArray<HeldOutcome> => {
+): readonly HeldOutcome[] => {
   const hat = hatAt(history.hat);
   const held = { held: heldBy(hat, history.flagged && hat.role === "staff") };
 

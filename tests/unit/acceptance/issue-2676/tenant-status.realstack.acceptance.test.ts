@@ -35,7 +35,7 @@ describe.skipIf(!ADMIN_URL)("tenant status under a selected membership", () => {
                 and cmd in ('DELETE', 'ALL')
                 and roles && array['authenticated', 'public']::name[]`,
           )
-        ).rows as Array<{ permissive: string; qual: string }>;
+        ).rows as { permissive: string; qual: string }[];
 
         const permissive = policies
           .filter((policy) => policy.permissive === "PERMISSIVE")

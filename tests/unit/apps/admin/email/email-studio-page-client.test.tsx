@@ -1971,7 +1971,7 @@ describe("EmailStudio page", () => {
       fireEvent.click(screen.getByRole("button", { name: /save template/i }));
     }
 
-    const unknownSaves: Array<[string, () => Promise<unknown>]> = [
+    const unknownSaves: [string, () => Promise<unknown>][] = [
       [
         "an answer cut off",
         async () => ({
@@ -2161,7 +2161,7 @@ describe("EmailStudio page", () => {
       ).toBe(false);
     });
 
-    const unknownTestSends: Array<[string, () => Promise<unknown>]> = [
+    const unknownTestSends: [string, () => Promise<unknown>][] = [
       [
         "the provider's unanswered reply",
         async () => ({

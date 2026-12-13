@@ -102,12 +102,12 @@ export async function listMissionaryTaskPartners(
     }
 
     const page = (await response.json()) as {
-      donors?: Array<{
+      donors?: {
         id: string;
         name: string;
         email?: string;
         avatar_url?: string | null;
-      }>;
+      }[];
       hasMore?: boolean;
       nextOffset?: number | null;
     };

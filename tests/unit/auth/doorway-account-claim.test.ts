@@ -9,11 +9,11 @@ const h = vi.hoisted(() => ({
   answer: vi.fn(),
   user: { current: null as { id: string; email: string } | null },
   order: [] as string[],
-  calls: [] as Array<{
+  calls: [] as {
     name: string;
     args: Record<string, unknown>;
     headers: Record<string, string>;
-  }>,
+  }[],
 }));
 
 vi.mock("next/headers", () => ({

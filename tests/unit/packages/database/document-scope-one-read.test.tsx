@@ -17,7 +17,7 @@ const signalOf = (person: string) => `session-of-${person}`;
  */
 
 const reads = vi.hoisted(() => ({
-  queue: [] as Array<string | null | undefined>,
+  queue: [] as (string | null | undefined)[],
 }));
 
 vi.mock(

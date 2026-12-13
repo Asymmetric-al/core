@@ -225,10 +225,10 @@ export function describeCorrectionRequestChange(input: {
  * nothing.
  */
 export function correctionRequestReferenceIds(
-  requests: ReadonlyArray<{
+  requests: readonly {
     actionType: string;
     payload: Record<string, unknown>;
-  }>,
+  }[],
 ): { fundIds: string[]; missionaryIds: string[]; donorIds: string[] } {
   const fundIds = new Set<string>();
   const missionaryIds = new Set<string>();

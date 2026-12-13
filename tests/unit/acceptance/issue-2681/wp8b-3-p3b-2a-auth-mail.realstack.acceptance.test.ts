@@ -266,7 +266,7 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT action, details FROM public.audit_logs WHERE tenant_id = $1",
           [tenant],
         )
-      ).rows as Array<Record<string, unknown>>;
+      ).rows as Record<string, unknown>[];
 
     beforeAll(async () => {
       vi.stubGlobal("fetch", () => {

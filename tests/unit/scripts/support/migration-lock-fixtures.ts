@@ -49,7 +49,7 @@ export const kinds = (sql: string) =>
 
 export const DONORS = "public.donors";
 
-export const FAILING_FORMS: Array<[string, string, string, number?]> = [
+export const FAILING_FORMS: [string, string, string, number?][] = [
   [
     "a plain index",
     "CREATE INDEX donors_city_idx ON public.donors (city);",

@@ -311,8 +311,8 @@ export function refuseGrant(kind: GrantKind, body: GrantBody) {
 
 export function settleShownGrants(
   kind: GrantKind,
-  grants: ReadonlyArray<GrantBody>,
-  shown: ReadonlyArray<string>,
+  grants: readonly GrantBody[],
+  shown: readonly string[],
 ) {
   const ids = new Set(shown);
 

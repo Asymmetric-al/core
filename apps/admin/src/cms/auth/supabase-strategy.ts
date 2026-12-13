@@ -75,7 +75,7 @@ export type SupabaseStrategyDependencies = {
 
 function parseCookieHeader(cookieHeader: string | null) {
   if (!cookieHeader) {
-    return [] as Array<{ name: string; value: string }>;
+    return [] as { name: string; value: string }[];
   }
 
   return cookieHeader
@@ -97,7 +97,7 @@ function parseCookieHeader(cookieHeader: string | null) {
 }
 
 function readCookieValue(
-  cookies: Array<{ name: string; value: string }>,
+  cookies: { name: string; value: string }[],
   name: string | null,
 ) {
   if (!name) {
@@ -254,7 +254,7 @@ async function decideE2EBypass({
   isGraphQL,
 }: {
   headers: Headers;
-  requestCookies: Array<{ name: string; value: string }>;
+  requestCookies: { name: string; value: string }[];
   cookie: WebStudioCookieState;
   request: CallerRequest | null;
   isGraphQL?: boolean;

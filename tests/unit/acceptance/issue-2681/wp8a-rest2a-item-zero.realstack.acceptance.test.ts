@@ -370,7 +370,7 @@ describe.skipIf(!ADMIN_URL)(
               WHERE table_schema = 'public' AND table_name = $1 AND is_nullable = 'NO'`,
             [table],
           )
-        ).rows as Array<{ name: string; defaulted: boolean }>;
+        ).rows as { name: string; defaulted: boolean }[];
 
         expect(columns.map((c) => c.name).sort(), table).toEqual(
           [...rules.notNull].sort(),

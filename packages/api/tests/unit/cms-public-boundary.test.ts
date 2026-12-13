@@ -23,7 +23,7 @@ const packageDir = path.dirname(
   fileURLToPath(new URL("../../src/cms/public/index.ts", import.meta.url)),
 );
 
-function readPackageSources(): Array<{ file: string; source: string }> {
+function readPackageSources(): { file: string; source: string }[] {
   // Recursive so a future subdirectory (or .tsx/.mts module) cannot slip
   // beneath the guard.
   return readdirSync(packageDir, { recursive: true, withFileTypes: true })

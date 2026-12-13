@@ -22,7 +22,7 @@ import {
 
 const REPO_ROOT = join(__dirname, "..", "..");
 
-const BANNED_PATTERNS: Array<{ name: string; regex: RegExp; hint: string }> = [
+const BANNED_PATTERNS: { name: string; regex: RegExp; hint: string }[] = [
   {
     name: "transition-all",
     regex: /transition-all(?![a-zA-Z-])/,

@@ -60,11 +60,11 @@ export function fakeAdmin(input: {
   postedLines: Row[];
   tables: Record<string, Row[]>;
 }) {
-  const reads: Array<{
+  const reads: {
     table: string;
     filters: Record<string, unknown>;
     lists: Record<string, unknown[]>;
-  }> = [];
+  }[] = [];
 
   const client = {
     rpc: (fn: string, args: Row = {}) => {
@@ -378,7 +378,7 @@ export function portalWithFiles(cases: Record<string, Row | null>) {
 }
 
 export function fileStatesOf(snapshot: {
-  donations: ReadonlyArray<{ id: string; receiptFile?: unknown }>;
+  donations: readonly { id: string; receiptFile?: unknown }[];
 }) {
   return Object.fromEntries(
     snapshot.donations

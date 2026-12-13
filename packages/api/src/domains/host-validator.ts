@@ -314,11 +314,11 @@ function isApexUnderMultiLabelPublicSuffix(host: string): boolean {
   return false;
 }
 
-export function expectedPointingRecords(host: string): Array<{
+export function expectedPointingRecords(host: string): {
   type: "A" | "CNAME";
   name: string;
   value: string;
-}> {
+}[] {
   const labels = host.split(".");
 
   if (labels.length <= 2 || isApexUnderMultiLabelPublicSuffix(host)) {

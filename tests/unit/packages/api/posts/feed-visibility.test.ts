@@ -6,14 +6,14 @@ const s = vi.hoisted(() => ({
   getAuthContext: vi.fn(),
   sessionRows: [] as Record<string, unknown>[],
   authorRows: [] as Record<string, unknown>[],
-  sessionCalls: [] as Array<[string, ...unknown[]]>,
-  adminCalls: [] as Array<[string, ...unknown[]]>,
+  sessionCalls: [] as [string, ...unknown[]][],
+  adminCalls: [] as [string, ...unknown[]][],
   interactionClients: [] as unknown[],
   authorError: null as { message: string } | null,
 }));
 
 function recorder(
-  calls: Array<[string, ...unknown[]]>,
+  calls: [string, ...unknown[]][],
   rows: () => Record<string, unknown>[],
   error: () => { message: string } | null = () => null,
 ) {

@@ -14,11 +14,11 @@ import { SignatureForm } from "../../../../../../../apps/admin/features/support-
 
 const hooks = vi.hoisted(() => ({
   save: vi.fn(),
-  rows: [] as Array<{
+  rows: [] as {
     id: string;
     shortCode: string;
     ownerAgentId: string | null;
-  }>,
+  }[],
 }));
 
 vi.mock(

@@ -169,7 +169,7 @@ describe("WP8b PR 2b R2 & R5 UI: page sends expectedStagedGiftUpdatedAt and refr
 
   it("sends expectedStagedGiftUpdatedAt on overlay Approve and refetches detail when another person changed the gift", async () => {
     let detailReads = 0;
-    const actionBodies: Array<Record<string, unknown>> = [];
+    const actionBodies: Record<string, unknown>[] = [];
 
     const fetchMock = vi
       .fn()
@@ -245,7 +245,7 @@ describe("WP8b PR 2b R2 & R5 UI: page sends expectedStagedGiftUpdatedAt and refr
   });
 
   it("sends expectedRevision and expectedStagedGiftUpdatedAt when approving a correction request and invalidates queries on stale refusal", async () => {
-    const decisionBodies: Array<Record<string, unknown>> = [];
+    const decisionBodies: Record<string, unknown>[] = [];
 
     const fetchMock = vi
       .fn()
@@ -311,7 +311,7 @@ describe("WP8b PR 2b R2 & R5 UI: page sends expectedStagedGiftUpdatedAt and refr
 
   it("sends expectedStagedGiftUpdatedAt from ContributionOperationShell on approve_staged_gift", async () => {
     const detail = makeDetailPayload();
-    const actionBodies: Array<Record<string, unknown>> = [];
+    const actionBodies: Record<string, unknown>[] = [];
 
     const fetchMock = vi
       .fn()

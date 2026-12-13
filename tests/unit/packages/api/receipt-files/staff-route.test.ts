@@ -33,7 +33,7 @@ function fakeClient(input: {
   objects?: Record<string, Uint8Array>;
 }) {
   const strict = strictTableClient(input.tables);
-  const reads: Array<{ table: string; filters: Record<string, unknown> }> = [];
+  const reads: { table: string; filters: Record<string, unknown> }[] = [];
   const downloads: string[] = [];
 
   return {

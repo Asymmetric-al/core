@@ -557,18 +557,18 @@ function createStripeStub(
   createStripe: () => StripeRefundsApi;
   calls: RecordedRefundCreate[];
   chargeRetrieves: string[];
-  paymentIntentRetrieves: Array<{
+  paymentIntentRetrieves: {
     id: string;
     params?: Stripe.PaymentIntentRetrieveParams;
-  }>;
+  }[];
 } {
   const calls: RecordedRefundCreate[] = [];
   const chargeRetrieves: string[] = [];
 
-  const paymentIntentRetrieves: Array<{
+  const paymentIntentRetrieves: {
     id: string;
     params?: Stripe.PaymentIntentRetrieveParams;
-  }> = [];
+  }[] = [];
 
   const configuredLiveCharge =
     options.liveCharge === undefined ? liveCharge() : options.liveCharge;

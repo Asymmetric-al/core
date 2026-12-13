@@ -78,11 +78,11 @@ const cleanDonor = {
  * and the gate's consent lookup (`.limit().maybeSingle()`) from one row.
  */
 function buildAdmin(options?: {
-  corrections?: Array<Record<string, unknown>>;
+  corrections?: Record<string, unknown>[];
   adjustments?: Record<string, unknown>[];
   donor?: Record<string, unknown> | null;
-  suppressions?: Array<{ suppression_type: string }>;
-  giftReceiptFacts?: Array<Record<string, unknown>>;
+  suppressions?: { suppression_type: string }[];
+  giftReceiptFacts?: Record<string, unknown>[];
 }) {
   const donor = options?.donor === undefined ? cleanDonor : options.donor;
   const suppressions = options?.suppressions ?? [];
@@ -98,7 +98,7 @@ function buildAdmin(options?: {
     };
   };
 
-  const logs: Array<Record<string, unknown>> = [];
+  const logs: Record<string, unknown>[] = [];
 
   const giftRow: Record<string, unknown> = {
     tenant_id: "tenant-1",

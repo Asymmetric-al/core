@@ -394,7 +394,7 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
     const { readMediaCustody } =
       await import("../../../../../apps/admin/src/cms/tenancy/core-session");
 
-    const calls: Array<{ method: string; args: unknown[] }> = [];
+    const calls: { method: string; args: unknown[] }[] = [];
 
     const chain = {
       select: (...args: unknown[]) => {
@@ -614,9 +614,9 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
     ];
 
     const storedBlobs = new Map<string, { bytes: Buffer; mime: string }>();
-    const orderCalls: Array<[string, { ascending: boolean }]> = [];
-    const gtCalls: Array<[string, string]> = [];
-    const discardedAssets: Array<Record<string, unknown>> = [];
+    const orderCalls: [string, { ascending: boolean }][] = [];
+    const gtCalls: [string, string][] = [];
+    const discardedAssets: Record<string, unknown>[] = [];
     let attachCalls = 0;
 
     mocks.adminFrom.mockImplementation((table: string) => {
@@ -856,7 +856,7 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
     const cli =
       await import("../../../../../scripts/db/import-donor-avatars.mjs");
 
-    const seenAfterIds: Array<string | undefined> = [];
+    const seenAfterIds: (string | undefined)[] = [];
 
     const totals = await cli.runDonorAvatarImport({
       limit: 2,

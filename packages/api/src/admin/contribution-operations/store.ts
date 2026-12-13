@@ -383,11 +383,11 @@ export async function loadLineBasedRefundApprovalBlock(input: {
   supabaseAdmin: SupabaseAdmin;
   tenantId: string;
   donationId: string;
-  recentAuditEvents?: Array<{
+  recentAuditEvents?: {
     operation?: unknown;
     reason?: unknown;
     downstream_effects?: unknown;
-  }>;
+  }[];
 }): Promise<LineBasedRefundApprovalBlock> {
   const { data, error } = await input.supabaseAdmin
     .from(CONTRIBUTION_REFUND_ATTEMPTS_TABLE)
@@ -405,12 +405,12 @@ export async function loadLineBasedRefundApprovalBlock(input: {
   const claimedIds = new Set<string>();
   let recoveryReason: string | undefined;
 
-  const rows = (Array.isArray(data) ? data : []) as Array<{
+  const rows = (Array.isArray(data) ? data : []) as {
     id?: string;
     state?: unknown;
     provider_outcome?: unknown;
     recovery_context?: RefundRecoveryContext;
-  }>;
+  }[];
 
   for (const row of rows) {
     const state = asString(row.state);

@@ -52,10 +52,10 @@ interface QueryIr {
       }
     | { type: string };
   where?: QueryExpression[];
-  orderBy?: Array<{
+  orderBy?: {
     expression: QueryExpression;
     compareOptions: { direction: "asc" | "desc" };
-  }>;
+  }[];
   select?: Record<string, QueryExpression>;
   fnSelect?: unknown;
   fnWhere?: unknown;

@@ -109,7 +109,7 @@ function assertNoError(
   }
 }
 
-function uniq(values: Array<string | null | undefined>) {
+function uniq(values: (string | null | undefined)[]) {
   return Array.from(
     new Set(values.filter((value): value is string => !!value)),
   );
@@ -247,7 +247,7 @@ async function fetchAppliedAdjustments(
 
       assertNoError(error, "Failed to load contribution corrections.");
 
-      const page = (data ?? []) as Array<Record<string, unknown>>;
+      const page = (data ?? []) as Record<string, unknown>[];
 
       for (const row of page) {
         const donationId =
@@ -419,7 +419,7 @@ function aggregateGifts(input: {
     gift: ReportGift,
     rawGroupId: string | null,
     cents: number,
-    lineCurrencies: Array<string | null>,
+    lineCurrencies: (string | null)[],
   ) => {
     const groupId = rawGroupId ?? "unassigned";
     const id = groupId === "unassigned" ? null : groupId;
@@ -550,11 +550,11 @@ async function buildSyncFailureRows(
   assertNoError(linksResult.error, "Failed to load leftover CRM gift links.");
 
   const linkRows = (
-    (linksResult.data ?? []) as Array<{
+    (linksResult.data ?? []) as {
       id: string;
       link_status: string | null;
       updated_at: string | null;
-    }>
+    }[]
   ).map((row) => ({
     amountCents: 0,
     donorCount: 0,

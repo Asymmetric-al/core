@@ -616,12 +616,12 @@ export async function runLegacyDonorAvatarBackfill(
     throw new ApiHttpError(500, "Failed to list donors for avatar backfill");
   }
 
-  const donorRows = (donors ?? []) as Array<{
+  const donorRows = (donors ?? []) as {
     id: string;
     tenant_id: string;
     party_id: string | null;
     avatar_url: string | null;
-  }>;
+  }[];
 
   if (donorRows.length === limit) {
     summary.nextAfterId = donorRows[donorRows.length - 1]!.id;
@@ -715,14 +715,14 @@ export async function runLegacyDonorAvatarBackfill(
     let rawBytes: Buffer;
     let sanitizedMaster: Awaited<ReturnType<typeof sanitizeMasterImage>>;
 
-    const encodedVariants: Array<{
+    const encodedVariants: {
       name: MediaVariantName;
       bytes: Buffer;
       sha256: string;
       width: number;
       height: number;
       mimeType: MediaMimeType;
-    }> = [];
+    }[] = [];
 
     try {
       rawBytes = Buffer.from(await legacyBlob.arrayBuffer());

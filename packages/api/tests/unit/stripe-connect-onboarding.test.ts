@@ -90,10 +90,10 @@ function createFakeStripe(
   const byKey = new Map<string, string>();
 
   const calls = {
-    create: [] as Array<{ params: Record<string, unknown>; key?: string }>,
+    create: [] as { params: Record<string, unknown>; key?: string }[],
     retrieve: [] as string[],
-    links: [] as Array<Record<string, unknown>>,
-    v1Create: [] as Array<{ key?: string }>,
+    links: [] as Record<string, unknown>[],
+    v1Create: [] as { key?: string }[],
   };
 
   let seq = 0;
@@ -248,10 +248,10 @@ function createFakeSession(
   } = {},
 ) {
   let open: Intent | null = null;
-  const rpcCalls: Array<{ fn: string; args: Record<string, unknown> }> = [];
+  const rpcCalls: { fn: string; args: Record<string, unknown> }[] = [];
   const intentId = "44444444-4444-4444-4444-444444444444";
 
-  const query = (rows: Array<Record<string, unknown>>) => {
+  const query = (rows: Record<string, unknown>[]) => {
     let filtered = [...rows];
 
     const builder = {

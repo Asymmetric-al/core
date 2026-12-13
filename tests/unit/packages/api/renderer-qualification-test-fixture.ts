@@ -204,9 +204,10 @@ export function buildFixtureSyntheticCorpusProof(
 ): SyntheticCorpusProof {
   const fixture_manifest_digest = digestSyntheticCorpusFixtureManifest(
     (
-      Object.entries(fixtures) as Array<
-        [QualificationCaseId, { facts_digest: string; document_digest: string }]
-      >
+      Object.entries(fixtures) as [
+        QualificationCaseId,
+        { facts_digest: string; document_digest: string },
+      ][]
     ).map(([case_id, fixture]) => ({ case_id, ...fixture })),
   );
 

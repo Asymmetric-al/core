@@ -19,7 +19,7 @@ const SECRET = "unit-test-web-studio-choice-load";
 const state = vi.hoisted(() => ({
   signedIn: {} as unknown,
   headers: new Headers(),
-  set: [] as Array<Record<string, unknown>>,
+  set: [] as Record<string, unknown>[],
   choices: {} as unknown,
 }));
 

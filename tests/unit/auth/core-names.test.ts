@@ -11,7 +11,7 @@ const env: Record<string, string | undefined> = {
   VERCEL_PROJECT_PRODUCTION_URL: "core-admin.vercel.app:443",
 };
 
-const CASES: ReadonlyArray<readonly [string, boolean]> = [
+const CASES: readonly (readonly [string, boolean])[] = [
   ["asymmetric.al", true],
   ["admin.asymmetric.al", true],
   ["ADMIN.Asymmetric.AL.:443", true],

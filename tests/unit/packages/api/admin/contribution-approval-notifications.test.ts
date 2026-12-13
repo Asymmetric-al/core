@@ -33,7 +33,7 @@ const allowedConsent = {
 
 interface StubState {
   request: Record<string, unknown>;
-  requests: Array<Record<string, unknown>>;
+  requests: Record<string, unknown>[];
   failingRequestUpdateIds: Set<string>;
   failingSlaNotificationRequestIds: Set<string>;
   lostApprovalTaskUpdateTo: string | null;
@@ -42,15 +42,15 @@ interface StubState {
   approvalPolicy: Record<string, unknown> | null;
   approvalSettings: Record<string, unknown> | null;
   failingSettingsRead?: boolean;
-  approvers: Array<Record<string, unknown>>;
-  preferences: Array<Record<string, unknown>>;
-  approvalNotifications: Array<Record<string, unknown>>;
-  queues: Array<Record<string, unknown>>;
-  tasks: Array<Record<string, unknown>>;
-  taskLinks: Array<Record<string, unknown>>;
-  taskEvents: Array<Record<string, unknown>>;
-  auditEvents: Array<Record<string, unknown>>;
-  mailLogs: Array<Record<string, unknown>>;
+  approvers: Record<string, unknown>[];
+  preferences: Record<string, unknown>[];
+  approvalNotifications: Record<string, unknown>[];
+  queues: Record<string, unknown>[];
+  tasks: Record<string, unknown>[];
+  taskLinks: Record<string, unknown>[];
+  taskEvents: Record<string, unknown>[];
+  auditEvents: Record<string, unknown>[];
+  mailLogs: Record<string, unknown>[];
 }
 
 function pendingRequest(
@@ -317,9 +317,9 @@ class QueryBuilder {
       if (this.operation === "upsert") {
         const rows = (
           Array.isArray(this.payload) ? this.payload : [this.payload]
-        ) as Array<Record<string, unknown>>;
+        ) as Record<string, unknown>[];
 
-        const inserted: Array<Record<string, unknown>> = [];
+        const inserted: Record<string, unknown>[] = [];
 
         for (const row of rows) {
           const existing = this.state.approvalNotifications.some(
@@ -377,7 +377,7 @@ class QueryBuilder {
         this.state.taskLinks.push(
           ...((Array.isArray(this.payload)
             ? this.payload
-            : [this.payload]) as Array<Record<string, unknown>>),
+            : [this.payload]) as Record<string, unknown>[]),
         );
       }
 
@@ -455,7 +455,7 @@ function resolveApprovalSlaNotificationsRpc(
   }
 
   const notifications = Array.isArray(params.p_notifications)
-    ? (params.p_notifications as Array<Record<string, unknown>>)
+    ? (params.p_notifications as Record<string, unknown>[])
     : [];
 
   let notificationsCreated = 0;

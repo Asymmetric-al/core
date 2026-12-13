@@ -22,7 +22,7 @@ type Client = {
   ) => void;
 };
 
-type Envelope = [unknown, Array<[{ type: string }, unknown]>];
+type Envelope = [unknown, [{ type: string }, unknown][]];
 
 const { browserSentry, sentryTimers, sdk } = vi.hoisted(() => {
   const { readFileSync: readSync } = process.getBuiltinModule(
@@ -319,7 +319,7 @@ function recordedTagNames(since = 0): string[] {
   return tags;
 }
 
-function errorTags(): Array<Record<string, unknown> | undefined> {
+function errorTags(): (Record<string, unknown> | undefined)[] {
   return items("event").map(
     (text) => (JSON.parse(text) as { tags?: Record<string, unknown> }).tags,
   );

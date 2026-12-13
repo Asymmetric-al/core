@@ -27,7 +27,7 @@ function jsonResponse(body: unknown, status = 200) {
 
 function mockForeverTruncatedDomainListing(
   fetchSpy: ReturnType<typeof vi.spyOn>,
-  seededPages: Array<{ id: string; name: string; status: string }> = [],
+  seededPages: { id: string; name: string; status: string }[] = [],
 ) {
   fetchSpy.mockImplementation(async (input) => {
     const url = String(input);
@@ -287,7 +287,7 @@ describe("@asym/email resend service", () => {
     expect(headers.get("idempotency-key")).toMatch(/^test-connection\//);
 
     const requestBody = JSON.parse(String(fetchOptions?.body)) as {
-      tags?: Array<{ name: string; value: string }>;
+      tags?: { name: string; value: string }[];
     };
 
     expect(requestBody.tags).toEqual([

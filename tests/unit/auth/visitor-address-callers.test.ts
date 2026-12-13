@@ -278,7 +278,7 @@ describe("unified trusted visitor IP reader across all five callers (AL-2671 N6 
   });
 
   it("guest intake handler rejects spoofed non-IP x-forwarded-for and reads signed front visitor when behind front", async () => {
-    const challengeIps: Array<string | null> = [];
+    const challengeIps: (string | null)[] = [];
 
     const handler = createGuestIntakeHandler({
       enabled: () => true,

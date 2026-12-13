@@ -54,12 +54,12 @@ test.afterAll(() => {
 
 const id = "00000000-0000-4000-8000-0000000000aa";
 
-const modes: Array<{
+const modes: {
   width: number;
   theme: "light" | "dark";
   motion: "reduce" | "no-preference";
   scenario: string;
-}> = [
+}[] = [
   ...[320, 1280].flatMap((width) =>
     (["light", "dark"] as const).flatMap((theme) =>
       (["reduce", "no-preference"] as const).map((motion) => ({
@@ -93,12 +93,12 @@ for (const surface of ["Hub", "CRM"]) {
       const errors: string[] = [],
         blocked: string[] = [];
 
-      const posts: Array<{
+      const posts: {
         sourceSurface: string;
         expectedRevision: string;
         payload: { amount: number };
         idempotencyKey: string;
-      }> = [];
+      }[] = [];
 
       let actionSent = false;
       const rereadAfterFailure = Promise.withResolvers<void>();
@@ -457,7 +457,7 @@ test("posted approval shows the stored decision even when another approver won",
 test("applies the reviewed posted amount from the contribution detail", async ({
   page,
 }) => {
-  const commands: Array<Record<string, unknown>> = [];
+  const commands: Record<string, unknown>[] = [];
   await page.route("**/*", async (route) => {
     const path = new URL(route.request().url()).pathname;
 

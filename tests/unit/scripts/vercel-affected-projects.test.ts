@@ -107,11 +107,11 @@ describe("Vercel affected-project deployment controls", () => {
   });
 
   it("captures a sanitized snapshot before enabling and patches every project", () => {
-    const calls: Array<{
+    const calls: {
       command: string;
       args: string[];
       options: { input?: string };
-    }> = [];
+    }[] = [];
 
     const patchedProjectIds = new Set<string>();
 

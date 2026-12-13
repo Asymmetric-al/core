@@ -390,7 +390,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(response.status, text).toBe(200);
 
         const { missionaries } = JSON.parse(text) as {
-          missionaries: Array<{ id: string; profile: { id: string } | null }>;
+          missionaries: { id: string; profile: { id: string } | null }[];
         };
 
         expect(missionaries.map((row) => row.id).sort()).toEqual(

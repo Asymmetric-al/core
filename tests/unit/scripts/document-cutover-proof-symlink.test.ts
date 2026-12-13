@@ -51,7 +51,7 @@ const owner = (
       path.join(REPO_ROOT, DOCUMENT_CUTOVER_ALLOWLIST_PATH),
       "utf-8",
     ),
-  ) as { owners: Array<{ id: string; role: string }> }
+  ) as { owners: { id: string; role: string }[] }
 ).owners[0] as { id: string; role: string };
 
 let output: string[] = [];

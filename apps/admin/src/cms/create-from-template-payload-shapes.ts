@@ -3,11 +3,11 @@ export type CmsPageFamily = "standard" | "missionary" | "project";
 export type CmsRichTextDocument = {
   root: {
     type: string;
-    children: Array<{
+    children: {
       type: unknown;
       version: number;
       [key: string]: unknown;
-    }>;
+    }[];
     direction: "ltr" | "rtl" | null;
     format: "left" | "start" | "center" | "right" | "end" | "justify" | "";
     indent: number;
@@ -56,23 +56,23 @@ export type CmsLayoutBlock =
     }
   | {
       heading?: string | null;
-      items: Array<{
+      items: {
         question: string;
         answer: string;
         id?: string | null;
-      }>;
+      }[];
       id?: string | null;
       blockName?: string | null;
       blockType: "faq";
     }
   | {
       heading?: string | null;
-      items: Array<{
+      items: {
         label: string;
         value: string;
         description?: string | null;
         id?: string | null;
-      }>;
+      }[];
       id?: string | null;
       blockName?: string | null;
       blockType: "impact-stats";

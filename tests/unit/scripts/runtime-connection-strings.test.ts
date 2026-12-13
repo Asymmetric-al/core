@@ -566,7 +566,7 @@ process.exit(7);
       (project) => project.key === "admin",
     )!.projectId;
 
-    const badBodies: Array<[string, unknown]> = [
+    const badBodies: [string, unknown][] = [
       ["missing pagination", { data: [] }],
       ["pagination without next", { data: [], pagination: { count: 0 } }],
       ["empty string next", { data: [], pagination: { count: 0, next: "" } }],
@@ -693,7 +693,7 @@ process.exit(7);
   it("fails closed when a shared or project variable entry has no non-empty string key", () => {
     const secretMarker = "SECRET_UNREADABLE_ENTRY_VALUE_F1";
 
-    const badEntries: Array<[string, unknown]> = [
+    const badEntries: [string, unknown][] = [
       ["null entry", null],
       ["missing key", { id: "env_missing_key", value: secretMarker }],
       ["empty key", { id: "env_empty_key", key: "", value: secretMarker }],
@@ -779,7 +779,7 @@ process.exit(7);
       pagination: { count: 0, prev: null, next: null },
     });
 
-    const failingProjectBodies: Array<[string, unknown, RegExp]> = [
+    const failingProjectBodies: [string, unknown, RegExp][] = [
       [
         "hiddenProductionEnvCount > 0",
         { envs: [], hiddenProductionEnvCount: 2 },
@@ -874,7 +874,7 @@ process.exit(7);
         .toThrow(expectedPattern);
     }
 
-    const completeProjectBodies: Array<[string, unknown]> = [
+    const completeProjectBodies: [string, unknown][] = [
       [
         "live shape with entries, hiddenProductionEnvCount 0, no pagination",
         {

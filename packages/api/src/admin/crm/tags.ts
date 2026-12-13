@@ -34,7 +34,7 @@ export async function listAdminCrmTagOptions(
       throw new ApiHttpError(500, error.message);
     }
 
-    const rows = (data ?? []) as Array<{ tags: unknown }>;
+    const rows = (data ?? []) as { tags: unknown }[];
 
     for (const row of rows) {
       if (!Array.isArray(row.tags)) {

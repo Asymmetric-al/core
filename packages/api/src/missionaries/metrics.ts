@@ -257,7 +257,7 @@ async function readMovedInLegacyGifts(
 
         return {
           data: Array.isArray(data)
-            ? (data as Array<{ donation_id?: unknown }>)
+            ? (data as { donation_id?: unknown }[])
             : [],
           error: error ? { message: error.message } : null,
         };
@@ -339,10 +339,10 @@ async function loadPostedGiftTimestampsForStaff(
       return timestamps;
     }
 
-    for (const row of (Array.isArray(data) ? data : []) as Array<{
+    for (const row of (Array.isArray(data) ? data : []) as {
       id?: unknown;
       posted_at?: unknown;
-    }>) {
+    }[]) {
       if (
         typeof row.id === "string" &&
         typeof row.posted_at === "string" &&
@@ -703,10 +703,10 @@ async function giftHistoryAnswer(
       }
 
       const rows = Array.isArray(donorRead.data)
-        ? (donorRead.data as Array<{
+        ? (donorRead.data as {
             id?: unknown;
             is_anonymous_to_recipient?: unknown;
-          }>)
+          }[])
         : [];
 
       donors = rows.flatMap((row) =>

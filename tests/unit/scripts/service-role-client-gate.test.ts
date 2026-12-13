@@ -116,11 +116,11 @@ describe("AL-2910 (audit M-2, ruling D-2910): the visitor forwarding fetch and t
   });
 
   it("names each identity file and each visitorForwardingFetch caller in the ceiling under the ruling", () => {
-    const rows = parseCeilingRows(CEILING_ROWS).rows as Array<{
+    const rows = parseCeilingRows(CEILING_ROWS).rows as {
       file: string;
       kind: string;
       ruling?: string;
-    }>;
+    }[];
 
     const under = (prefix: string) =>
       rows.filter((row) => row.file.startsWith(prefix));
@@ -404,7 +404,7 @@ describe("frozen ceiling", () => {
   });
 
   it("rejects withOperation imports of unlisted exports, namespace imports, or dynamic imports from media-store", () => {
-    const cases: Array<[string, string]> = [
+    const cases: [string, string][] = [
       [
         "unlisted named import",
         'import {withOperation} from "../../shared/with-operation";\nimport {unlistedHelper} from "../../storage/media-store";\nexport const POST = withOperation(async () => unlistedHelper());',
@@ -469,7 +469,7 @@ describe("frozen ceiling", () => {
   });
 
   it("rejects re-exporting media-store or forwarding media-store transitively into a withOperation file", () => {
-    const reexportCases: Array<[string, string]> = [
+    const reexportCases: [string, string][] = [
       [
         "named re-export",
         'export { finalizeMediaUpload } from "../storage/media-store";',
@@ -574,7 +574,7 @@ describe("frozen ceiling", () => {
   });
 
   it("rejects unresolvable dynamic import or require in a caller-lane module (W6-R16)", () => {
-    const cases: Array<[string, string]> = [
+    const cases: [string, string][] = [
       [
         "identifier dynamic import",
         'import {withOperation} from "../../shared/with-operation";\nexport const POST = withOperation(async () => { const p = "../../storage/media-store"; return import(p); });',

@@ -66,7 +66,7 @@ describe("AL-2681 part C-2b: the legacy Stripe webhook, its job and Replay Strip
 
     for (const app of ["admin", "missionary"]) {
       const { rewrites = [] } = JSON.parse(read(`apps/${app}/vercel.json`)) as {
-        rewrites?: Array<{ source: string }>;
+        rewrites?: { source: string }[];
       };
 
       expect(

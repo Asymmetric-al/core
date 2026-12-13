@@ -106,7 +106,7 @@ describe("strict table fake", () => {
 
   it("compares numbers and dates with gt, gte, lt and lte, and never matches a NULL cell", async () => {
     const ids = async (query: PromiseLike<{ data: unknown }>) =>
-      ((await query).data as Array<{ id: string }>).map((row) => row.id);
+      ((await query).data as { id: string }[]).map((row) => row.id);
 
     const from = () => strictTableClient({ gifts }).from("gifts").select("id");
     await expect(ids(from().gte("amount", 10))).resolves.toEqual(["g2", "g4"]);

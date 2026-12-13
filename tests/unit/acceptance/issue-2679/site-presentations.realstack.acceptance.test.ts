@@ -367,7 +367,7 @@ describe.skipIf(!ADMIN_URL)(
         [ids],
       );
 
-      return rows as Array<{ id: string; tenant: string; created: string }>;
+      return rows as { id: string; tenant: string; created: string }[];
     }
 
     async function presentationCount() {

@@ -37,10 +37,10 @@ sharp.cache(false);
 
 let activeMediaTransforms = 0;
 
-const mediaTransformWaiters: Array<{
+const mediaTransformWaiters: {
   grant: () => void;
   cancelled: boolean;
-}> = [];
+}[] = [];
 
 function createCancelledTransformError(): ApiHttpError {
   return new ApiHttpError(499, "Media finalization cancelled");
@@ -1210,14 +1210,14 @@ export async function finalizeMediaUpload(
 
       const variantNames = selectBoundedVariantWidths(sanitizedMaster.width);
 
-      const encodedVariants: Array<{
+      const encodedVariants: {
         name: MediaVariantName;
         bytes: Buffer;
         sha256: string;
         width: number;
         height: number;
         mimeType: MediaMimeType;
-      }> = [];
+      }[] = [];
 
       try {
         for (const name of variantNames) {

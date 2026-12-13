@@ -41,7 +41,7 @@ type ConnectedPaymentIntents = {
     list(
       params: Record<string, unknown>,
       options: { stripeAccount: string },
-    ): Promise<{ data: Array<Record<string, unknown>>; has_more?: boolean }>;
+    ): Promise<{ data: Record<string, unknown>[]; has_more?: boolean }>;
   };
 };
 
@@ -208,7 +208,7 @@ export async function moneyScheduleHandler(
 
   const parts =
     typeof result === "object" && result !== null && "parts" in result
-      ? (result as { parts: Array<{ error?: string }> }).parts
+      ? (result as { parts: { error?: string }[] }).parts
       : [];
 
   const refused = parts.find((p) =>

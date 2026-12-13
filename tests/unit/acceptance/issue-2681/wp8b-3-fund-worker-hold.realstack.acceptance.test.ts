@@ -262,7 +262,7 @@ describe.skipIf(!ADMIN_URL)(
                               'tenant_guard.auto_post_staged_gift(uuid,uuid)'::regprocedure)
               ORDER BY 1`,
           )
-        ).rows as Array<{ fn: string; def: string }>;
+        ).rows as { fn: string; def: string }[];
 
         expect(defs.map((d) => d.fn)).toEqual([
           "tenant_guard.auto_post_staged_gift(uuid,uuid)",

@@ -101,11 +101,11 @@ export interface SendReplyInput {
     json: unknown;
     html: string;
     text: string;
-    attachments?: Array<{
+    attachments?: {
       filename: string;
       contentType: string;
       sizeBytes: number;
-    }>;
+    }[];
   };
 }
 

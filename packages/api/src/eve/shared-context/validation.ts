@@ -153,7 +153,7 @@ export function prepareEveSharedContextClaim(input: {
 }
 
 export function hasBlockingEveSharedContextConflict(input: {
-  conflicts: Array<EveSharedContextConflict & { resolution?: { id: string } }>;
+  conflicts: (EveSharedContextConflict & { resolution?: { id: string } })[];
   fieldPaths: readonly string[];
 }): boolean {
   return input.conflicts.some(

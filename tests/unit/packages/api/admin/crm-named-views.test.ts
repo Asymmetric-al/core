@@ -22,17 +22,17 @@ interface ViewRow {
 function createSupabaseStub(initialRows: ViewRow[] = []) {
   const rows = [...initialRows];
 
-  const updates: Array<{
+  const updates: {
     payload: Record<string, unknown>;
     filters: Record<string, unknown>;
-  }> = [];
+  }[] = [];
 
-  const deletes: Array<Record<string, unknown>> = [];
+  const deletes: Record<string, unknown>[] = [];
 
-  const rpcCalls: Array<{
+  const rpcCalls: {
     name: string;
     params: Record<string, unknown>;
-  }> = [];
+  }[] = [];
 
   function applyFilters(
     candidates: ViewRow[],

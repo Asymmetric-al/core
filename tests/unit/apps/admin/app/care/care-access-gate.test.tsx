@@ -256,7 +256,7 @@ describe("Member Care capability-aware navigation and Home (W4b-R14)", () => {
 });
 
 describe("Member Care pages no-access state (W4b-R14)", () => {
-  const pages: Array<[string, () => React.ReactNode]> = [
+  const pages: [string, () => React.ReactNode][] = [
     ["/care", () => <MemberCareDashboardPage />],
     ["/care/directory", () => <CareDirectoryPage />],
     ["/care/directory/[id]", () => <CareProfilePage />],

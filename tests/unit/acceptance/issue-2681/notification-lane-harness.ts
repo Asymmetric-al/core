@@ -154,15 +154,15 @@ export async function laneAttempts(db: pg.Client, id: string) {
       "SELECT tenant_id, attempt_number, status FROM public.eve_notification_attempts WHERE notification_id = $1 ORDER BY attempt_number",
       [id],
     )
-  ).rows as Array<{
+  ).rows as {
     tenant_id: string;
     attempt_number: number;
     status: string;
-  }>;
+  }[];
 }
 
 export type RoleAnswer = {
-  rows: Array<Record<string, unknown>>;
+  rows: Record<string, unknown>[];
   error: { code?: string; message: string } | null;
 };
 

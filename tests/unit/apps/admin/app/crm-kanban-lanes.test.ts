@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 
 type LaneCue = (
-  lanes: ReadonlyArray<{ label: string; left: number; width: number }>,
+  lanes: readonly { label: string; left: number; width: number }[],
   view: { scrollLeft: number; clientWidth: number },
 ) => { direction: "after" | "before"; text: string } | null;
 

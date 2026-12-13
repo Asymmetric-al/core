@@ -311,7 +311,7 @@ describe("Eve governance admin route", () => {
       return {
         from: vi.fn((table: string) => {
           expect(table).toBe("eve_audit_events");
-          let rows: Array<Record<string, unknown>> = [...ROWS];
+          let rows: Record<string, unknown>[] = [...ROWS];
 
           const builder = {
             select: () => builder,
@@ -406,7 +406,7 @@ describe("Eve governance admin route", () => {
       expect(response.status).toBe(200);
 
       const body = (await response.json()) as {
-        auditHistory: Array<{ id: string; tenantId?: string }>;
+        auditHistory: { id: string; tenantId?: string }[];
       };
 
       expect(
@@ -438,7 +438,7 @@ describe("Eve governance admin route", () => {
       expect(setEveKillSwitchMock).toHaveBeenCalledTimes(1);
 
       const body = (await response.json()) as {
-        auditHistory: Array<{ id: string; tenantId?: string }>;
+        auditHistory: { id: string; tenantId?: string }[];
       };
 
       expect(

@@ -426,13 +426,13 @@ describe("@asym/ui ReactEmailEditor", () => {
 
     // The placeholder names real slash-menu blocks.
     const placeholder = (
-      editorState.extensions as Array<{
+      editorState.extensions as {
         name: string;
         options: {
           placeholder: (props: unknown) => string;
           emptyNodeClass: (props: unknown) => string;
         };
-      }>
+      }[]
     ).find((extension) => extension.name === "placeholder");
 
     expect(

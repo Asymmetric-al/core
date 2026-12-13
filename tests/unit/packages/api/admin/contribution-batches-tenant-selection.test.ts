@@ -88,7 +88,7 @@ function fixture(ownCount: number) {
 
 async function post(
   supabaseAdmin: unknown,
-  records: Array<{ id: string; stagedGiftId?: string | null }>,
+  records: { id: string; stagedGiftId?: string | null }[],
   confirmationToken = TOKEN,
 ) {
   process.env.NEXT_PUBLIC_SUPABASE_URL ??= "http://127.0.0.1:54321";
@@ -245,7 +245,7 @@ describe("AL-2671: a bulk contribution action names only the caller's organizati
 
         if (mode === "background") {
           expect(
-            (own.writes[1]?.rows as Array<{ donation_id: string }>).map(
+            (own.writes[1]?.rows as { donation_id: string }[]).map(
               (row) => row.donation_id,
             ),
           ).toEqual(records.map((record) => record.id.toLowerCase()));

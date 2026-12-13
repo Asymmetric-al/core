@@ -222,9 +222,9 @@ test.describe("Member Care on the caller's session (D-18, AL-2678: the subject m
       0,
     );
 
-    const directoryJson = (await directDirectory.json()) as Array<{
+    const directoryJson = (await directDirectory.json()) as {
       id: string;
-    }>;
+    }[];
 
     expect(directoryJson.some((row) => row.id === subjectId)).toBe(true);
 

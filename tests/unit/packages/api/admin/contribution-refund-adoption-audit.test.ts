@@ -363,7 +363,7 @@ describe("adopting a finalized legacy refund for staff review (AL-2681 WP8c-2 Pi
 
   it("lists a mark that still waits for its audit event, so later sweeps do not skip it", async () => {
     const ors: string[] = [];
-    const isFilters: Array<[string, unknown]> = [];
+    const isFilters: [string, unknown][] = [];
 
     const chain: Row = {
       select: () => chain,

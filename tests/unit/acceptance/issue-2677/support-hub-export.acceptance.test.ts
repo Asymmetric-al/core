@@ -38,8 +38,8 @@ vi.mock("../../../../packages/api/src/field-policies/reader", () => ({
 
 function makeSessionClient() {
   const query = (rows: Record<string, unknown>[]) => {
-    const predicates: Array<(row: Record<string, unknown>) => boolean> = [];
-    const orders: Array<[string, boolean]> = [];
+    const predicates: ((row: Record<string, unknown>) => boolean)[] = [];
+    const orders: [string, boolean][] = [];
     let rangeSlice: [number, number] | null = null;
 
     const chain: Record<string, unknown> = {
@@ -454,7 +454,7 @@ describe("AL-2677 WP4b PR 2: governed Support Hub report export", () => {
     const parsed = (await jsonRes.json()) as {
       total?: number;
       columns: string[];
-      buckets: Array<Record<string, unknown>>;
+      buckets: Record<string, unknown>[];
     };
 
     expect(parsed.columns).toEqual(["key", "label", "value", "secondary"]);

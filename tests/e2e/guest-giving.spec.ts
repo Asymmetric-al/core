@@ -187,7 +187,7 @@ async function withDonorLogin(
 }
 
 function configReads(page: Page) {
-  const reads: Array<Record<string, unknown>> = [];
+  const reads: Record<string, unknown>[] = [];
   page.on("request", (request: Request) => {
     if (
       request.method() === "POST" &&
@@ -201,7 +201,7 @@ function configReads(page: Page) {
 }
 
 function donatePosts(page: Page) {
-  const posts: Array<Record<string, unknown>> = [];
+  const posts: Record<string, unknown>[] = [];
   page.on("request", (request: Request) => {
     if (
       request.method() === "POST" &&
@@ -349,7 +349,7 @@ async function answerIntake(
 
     const body = JSON.parse(route.request().postData() ?? "{}") as {
       key?: string;
-      lines?: Array<{ amountCents?: number }>;
+      lines?: { amountCents?: number }[];
     };
 
     const key = String(body.key);
@@ -400,12 +400,12 @@ async function planStripe(
 }
 
 type StubLog = {
-  confirms: Array<{
+  confirms: {
     clientSecret?: string;
     confirmParams?: {
       payment_method_data?: { billing_details?: { email?: string } };
     };
-  }>;
+  }[];
   refused: string[];
   retrieves: number;
 };
@@ -461,8 +461,8 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
         (
           window as Window & {
             __stripeStub?: {
-              loads: Array<{ key: string; options: Record<string, unknown> }>;
-              elements: Array<Record<string, unknown>>;
+              loads: { key: string; options: Record<string, unknown> }[];
+              elements: Record<string, unknown>[];
             };
           }
         ).__stripeStub,
@@ -1426,7 +1426,7 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
 
         const body = JSON.parse(route.request().postData() ?? "{}") as {
           repeatDecision?: string;
-          lines?: Array<{ amountCents?: number }>;
+          lines?: { amountCents?: number }[];
         };
 
         const cents = body.lines?.[0]?.amountCents ?? 0;
@@ -2009,7 +2009,7 @@ type IntakeAnswer = {
 };
 
 function intakeAnswers(page: Page) {
-  const answers: Array<Promise<IntakeAnswer>> = [];
+  const answers: Promise<IntakeAnswer>[] = [];
   page.on("response", (response) => {
     if (
       response.request().method() === "POST" &&
@@ -2058,7 +2058,7 @@ const isIntake = (response: Response) =>
   new URL(response.url()).pathname === "/api/donate";
 
 async function expectRecordedPaid(
-  answers: Array<Promise<IntakeAnswer>>,
+  answers: Promise<IntakeAnswer>[],
   account: string,
   gifts: number,
   expectedCents?: number,
@@ -2236,7 +2236,7 @@ test.describe("Level 2: the real Payment Element on Stripe TEST accounts", () =>
       timeout: 120_000,
     });
 
-    const shown: Array<[Page, string]> = [
+    const shown: [Page, string][] = [
       [page, WORDS.received],
       [second, WORDS.openElsewhere],
     ];

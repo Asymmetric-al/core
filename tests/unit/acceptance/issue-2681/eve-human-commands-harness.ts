@@ -8,7 +8,7 @@ export { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
 
 export type Answer = {
   ok: boolean;
-  rows: Array<Record<string, unknown>>;
+  rows: Record<string, unknown>[];
   code?: string;
   message?: string;
 };
@@ -275,7 +275,7 @@ export async function endSessions(db: pg.Client, who: Caller) {
 
 export async function retentionState(db: pg.Client, tenant: string) {
   const rows = async (sql: string) =>
-    (await db.query(sql, [tenant])).rows as Array<Record<string, unknown>>;
+    (await db.query(sql, [tenant])).rows as Record<string, unknown>[];
 
   return {
     artifacts: await rows(

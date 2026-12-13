@@ -147,7 +147,7 @@ describe("AL-2681 PR 2a: the guest intake handler (tested directly; not mounted 
       { enabled: () => false },
       { challengeSecret: () => undefined },
       { rpc: () => null },
-    ] as Array<Partial<GuestIntakeDeps>>) {
+    ] as Partial<GuestIntakeDeps>[]) {
       const s = setup(over);
       const res = await s.handler(request(body()));
       expect(res.status).toBe(503);
@@ -340,7 +340,7 @@ describe("AL-2681 PR 2a: the guest intake handler (tested directly; not mounted 
   });
 
   it("maps the command's refusals: admission and state to the generic answer, input to its name, a reused key to 409", async () => {
-    const cases: Array<[{ code: string; message: string }, number, unknown]> = [
+    const cases: [{ code: string; message: string }, number, unknown][] = [
       [
         { code: "42501", message: "host_not_admitted" },
         503,
@@ -925,7 +925,7 @@ describe("AL-2681 issue 2857 item 61: a signed-in gift is checked against the lo
   const PI_OPEN = "pi_openone1";
 
   function repeatSetup(
-    answers: Record<string, Array<{ data: unknown; error: unknown }>>,
+    answers: Record<string, { data: unknown; error: unknown }[]>,
     over: Partial<GuestIntakeDeps> = {},
   ) {
     const queues = Object.fromEntries(

@@ -13,7 +13,7 @@ const RESTRICTED_FUND = "21000000-0000-0000-0000-000000000002";
 
 const supabase = vi.hoisted(() => ({
   session: true,
-  rpc: [] as Array<{ fn: string; args: unknown }>,
+  rpc: [] as { fn: string; args: unknown }[],
   headers: {} as Record<string, string>,
 }));
 
@@ -129,7 +129,7 @@ vi.mock("@supabase/ssr", () => ({
 }));
 
 let handler: (req: unknown) => Promise<Response>;
-let PAGE_STARTERS: Array<{ key: string; family: string }>;
+let PAGE_STARTERS: { key: string; family: string }[];
 
 beforeAll(async () => {
   process.env.NEXT_PUBLIC_SUPABASE_URL = "https://example.supabase.co";

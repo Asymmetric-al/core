@@ -44,12 +44,12 @@ const cleanSource =
 const legacySource =
   'export const Legacy = () => <div className="bg-zinc-500" />;';
 
-type Diagnostics = Array<{
+type Diagnostics = {
   filePath: string;
   errorCount: number;
-  messages: Array<{ ruleId: string | null }>;
-  suppressedMessages: Array<{ ruleId: string | null }>;
-}>;
+  messages: { ruleId: string | null }[];
+  suppressedMessages: { ruleId: string | null }[];
+}[];
 
 function write(root: string, relative: string, source: string) {
   const file = path.join(root, relative);

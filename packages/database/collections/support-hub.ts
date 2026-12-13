@@ -77,10 +77,10 @@ async function fetchSupportHubRows<T>(
 
   const kept: T[] = [];
 
-  const invalidRows: Array<{
+  const invalidRows: {
     rowId: string | null;
     issues: z.ZodError["issues"];
-  }> = [];
+  }[] = [];
 
   for (const row of rows) {
     const parsed = schema.safeParse(row);

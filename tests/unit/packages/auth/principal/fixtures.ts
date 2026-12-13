@@ -51,7 +51,7 @@ export function asAssignment(r: AssignmentRow): ActiveAssignment {
 /** DI reader returning `pages[i]` on call i (the last page repeats); counts calls. */
 type CountingReader = AssignmentReader & { calls: number };
 
-export function fakeReader(...pages: ReadonlyArray<unknown>[]): CountingReader {
+export function fakeReader(...pages: (readonly unknown[])[]): CountingReader {
   const reader: CountingReader = {
     calls: 0,
     async listActiveAssignments() {

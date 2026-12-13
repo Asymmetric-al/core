@@ -74,7 +74,7 @@ export async function removeTenantsAndLogins(
               AND pg_catalog.format('%I.%I', n.nspname, c.relname) = ANY($1::text[])`,
           [tables],
         )
-      ).rows as Array<{ tbl: string; trigger: string }>;
+      ).rows as { tbl: string; trigger: string }[];
 
       await db.query("SET LOCAL session_replication_role = replica");
 

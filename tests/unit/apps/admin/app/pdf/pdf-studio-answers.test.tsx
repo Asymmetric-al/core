@@ -94,7 +94,7 @@ function templateRow(fields: Record<string, unknown> = {}) {
   };
 }
 
-function answering(...answers: Array<Response | Error>) {
+function answering(...answers: (Response | Error)[]) {
   const fetchMock = vi.fn();
 
   for (const answer of answers) {

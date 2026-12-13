@@ -353,7 +353,7 @@ export interface State {
   adjustments: Row[];
   snapshots: Row[];
   emailSendLogs: Row[];
-  selects: Array<[string, string]>;
+  selects: [string, string][];
   failWorkerNames?: number;
   donationFundId?: string | null;
   funds?: Row[];
@@ -385,9 +385,9 @@ export class QueryBuilder {
   private columns = "*";
   private wantsSingle = false;
   private inValues: unknown[] = [];
-  private eqs: Array<[string, unknown]> = [];
-  private neqs: Array<[string, unknown]> = [];
-  private ors: Array<Array<[string, string, string]>> = [];
+  private eqs: [string, unknown][] = [];
+  private neqs: [string, unknown][] = [];
+  private ors: [string, string, string][][] = [];
 
   constructor(
     private readonly table: string,
@@ -1508,9 +1508,9 @@ export const workerNameLookups = (state: State) =>
 export const namesOf = (content: unknown) =>
   (
     content as {
-      designationLines: Array<{
+      designationLines: {
         missionaryId: string | null;
         missionaryName: string | null;
-      }>;
+      }[];
     }
   ).designationLines.map((line) => [line.missionaryId, line.missionaryName]);

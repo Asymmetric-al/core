@@ -55,7 +55,7 @@ vi.mock("@supabase/ssr", () => ({
     options: {
       cookies: {
         setAll: (
-          cookies: Array<{ name: string; value: string }>,
+          cookies: { name: string; value: string }[],
           headers: Record<string, string>,
         ) => void;
       };
@@ -360,11 +360,11 @@ describe("on: hostile paths", () => {
       expect(loginRegex.test(candidate), candidate).toBe(false);
     }
 
-    const hostileTable: ReadonlyArray<{
+    const hostileTable: readonly {
       path: string;
       expectedClass: "account" | "website";
       reason: string;
-    }> = [
+    }[] = [
       {
         path: "/login;x",
         expectedClass: "website",

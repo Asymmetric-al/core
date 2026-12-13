@@ -97,7 +97,7 @@ export interface ResolvedAddress {
 
 export type ProbeLookupFn = (
   host: string,
-) => Promise<ReadonlyArray<ResolvedAddress>>;
+) => Promise<readonly ResolvedAddress[]>;
 
 export type ProbeHttpsRequestFn = (
   options: RequestOptions,
@@ -125,7 +125,7 @@ function inIpv4Cidr(ip: number, base: number, prefixLen: number): boolean {
   return (ip & mask) >>> 0 === (base & mask) >>> 0;
 }
 
-const IPV4_IANA_SPECIAL_PURPOSE: ReadonlyArray<readonly [number, number]> = [
+const IPV4_IANA_SPECIAL_PURPOSE: readonly (readonly [number, number])[] = [
   [ipv4ToUint32(0, 0, 0, 0), 8],
   [ipv4ToUint32(10, 0, 0, 0), 8],
   [ipv4ToUint32(100, 64, 0, 0), 10],
@@ -291,9 +291,10 @@ const IPV6_GLOBAL_UNICAST_BASE = ipv6GroupsToBigInt([
   0x2000, 0, 0, 0, 0, 0, 0, 0,
 ]);
 
-const IPV6_IANA_SPECIAL_PURPOSE_IN_GLOBAL_UNICAST: ReadonlyArray<
-  readonly [bigint, number]
-> = [
+const IPV6_IANA_SPECIAL_PURPOSE_IN_GLOBAL_UNICAST: readonly (readonly [
+  bigint,
+  number,
+])[] = [
   [ipv6GroupsToBigInt([0x2001, 0x0000, 0, 0, 0, 0, 0, 0]), 23],
   [ipv6GroupsToBigInt([0x2001, 0x0db8, 0, 0, 0, 0, 0, 0]), 32],
   [ipv6GroupsToBigInt([0x2002, 0x0000, 0, 0, 0, 0, 0, 0]), 16],
@@ -420,7 +421,7 @@ export function createManualAttachmentReadbackPort(): HostingProjectReadbackPort
 
 export type NodeAddressLookupFn = (
   host: string,
-) => Promise<Array<{ address: string; family: number }>>;
+) => Promise<{ address: string; family: number }[]>;
 
 export function createNodeProbeLookup(
   lookupFn?: NodeAddressLookupFn,
@@ -445,7 +446,7 @@ async function lookupWithin(
   host: string,
   lookup: ProbeLookupFn,
   timeoutMs: number,
-): Promise<ReadonlyArray<ResolvedAddress>> {
+): Promise<readonly ResolvedAddress[]> {
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   const timedOut = new Promise<never>((_resolve, reject) => {
@@ -470,7 +471,7 @@ async function resolvePinnedPublicAddress(
   | { ok: true; target: ResolvedAddress }
   | { ok: false; reason: string; outage?: true }
 > {
-  let addresses: ReadonlyArray<ResolvedAddress>;
+  let addresses: readonly ResolvedAddress[];
 
   try {
     addresses = await lookupWithin(host, lookup, timeoutMs);

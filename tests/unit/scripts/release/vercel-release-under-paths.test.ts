@@ -492,7 +492,7 @@ describe("production release selection and registration under paths", () => {
 });
 
 describe("with the switch off the production steps read today's addresses", () => {
-  const OFF: Array<[string, Record<string, string>]> = [
+  const OFF: [string, Record<string, string>][] = [
     ["unset", {}],
     ["empty", { CORE_SERVE_UNDER_PATHS: "" }],
     ["0", { CORE_SERVE_UNDER_PATHS: "0" }],

@@ -251,7 +251,7 @@ describe("AL-2680 WP7 4e: Give is offered only where checkout would take the gif
   });
 
   it("answers exactly as checkout's config route answers the same question, case by case", async () => {
-    const cases: Array<ReturnType<typeof deps>> = [
+    const cases: ReturnType<typeof deps>[] = [
       deps(),
       deps(undefined, { enabled: () => false }),
       deps(undefined, { publishableKey: () => "pk_live_51abc" }),

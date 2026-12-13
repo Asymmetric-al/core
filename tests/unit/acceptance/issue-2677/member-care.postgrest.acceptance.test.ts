@@ -690,7 +690,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
 
       const dash = (await dashRes.json()) as {
         personnelTotal: number;
-        personnel: Array<{ id: string; nameMissing: boolean; name: string }>;
+        personnel: { id: string; nameMissing: boolean; name: string }[];
         lastContacts: Record<string, Record<string, string>>;
       };
 
@@ -725,7 +725,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
         dash.personnelTotal,
       );
       expect(dirRes.headers.get("X-Directory-Limit")).toBe("250");
-      const dirList = (await dirRes.json()) as Array<{ id: string }>;
+      const dirList = (await dirRes.json()) as { id: string }[];
       expect(dirList.map((p) => p.id)).toContain(mANoProfile);
       expect(dirList.map((p) => p.id)).not.toContain(mB1);
 
@@ -782,7 +782,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
           sentinelReq,
         ];
 
-        const writeSpecs: Array<{
+        const writeSpecs: {
           name: string;
           path: string;
           method: "POST" | "PATCH";
@@ -792,7 +792,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
           missingError: string;
           validBody: (personnelId: string) => Record<string, unknown>;
           invalidBody: Record<string, unknown>;
-        }> = [
+        }[] = [
           {
             name: "thread",
             path: "/api/admin/member-care/thread",
@@ -1139,7 +1139,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
       expect(dashBRes.status).toBe(200);
 
       const dashB = (await dashBRes.json()) as {
-        personnel: Array<{ id: string }>;
+        personnel: { id: string }[];
       };
 
       expect(dashB.personnel.map((p) => p.id)).toContain(mB1);
@@ -1235,7 +1235,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
 
       const dualNotes = (
         (await dualCareDetail.json()) as {
-          privateNotes: Array<{ id: string }>;
+          privateNotes: { id: string }[];
         }
       ).privateNotes;
 
@@ -1253,7 +1253,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
       expect(
         (
           (await secondCareDetail.json()) as {
-            privateNotes: Array<{ id: string }>;
+            privateNotes: { id: string }[];
           }
         ).privateNotes.map((n) => n.id),
       ).not.toContain(createdNoteId);
@@ -1274,11 +1274,11 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
       expect(careA2DirectNotes.error).toBeNull();
       expect(careA2DirectNotes.data).toEqual([]);
 
-      const deniedCallers: Array<{
+      const deniedCallers: {
         label: string;
         actor: SignedInActor;
         assignmentId: string;
-      }> = [
+      }[] = [
         {
           label: "dualRole-finance",
           actor: dualRole,
@@ -1689,9 +1689,9 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
           recentActivityCount: number;
           domainCounts: { activity: number; pledges: number };
         };
-        rows: Array<{
+        rows: {
           domain: string;
-        }>;
+        }[];
       };
 
       expect(nonCare.report.excludedCareActivityCount).toBe(0);
@@ -1742,7 +1742,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
         expect(dirRes.status).toBe(200);
 
         const dirBody = (await dirRes.json()) as {
-          missionaries: Array<Record<string, unknown>>;
+          missionaries: Record<string, unknown>[];
         };
 
         expect(dirBody.missionaries.length).toBeGreaterThanOrEqual(2);
@@ -1886,7 +1886,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
     });
 
     it("all nine apps/admin Member Care route files are thin re-exports of @asym/api/admin/member-care/*", () => {
-      const expected: Array<[string, string]> = [
+      const expected: [string, string][] = [
         [
           "apps/admin/app/api/admin/member-care/dashboard/route.ts",
           'export { GET } from "@asym/api/admin/member-care/dashboard";',

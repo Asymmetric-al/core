@@ -25,17 +25,17 @@ import {
 
 type Summary = {
   score: number | null;
-  applications: Array<{
+  applications: {
     packageDir: string;
     discovered: boolean;
     score?: number | null;
-    categories?: Array<{
+    categories?: {
       id: string;
       applicable: boolean;
       percentage: number | null;
-    }>;
+    }[];
     failingRules?: string[];
-  }>;
+  }[];
 };
 
 type Finding = {

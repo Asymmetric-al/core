@@ -36,11 +36,11 @@ export type WebStudioDashboardRecent = {
 };
 
 export type WebStudioDashboardData = {
-  groups: Array<{
+  groups: {
     id: string;
     label: string;
     collections: WebStudioDashboardCollection[];
-  }>;
+  }[];
   recent: WebStudioDashboardRecent[];
   recentFailedCollections: number;
 };
@@ -102,7 +102,7 @@ async function publishedParentIds({
   draftIds,
 }: Pick<LoadArgs, "payload" | "req"> & {
   slug: WebStudioCollectionSlug;
-  draftIds: Array<string | number>;
+  draftIds: (string | number)[];
 }): Promise<Set<string> | null> {
   if (draftIds.length === 0) {
     return new Set();
@@ -199,7 +199,7 @@ async function loadRecent({
           sort: "-updatedAt",
         });
 
-        const docs = result.docs as unknown as Array<Record<string, unknown>>;
+        const docs = result.docs as unknown as Record<string, unknown>[];
 
         const changedIds = drafted
           ? await publishedParentIds({

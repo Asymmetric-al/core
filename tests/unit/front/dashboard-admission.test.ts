@@ -223,7 +223,7 @@ describe("dashboard admission when switch is ON (N5 part 2: the stamp names Core
       missionaryKey,
     );
 
-    const cases: Array<[string, Record<string, string>]> = [
+    const cases: [string, Record<string, string>][] = [
       [
         "forged",
         {
@@ -559,7 +559,7 @@ describe("dashboard admission when switch is ON (N5 part 2: the stamp names Core
   });
 
   it("admits only staff listed paths, refusing unstamped GET/HEAD /api/cms/public/ after WP6 part 2a retires those routes, stripping client x-asym-front-* and keeping bypass", async () => {
-    const staffListed: Array<[string, string]> = [
+    const staffListed: [string, string][] = [
       ["GET", "/api/health/migrations"],
       ["GET", "/api/health/migrations/"],
       ["GET", "/%61pi/health/migrations"],
@@ -602,7 +602,7 @@ describe("dashboard admission when switch is ON (N5 part 2: the stamp names Core
       ).toBe("health-bypass");
     }
 
-    const staffRefused: Array<[string, string]> = [
+    const staffRefused: [string, string][] = [
       ["GET", "/api/cms/public/pages/home"],
       ["HEAD", "/api/cms/public/navigation"],
       ["GET", "/api/cms/public/x"],

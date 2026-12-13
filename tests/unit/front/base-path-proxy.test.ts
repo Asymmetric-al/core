@@ -13,11 +13,13 @@ const state = vi.hoisted(() => ({
   rows: [] as unknown[],
   cookieDecision: { kind: "absent" } as unknown,
   exchangeError: null as unknown,
-  refreshCookies: null as Array<{
-    name: string;
-    value: string;
-    options?: Record<string, unknown>;
-  }> | null,
+  refreshCookies: null as
+    | {
+        name: string;
+        value: string;
+        options?: Record<string, unknown>;
+      }[]
+    | null,
   refreshHeaders: null as Record<string, string> | null,
 }));
 
@@ -36,11 +38,11 @@ vi.mock("@supabase/ssr", () => ({
     opts?: {
       cookies?: {
         setAll?: (
-          cookies: Array<{
+          cookies: {
             name: string;
             value: string;
             options?: Record<string, unknown>;
-          }>,
+          }[],
           headers?: Record<string, string>,
         ) => void;
       };

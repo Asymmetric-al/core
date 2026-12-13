@@ -13,7 +13,7 @@ type Rec = Record<string, unknown>;
  * values. Keeps the test focused on serialization, not table internals.
  */
 function fakeTable(
-  columnDefs: Array<{ id: string; header: string }>,
+  columnDefs: { id: string; header: string }[],
   data: Rec[],
 ): Table<Rec> {
   const columns = columnDefs.map((c) => ({

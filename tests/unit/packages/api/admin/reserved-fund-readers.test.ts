@@ -88,7 +88,7 @@ function get(path: string) {
 
 async function fundIds(response: Response): Promise<string[]> {
   expect(response.status).toBe(200);
-  const body = (await response.json()) as { funds: Array<{ id: string }> };
+  const body = (await response.json()) as { funds: { id: string }[] };
 
   return body.funds.map((fund) => fund.id);
 }

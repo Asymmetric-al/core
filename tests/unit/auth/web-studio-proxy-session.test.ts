@@ -11,10 +11,10 @@ import { beforeEach, expect, it, vi } from "vitest";
  * joined release, JC9).
  */
 
-type CookieWrite = Array<{ name: string; value: string }>;
+type CookieWrite = { name: string; value: string }[];
 
 const ssr = vi.hoisted(() => ({
-  writes: [] as Array<[CookieWrite, Record<string, string>]>,
+  writes: [] as [CookieWrite, Record<string, string>][],
 }));
 
 vi.mock("@supabase/ssr", () => ({

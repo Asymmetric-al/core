@@ -3269,10 +3269,10 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(aliasFul.ok, aliasFul.message).toBe(true);
 
-      const refusedBodies: Array<{
+      const refusedBodies: {
         label: string;
         body: Record<string, unknown>;
-      }> = [
+      }[] = [
         {
           label: "folded display name in caption",
           body: {
@@ -4705,7 +4705,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const makeRichBody = (
         slug: string,
-        children: Array<Record<string, unknown>>,
+        children: Record<string, unknown>[],
       ) => ({
         schemaVersion: 1,
         family: "standard",
@@ -4834,7 +4834,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const publishPage = async (
         slugPrefix: string,
-        children: Array<Record<string, unknown>>,
+        children: Record<string, unknown>[],
       ) => {
         const docId = randomUUID();
         const verId = randomUUID();

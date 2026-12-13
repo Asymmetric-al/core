@@ -191,8 +191,8 @@ describe("item zero #2839 #2: restoring a published page version writes a draft 
     } as never;
 
     return [
-      ...(refusePublishedStatus(args) as Array<{ path: string }>),
-      ...(refuseLiveWrite(args) as Array<{ path: string }>),
+      ...(refusePublishedStatus(args) as { path: string }[]),
+      ...(refuseLiveWrite(args) as { path: string }[]),
     ];
   }
 

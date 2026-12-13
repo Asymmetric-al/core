@@ -579,7 +579,7 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
         rpc(
           "select jsonb_agg(jsonb_build_object('kind',w.kind,'id',w.id) order by w.ord) r from public.money_due_work(25) with ordinality as w(kind,id,tenant_id,detail,ord) where w.id=any($1::uuid[])",
           [[activeA, activeB, ended.binding]],
-        ) as Promise<Array<{ kind: string; id: string }>>;
+        ) as Promise<{ kind: string; id: string }[]>;
 
       const withNullCursor = await orderOf();
       expect(withNullCursor).toHaveLength(3);

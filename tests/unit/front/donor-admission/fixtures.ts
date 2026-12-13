@@ -206,7 +206,7 @@ export function resetOnMode(state: AdmissionState) {
   vi.stubEnv("FRONT_STAMP_KEY_MISSIONARY", missionaryKey);
 }
 
-export const REFUSED_PROBES: Array<[string, string, Init]> = [
+export const REFUSED_PROBES: [string, string, Init][] = [
   ["a page", "/privacy", {}],
   ["an RSC request", "/privacy", { headers: { rsc: "1" } }],
   [

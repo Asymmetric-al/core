@@ -108,7 +108,7 @@ function CareFactsCard({
   rows,
 }: {
   title: string;
-  rows: Array<[string, React.ReactNode]>;
+  rows: [string, React.ReactNode][];
 }) {
   const headingId = useId();
 

@@ -69,8 +69,8 @@ async function createDraftPage(page: Page, title: string): Promise<string> {
       "/admin/web-studio/api/site-presentations?limit=1&depth=0&sort=id",
     );
 
-    const site = ((await sites.json()) as { docs: Array<{ id: string }> })
-      .docs[0]?.id;
+    const site = ((await sites.json()) as { docs: { id: string }[] }).docs[0]
+      ?.id;
 
     const created = await fetch("/admin/web-studio/api/pages?draft=true", {
       method: "POST",

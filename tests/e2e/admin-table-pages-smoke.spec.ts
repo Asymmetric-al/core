@@ -64,11 +64,11 @@ async function expectMissionControlChrome(page: Page) {
   });
 }
 
-const TABLE_ROUTES: ReadonlyArray<{
+const TABLE_ROUTES: readonly {
   path: string;
   name: string;
   crmApi?: string;
-}> = [
+}[] = [
   { path: "/crm", name: "CRM", crmApi: "/api/admin/crm/records" },
   { path: "/crm/notes", name: "CRM Notes", crmApi: "/api/admin/crm/notes" },
   {

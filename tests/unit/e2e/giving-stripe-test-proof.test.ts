@@ -316,7 +316,7 @@ const CASES = [
 
 function report(
   results: Record<string, string[]> = {},
-  extra: Array<{ title: string; statuses: string[] }> = [],
+  extra: { title: string; statuses: string[] }[] = [],
 ) {
   const specs = [
     ...CASES.map((title) => ({
@@ -558,7 +558,7 @@ function harness(
   const manifest = () =>
     JSON.parse(readFileSync(path.join(runDir(), "manifest.json"), "utf-8")) as {
       failure?: string | null;
-      cases?: Array<{ case: string; results: string[]; passed: boolean }>;
+      cases?: { case: string; results: string[]; passed: boolean }[];
       teardown?: { portsAnswering: number[]; processesAlive: number[] };
     };
 
@@ -628,11 +628,11 @@ describe("AL-2681 L2: the Level 2 proof drives no server it did not build", () =
       const config = (await import("../../../playwright.guest-giving.config"))
         .default;
 
-      const servers = config.webServer as Array<{
+      const servers = config.webServer as {
         command: string;
         reuseExistingServer: boolean;
         env: Record<string, string | undefined>;
-      }>;
+      }[];
 
       expect(servers).toHaveLength(2);
       expect(servers.map((server) => server.command)).toEqual([

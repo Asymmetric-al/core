@@ -64,10 +64,10 @@ describe("ci-build command planning", () => {
     );
 
     const { tasks } = JSON.parse(output) as {
-      tasks: Array<{
+      tasks: {
         taskId: string;
         resolvedTaskDefinition: { outputs: string[] };
-      }>;
+      }[];
     };
 
     for (const app of apps) {

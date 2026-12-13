@@ -306,7 +306,7 @@ function countByPeriod(
 }
 
 function durationBuckets(
-  values: Array<{ date: string; minutes: number }>,
+  values: { date: string; minutes: number }[],
   groupBy: SupportReportGroupBy,
   formatter: Intl.DateTimeFormat,
   tenantId: string,
@@ -337,7 +337,7 @@ function durationBuckets(
     });
 }
 
-function averageDuration(samples: Array<{ minutes: number }>): number {
+function averageDuration(samples: { minutes: number }[]): number {
   if (samples.length === 0) {
     return 0;
   }

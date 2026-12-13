@@ -133,7 +133,7 @@ export function describeWebStudioStockRoute(
  * has set the trail.
  */
 export function documentCrumbFromStepNav(
-  stepNav: ReadonlyArray<{ label?: unknown; url?: string }>,
+  stepNav: readonly { label?: unknown; url?: string }[],
   pathname: string,
 ): { label: string; href: string } | null {
   const [area, collection, documentId, subView] =

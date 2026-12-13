@@ -43,7 +43,7 @@ const replayFixture = vi.hoisted(() => ({
   gift: "80000000-0000-4000-8000-000000000003",
   parent: "80000000-0000-4000-8000-000000000004",
   audit: vi.fn(),
-  auditFilters: [] as Array<Record<string, unknown>>,
+  auditFilters: [] as Record<string, unknown>[],
 }));
 
 const recordedDelivery = vi.hoisted(() => ({
@@ -373,7 +373,7 @@ async function contributionOf(input: Parameters<typeof detail>[0]) {
     contribution: {
       receiptDelivery: Record<string, unknown> | null;
       receiptFileVisible?: boolean;
-      correctionRequests: Array<{ id: string; viewerCanDecide: boolean }>;
+      correctionRequests: { id: string; viewerCanDecide: boolean }[];
     };
   };
 

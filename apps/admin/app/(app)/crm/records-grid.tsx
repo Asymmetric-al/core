@@ -157,7 +157,7 @@ function CrmRecordFilters({
   reserveTagFilterSpace = false,
 }: {
   table: CrmRecordsTable;
-  tagOptions: Array<{ label: string; value: string }>;
+  tagOptions: { label: string; value: string }[];
   reserveTagFilterSpace?: boolean;
 }) {
   const hasTags = tagOptions.length > 0;

@@ -2,7 +2,7 @@ export interface NativeRenderResponse {
   success?: boolean;
   render?: {
     status?: string;
-    errors?: Array<{ code?: string; message?: string }>;
+    errors?: { code?: string; message?: string }[];
   };
 }
 

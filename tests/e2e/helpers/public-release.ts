@@ -874,7 +874,7 @@ export async function seedFrameWorld(
 export async function checkoutTakes(
   db: pg.Client,
   host: string,
-  targets: Array<{ fund_id: string } | { missionary_id: string }>,
+  targets: ({ fund_id: string } | { missionary_id: string })[],
 ) {
   await db.query("BEGIN");
 

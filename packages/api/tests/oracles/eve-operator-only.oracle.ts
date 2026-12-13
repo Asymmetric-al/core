@@ -181,7 +181,7 @@ const ROUTES = new Map(
   ),
 );
 
-const CALLERS: ReadonlyArray<Caller> = [
+const CALLERS: readonly Caller[] = [
   {
     name: "an anonymous caller",
     signedIn: false,
@@ -304,7 +304,7 @@ const CALLERS: ReadonlyArray<Caller> = [
   },
 ];
 
-const eveRouteHistories: ReadonlyArray<History> = [...ROUTES].flatMap(
+const eveRouteHistories: readonly History[] = [...ROUTES].flatMap(
   ([route, exports]) => {
     const methods = HTTP_METHODS.filter((method) =>
       Object.hasOwn(exports, method),
@@ -418,7 +418,7 @@ const operatorAnswerOf = (caller: Caller) => {
 const recordedAnswer = (
   result: unknown,
   passedOuterGate: boolean,
-  effects: ReadonlyArray<string>,
+  effects: readonly string[],
 ): Answer => ({
   status: result instanceof Response ? result.status : null,
   passedOuterGate,
@@ -468,14 +468,14 @@ const driveEveRoute = async (
   }
 };
 
-const answerIn = (trace: ReadonlyArray<Observation>) =>
+const answerIn = (trace: readonly Observation[]) =>
   trace.find((observation) => observation.checkpoint === "answer")?.value as
     | Answer
     | undefined;
 
 const checkOperatorOnly = (
   _history: History,
-  trace: ReadonlyArray<Observation>,
+  trace: readonly Observation[],
   owed: Owed,
 ) => {
   const answer = answerIn(trace);
@@ -538,15 +538,12 @@ const checkOperatorOnly = (
 const callerStates = CALLERS.map((caller) => `caller: ${caller.name}`);
 const OUTER_GATE_PASSED = "a verified operator's request passes the outer gate";
 
-const reachedEveRoute = (
-  history: History,
-  trace: ReadonlyArray<Observation>,
-) => [
+const reachedEveRoute = (history: History, trace: readonly Observation[]) => [
   `caller: ${history.caller.name}`,
   ...(answerIn(trace)?.passedOuterGate ? [OUTER_GATE_PASSED] : []),
 ];
 
-const replaceAnswer = (answer: Answer) => (trace: ReadonlyArray<Observation>) =>
+const replaceAnswer = (answer: Answer) => (trace: readonly Observation[]) =>
   trace.map((observation) =>
     observation.checkpoint === "answer"
       ? { checkpoint: "answer", value: answer }

@@ -273,11 +273,11 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
     expect(response.headers.get("cache-control")).toBe("no-store");
 
     const body = (await response.json()) as {
-      domains: Array<{
+      domains: {
         host: string;
         pointing: { visible: boolean; records: unknown[] };
         reviewUrl: string | null;
-      }>;
+      }[];
     };
 
     const claimed = body.domains.find(
@@ -984,11 +984,11 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
 
     const checkArg = h.workerRecordCheck.mock.calls[0]![0] as {
       observedAt: string;
-      observations: Array<{
+      observations: {
         proofStep: string;
         passed: boolean;
         evidence: Record<string, unknown>;
-      }>;
+      }[];
     };
 
     expect(checkArg.observedAt).toBe(ISSUED_START);
@@ -1191,8 +1191,8 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
     expect(res.status).toBe(200);
 
     const body = (await res.json()) as {
-      domains: Array<{ host: string }>;
-      attempts: Array<{ id: string }>;
+      domains: { host: string }[];
+      attempts: { id: string }[];
       omitted_rows?: { domains: number; attempts: number };
     };
 
@@ -1627,7 +1627,7 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
     expect(res.status).toBe(200);
 
     const body = (await res.json()) as {
-      domains: Array<{ host: string; expected_project: string }>;
+      domains: { host: string; expected_project: string }[];
       omitted_rows: { domains: number; attempts: number };
     };
 

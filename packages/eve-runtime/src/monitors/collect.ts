@@ -32,14 +32,14 @@ async function collectCiFailures(
   github: EveMonitorGithubReader,
 ): Promise<EveEngineeringMonitorEvidence[]> {
   const response = await github<{
-    workflow_runs?: Array<{
+    workflow_runs?: {
       conclusion?: string;
       head_sha?: string;
       html_url?: string;
       id?: number;
       name?: string;
       updated_at?: string;
-    }>;
+    }[];
   }>(
     `/repos/Asymmetric-al/core/actions/runs?status=completed&per_page=${limit(config)}`,
   );
@@ -90,14 +90,14 @@ async function collectStalePullRequests(
   now: Date,
 ): Promise<EveEngineeringMonitorEvidence[]> {
   const pulls = await github<
-    Array<{
+    {
       draft?: boolean;
       head?: { sha?: string };
       html_url?: string;
-      labels?: Array<{ name?: string }>;
+      labels?: { name?: string }[];
       number?: number;
       updated_at?: string;
-    }>
+    }[]
   >(`/repos/Asymmetric-al/core/pulls?state=open&per_page=${limit(config)}`);
 
   const configured = config.threshold.ageSeconds;
@@ -180,24 +180,24 @@ async function collectSecurityAlerts(
 ): Promise<EveEngineeringMonitorEvidence[]> {
   const [dependabot, codeScanning] = await Promise.all([
     github<
-      Array<{
+      {
         created_at?: string;
         dependency?: { package?: { name?: string }; scope?: string };
         html_url?: string;
         number?: number;
         security_advisory?: { ghsa_id?: string; severity?: string };
-      }>
+      }[]
     >(
       `/repos/Asymmetric-al/core/dependabot/alerts?state=open&per_page=${limit(config)}`,
     ),
     github<
-      Array<{
+      {
         created_at?: string;
         html_url?: string;
         most_recent_instance?: { ref?: string };
         number?: number;
         rule?: { security_severity_level?: string; tags?: string[] };
-      }>
+      }[]
     >(
       `/repos/Asymmetric-al/core/code-scanning/alerts?state=open&per_page=${limit(config)}`,
     ),
@@ -265,12 +265,12 @@ async function collectProtectedPullRequests(
   now: Date,
 ): Promise<EveEngineeringMonitorEvidence[]> {
   const pulls = await github<
-    Array<{
+    {
       head?: { sha?: string };
       html_url?: string;
       number?: number;
       requested_reviewers?: unknown[];
-    }>
+    }[]
   >(`/repos/Asymmetric-al/core/pulls?state=open&per_page=${limit(config)}`);
 
   const findings: EveEngineeringMonitorEvidence[] = [];
@@ -280,7 +280,7 @@ async function collectProtectedPullRequests(
       continue;
     }
 
-    const files = await github<Array<{ filename?: string }>>(
+    const files = await github<{ filename?: string }[]>(
       `/repos/Asymmetric-al/core/pulls/${pull.number}/files?per_page=100`,
     );
 

@@ -89,7 +89,7 @@ interface TiptapNode {
   type?: string;
   content?: TiptapNode[];
   text?: string;
-  marks?: Array<{ type: string; attrs?: { href?: string } }>;
+  marks?: { type: string; attrs?: { href?: string } }[];
   attrs?: Record<string, unknown>;
 }
 
@@ -210,7 +210,7 @@ function nodeToHtml(node: TiptapNode): string {
 
 function wrapMarks(
   text: string,
-  marks: Array<{ type: string; attrs?: { href?: string } }>,
+  marks: { type: string; attrs?: { href?: string } }[],
 ): string {
   let result = text;
 

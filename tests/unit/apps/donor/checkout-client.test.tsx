@@ -51,15 +51,15 @@ type Outcome =
   | "processing";
 
 const stripe = vi.hoisted(() => ({
-  loads: [] as Array<{ key: string; options: { stripeAccount?: string } }>,
+  loads: [] as { key: string; options: { stripeAccount?: string } }[],
   submit: vi.fn(async () => ({})),
-  confirms: [] as Array<Record<string, unknown>>,
+  confirms: [] as Record<string, unknown>[],
   refused: [] as string[],
   outcomes: [] as Outcome[],
   intents: new Map<string, Intent>(),
-  retrieved: [] as Array<{ secret: string; key: string; account?: string }>,
+  retrieved: [] as { secret: string; key: string; account?: string }[],
   elementsOptions: [] as unknown[],
-  paymentElementOptions: [] as Array<Record<string, unknown>>,
+  paymentElementOptions: [] as Record<string, unknown>[],
   failLoad: false,
   loadGate: null as Promise<void> | null,
   retrieveGate: null as Promise<void> | null,
@@ -293,7 +293,7 @@ const { CHECKOUT_WORDS, claimWords, repeatRecipient } =
 
 function browserLocks() {
   const held = new Set<string>();
-  const waiting = new Map<string, Array<() => void>>();
+  const waiting = new Map<string, (() => void)[]>();
 
   const locks = {
     held,
@@ -2820,9 +2820,9 @@ describe("AL-2681 part C item zero: items 57, 62 to 64 and 67 to 69 on the page"
 describe("AL-2681 part C-3, issue 2857 item 72: a submission whose form went away never touches the form that replaced it", () => {
   it("the form goes away while /api/donate is in flight and a new form gives the same gift; when the old answer arrives it marks and confirms nothing, and only the new form's payment is confirmed", async () => {
     const original = globalThis.fetch;
-    const gates: Array<() => void> = [];
+    const gates: (() => void)[] = [];
 
-    const opened: Array<Promise<void>> = [0, 1].map(
+    const opened: Promise<void>[] = [0, 1].map(
       () => new Promise<void>((resolve) => gates.push(resolve)),
     );
 
@@ -2869,9 +2869,9 @@ describe("AL-2681 part C-3, issue 2857 item 72: a submission whose form went awa
 describe("AL-2681 part C-3 fix round R1, issue 2857 item 72: a form that went away changes nothing of the form that replaced it, on every branch", () => {
   function gateDonates() {
     const original = globalThis.fetch;
-    const gates: Array<() => void> = [];
+    const gates: (() => void)[] = [];
 
-    const opened: Array<Promise<void>> = [0, 1].map(
+    const opened: Promise<void>[] = [0, 1].map(
       () => new Promise<void>((resolve) => gates.push(resolve)),
     );
 
@@ -2905,7 +2905,7 @@ describe("AL-2681 part C-3 fix round R1, issue 2857 item 72: a form that went aw
     ],
     ["a 200 without a client secret", { status: 200, body: { intakeId: "i" } }],
     ["the account-changed answer", created("pi_old_secret_a", "acct_other")],
-  ] as Array<[string, Answer]>)(
+  ] as [string, Answer][])(
     "R1 (a): the old form's stale %s arrives first and leaves the new form's claim and gift record alone; the new form's payment is confirmed",
     async (_label, stale) => {
       const { gates, state } = gateDonates();

@@ -122,7 +122,7 @@ const storeState = vi.hoisted(() => ({
   selectCalls: 0,
   operatorLevels: new Map<string, "aal1" | "aal2">(),
   operatorCheckFailure: null as "error" | "throw" | null,
-  operatorChecks: [] as Array<string | null>,
+  operatorChecks: [] as (string | null)[],
 }));
 
 function createFakeAdminClient() {
@@ -476,10 +476,10 @@ function createFakeArgs(options: {
     sendOptions: SendOptionsArg,
   ) => Promise<SessionResult>;
 }) {
-  const sendCalls: Array<{
+  const sendCalls: {
     input: Parameters<SendFn>[0];
     options: SendOptionsArg;
-  }> = [];
+  }[] = [];
 
   const getEventStreamMock = vi.fn(async () => emptyEventStream());
 
@@ -859,12 +859,12 @@ describe("Eve session ownership at creation (AL-2796)", () => {
     ] as const;
 
     async function probeAllUnauthorized() {
-      const observations: Array<{
+      const observations: {
         caller: string;
         route: string;
         status: number;
         error: string;
-      }> = [];
+      }[] = [];
 
       for (const caller of unauthorizedCallers) {
         const streamFake = createFakeArgs({

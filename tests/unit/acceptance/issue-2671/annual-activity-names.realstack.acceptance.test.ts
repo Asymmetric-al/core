@@ -1073,9 +1073,9 @@ describe.skipIf(!ADMIN_URL)(
 
         const expectedCurrent = structuredClone(previous) as Record<
           string,
-          Array<{
-            gifts: Array<{ id: string; gross: number; refunded: number }>;
-          }>
+          {
+            gifts: { id: string; gross: number; refunded: number }[];
+          }[]
         >;
 
         for (const page of expectedCurrent["posted 2024"] ?? []) {

@@ -91,7 +91,7 @@ const ROWS: Row[] = [
 
 function donationsDb(rows: Row[] = ROWS) {
   const reads: Row[] = [];
-  const updates: Array<{ values: Row; filters: Row }> = [];
+  const updates: { values: Row; filters: Row }[] = [];
 
   const client = {
     from(table: string) {

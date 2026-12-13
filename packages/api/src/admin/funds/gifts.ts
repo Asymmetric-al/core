@@ -71,10 +71,10 @@ async function readPostedDonationIds(
 
     assertRead(error, "Failed to load the posted gifts.");
 
-    for (const row of (data ?? []) as Array<{
+    for (const row of (data ?? []) as {
       id: string;
       donation_id: string | null;
-    }>) {
+    }[]) {
       if (row.donation_id) {
         donationByPostedGift.set(row.id, row.donation_id);
       }

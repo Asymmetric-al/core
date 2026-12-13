@@ -190,7 +190,7 @@ describe("preview media addresses (WP6 rest, pull request 2, invariant 5): a dra
         alt: "Jane in field",
         url: "https://project.supabase.co/storage/v1/object/cms-media/x.jpg",
       }),
-    ).layout as Array<{ media: Record<string, unknown> }>;
+    ).layout as { media: Record<string, unknown> }[];
 
     expect(block!.media).toEqual({
       id: MEDIA_ID.toUpperCase(),
@@ -207,7 +207,7 @@ describe("preview media addresses (WP6 rest, pull request 2, invariant 5): a dra
   it("gives no address to a media value whose id is not a hex UUID", () => {
     const [block] = serializePublishedPageLike(
       page({ id: "../../etc/passwd", alt: "x" }),
-    ).layout as Array<{ media: Record<string, unknown> }>;
+    ).layout as { media: Record<string, unknown> }[];
 
     expect(block!.media).toMatchObject({
       url: null,
@@ -223,7 +223,7 @@ describe("preview media addresses (WP6 rest, pull request 2, invariant 5): a dra
     try {
       const [block] = serializePublishedPageLike(
         page({ id: MEDIA_ID, alt: "Jane in field" }),
-      ).layout as Array<{ media: Record<string, unknown> }>;
+      ).layout as { media: Record<string, unknown> }[];
 
       expect(block!.media).toMatchObject({
         url: `/admin/api/media/${MEDIA_ID}`,

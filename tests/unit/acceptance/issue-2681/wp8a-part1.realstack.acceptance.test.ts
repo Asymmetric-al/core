@@ -566,12 +566,12 @@ describe.skipIf(!ADMIN_URL)(
         createHash("md5").update(`${tenant}:legal`).digest("hex");
 
       const scenario = async (
-        entities: Array<{
+        entities: {
           id?: string;
           tenant: string;
           name?: string;
           created?: string;
-        }>,
+        }[],
         bindings = 0,
       ) => {
         await db.query("BEGIN");
@@ -1053,7 +1053,7 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows[0].res as Outcome;
 
-          const commands: Array<[string, string, unknown[]]> = [
+          const commands: [string, string, unknown[]][] = [
             [
               "begin_payment_account_onboarding",
               "SELECT public.begin_payment_account_onboarding($1, $2, false, 'Under contention')",
@@ -1072,7 +1072,7 @@ describe.skipIf(!ADMIN_URL)(
           ];
 
           const target = holderArg === "tenant" ? fx.tenantA : fx.adminAssignA;
-          const results: Array<[string, boolean, string | undefined]> = [];
+          const results: [string, boolean, string | undefined][] = [];
 
           for (const [name, sql, params] of commands) {
             const { blocked, result } = await underContention({

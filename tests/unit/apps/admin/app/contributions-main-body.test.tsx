@@ -491,7 +491,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     const body = JSON.parse(
       (fetchMock.mock.calls[0] as unknown as [string, { body: string }])[1]
         .body,
-    ) as { records: Array<{ id: string }> };
+    ) as { records: { id: string }[] };
 
     expect(body.records.map((record) => record.id)).toEqual([rows[0].id]);
   });
@@ -543,7 +543,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     const body = JSON.parse(
       (fetchMock.mock.calls[0] as unknown as [string, { body: string }])[1]
         .body,
-    ) as { records: Array<{ id: string }> };
+    ) as { records: { id: string }[] };
 
     expect(body.records.map((record) => record.id)).toEqual([rows[0].id]);
   });
@@ -597,7 +597,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     const body = JSON.parse(
       (fetchMock.mock.calls[0] as unknown as [string, { body: string }])[1]
         .body,
-    ) as { records: Array<{ id: string }> };
+    ) as { records: { id: string }[] };
 
     expect(body.records.map((record) => record.id)).toEqual([rows[0].id]);
   });

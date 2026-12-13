@@ -190,7 +190,7 @@ describe.skipIf(!ADMIN_URL)(
       tx(async () => {
         const out = await operators("OX", "TA", scopedTo("TA"));
         expect([out.code, out.message]).toEqual([null, ""]);
-        const listed = out.rows[0]!.r as Array<Record<string, unknown>>;
+        const listed = out.rows[0]!.r as Record<string, unknown>[];
 
         const people = [...USERS, ...Object.keys(OPERATORS)];
         const accepts: string[] = [];
@@ -220,7 +220,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("names the request's own organization only (ruling 1): another tenant, no header, a blank or a malformed one are refused", () =>
       tx(async () => {
-        const cases: Array<[Record<string, string> | undefined, string]> = [
+        const cases: [Record<string, string> | undefined, string][] = [
           [scopedTo("TA"), "TB"],
           [undefined, "TA"],
           [{ "x-asym-tenant": "" }, "TA"],
@@ -247,15 +247,13 @@ describe.skipIf(!ADMIN_URL)(
         const inB = await operators("OX", "TB", scopedTo("TB"));
         expect(inB.code).toBeNull();
         expect(
-          (inB.rows[0]!.r as Array<{ id: string }>).map((o) => keyOf(o.id)),
+          (inB.rows[0]!.r as { id: string }[]).map((o) => keyOf(o.id)),
         ).toEqual(["OX", "OV"]);
       }));
 
     it("refuses an operator at aal1, a person who is not an operator, an operator with no live staff row there, and nobody signed in", () =>
       tx(async () => {
-        const refusals: Array<
-          [string, () => ReturnType<typeof history>, string]
-        > = [
+        const refusals: [string, () => ReturnType<typeof history>, string][] = [
           [
             "OX at aal1, picker",
             () => operators("OX", "TA", scopedTo("TA"), "aal1"),
@@ -348,9 +346,7 @@ describe.skipIf(!ADMIN_URL)(
             null,
           ]);
           expect(
-            (answered.rows[0]!.r as Array<{ id: string }>).map((o) =>
-              keyOf(o.id),
-            ),
+            (answered.rows[0]!.r as { id: string }[]).map((o) => keyOf(o.id)),
           ).toEqual(["OX", "OW"]);
         }
 
@@ -445,7 +441,7 @@ describe.skipIf(!ADMIN_URL)(
         ] as const) {
           const out = await history(who, "200", "aal2", headers);
           expect([who, out.code, out.message]).toEqual([who, null, ""]);
-          const rows = out.rows[0]!.r as Array<Record<string, unknown>>;
+          const rows = out.rows[0]!.r as Record<string, unknown>[];
           expect(rows.length).toBeGreaterThanOrEqual(2);
           expect(rows.slice(0, 2).map((r) => keyOf(r.id))).toEqual([
             "hS",
@@ -469,7 +465,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const one = await history("OX", "1");
         expect(
-          (one.rows[0]!.r as Array<{ id: string }>).map((r) => keyOf(r.id)),
+          (one.rows[0]!.r as { id: string }[]).map((r) => keyOf(r.id)),
         ).toEqual(["hS"]);
       }));
 

@@ -21,7 +21,7 @@ const payloadPrompt = vi.fn((event: Event) => {
   event.preventDefault();
 });
 
-const added: Array<{ listener: unknown; capture: boolean }> = [];
+const added: { listener: unknown; capture: boolean }[] = [];
 const originalAdd = window.addEventListener.bind(window);
 
 beforeAll(() => {

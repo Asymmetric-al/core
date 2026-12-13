@@ -317,7 +317,7 @@ describe("contribution batch continuation", () => {
         json: () => new Promise<never>(() => {}),
       });
 
-      const signals: Array<AbortSignal | undefined> = [];
+      const signals: (AbortSignal | undefined)[] = [];
       let created: unknown = "still waiting";
       void createContributionBatch(async (signal?: AbortSignal) => {
         signals.push(signal);

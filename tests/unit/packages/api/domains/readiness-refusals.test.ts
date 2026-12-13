@@ -324,7 +324,7 @@ describe("a website name is proved ready by its tested refusals (AL-2671 N5 part
   );
 
   it("the four refusal requests are sent together, and the evidence keeps their order whatever order they answer in", async () => {
-    const pending: Array<{ url: string; release: () => void }> = [];
+    const pending: { url: string; release: () => void }[] = [];
     probeRefusal.mockImplementation(
       (input: { url: string }) =>
         new Promise<RefusalProbeAnswer>((resolve) => {
@@ -585,7 +585,7 @@ describe("a website name is proved ready by its tested refusals (AL-2671 N5 part
       ports.projectReadback.readAttachment,
       fetchSignedProbe,
       probeRefusal,
-    ] as Array<ReturnType<typeof vi.fn>>;
+    ] as ReturnType<typeof vi.fn>[];
   }
 
   function expectAskedBeforeEveryPort() {

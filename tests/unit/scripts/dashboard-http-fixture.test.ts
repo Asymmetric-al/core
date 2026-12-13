@@ -34,8 +34,7 @@ const GIFT_SELECT =
 const CORRECTION_SELECT = "id,donation_id,status,effective_values,created_at";
 const CORRECTED_GIFT_ID = "10000000-0000-4000-8000-000000000037";
 
-const running: Array<Awaited<ReturnType<typeof startDashboardHttpFixture>>> =
-  [];
+const running: Awaited<ReturnType<typeof startDashboardHttpFixture>>[] = [];
 
 const fixtureDirectory = new URL(
   "../../../docs/qa/admin-workspaces-hillclimb/review/round13/runtime/loaded-giving-fixture/",

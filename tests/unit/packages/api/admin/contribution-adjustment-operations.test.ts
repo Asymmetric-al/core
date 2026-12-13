@@ -53,20 +53,21 @@ const donationRow = {
 };
 
 interface StubState {
-  adjustments: Array<Record<string, unknown>>;
-  adjustmentsOutOfScope?: Array<Record<string, unknown>>;
+  adjustments: Record<string, unknown>[];
+  adjustmentsOutOfScope?: Record<string, unknown>[];
   donation?: Record<string, unknown>;
   insertCount: number;
   stagedGift?: Record<string, unknown> | null;
   donor?: Record<string, unknown> | null;
   policy?: Record<string, unknown> | null;
-  snapshots?: Array<Record<string, unknown>>;
-  emailSendLogs?: Array<Record<string, unknown>>;
-  stagedGiftUpdates?: Array<Record<string, unknown>>;
-  suppressions?: Array<Record<string, unknown>>;
-  funds?: Array<
-    string | { id: string; name?: string | null; system_purpose?: string }
-  >;
+  snapshots?: Record<string, unknown>[];
+  emailSendLogs?: Record<string, unknown>[];
+  stagedGiftUpdates?: Record<string, unknown>[];
+  suppressions?: Record<string, unknown>[];
+  funds?: (
+    | string
+    | { id: string; name?: string | null; system_purpose?: string }
+  )[];
   missionaries?: string[];
   afterApply?: (state: StubState) => void;
 }

@@ -110,7 +110,7 @@ describe.skipIf(!ADMIN_URL)(
 
     const nameFor = async (
       host: string,
-      targets: Array<{ fund?: string; missionary?: string }>,
+      targets: { fund?: string; missionary?: string }[],
     ) => {
       const rows = await configRead(db, host, targets);
       expect(rows).toHaveLength(1);
@@ -134,7 +134,7 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         const { fx, hosts } = await world();
 
-        const cases: Array<[WorkerFacts, string | null]> = [
+        const cases: [WorkerFacts, string | null][] = [
           [
             {
               display: "Legal Name One",

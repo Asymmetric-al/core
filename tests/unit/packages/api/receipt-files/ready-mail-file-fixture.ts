@@ -3,7 +3,7 @@ import { strictTableClient } from "../../../../../packages/api/tests/fixtures/st
 
 export function readyMailFile(
   gift: { tenantId: string; donationId: string; id: string; donorId: string },
-  logs: Array<Record<string, unknown>> = [],
+  logs: Record<string, unknown>[] = [],
 ) {
   const pdf = new TextEncoder().encode("%PDF-1.7 stored fixture");
   const key = gift.tenantId + "/file.pdf";

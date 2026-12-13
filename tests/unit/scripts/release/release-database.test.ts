@@ -157,10 +157,10 @@ function fakeDatabase(state: {
    */
   cmsLogins?: string[];
   presentationsTable?: boolean;
-  presentations?: Array<{ id: string; tenant: string }>;
-  sites?: Array<{ id: string; tenantId: string }>;
+  presentations?: { id: string; tenant: string }[];
+  sites?: { id: string; tenantId: string }[];
   coreSurfaceHostsTable?: boolean;
-  coreSurfaceHosts?: Array<{ surface: string; host: string }>;
+  coreSurfaceHosts?: { surface: string; host: string }[];
   hostWriteLost?: boolean;
   rescreenWithdrawn?: unknown;
   rescreenFails?: string;
@@ -169,8 +169,8 @@ function fakeDatabase(state: {
     rescreenWithdrawn: 0 as unknown,
     rescreenFails: undefined as string | undefined,
     presentationsTable: true,
-    presentations: [] as Array<{ id: string; tenant: string }>,
-    sites: [] as Array<{ id: string; tenantId: string }>,
+    presentations: [] as { id: string; tenant: string }[],
+    sites: [] as { id: string; tenantId: string }[],
     coreSurfaceHostsTable: true,
     coreSurfaceHosts: [
       { surface: "donor_account", host: "give.asymmetric.al" },
@@ -2224,12 +2224,12 @@ describe("release database steps", () => {
     try {
       const { query, run } = fakeDatabase({});
 
-      const children: Array<{
+      const children: {
         command: string;
         args: string[];
         env: Record<string, string>;
         ca?: string;
-      }> = [];
+      }[] = [];
 
       migrate({
         settings: settings(),
@@ -3012,7 +3012,7 @@ describe("AL-2679 WP6 rest: the release gives every Site its presentation", () =
   type Child = {
     args: string[];
     env: Record<string, string>;
-    sites: Array<{ id: string; tenantId: string }>;
+    sites: { id: string; tenantId: string }[];
     stdio: unknown;
   };
 

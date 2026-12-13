@@ -48,10 +48,10 @@ function fakeClient(
     factors?: Factor[][];
     levels?: string[];
     rpc?: { data: unknown; error: { code?: string; message?: string } | null };
-    enroll?: Array<{
+    enroll?: {
       data: unknown;
       error: { code?: string; status?: number } | null;
-    }>;
+    }[];
     verify?: { code?: string; status?: number } | null;
     unenroll?: { code?: string; status?: number } | null;
     listError?: { code?: string; status?: number } | null;

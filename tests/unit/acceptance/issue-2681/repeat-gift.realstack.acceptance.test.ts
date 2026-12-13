@@ -189,7 +189,7 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT outcome, prior_donation_id, actor_user_id FROM public.signed_in_repeat_checks WHERE tenant_id = $1",
           [tenant],
         )
-      ).rows as Array<Record<string, unknown>>;
+      ).rows as Record<string, unknown>[];
     }
 
     async function repeatAudits(client: pg.Client, tenant: string) {
@@ -201,11 +201,11 @@ describe.skipIf(!ADMIN_URL)(
             WHERE tenant_id = $1 AND action = 'gift_repeat_checked' ORDER BY created_at, id`,
           [tenant],
         )
-      ).rows as Array<{
+      ).rows as {
         resource_id: string;
         user_id: string;
         details: Record<string, unknown>;
-      }>;
+      }[];
     }
 
     it("with no gift of this login the check is clear and stores nothing; a key that already began a gift answers existing", () =>

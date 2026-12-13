@@ -16,7 +16,7 @@ const transport = vi.hoisted(() => ({
   getStatus: 200,
   getBody: {} as unknown,
   getCalls: 0,
-  patchBodies: [] as Array<Record<string, unknown>>,
+  patchBodies: [] as Record<string, unknown>[],
   patchResponse: {
     saved: true,
     portal: null,

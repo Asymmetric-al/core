@@ -243,7 +243,7 @@ describe.skipIf(!ADMIN_URL)(
         const at301 = `${at300}0`;
         expect(Buffer.byteLength(at300)).toBe(300);
 
-        const spellings: Array<[string, boolean]> = [
+        const spellings: [string, boolean][] = [
           [f.siteNameA.toUpperCase(), true],
           [`${f.siteNameA}.`, true],
           [`${f.siteNameA}:443`, true],

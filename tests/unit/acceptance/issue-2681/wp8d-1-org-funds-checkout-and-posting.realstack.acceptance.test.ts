@@ -53,7 +53,7 @@ describe.skipIf(!ADMIN_URL)(
             "SELECT * FROM public.list_public_organization_funds($1)",
             [host],
           )
-        ).rows as Array<Record<string, unknown>>;
+        ).rows as Record<string, unknown>[];
       } finally {
         await db.query("ROLLBACK TO SAVEPOINT pub_org_funds");
       }
@@ -561,7 +561,7 @@ describe.skipIf(!ADMIN_URL)(
             "SELECT lines_snapshot FROM public.gift_receipt_facts WHERE id = $1",
             [posted.receipt_fact_id],
           )
-        ).rows[0].lines_snapshot as Array<Record<string, unknown>>;
+        ).rows[0].lines_snapshot as Record<string, unknown>[];
 
         expect(snapshot).toEqual([
           expect.objectContaining({
@@ -650,7 +650,7 @@ describe.skipIf(!ADMIN_URL)(
             "SELECT lines_snapshot FROM public.gift_receipt_facts WHERE id = $1",
             [projPosted.receipt_fact_id],
           )
-        ).rows[0].lines_snapshot as Array<Record<string, unknown>>;
+        ).rows[0].lines_snapshot as Record<string, unknown>[];
 
         expect(projSnapshot).toHaveLength(2);
 

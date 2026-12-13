@@ -53,12 +53,12 @@ const VARIABLE_FROM = /\.from\(\s*[A-Za-z_$][\w$]*\s*\)/g;
 
 const STAGED_GIFTS = "packages/api/src/giving/staged-gifts.ts";
 
-const TABLE_FILES: ReadonlyArray<{
+const TABLE_FILES: readonly {
   file: string;
   tableCalls: number;
   writes: number;
   reason: string;
-}> = [
+}[] = [
   {
     file: "packages/api/src/admin/contribution-operations/detail-read-model.ts",
     tableCalls: 0,
@@ -100,12 +100,12 @@ const TABLE_FILES: ReadonlyArray<{
   },
 ];
 
-const SQL_WRITERS: ReadonlyArray<{
+const SQL_WRITERS: readonly {
   fn: string;
   rpc: string;
   callers: string[];
   reason: string;
-}> = [
+}[] = [
   {
     fn: "private.parked_held_collection",
     rpc: "resolve_parked_provider_work",

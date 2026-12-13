@@ -101,7 +101,7 @@ describe("client session auth state", () => {
     const firstUser = { id: "first" } as User;
     const secondUser = { id: "second" } as User;
 
-    const answers: Array<() => Promise<Response>> = [
+    const answers: (() => Promise<Response>)[] = [
       async () => Response.json({ user: firstUser, profile: null }),
     ];
 
@@ -187,7 +187,7 @@ describe("client session auth state", () => {
     const user = { id: "old-user" } as User;
     const initial = deferred<Response>();
 
-    const answers: Array<() => Promise<Response>> = [
+    const answers: (() => Promise<Response>)[] = [
       () => initial.promise,
       async () => Response.json({ user: null, profile: null }),
     ];

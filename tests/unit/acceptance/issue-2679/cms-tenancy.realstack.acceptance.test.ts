@@ -439,9 +439,7 @@ describe.skipIf(!ADMIN_URL)(
         async (_label, value) => {
           const tenantValue = value === "BOTHER" ? B : value;
 
-          const targets: Array<
-            [string, Doc, Record<string, unknown>, boolean]
-          > = [
+          const targets: [string, Doc, Record<string, unknown>, boolean][] = [
             ["pages", pageA, { title: "Kept" }, true],
             ["navigation", navA, { label: "Kept" }, true],
             ["media", mediaA, { alt: "Kept" }, true],
@@ -611,13 +609,13 @@ describe.skipIf(!ADMIN_URL)(
           await s.admin.query(
             "select c.relname as table, con.conname as name, pg_get_constraintdef(con.oid) as definition from pg_constraint con join pg_class c on c.oid = con.conrelid join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'cms'",
           )
-        ).rows as Array<{ table: string; name: string; definition: string }>;
+        ).rows as { table: string; name: string; definition: string }[];
 
         const indexes = (
           await s.admin.query(
             "select tablename as table, indexname as name, indexdef as definition from pg_indexes where schemaname = 'cms'",
           )
-        ).rows as Array<{ table: string; name: string; definition: string }>;
+        ).rows as { table: string; name: string; definition: string }[];
 
         for (const expected of TENANT_CONSTRAINTS) {
           const source =
@@ -858,7 +856,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const node = (
           saved.content as {
-            root: { children: Array<{ children: unknown[] }> };
+            root: { children: { children: unknown[] }[] };
           }
         ).root.children[0]!.children[0] as {
           relationTo?: string;
@@ -1570,7 +1568,7 @@ describe.skipIf(!ADMIN_URL)(
               "select id, version__status, version_title, updated_at, latest from cms._pages_v where parent_id = $1 order by updated_at desc, created_at desc",
               [id],
             )
-          ).rows as Array<Record<string, unknown>>;
+          ).rows as Record<string, unknown>[];
 
         const publishedWithSnapshot = async () => {
           const { live } = await published();
@@ -1993,10 +1991,10 @@ describe.skipIf(!ADMIN_URL)(
 
         const find = db.find.bind(db);
 
-        const lockReads: Array<{
+        const lockReads: {
           inTheTransaction: boolean;
           aTransactionIsOpen: boolean;
-        }> = [];
+        }[] = [];
 
         const spy = vi.spyOn(db, "find").mockImplementation(async (args) => {
           if (args.collection === "payload-locked-documents") {

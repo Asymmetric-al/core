@@ -68,7 +68,7 @@ describe("workflow summary notification overrides", () => {
     expect(rpc).toHaveBeenCalledWith("admin_workflow_run_summaries");
 
     const body = (await response.json()) as {
-      summaries: Array<Record<string, unknown>>;
+      summaries: Record<string, unknown>[];
     };
 
     expect(body.summaries[0]).toMatchObject({

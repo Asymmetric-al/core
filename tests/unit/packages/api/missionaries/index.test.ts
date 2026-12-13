@@ -7,7 +7,7 @@ import type * as AuthContext from "@asym/auth/context";
 
 const state = vi.hoisted(() => ({
   auth: {} as Record<string, unknown>,
-  rpcCalls: [] as Array<{ fn: string; args: unknown }>,
+  rpcCalls: [] as { fn: string; args: unknown }[],
   rows: [] as Record<string, unknown>[],
 }));
 

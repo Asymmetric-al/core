@@ -177,11 +177,11 @@ describe.skipIf(!ADMIN_URL)(
             "SELECT id, tenant_id, attempt_count FROM public.donation_saga_outbox WHERE status = ANY($1::text[]) AND next_attempt_at <= now() ORDER BY next_attempt_at ASC LIMIT 25",
             [["pending", "failed"]],
           )
-        ).rows as Array<{
+        ).rows as {
           id: string;
           tenant_id: string;
           attempt_count: number;
-        }>;
+        }[];
 
         await role(db, null);
 

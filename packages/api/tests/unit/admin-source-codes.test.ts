@@ -7,7 +7,7 @@ const authState = vi.hoisted(() => ({
   tenantId: "00000000-0000-0000-0000-000000000001",
   userId: "11111111-1111-1111-1111-111111111111",
   sessionClient: null as unknown,
-  capturedCapabilities: [] as Array<string | undefined>,
+  capturedCapabilities: [] as (string | undefined)[],
 }));
 
 vi.mock("../../src/shared/with-operation", () => ({
@@ -33,7 +33,7 @@ vi.mock("../../src/shared/with-operation", () => ({
 }));
 
 function makeFakeSession(options: {
-  rows?: Array<Record<string, unknown>>;
+  rows?: Record<string, unknown>[];
   rpcHandler?: (
     fn: string,
     args: Record<string, unknown>,
@@ -102,7 +102,7 @@ describe("Mission Control giving source codes route (Item 8)", () => {
     expect(res.status).toBe(200);
 
     const body = (await res.json()) as {
-      sourceCodes: Array<{ code: string; label: string }>;
+      sourceCodes: { code: string; label: string }[];
     };
 
     expect(body.sourceCodes).toHaveLength(1);

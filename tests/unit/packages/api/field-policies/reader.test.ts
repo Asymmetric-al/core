@@ -24,7 +24,7 @@ function fakeClient() {
   return {
     from: (table: string) => {
       observed(table);
-      const predicates: Array<(row: DatabaseRow) => boolean> = [];
+      const predicates: ((row: DatabaseRow) => boolean)[] = [];
 
       const query = {
         select: () => query,

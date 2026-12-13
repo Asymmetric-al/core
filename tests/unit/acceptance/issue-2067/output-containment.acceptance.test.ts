@@ -135,7 +135,7 @@ function markedFiles(
   return out;
 }
 
-const OUTSIDE_OUT: Array<[string, string]> = [
+const OUTSIDE_OUT: [string, string][] = [
   ["`--out .`", "."],
   ['`--out ""`', ""],
   ["`--out ../x`", "../x"],

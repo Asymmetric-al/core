@@ -163,7 +163,7 @@ function makeRefundableDetail(
   overrides: {
     /** Effective (adjusted) amount shown as "Current amount". */
     effectiveAmountCents?: number;
-    corrections?: Array<{ id: string; correctionType: string; status: string }>;
+    corrections?: { id: string; correctionType: string; status: string }[];
   } = {},
 ) {
   const detail = makeDetail();
@@ -1947,10 +1947,10 @@ describe("ContributionOperationShell", () => {
     // under the pinned row after a rotation, a narrower window or a phone
     // keyboard shrinks the dialog; the browser's own focus scroll can also
     // stop it under the row.
-    const observers: Array<{
+    const observers: {
       callback: ResizeObserverCallback;
       targets: Element[];
-    }> = [];
+    }[] = [];
 
     vi.stubGlobal(
       "ResizeObserver",
@@ -2181,10 +2181,10 @@ describe("ContributionOperationShell", () => {
   });
 
   it("does not snap a staffer who scrolled away back to the focused field on resize", async () => {
-    const observers: Array<{
+    const observers: {
       callback: ResizeObserverCallback;
       targets: Element[];
-    }> = [];
+    }[] = [];
 
     vi.stubGlobal(
       "ResizeObserver",

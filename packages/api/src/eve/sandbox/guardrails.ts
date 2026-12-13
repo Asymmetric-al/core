@@ -23,10 +23,10 @@ export interface EveSandboxScanResult {
   safe: boolean;
 }
 
-const PROTECTED_PATH_PATTERNS: ReadonlyArray<{
+const PROTECTED_PATH_PATTERNS: readonly {
   pattern: RegExp;
   rule: string;
-}> = [
+}[] = [
   { pattern: /(^|\/)AGENTS\.md$/iu, rule: "agent_instructions" },
   { pattern: /(^|\/)CLAUDE\.md$/iu, rule: "agent_instructions" },
   { pattern: /(^|\/)\.github\//iu, rule: "github_workflows" },
@@ -76,10 +76,10 @@ const PROTECTED_PATH_PATTERNS: ReadonlyArray<{
   },
 ];
 
-const SENSITIVE_PATH_PATTERNS: ReadonlyArray<{
+const SENSITIVE_PATH_PATTERNS: readonly {
   pattern: RegExp;
   rule: string;
-}> = [
+}[] = [
   { pattern: /(^|\/)\.env(?:\..*)?$/iu, rule: "environment_file" },
   {
     // Default OpenSSH private keys have no extension, so they need their own
@@ -103,10 +103,10 @@ const SENSITIVE_PATH_PATTERNS: ReadonlyArray<{
   },
 ];
 
-const SENSITIVE_CONTENT_PATTERNS: ReadonlyArray<{
+const SENSITIVE_CONTENT_PATTERNS: readonly {
   pattern: RegExp;
   rule: string;
-}> = [
+}[] = [
   {
     pattern: /-----BEGIN (?:EC |OPENSSH |RSA )?PRIVATE KEY-----/u,
     rule: "private_key_material",

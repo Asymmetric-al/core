@@ -11,7 +11,7 @@ vi.mock("@asym/database/supabase/server", () => ({
 import { createAppHealthHandler } from "../../../../../packages/api/src/health/app";
 
 type QueryResult = {
-  data: Array<{ id: string }> | null;
+  data: { id: string }[] | null;
   error: { code?: string; message: string } | null;
 };
 

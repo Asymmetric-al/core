@@ -236,7 +236,7 @@ function largestGiftCharging(charged: number, feeAt: (gift: number) => number) {
 
 const flip = (e: Entity): Entity => (e === "first" ? "second" : "first");
 
-const weighted = <T>(...options: Array<[fc.Arbitrary<T>, number]>) =>
+const weighted = <T>(...options: [fc.Arbitrary<T>, number][]) =>
   fc.oneof(...options.map(([arbitrary, weight]) => ({ arbitrary, weight })));
 
 export const EDGES = [LEAST - 1, LEAST, LEAST + 1, MOST - 1, MOST, MOST + 1];
@@ -330,7 +330,7 @@ export function constructedGifts(world: World): GiftCase[] {
     { target, amount },
   ];
 
-  const cases: Array<Omit<GiftCase, "caller">> = [
+  const cases: Omit<GiftCase, "caller">[] = [
     {
       label: "fee at the bound of 10,000",
       lines: one(10_000),

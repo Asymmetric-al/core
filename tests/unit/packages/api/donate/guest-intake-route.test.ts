@@ -11,7 +11,7 @@ const env = vi.hoisted(() => ({
 
 const admin = vi.hoisted(() => ({
   made: 0,
-  calls: [] as Array<{ fn: string; args: Record<string, unknown> }>,
+  calls: [] as { fn: string; args: Record<string, unknown> }[],
 }));
 
 const provider = vi.hoisted(() => ({

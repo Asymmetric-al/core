@@ -10,7 +10,7 @@ const db = vi.hoisted(() => ({
 
 /** Applies eq filters like PostgREST, for select, update and delete. */
 function table(name: string) {
-  const filters: Array<[string, unknown]> = [];
+  const filters: [string, unknown][] = [];
   let mode: "select" | "update" | "delete" = "select";
   let patch: Row = {};
 

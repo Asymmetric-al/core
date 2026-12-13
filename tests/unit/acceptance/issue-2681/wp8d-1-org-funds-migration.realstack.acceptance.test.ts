@@ -197,7 +197,7 @@ describe.skipIf(!ADMIN_URL)(
           )
         ).rows[0].id as string;
 
-        const invalidStatements: Array<[string, string, unknown[]]> = [
+        const invalidStatements: [string, string, unknown[]][] = [
           [
             "organization fund with missionary_id",
             `INSERT INTO public.funds (tenant_id, legal_entity_id, name, fund_kind, missionary_id)
@@ -570,14 +570,14 @@ describe.skipIf(!ADMIN_URL)(
               ],
             ],
           )
-        ).rows as Array<{
+        ).rows as {
           field_key: string;
           surface: string;
           visible: boolean;
           editable: boolean;
           exportable: boolean;
           category: string;
-        }>;
+        }[];
 
         const byKey = (key: string) =>
           Object.fromEntries(
@@ -660,7 +660,7 @@ describe.skipIf(!ADMIN_URL)(
               )
               ORDER BY tenant_id, fund_kind, id`,
           )
-        ).rows as Array<Record<string, unknown>>;
+        ).rows as Record<string, unknown>[];
 
         const fx = await seedTwoTenants(db);
 
@@ -1012,7 +1012,7 @@ describe.skipIf(!ADMIN_URL)(
                FROM public.funds
               ORDER BY id`,
           )
-        ).rows as Array<{
+        ).rows as {
           id: string;
           name: string;
           missionary_id: string | null;
@@ -1020,7 +1020,7 @@ describe.skipIf(!ADMIN_URL)(
           start_date: string | null;
           end_date: string | null;
           system_purpose: string | null;
-        }>;
+        }[];
 
         const baseLabels = Object.fromEntries(
           baseRows.map((row) => [row.id, baseDeriveFundType(row)]),
@@ -1157,7 +1157,7 @@ describe.skipIf(!ADMIN_URL)(
               ORDER BY id`,
             [baseRows.map((r) => r.id)],
           )
-        ).rows as Array<{
+        ).rows as {
           id: string;
           name: string;
           missionary_id: string | null;
@@ -1168,7 +1168,7 @@ describe.skipIf(!ADMIN_URL)(
           fund_kind: string;
           public_visibility: string;
           restriction_class: string;
-        }>;
+        }[];
 
         for (const row of afterRows) {
           expect(row.fund_kind, row.name).not.toBe("organization");
@@ -1612,7 +1612,7 @@ describe.skipIf(!ADMIN_URL)(
                   AND a.attnum > 0 AND NOT a.attisdropped AND a.attacl IS NOT NULL
                 ORDER BY a.attname`,
             )
-          ).rows as Array<{ attname: string; acl: string[] }>;
+          ).rows as { attname: string; acl: string[] }[];
 
           return { tableAcl, colAcls };
         };
@@ -1841,12 +1841,12 @@ describe.skipIf(!ADMIN_URL)(
                    repeat('a', 64), gen_random_uuid(), gen_random_uuid(), ${fundValues})
            RETURNING id`;
 
-        const publishProbes: Array<{
+        const publishProbes: {
           label: string;
           intentSql: string;
           intentNamesStarter: boolean;
           releaseSql?: string;
-        }> = [
+        }[] = [
           {
             label:
               "publish intent naming the untouched starter fund only in its page references",
@@ -2402,11 +2402,11 @@ describe.skipIf(!ADMIN_URL)(
               WHERE datname = $1 AND application_name = $2`,
             [dbName, appName],
           )
-        ).rows as Array<{
+        ).rows as {
           pid: number;
           state: string;
           wait_event_type: string | null;
-        }>;
+        }[];
 
         if (
           activeRows.length > 0 &&
@@ -2483,7 +2483,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const live = new pg.Client({ connectionString: d1Url });
       await live.connect();
-      const activeProcs: Array<ReturnType<typeof spawnPsqlFile>> = [];
+      const activeProcs: ReturnType<typeof spawnPsqlFile>[] = [];
 
       try {
         const tenantId = randomUUID();

@@ -65,7 +65,7 @@ async function createIssue(
 
   for (let page = 1; page <= 30; page += 1) {
     const existing = await githubRequest<
-      Array<{ body?: string; html_url?: string; number?: number }>
+      { body?: string; html_url?: string; number?: number }[]
     >({
       installationId: input.installationId,
       method: "GET",
@@ -151,7 +151,7 @@ async function openPullRequest(
 
   if (request.changedPaths) {
     const compared = await githubRequest<{
-      files?: Array<{ filename?: string }>;
+      files?: { filename?: string }[];
     }>({
       installationId: input.installationId,
       method: "GET",
@@ -169,13 +169,13 @@ async function openPullRequest(
     }
   }
 
-  const existing = await githubRequest<
-    Array<{ html_url?: string; number: number }>
-  >({
-    installationId: input.installationId,
-    method: "GET",
-    path: `${pullsPath}?state=all&head=${pathPart(`${input.owner}:${request.branch}`)}&per_page=100`,
-  });
+  const existing = await githubRequest<{ html_url?: string; number: number }[]>(
+    {
+      installationId: input.installationId,
+      method: "GET",
+      path: `${pullsPath}?state=all&head=${pathPart(`${input.owner}:${request.branch}`)}&per_page=100`,
+    },
+  );
 
   if (existing.body[0]) {
     return {
@@ -220,7 +220,7 @@ async function pushSafeFix(
   const marker = `eve-operation:push_safe_fix:${input.runId}`;
 
   const priorCommits = await githubRequest<
-    Array<{ commit?: { message?: string }; html_url?: string; sha?: string }>
+    { commit?: { message?: string }; html_url?: string; sha?: string }[]
   >({
     installationId: input.installationId,
     method: "GET",

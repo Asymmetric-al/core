@@ -52,16 +52,16 @@ export interface CallToActionBlockData {
 
 export interface FaqBlockData {
   heading: string | null;
-  items: Array<{ question: string | null; answer: string | null }>;
+  items: { question: string | null; answer: string | null }[];
 }
 
 export interface ImpactStatsBlockData {
   heading: string | null;
-  items: Array<{
+  items: {
     value: string | null;
     label: string | null;
     description: string | null;
-  }>;
+  }[];
 }
 
 export interface TestimonialBlockData {

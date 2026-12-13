@@ -382,7 +382,7 @@ function mapPledge(pledge: DonorPledgeSourceRow): MissionaryRecurringDonation {
   };
 }
 
-function earliestDate(dates: Array<string | null | undefined>) {
+function earliestDate(dates: (string | null | undefined)[]) {
   let earliest = "";
   let earliestTime = Number.POSITIVE_INFINITY;
 

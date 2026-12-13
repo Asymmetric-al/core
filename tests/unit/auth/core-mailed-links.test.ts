@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
-  after: [] as Array<() => Promise<void> | void>,
+  after: [] as (() => Promise<void> | void)[],
   entry: vi.fn(),
   sole: vi.fn(),
   sender: vi.fn(),
@@ -262,7 +262,7 @@ describe.each([
     expect(h.deliver).toHaveBeenCalledTimes(1);
     h.deliver.mockClear();
 
-    const cases: Array<() => void> = [
+    const cases: (() => void)[] = [
       () => h.sole.mockResolvedValueOnce(null),
       () => h.token.mockResolvedValueOnce(null),
       () => {

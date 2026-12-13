@@ -249,7 +249,7 @@ describe.skipIf(!ADMIN_URL)(
         [id[user], id.TA],
       );
 
-      return r.rows as Array<Record<string, unknown>>;
+      return r.rows as Record<string, unknown>[];
     }
 
     async function audits(tenant = "TA") {
@@ -260,7 +260,7 @@ describe.skipIf(!ADMIN_URL)(
         [id[tenant]],
       );
 
-      return r.rows as Array<Record<string, unknown>>;
+      return r.rows as Record<string, unknown>[];
     }
 
     it("keeps membership audit writes exclusive to the commands on the joined chain", () =>

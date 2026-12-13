@@ -561,14 +561,14 @@ type FakeQueryResult = {
 };
 
 class FakeSupabaseQuery {
-  readonly operations: Array<{
+  readonly operations: {
     method: string;
     column?: string;
     value?: unknown;
     values?: unknown[];
     from?: number;
     to?: number;
-  }> = [];
+  }[] = [];
 
   constructor(
     readonly table: string,

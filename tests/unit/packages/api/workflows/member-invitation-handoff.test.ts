@@ -342,7 +342,7 @@ it.each(["pending", "dispatched", "failed"] as const)(
 
         return {
           update: (patch: Partial<DispatchRow>) => {
-            const filters: Array<(row: DispatchRow) => boolean> = [];
+            const filters: ((row: DispatchRow) => boolean)[] = [];
 
             const query = {
               eq: (col: keyof DispatchRow, value: unknown) => {

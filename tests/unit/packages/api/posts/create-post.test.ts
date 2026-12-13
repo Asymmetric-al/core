@@ -31,7 +31,7 @@ function sessionClient(
         },
   );
 
-  const reads: Array<[string, ...unknown[]]> = [];
+  const reads: [string, ...unknown[]][] = [];
 
   const created = {
     id: "post-1",

@@ -143,7 +143,7 @@ describe("admin/contribution-operations route action-result projection", () => {
     );
 
     const canonical = projected.canonicalContribution as {
-      actionAvailability: Array<{ actionType: string }>;
+      actionAvailability: { actionType: string }[];
     };
 
     const actionTypes = canonical.actionAvailability.map(
@@ -162,7 +162,7 @@ describe("admin/contribution-operations route action-result projection", () => {
     );
 
     const defaultedCanonical = defaulted.canonicalContribution as {
-      actionAvailability: Array<{ actionType: string }>;
+      actionAvailability: { actionType: string }[];
     };
 
     expect(

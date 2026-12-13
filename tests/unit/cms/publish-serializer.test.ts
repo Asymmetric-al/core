@@ -208,7 +208,7 @@ describe("AL-2680 publish serializer", () => {
     expect(serialized.referencedWorkerIds).toEqual([WORKER_REF]);
     expect(serialized.referencedFundIds).toEqual([FUND_REF]);
 
-    const blocks = serialized.body.blocks as Array<Record<string, unknown>>;
+    const blocks = serialized.body.blocks as Record<string, unknown>[];
     expect(blocks.map((b) => b.blockType)).toEqual([
       "hero",
       "rich-text",
@@ -460,12 +460,12 @@ describe("AL-2680 publish serializer", () => {
     );
     expect(serialized.referencedFundIds).toEqual([fundPath]);
 
-    const checkoutCases: Array<{
+    const checkoutCases: {
       href: string;
       params: Record<string, string>;
       expectedKind: "missionary" | "fund";
       expectedId: string;
-    }> = [
+    }[] = [
       {
         href: `/checkout?workerId=${workerAlias}`,
         params: { workerId: workerAlias },
@@ -999,16 +999,16 @@ describe("AL-2680 publish serializer", () => {
       { mediaAltById: new Map(), sitePagePaths: livePaths },
     );
 
-    const blocks = inlineDropped.body.blocks as Array<{
+    const blocks = inlineDropped.body.blocks as {
       body: {
         root: {
-          children: Array<{
+          children: {
             type: string;
-            children: Array<{ type: string; text?: string }>;
-          }>;
+            children: { type: string; text?: string }[];
+          }[];
         };
       };
-    }>;
+    }[];
 
     const paragraphChildren = blocks[0]!.body.root.children[0]!.children;
     expect(paragraphChildren.map((node) => node.type)).toEqual([

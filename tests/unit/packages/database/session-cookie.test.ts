@@ -15,11 +15,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
   jar: new Map<string, string>(),
-  sets: [] as Array<{
+  sets: [] as {
     name: string;
     value: string;
     options?: Record<string, unknown>;
-  }>,
+  }[],
   host: "admin.ministry.org",
   proto: "https" as string | null,
 }));
@@ -139,7 +139,7 @@ function policyFor(origin: string, env: Record<string, string> = {}) {
 function serverClientAt(origin: string, jar = new Map<string, string>()) {
   const policy = policyFor(origin);
   const writes: SessionCookieWrite[][] = [];
-  const headers: Array<Record<string, string>> = [];
+  const headers: Record<string, string>[] = [];
 
   const session = sessionCookieClient(policy, {
     getAll: () => Array.from(jar, ([name, value]) => ({ name, value })),

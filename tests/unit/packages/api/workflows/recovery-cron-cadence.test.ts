@@ -12,7 +12,7 @@ const MINUTES_IN_31_DAYS = 31 * 24 * 60;
 type CronTrigger = { cron: string };
 
 function getSingleCronTrigger(
-  triggers: ReadonlyArray<unknown> | undefined,
+  triggers: readonly unknown[] | undefined,
 ): string {
   const crons = (triggers ?? []).filter(
     (trigger): trigger is CronTrigger =>

@@ -10,7 +10,7 @@ type DeleteManyResult = Record<
   {
     deletedCount: number;
     errors: unknown[] | null;
-    ids: Array<number | string>;
+    ids: (number | string)[];
     totalCount?: number;
   }
 >;

@@ -286,9 +286,7 @@ async function listChangedPaths(
   const paths: string[] = [];
 
   for (let page = 1; page <= 30; page += 1) {
-    const response = await channel.github.request<
-      Array<{ filename?: unknown }>
-    >({
+    const response = await channel.github.request<{ filename?: unknown }[]>({
       method: "GET",
       path: `/repos/${encodeURIComponent(channel.state.owner)}/${encodeURIComponent(channel.state.repo)}/pulls/${pullRequestNumber}/files?per_page=100&page=${page}`,
     });
@@ -322,7 +320,7 @@ async function reviewAlreadyExists(
   const marker = `<!-- eve:run:${runId} -->`;
 
   for (let page = 1; page <= 30; page += 1) {
-    const response = await channel.github.request<Array<{ body?: unknown }>>({
+    const response = await channel.github.request<{ body?: unknown }[]>({
       method: "GET",
       path: `/repos/${encodeURIComponent(channel.state.owner)}/${encodeURIComponent(channel.state.repo)}/pulls/${pullRequestNumber}/reviews?per_page=100&page=${page}`,
     });

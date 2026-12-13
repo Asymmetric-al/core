@@ -94,9 +94,9 @@ function fakeDatabase(
     },
   ];
 
-  const stored: Array<Record<string, unknown>> = [];
-  const rpcCalls: Array<{ fn: string; args: Record<string, unknown> }> = [];
-  const lookups: Array<Record<string, unknown>> = [];
+  const stored: Record<string, unknown>[] = [];
+  const rpcCalls: { fn: string; args: Record<string, unknown> }[] = [];
+  const lookups: Record<string, unknown>[] = [];
   const touched: string[] = [];
   let seq = 0;
 

@@ -21,7 +21,7 @@ const {
   rpcCalls,
   sessionClient,
 } = vi.hoisted(() => {
-  const rpcCalls: Array<{ name: string; params: Record<string, unknown> }> = [];
+  const rpcCalls: { name: string; params: Record<string, unknown> }[] = [];
 
   return {
     AUTH_TENANT_ID: "11111111-1111-4111-8111-111111111111",

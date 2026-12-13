@@ -371,7 +371,7 @@ describe("useDonationMetrics", () => {
 
 describe("donation metrics request cancellation", () => {
   it("aborts replaced and unmounted requests without publishing abort errors", async () => {
-    const signals: Array<AbortSignal | null | undefined> = [];
+    const signals: (AbortSignal | null | undefined)[] = [];
     vi.stubGlobal(
       "fetch",
       vi.fn((_input: RequestInfo | URL, init?: RequestInit) => {

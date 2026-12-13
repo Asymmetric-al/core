@@ -215,7 +215,7 @@ describe("AL-2680 publish API routes & fulfilment", () => {
   });
 
   it("fulfilSitePublish maps SQLSTATE codes to 403, 400, 404, 409 and unknown failures to 503", async () => {
-    const cases: Array<[string | undefined, number]> = [
+    const cases: [string | undefined, number][] = [
       ["42501", 403],
       ["22023", 400],
       ["22004", 400],

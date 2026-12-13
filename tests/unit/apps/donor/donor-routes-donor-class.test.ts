@@ -10,7 +10,7 @@ const h = vi.hoisted(() => ({
   resolveDonorPortalContext: vi.fn(),
   findOwnDonor: vi.fn(),
   touched: [] as string[],
-  drafts: [] as Array<[string, unknown]>,
+  drafts: [] as [string, unknown][],
 }));
 
 vi.mock(

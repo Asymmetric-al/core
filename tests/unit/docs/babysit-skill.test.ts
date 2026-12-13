@@ -130,7 +130,7 @@ function encodeForTemplateLiteral(value: string) {
     .replaceAll("${", "\\${");
 }
 
-const failClosedCases: Array<[string, (skillRoot: string) => void]> = [
+const failClosedCases: [string, (skillRoot: string) => void][] = [
   ["missing", () => undefined],
   [
     "unreadable",

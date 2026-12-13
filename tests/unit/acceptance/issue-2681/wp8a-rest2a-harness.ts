@@ -329,7 +329,7 @@ export async function intakeCounts(db: pg.Client, tenant: string) {
 export async function configRead(
   db: pg.Client,
   host: string,
-  targets: Array<{ fund?: string; missionary?: string }>,
+  targets: { fund?: string; missionary?: string }[],
   surface = "website",
   sourceSite: string | null = null,
 ) {
@@ -365,7 +365,7 @@ export async function configRead(
 export async function configFor(
   db: pg.Client,
   host: string,
-  targets: Array<{ fund?: string; missionary?: string }>,
+  targets: { fund?: string; missionary?: string }[],
   surface = "website",
 ) {
   return (await configRead(db, host, targets, surface)).map((row) => ({
@@ -412,7 +412,7 @@ export async function attemptGift(
 }
 
 type Answer =
-  | { ok: true; rows: Array<Record<string, unknown>> }
+  | { ok: true; rows: Record<string, unknown>[] }
   | { ok: false; code?: string; message?: string };
 
 export function launch(

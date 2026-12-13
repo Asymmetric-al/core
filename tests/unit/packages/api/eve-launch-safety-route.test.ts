@@ -295,7 +295,7 @@ describe("launch safety control authority", () => {
  * no exemption, neither a manifest nor emergency off.
  */
 describe("the launch steps of the platform need the shared operator check", () => {
-  const steps: Array<[string, Record<string, unknown>, string]> = [
+  const steps: [string, Record<string, unknown>, string][] = [
     [
       "a launch review",
       {

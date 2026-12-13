@@ -939,7 +939,7 @@ function validateCandidates(
   for (const candidate of input.candidates) {
     const path = `candidates.${candidate.candidate_id}`;
 
-    const requiredStrings: Array<[string, string]> = [
+    const requiredStrings: [string, string][] = [
       ["adapter_commit", candidate.adapter_commit],
       ["adapter_digest", candidate.adapter_digest],
       ["dependency_lock_digest", candidate.dependency_lock_digest],
@@ -974,7 +974,7 @@ function validateCandidates(
     }
 
     // Content addresses, unlike the labels above, must actually be digests.
-    const requiredDigests: Array<[string, string]> = [
+    const requiredDigests: [string, string][] = [
       ["adapter_digest", candidate.adapter_digest],
       ["dependency_lock_digest", candidate.dependency_lock_digest],
       ["configuration_digest", candidate.configuration_digest],
@@ -2321,7 +2321,7 @@ function validateBudgetsValidatorsRoles(
     );
   }
 
-  const namedRoles: Array<[string, unknown]> = [
+  const namedRoles: [string, unknown][] = [
     ["accountable_owner", roles.accountable_owner],
     ["corpus_custodian", roles.corpus_custodian],
     ["independent_reviewers.0", reviewers[0]],

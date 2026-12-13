@@ -1095,12 +1095,12 @@ describe.skipIf(!ADMIN_URL)(
       await db.query("SAVEPOINT sp_audit_c1_g4");
 
       try {
-        const cases: Array<{
+        const cases: {
           label: string;
           before: [string | null, string | null, string | null];
           patch: Record<string, unknown>;
           after: [string | null, string | null, string | null];
-        }> = [
+        }[] = [
           {
             label: "a personal full name only, last name changed",
             before: [null, null, "Mary Ann Lee"],
@@ -1354,13 +1354,13 @@ describe.skipIf(!ADMIN_URL)(
         effective_values: {
           amountCents?: number;
           paymentStatus?: string;
-          designationLines?: Array<{
+          designationLines?: {
             id?: string;
             fundId?: string;
             missionaryId?: string;
             amountCents?: number;
             memo?: string;
-          }>;
+          }[];
         };
       }>(
         missACtx,

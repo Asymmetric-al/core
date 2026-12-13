@@ -69,7 +69,7 @@ const nowSeconds = () => Math.floor(Date.now() / 1000);
 const SIGNATURE = Buffer.from("fixture-signature").toString("base64url");
 
 function jwt(
-  amr: Array<{ method: string; timestamp: number }>,
+  amr: { method: string; timestamp: number }[],
   options: { sessionId?: string; signature?: string } = {},
 ) {
   const part = (value: unknown) =>

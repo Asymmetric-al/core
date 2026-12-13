@@ -169,7 +169,7 @@ function comparableHeaders(headers: Record<string, string>) {
 function sessionAccessToken(
   cookies: Awaited<ReturnType<BrowserContext["cookies"]>>,
 ): string {
-  const chunks = new Map<string, Array<[number, string]>>();
+  const chunks = new Map<string, [number, string][]>();
 
   for (const cookie of cookies) {
     const match = /^(sb-.+-auth-token)(?:\.(\d+))?$/.exec(cookie.name);
@@ -503,13 +503,13 @@ test.describe("AL-2675 WP2c part 2a, T6: the operator area in the browser", () =
     expect(logAtStart.split("\n").filter(Boolean).length).toBeGreaterThan(0);
     const logSizeAtStart = statSync(logFile).size;
 
-    const reads: Array<Promise<Read>> = [];
-    const outgoing: Array<{ where: string; text: string }> = [];
+    const reads: Promise<Read>[] = [];
+    const outgoing: { where: string; text: string }[] = [];
 
-    const areaResponses: Array<{
+    const areaResponses: {
       status: number;
       headers: Record<string, string>;
-    }> = [];
+    }[] = [];
 
     const consoleLines: string[] = [];
     let enrolQr = "";

@@ -49,7 +49,7 @@ function deliverWith(
   request = submission,
   settled?: Record<string, unknown>,
 ) {
-  const logs: Array<Record<string, unknown>> = [];
+  const logs: Record<string, unknown>[] = [];
   const world = { logs, gift: () => undefined };
 
   const client: MailRpcClient = {

@@ -145,7 +145,7 @@ describe.skipIf(!ADMIN_URL)(
     function storageDouble() {
       const present = new Set<string>();
       const dispatched: string[] = [];
-      const outstanding: Array<() => void> = [];
+      const outstanding: (() => void)[] = [];
       let next: "removed" | "transport_failure" | "refused" = "removed";
 
       return {
@@ -201,7 +201,7 @@ describe.skipIf(!ADMIN_URL)(
               Array.isArray(answer.data)
               ? {
                   ...answer,
-                  data: (answer.data as Array<{ id: string }>).filter((row) =>
+                  data: (answer.data as { id: string }[]).filter((row) =>
                     artifacts.includes(row.id),
                   ),
                 }
@@ -655,11 +655,11 @@ describe.skipIf(!ADMIN_URL)(
             waited: false,
           });
           expect(
-            (answer as { error: unknown; rows: Array<{ res: unknown }> }).error,
+            (answer as { error: unknown; rows: { res: unknown }[] }).error,
           ).toBeNull();
           expect(
-            (answer as { error: unknown; rows: Array<{ res: unknown }> })
-              .rows[0]?.res,
+            (answer as { error: unknown; rows: { res: unknown }[] }).rows[0]
+              ?.res,
           ).toMatchObject({ tenant_id: a.tenant, finding_id: foundA.finding });
         }
       } finally {

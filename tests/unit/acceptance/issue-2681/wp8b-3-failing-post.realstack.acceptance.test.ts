@@ -297,7 +297,7 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         const { fx, adminA } = await world();
         await setting(adminA);
-        const gifts: Array<{ id: string; sqlstate: string }> = [];
+        const gifts: { id: string; sqlstate: string }[] = [];
 
         for (const [index, sqlstate] of TRANSIENT.entries()) {
           gifts.push({

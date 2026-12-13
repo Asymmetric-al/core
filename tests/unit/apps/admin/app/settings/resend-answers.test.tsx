@@ -227,7 +227,7 @@ async function sendTest() {
 }
 
 describe("an email delivery write whose outcome is unknown is never offered again until what is stored has been read (rule A)", () => {
-  const connectUnknown: Array<[string, Answer]> = [
+  const connectUnknown: [string, Answer][] = [
     ["an answer cut off", async () => cutOff('{"success":true,')],
     ["a request that threw after it was sent", throwsAfterSending],
     [
@@ -405,7 +405,7 @@ describe("an email delivery write whose outcome is unknown is never offered agai
     expect(screen.queryByText("Connection active")).toBeNull();
   });
 
-  const disconnectUnknown: Array<[string, Answer]> = [
+  const disconnectUnknown: [string, Answer][] = [
     ["an answer cut off", async () => cutOff('{"success":true,')],
     ["a request that threw after it was sent", throwsAfterSending],
     [
@@ -483,7 +483,7 @@ describe("an email delivery write whose outcome is unknown is never offered agai
     expect(calls.filter((call) => call === READ)).toHaveLength(1);
   });
 
-  const testSendUnknown: Array<[string, Answer]> = [
+  const testSendUnknown: [string, Answer][] = [
     ["an answer cut off", async () => cutOff('{"success":true,')],
     ["a request that threw after it was sent", throwsAfterSending],
     [

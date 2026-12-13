@@ -263,7 +263,7 @@ export const pageFamilyRule: DocumentRule = async ({
   const changed = (path: "missionaryId" | "fundId") =>
     operation === "create" || merged[path] !== originalDoc?.[path];
 
-  const checks: Array<"missionaryId" | "fundId"> = [];
+  const checks: ("missionaryId" | "fundId")[] = [];
 
   if (family === "missionary" && changed("missionaryId")) {
     checks.push("missionaryId");

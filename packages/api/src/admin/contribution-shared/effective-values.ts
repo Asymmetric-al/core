@@ -16,13 +16,13 @@ export interface ContributionAdjustmentEffectiveValues {
   missionaryId?: string | null;
   paymentStatus?: string;
   /** Replacement designation lines for allocation corrections. */
-  designationLines?: Array<{
+  designationLines?: {
     id: string;
     amountCents: number;
     fundId: string | null;
     missionaryId: string | null;
     memo: string | null;
-  }>;
+  }[];
 }
 
 export interface ContributionAdjustmentRecord {
@@ -240,7 +240,7 @@ export function deriveEffectiveContribution(input: {
   }
 
   const changedFields: string[] = (
-    Object.keys(input.original) as Array<keyof OriginalContributionValues>
+    Object.keys(input.original) as (keyof OriginalContributionValues)[]
   ).filter((field) => effective[field] !== comparison[field]);
 
   if (designationsChanged) {

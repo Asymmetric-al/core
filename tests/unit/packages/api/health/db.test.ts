@@ -15,7 +15,7 @@ import {
 } from "../../../../../packages/api/src/health/db";
 
 type QueryResult = {
-  data: Array<{ id: string }> | null;
+  data: { id: string }[] | null;
   error: { message: string } | null;
 };
 

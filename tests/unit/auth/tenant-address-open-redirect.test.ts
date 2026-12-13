@@ -187,7 +187,7 @@ async function openChooser(
     const rendered = (await choices.type(choices.props)) as {
       props: {
         children: {
-          props: { organizations: Array<{ options: Array<{ href: string }> }> };
+          props: { organizations: { options: { href: string }[] }[] };
         };
       };
     };

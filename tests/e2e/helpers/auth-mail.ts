@@ -262,7 +262,7 @@ export async function findUserIdByEmail(
   );
 
   expect(response.status, await response.clone().text()).toBe(200);
-  const rows = (await response.json()) as Array<{ user_id: string }>;
+  const rows = (await response.json()) as { user_id: string }[];
 
   return rows[0]?.user_id ?? null;
 }

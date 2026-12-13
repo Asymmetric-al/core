@@ -63,8 +63,8 @@ describe("AL-2681 part C-2b fix round F1: a bulk Replay Stripe event is refused 
   }, 30_000);
 
   it("a persisted Replay Stripe event batch is retired without claiming items, and opens no provider_failed task", async () => {
-    const itemUpdates: Array<Record<string, unknown>> = [];
-    const batchUpdates: Array<Record<string, unknown>> = [];
+    const itemUpdates: Record<string, unknown>[] = [];
+    const batchUpdates: Record<string, unknown>[] = [];
     const touched: string[] = [];
     let openItemsFailed = false;
 
@@ -115,7 +115,7 @@ describe("AL-2681 part C-2b fix round F1: a bulk Replay Stripe event is refused 
           },
           then<TResult>(
             onfulfilled: (value: {
-              data?: Array<Record<string, unknown>>;
+              data?: Record<string, unknown>[];
               error: null;
             }) => TResult,
           ): Promise<TResult> {

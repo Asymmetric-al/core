@@ -333,7 +333,7 @@ describe.skipIf(!ADMIN_URL)(
         const LEGACY =
           /legacy intakes pending or processing within 30 days: 1;/;
 
-        const kinds: Array<[string, RegExp, () => Promise<unknown>]> = [
+        const kinds: [string, RegExp, () => Promise<unknown>][] = [
           [
             "a legacy saga outbox row not completed",
             /legacy saga outbox rows not completed: 1;/,
@@ -1036,7 +1036,7 @@ describe.skipIf(!ADMIN_URL)(
           await db.query(
             "SELECT DISTINCT conrelid::regclass::text AS t FROM pg_catalog.pg_constraint WHERE contype = 'f' AND confrelid = 'public.donation_saga_outbox'::regclass",
           )
-        ).rows as Array<{ t: string }>) {
+        ).rows as { t: string }[]) {
           await db.query(`GRANT TRUNCATE ON ${r.t} TO service_role`);
         }
 
@@ -1059,7 +1059,7 @@ describe.skipIf(!ADMIN_URL)(
           ],
           ["DELETE FROM public.donation_saga_outbox WHERE id = $1", [row]],
           ["TRUNCATE public.donation_saga_outbox CASCADE", []],
-        ] as Array<[string, unknown[]]>) {
+        ] as [string, unknown[]][]) {
           await expect(as("service_role", sql, params)).resolves.toMatch(
             /^23514 donation_saga_outbox_legacy_frozen/,
           );
@@ -1234,13 +1234,13 @@ describe.skipIf(!ADMIN_URL)(
           await db.query(
             "SELECT kind, name, definition, owner, acl FROM private.wp8b_contract_down ORDER BY kind, name",
           )
-        ).rows as Array<{
+        ).rows as {
           kind: string;
           name: string;
           definition: string | null;
           owner: string | null;
           acl: string | null;
-        }>;
+        }[];
 
         const of = (kind: string) => saved.filter((r) => r.kind === kind);
         expect(

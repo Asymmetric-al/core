@@ -251,7 +251,7 @@ async function listAppliedAdjustments(
         );
       }
 
-      const page = (data ?? []) as Array<Record<string, unknown>>;
+      const page = (data ?? []) as Record<string, unknown>[];
 
       for (const row of page) {
         if (typeof row.donation_id !== "string") {

@@ -456,7 +456,7 @@ export interface DomainAuthentication {
   status?: string;
   region?: string | null;
   createdAt?: string;
-  records?: Array<{
+  records?: {
     type?: string;
     name: string;
     value: string;
@@ -464,7 +464,7 @@ export interface DomainAuthentication {
     ttl?: string;
     record?: string;
     priority?: number;
-  }>;
+  }[];
 }
 
 export interface DeliverabilityWarning {
@@ -668,7 +668,7 @@ export interface TenantEmailAnalytics {
     bounceRate: number;
     unsubscribeRate: number;
   };
-  recentCampaigns: Array<{
+  recentCampaigns: {
     id: string;
     name: string;
     sentAt: string;
@@ -676,7 +676,7 @@ export interface TenantEmailAnalytics {
     deliveryRate: number;
     openRate: number;
     clickRate: number;
-  }>;
+  }[];
 }
 
 export type MergeTagType = "string" | "currency" | "date" | "url" | "number";
@@ -712,20 +712,20 @@ export interface EmailPreferencesData {
   email: string;
   tenantName: string;
   tenantLogo?: string;
-  subscriptions: Array<{
+  subscriptions: {
     groupId: string;
     groupName: string;
     description: string | null;
     isSubscribed: boolean;
-  }>;
+  }[];
   globalUnsubscribed: boolean;
 }
 
 export interface UpdatePreferencesRequest {
-  subscriptions: Array<{
+  subscriptions: {
     groupId: string;
     isSubscribed: boolean;
-  }>;
+  }[];
   globalUnsubscribe?: boolean;
 }
 
@@ -757,11 +757,11 @@ export interface ResendInboundEventData {
   cc?: string[];
   bcc?: string[];
   subject?: string;
-  attachments?: Array<{
+  attachments?: {
     id: string;
     filename: string;
     content_type: string;
-  }>;
+  }[];
   [key: string]: unknown;
 }
 
@@ -774,7 +774,7 @@ export interface ResendReceivedEmail {
   subject?: string;
   html?: string | null;
   text?: string | null;
-  headers?: Record<string, string> | Array<{ name: string; value: string }>;
+  headers?: Record<string, string> | { name: string; value: string }[];
   created_at?: string;
   [key: string]: unknown;
 }

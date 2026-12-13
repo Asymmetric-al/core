@@ -86,7 +86,7 @@ export const fakeDb = {
   schemaVersion: null as string | null,
   tableRows: new Map<string, Row[]>(),
   users: [] as Row[],
-  clients: [] as Array<{ url: string; key: string }>,
+  clients: [] as { url: string; key: string }[],
   writes: [] as string[],
   reads: [] as string[],
   reset(): void {

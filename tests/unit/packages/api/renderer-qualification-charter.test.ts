@@ -1341,28 +1341,27 @@ describe("verifyRendererQualificationCharter", () => {
   }
 
   it("catches field, collection, fixture, and role tampering", () => {
-    const mutations: Array<
-      (charter: FrozenRendererQualificationCharter) => void
-    > = [
-      (charter) => {
-        (charter.roles as { final_approver: string }).final_approver =
-          "operator-prince";
-      },
-      (charter) => {
-        (
-          charter.open_corpus[0].fixture as { facts_digest: string }
-        ).facts_digest = syntheticDigest("tampered");
-      },
-      (charter) => {
-        (charter.gates[0] as { pass_rule: string }).pass_rule = "relaxed";
-      },
-      (charter) => {
-        (charter.budgets[0] as { limit: number }).limit = 999_999;
-      },
-      (charter) => {
-        (charter as { charter_version: string }).charter_version = "1.0.1";
-      },
-    ];
+    const mutations: ((charter: FrozenRendererQualificationCharter) => void)[] =
+      [
+        (charter) => {
+          (charter.roles as { final_approver: string }).final_approver =
+            "operator-prince";
+        },
+        (charter) => {
+          (
+            charter.open_corpus[0].fixture as { facts_digest: string }
+          ).facts_digest = syntheticDigest("tampered");
+        },
+        (charter) => {
+          (charter.gates[0] as { pass_rule: string }).pass_rule = "relaxed";
+        },
+        (charter) => {
+          (charter.budgets[0] as { limit: number }).limit = 999_999;
+        },
+        (charter) => {
+          (charter as { charter_version: string }).charter_version = "1.0.1";
+        },
+      ];
 
     for (const mutate of mutations) {
       const result = verifyRendererQualificationCharter(tamper(mutate));

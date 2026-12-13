@@ -15,7 +15,7 @@ import { QueryProvider } from "../../../../packages/database/providers/query-pro
 
 const post = (id: number) => ({ id: `post-${id}` });
 
-function respondWith(pages: Array<Array<{ id: string }>>) {
+function respondWith(pages: { id: string }[][]) {
   const fetchMock = vi.fn(async (url: string) => {
     const offset = Number(
       new URL(url, "http://local").searchParams.get("offset") ?? 0,

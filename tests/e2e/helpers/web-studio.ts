@@ -402,7 +402,7 @@ export async function siteOf(
       `${baseURL}/web-studio/api/site-presentations?limit=1&depth=0&sort=id`,
       { headers: { ...headers, ...NO_IDLE_CONNECTION }, maxRetries: 1 },
     ),
-  )) as { docs: Array<{ id: string }> };
+  )) as { docs: { id: string }[] };
 
   const site = body.docs[0]?.id;
 
@@ -449,7 +449,7 @@ export async function labelSeededMedia(
       `${baseURL}/web-studio/api/media?limit=1&depth=0&sort=createdAt`,
       { headers: NO_IDLE_CONNECTION },
     ),
-  )) as { docs: Array<{ id: string; alt: string }> };
+  )) as { docs: { id: string; alt: string }[] };
 
   const record = body.docs[0];
 
@@ -497,7 +497,7 @@ export async function restTitles(
   );
 
   const body = (await json(response)) as {
-    docs: Array<Record<string, string>>;
+    docs: Record<string, string>[];
   };
 
   return body.docs.map((doc) => doc[field]).sort();

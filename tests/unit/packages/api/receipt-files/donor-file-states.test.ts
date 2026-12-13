@@ -65,7 +65,7 @@ function file(
 }
 
 function fakeClient(tables: Record<string, Row[]>) {
-  const calls: Array<{ fn: string; ids: string[] }> = [];
+  const calls: { fn: string; ids: string[] }[] = [];
   const flight = { open: 0, most: 0 };
 
   return {

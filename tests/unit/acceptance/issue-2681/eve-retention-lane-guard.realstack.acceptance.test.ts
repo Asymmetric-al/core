@@ -119,9 +119,7 @@ describe.skipIf(!ADMIN_URL)(
       const answer = await service(sql);
       expect(answer.error).toBeNull();
 
-      return (answer.rows[0]?.res as Array<{ id: string }>).map(
-        (row) => row.id,
-      );
+      return (answer.rows[0]?.res as { id: string }[]).map((row) => row.id);
     }
 
     beforeAll(async () => {
@@ -1249,9 +1247,8 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(answer).not.toBe("waited");
 
-        const counts = (
-          answer as { rows: Array<{ res: Record<string, number> }> }
-        ).rows[0]!.res;
+        const counts = (answer as { rows: { res: Record<string, number> }[] })
+          .rows[0]!.res;
 
         expect(counts.referenced).toBeGreaterThanOrEqual(1);
         await holder.query("COMMIT");
@@ -1392,7 +1389,7 @@ describe.skipIf(!ADMIN_URL)(
             waited: false,
           });
           expect(
-            (answer as { rows: Array<{ res: unknown }> }).rows[0]?.res,
+            (answer as { rows: { res: unknown }[] }).rows[0]?.res,
           ).toMatchObject({ tenant_id: a.tenant, ...busy });
         }
       } finally {
@@ -1537,7 +1534,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const event = await auditEvent(db, a.tenant);
 
-      const calls: Array<[string, unknown[]]> = [
+      const calls: [string, unknown[]][] = [
         ["SELECT public.expire_eve_audit_event($1)", [event]],
         ["SELECT public.expire_eve_run_summary($1)", [randomUUID()]],
         ["SELECT public.claim_eve_replay_artifact_expiry($1)", [randomUUID()]],
@@ -1627,14 +1624,14 @@ describe.skipIf(!ADMIN_URL)(
             ORDER BY s.sig`,
           [LANE],
         )
-      ).rows as Array<{
+      ).rows as {
         sig: string;
         owner: string;
         definer: boolean;
         config: string[];
         result: string;
         names: string[];
-      }>;
+      }[];
 
       expect(
         rows.map(({ sig, owner, definer, config, result }) => ({

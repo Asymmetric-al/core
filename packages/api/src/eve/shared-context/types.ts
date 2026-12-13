@@ -104,9 +104,9 @@ export interface EveSharedContextResolution {
 
 export interface EveSharedContextSnapshot {
   claims: EveSharedContextClaim[];
-  conflicts: Array<
-    EveSharedContextConflict & { resolution?: EveSharedContextResolution }
-  >;
+  conflicts: (EveSharedContextConflict & {
+    resolution?: EveSharedContextResolution;
+  })[];
   rootSessionId: string;
 }
 

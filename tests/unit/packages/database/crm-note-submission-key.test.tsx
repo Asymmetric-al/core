@@ -24,8 +24,8 @@ const LIST = {
   sort: { direction: "desc", field: "updatedAt" },
 };
 
-let replies: Array<() => Promise<Response>> = [];
-const posted: Array<{ key: string | null; body: unknown }> = [];
+let replies: (() => Promise<Response>)[] = [];
+const posted: { key: string | null; body: unknown }[] = [];
 
 beforeEach(() => {
   getQueryClient().clear();

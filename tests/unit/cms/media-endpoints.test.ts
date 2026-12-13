@@ -26,7 +26,7 @@ const store = vi.hoisted(() => ({
   rows: [] as CustodyRow[],
   readError: null as null | { message: string },
   headers: {} as Record<string, string>,
-  reads: [] as Array<Record<string, unknown>>,
+  reads: [] as Record<string, unknown>[],
   register: vi.fn(),
   remove: vi.fn(),
 }));

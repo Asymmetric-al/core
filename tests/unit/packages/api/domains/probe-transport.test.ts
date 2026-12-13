@@ -191,7 +191,7 @@ describe("R5 domain probe transport: single public resolution, pinned address, b
   });
 
   it("A7: allows only global unicast addresses outside every IANA IPv4 and IPv6 special-purpose range", () => {
-    const specialPurposeRanges: ReadonlyArray<readonly [string, string]> = [
+    const specialPurposeRanges: readonly (readonly [string, string])[] = [
       ["IPv4 this network 0.0.0.0/8", "0.10.20.30"],
       ["IPv4 private 10.0.0.0/8", "10.1.2.3"],
       ["IPv4 CGNAT 100.64.0.0/10", "100.64.1.1"],
@@ -266,7 +266,7 @@ describe("R5 domain probe transport: single public resolution, pinned address, b
   });
 
   it("refuses every non-public resolved address without opening a connection", async () => {
-    const refusedCases: Array<{ address: string; family: 4 | 6 }> = [
+    const refusedCases: { address: string; family: 4 | 6 }[] = [
       { address: "127.0.0.1", family: 4 },
       { address: "10.0.0.5", family: 4 },
       { address: "172.16.4.2", family: 4 },

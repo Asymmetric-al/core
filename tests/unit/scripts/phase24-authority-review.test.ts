@@ -189,12 +189,12 @@ it.each(cases)(
     expect(result.status, result.stdout).not.toBe(0);
 
     const report = JSON.parse(result.stdout) as {
-      diagnostics: Array<{
+      diagnostics: {
         file: string;
         line: number;
         owner: string;
         token: string;
-      }>;
+      }[];
     };
 
     expect(

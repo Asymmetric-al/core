@@ -3889,7 +3889,7 @@ describe("AL-2681 WP8b PR 2a posted tables ENABLE ALWAYS immutability gate", () 
       ]),
     ).toEqual([]);
 
-    const probes: Array<[string, string, string]> = [
+    const probes: [string, string, string][] = [
       [
         "ALTER TABLE IF EXISTS ... DISABLE TRIGGER",
         "20261201000002_if_exists_disable.sql",
@@ -4190,7 +4190,7 @@ describe("AL-2681 WP8b PR 2a posted tables ENABLE ALWAYS immutability gate", () 
   });
 
   it("A2 Part 2: scan decodes E-strings and U& identifiers and refuses DROP TABLE, RENAME, SET SCHEMA and DROP COLUMN on posted tables", () => {
-    const bypasses: Array<[string, string, string]> = [
+    const bypasses: [string, string, string][] = [
       [
         "E-string with escaped quote before DISABLE TRIGGER",
         "20261201000020_estring_disable.sql",
@@ -4348,11 +4348,11 @@ describe("AL-2681 WP8b PR 2a posted tables ENABLE ALWAYS immutability gate", () 
     ];
 
     const entries = (
-      tenantRlsCatalog.RETIRED_RLS_EXCEPTIONS as ReadonlyArray<{
+      tenantRlsCatalog.RETIRED_RLS_EXCEPTIONS as readonly {
         table: string;
         closedByMigration: string;
         closedMarkerSql: string;
-      }>
+      }[]
     ).filter((e) => lane.includes(e.table));
 
     expect(entries.map((e) => e.table).sort()).toEqual(lane);
@@ -4425,11 +4425,11 @@ describe("AL-2681 WP8b PR 2a posted tables ENABLE ALWAYS immutability gate", () 
       },
     ];
 
-    const retired = tenantRlsCatalog.RETIRED_RLS_EXCEPTIONS as ReadonlyArray<{
+    const retired = tenantRlsCatalog.RETIRED_RLS_EXCEPTIONS as readonly {
       table: string;
       closedByMigration: string;
       closedMarkerSql: string;
-    }>;
+    }[];
 
     for (const group of groups) {
       const entries = retired.filter((e) => group.tables.includes(e.table));

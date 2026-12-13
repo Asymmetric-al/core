@@ -27,8 +27,8 @@ it.runIf(REQUIRED && !READY)(
 
 const h = vi.hoisted(() => ({
   jar: new Map<string, string>(),
-  tasks: [] as Array<() => Promise<void> | void>,
-  sent: [] as Array<{ to: string; subject: string; text: string }>,
+  tasks: [] as (() => Promise<void> | void)[],
+  sent: [] as { to: string; subject: string; text: string }[],
 }));
 
 vi.mock("next/headers", () => ({
@@ -269,7 +269,7 @@ describe.skipIf(!READY)(
         )
       ).rows[0]!.n;
 
-    function mailed(email: string): Array<Link & { subject: string }> {
+    function mailed(email: string): (Link & { subject: string })[] {
       return h.sent
         .filter((mail) => mail.to === email)
         .map((mail) => {

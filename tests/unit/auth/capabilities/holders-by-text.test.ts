@@ -43,9 +43,10 @@ const MEMBER_ROWS_HOLD_EXACTLY: Record<
 };
 
 const memberRows = () =>
-  Object.entries(MEMBER_ROWS_HOLD_EXACTLY) as Array<
-    [keyof typeof MEMBER_ROWS_HOLD_EXACTLY, string[]]
-  >;
+  Object.entries(MEMBER_ROWS_HOLD_EXACTLY) as [
+    keyof typeof MEMBER_ROWS_HOLD_EXACTLY,
+    string[],
+  ][];
 
 const memberRoles = () => memberRows().map(([role]) => role);
 

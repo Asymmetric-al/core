@@ -59,7 +59,7 @@ type NavRailLinkProps = {
 type NavRailGroup = {
   id: string;
   label: string | null;
-  links: Array<Omit<NavRailLinkProps, "collapsed" | "onNavigate">>;
+  links: Omit<NavRailLinkProps, "collapsed" | "onNavigate">[];
 };
 
 type RecentDocsCollections = ReturnType<typeof getEnabledWebStudioCollections>;

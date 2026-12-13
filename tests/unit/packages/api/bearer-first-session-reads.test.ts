@@ -29,10 +29,10 @@ const USER = "00000000-0000-4000-9000-0000000000d1";
 
 const h = vi.hoisted(() => ({
   auth: vi.fn(),
-  clients: [] as Array<{
+  clients: [] as {
     headers: Record<string, string>;
-    cookies: Array<{ name: string; value: string }>;
-  }>,
+    cookies: { name: string; value: string }[];
+  }[],
 }));
 
 vi.mock("@asym/auth/context", async (importOriginal) => ({
@@ -68,7 +68,7 @@ vi.mock("@supabase/ssr", async (importOriginal) => ({
     _key: string,
     options: {
       global?: { headers?: Record<string, string> };
-      cookies: { getAll(): Array<{ name: string; value: string }> };
+      cookies: { getAll(): { name: string; value: string }[] };
     },
   ) => {
     h.clients.push({
@@ -128,7 +128,7 @@ const POST_ID = "11111111-2222-4333-8444-555555555555";
 
 type Call = (headers: Record<string, string>) => Promise<unknown>;
 
-const handlers: Array<[string, Call]> = [
+const handlers: [string, Call][] = [
   [
     "feed preferences",
     async (headers) => {

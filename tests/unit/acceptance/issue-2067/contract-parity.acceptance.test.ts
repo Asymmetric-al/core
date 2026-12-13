@@ -87,8 +87,8 @@ const RESOLVE_EXTS = [
 
 interface NormalizedFunction {
   name: string;
-  args: Array<{ name: string; type: string }>;
-  columns: Array<{ name: string; type: string }>;
+  args: { name: string; type: string }[];
+  columns: { name: string; type: string }[];
 }
 
 const TYPE_ALIASES: Record<string, string> = {
@@ -111,7 +111,7 @@ const typeName = (value: unknown) => {
 };
 
 function normalize(raw: unknown): NormalizedFunction[] {
-  const entries: Array<[string | undefined, unknown]> = Array.isArray(raw)
+  const entries: [string | undefined, unknown][] = Array.isArray(raw)
     ? raw.map((fn) => [undefined, fn])
     : raw && typeof raw === "object"
       ? Object.entries(raw as Record<string, unknown>)

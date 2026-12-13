@@ -407,7 +407,7 @@ describe.skipIf(!ADMIN_URL)(
     const SEED_SITE = "ffbeafc8-f85f-a2c9-5493-d62f5003e3b8";
     const SEED_TENANT = "00000000-0000-0000-0000-000000000001";
     const FIXTURE_MEDIA = "9ad2e745-8c83-f424-a21f-8dc1cafa97b9";
-    const made: Array<[string, string]> = [];
+    const made: [string, string][] = [];
 
     beforeAll(async () => {
       s = await bootCmsStack();

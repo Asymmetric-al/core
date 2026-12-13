@@ -39,7 +39,7 @@ function fakeChooserPage() {
 
   let lookHeld: Promise<void> | undefined;
   let readyStateHeld: Promise<void> | undefined;
-  const readyStateChecks: Array<() => boolean> = [];
+  const readyStateChecks: (() => boolean)[] = [];
 
   const locator = {
     or: () => locator,

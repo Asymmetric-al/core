@@ -61,7 +61,7 @@ beforeEach(() => {
   mocks.auth.mockResolvedValue({ tenantId: "tenant-a", role: "admin" });
 });
 
-const authorsOf = (...rows: Array<Record<string, unknown>>) =>
+const authorsOf = (...rows: Record<string, unknown>[]) =>
   vi.fn(async () => ({ data: rows, error: null }));
 
 it.each([

@@ -26,8 +26,8 @@ const state = vi.hoisted(() => ({
     host: string,
     callIndex: number,
   ) => Answer,
-  handlerTokens: [] as Array<string | null>,
-  handlerAuthorization: [] as Array<string | null>,
+  handlerTokens: [] as (string | null)[],
+  handlerAuthorization: [] as (string | null)[],
   mediaAdmissions: [] as string[],
 }));
 
@@ -164,10 +164,10 @@ async function throughTheDonorApp(
   };
 }
 
-const forwardedCredentials: Array<{
+const forwardedCredentials: {
   authorization: string | null;
   cookie: string | null;
-}> = [];
+}[] = [];
 
 const ROUTE_REFUSAL = {
   status: 404,

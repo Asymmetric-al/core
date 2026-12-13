@@ -432,11 +432,11 @@ describe("import-care-images sanitized per-parent failure reporting (T13)", () =
     expect(serialized).not.toContain("https://");
     expect(serialized).not.toContain("postgresql://");
 
-    const failures: Array<{
+    const failures: {
       parentId: string;
       purpose: string;
       reason: string;
-    }> = [];
+    }[] = [];
 
     const db = {
       query: vi.fn(async (sql: string) => {

@@ -679,7 +679,7 @@ export const noAnswer = (): EmailSendResult => ({
 type Step = EmailSendResult | Error | (() => Promise<EmailSendResult>);
 
 export function provider(steps: Step[] = []) {
-  const calls: Array<{ apiKey: string; options: SendEmailOptions }> = [];
+  const calls: { apiKey: string; options: SendEmailOptions }[] = [];
 
   const send = async (apiKey: string, options: SendEmailOptions) => {
     calls.push({ apiKey, options });

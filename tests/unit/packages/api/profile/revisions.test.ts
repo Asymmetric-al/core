@@ -18,7 +18,7 @@ const state = vi.hoisted(() => ({
   auth: {} as Record<string, unknown>,
   revisions: [] as ProfileRevision[],
   policyMode: "review" as "review" | "automatic",
-  rpcCalls: [] as Array<{ fn: string; args: Record<string, unknown> }>,
+  rpcCalls: [] as { fn: string; args: Record<string, unknown> }[],
   rpcError: null as { code?: string; message?: string; hint?: string } | null,
   profileRow: {} as Record<string, unknown>,
   missionaryRow: {} as Record<string, unknown>,

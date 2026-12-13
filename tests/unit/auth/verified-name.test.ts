@@ -42,7 +42,7 @@ function row(overrides: Record<string, unknown> = {}) {
 }
 
 function fakeClient(answer: Answer | (() => Promise<Answer>)) {
-  const calls: Array<{ fn: string; args: unknown; signal?: AbortSignal }> = [];
+  const calls: { fn: string; args: unknown; signal?: AbortSignal }[] = [];
 
   const client = {
     rpc(fn: string, args: unknown) {

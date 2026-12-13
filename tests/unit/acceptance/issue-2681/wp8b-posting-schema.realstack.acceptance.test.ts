@@ -189,7 +189,7 @@ describe.skipIf(!ADMIN_URL)(
                 ORDER BY t.tgname`,
               [table],
             )
-          ).rows as Array<{ tgname: string; tgenabled: string; def: string }>;
+          ).rows as { tgname: string; tgenabled: string; def: string }[];
 
           const mutate = triggers.find((t) =>
             /BEFORE (?:UPDATE OR DELETE|DELETE OR UPDATE)/i.test(t.def),
@@ -207,11 +207,11 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         const seeded = await seedPostedFixture();
 
-        const cases: Array<{
+        const cases: {
           table: string;
           id: string;
           updateSql: string;
-        }> = [
+        }[] = [
           {
             table: "public.posted_gifts",
             id: seeded.postedGiftId,
@@ -538,10 +538,10 @@ describe.skipIf(!ADMIN_URL)(
         const privatePathSnap = await readSnapshot();
 
         const privatePathTriggers = (
-          privatePathSnap.posted_triggers as Array<{
+          privatePathSnap.posted_triggers as {
             trigger: string;
             function: string;
-          }>
+          }[]
         )
           .filter(
             (t) =>

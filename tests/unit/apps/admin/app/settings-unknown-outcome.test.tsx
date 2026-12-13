@@ -1237,7 +1237,7 @@ const memoryView = (stored: boolean) => ({
   requestId: "request-1",
 });
 
-const panelWrites: Array<{
+const panelWrites: {
   name: string;
   Screen: ComponentType;
   path: string;
@@ -1247,7 +1247,7 @@ const panelWrites: Array<{
   act: () => Promise<void>;
   button: string;
   afterButton: string;
-}> = [
+}[] = [
   {
     name: "launch evidence",
     Screen: EveLaunchReadinessPanel,
@@ -1430,7 +1430,7 @@ function throwingOn(method: string) {
 }
 
 describe("a retention write whose outcome is unknown is never offered again until what is stored has been read (rule A, item 8)", () => {
-  const unknownAnswers: Array<[string, Reply | "throws"]> = [
+  const unknownAnswers: [string, Reply | "throws"][] = [
     ["an answer cut off", { raw: '{"result":' }],
     [
       "a 2xx that is not the clear's receipt",
@@ -1821,7 +1821,7 @@ async function addStoredMemory() {
   fireEvent.submit(title);
 }
 
-const otherReceipts: Array<{
+const otherReceipts: {
   name: string;
   Screen: ComponentType;
   path: string;
@@ -1830,7 +1830,7 @@ const otherReceipts: Array<{
   answer: { status: number; body: unknown };
   act: () => Promise<void>;
   claims: string[];
-}> = [
+}[] = [
   {
     name: "a memory added, answered with the list and no receipt",
     Screen: EveAdminMemoryPanel,

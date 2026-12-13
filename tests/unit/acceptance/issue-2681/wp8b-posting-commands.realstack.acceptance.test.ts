@@ -225,10 +225,10 @@ describe.skipIf(!ADMIN_URL)(
             "SELECT command_payload, result_summary FROM public.crm_command_logs WHERE tenant_id = $1 AND action = 'payments.legal_entity.set_tax_id'",
             [fx.A.tenant],
           )
-        ).rows as Array<{
+        ).rows as {
           command_payload: Record<string, unknown>;
           result_summary: Record<string, unknown>;
-        }>;
+        }[];
 
         expect(logs).toHaveLength(1);
         expect(Object.keys(logs[0]!.command_payload)).toEqual(["sha256"]);
@@ -325,7 +325,7 @@ describe.skipIf(!ADMIN_URL)(
             "SELECT command_payload FROM public.crm_command_logs WHERE tenant_id = $1 AND action = 'contributions.auto_posting.set_enabled'",
             [fx.A.tenant],
           )
-        ).rows as Array<{ command_payload: Record<string, unknown> }>;
+        ).rows as { command_payload: Record<string, unknown> }[];
 
         expect(logs).toHaveLength(3);
 
@@ -436,7 +436,7 @@ describe.skipIf(!ADMIN_URL)(
             "SELECT command_payload FROM public.crm_command_logs WHERE tenant_id = $1 AND action = 'contributions.staged_gift.review_allocations'",
             [fx.A.tenant],
           )
-        ).rows as Array<{ command_payload: Record<string, unknown> }>;
+        ).rows as { command_payload: Record<string, unknown> }[];
 
         expect(reviewLogs).toHaveLength(1);
         expect(Object.keys(reviewLogs[0]!.command_payload)).toEqual(["sha256"]);

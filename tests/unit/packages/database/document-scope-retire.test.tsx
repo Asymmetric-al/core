@@ -116,9 +116,10 @@ type ListenerCall = [
   boolean | AddEventListenerOptions | undefined,
 ];
 
-let listenerSpies: Array<
-  [EventTarget, { mock: { calls: unknown[][] }; mockRestore(): void }]
-> = [];
+let listenerSpies: [
+  EventTarget,
+  { mock: { calls: unknown[][] }; mockRestore(): void },
+][] = [];
 
 beforeEach(() => {
   listenerSpies = [

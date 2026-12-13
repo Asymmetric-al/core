@@ -415,12 +415,12 @@ describe.skipIf(!ADMIN_URL)(
 
     it("refuses fulfil when tenant is suspended, Site is deactivated, or assignment loses web_studio.publish while waiting on locks", async () => {
       await withFixture(async (f, [changer, fulfiller, admin]) => {
-        const cases: Array<{
+        const cases: {
           label: string;
           slug: string;
           mutateSql: string;
           mutateArg: string;
-        }> = [
+        }[] = [
           {
             label: "suspended tenant",
             slug: "race-suspended",

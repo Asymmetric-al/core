@@ -571,7 +571,7 @@ describe("composer autosave", () => {
     mockFeed();
     const { result } = renderHook(() => useWorkerFeedPageView());
     await waitFor(() => expect(result.current.drafts).toHaveLength(1));
-    const finish: Array<(response: Response) => void> = [];
+    const finish: ((response: Response) => void)[] = [];
     const base = fetchMock.getMockImplementation()!;
     fetchMock.mockImplementation(async (input, init) => {
       if (
@@ -1402,9 +1402,9 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
       `2026-11-27T10:${String(++clock).padStart(2, "0")}:00.000Z`;
 
     let saves = 0;
-    const deferred: Array<{ status: string; release: () => void }> = [];
-    const deferStatuses: Array<{ status: string; atRelease: boolean }> = [];
-    const heldAnswers: Array<() => void> = [];
+    const deferred: { status: string; release: () => void }[] = [];
+    const deferStatuses: { status: string; atRelease: boolean }[] = [];
+    const heldAnswers: (() => void)[] = [];
     let holdNextAnswer = false;
     let afterBareSave: (() => void) | null = null;
 

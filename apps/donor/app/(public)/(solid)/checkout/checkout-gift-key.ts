@@ -2,7 +2,7 @@ export const GIFT_KEY_PREFIX = "asym.checkout.gift-key.v3:";
 export const GIFT_PAYMENT_STORAGE = "asym.checkout.gift-payment.v2";
 
 export type GiftKeyInputs = {
-  lines: Array<{ fundId?: string; missionaryId?: string; amountCents: number }>;
+  lines: { fundId?: string; missionaryId?: string; amountCents: number }[];
   coverFees: boolean;
   isAnonymous: boolean;
   surface: string;
@@ -40,7 +40,7 @@ type Claim = {
   release: () => void;
 };
 
-type Listed = { entries: Array<[string, StoredKey]>; unreadable: boolean };
+type Listed = { entries: [string, StoredKey][]; unreadable: boolean };
 
 type Acquired =
   | { state: "granted"; letGo: () => void }
@@ -1196,7 +1196,7 @@ export function createGiftBook(
 
   function unknownPaymentFor(
     shared: ListedStorage | null,
-    target: string | null | ReadonlyArray<string | null>,
+    target: string | null | readonly (string | null)[],
     except: string | null = null,
   ): boolean {
     const scopes = (typeof target === "string" ? [target] : (target ?? []))

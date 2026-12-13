@@ -399,9 +399,9 @@ function OverviewTab({
         >
           <ul className="flex flex-col gap-4">
             {(
-              Object.keys(HEALTH_SIGNAL_LABELS) as Array<
-                keyof CarePersonnel["healthSignals"]
-              >
+              Object.keys(
+                HEALTH_SIGNAL_LABELS,
+              ) as (keyof CarePersonnel["healthSignals"])[]
             ).map((key) => {
               const value = personnel.healthSignals[key];
 

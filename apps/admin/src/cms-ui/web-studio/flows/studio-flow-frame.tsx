@@ -159,7 +159,7 @@ export function StudioFieldError({
 
 /** `aria-describedby` for a control: its description and any error. */
 export function describedBy(
-  ...ids: Array<string | false | null | undefined>
+  ...ids: (string | false | null | undefined)[]
 ): string | undefined {
   const value = ids.filter(Boolean).join(" ");
 

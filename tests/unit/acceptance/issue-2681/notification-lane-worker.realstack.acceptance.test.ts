@@ -89,7 +89,7 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       expect(error).toBeNull();
-      const ids = (data as Array<{ id: string }>).map((anchor) => anchor.id);
+      const ids = (data as { id: string }[]).map((anchor) => anchor.id);
 
       return mine.filter((id) => ids.includes(id));
     };
@@ -108,7 +108,7 @@ describe.skipIf(!ADMIN_URL)(
           return name === list && Array.isArray(answer.data)
             ? {
                 ...answer,
-                data: (answer.data as Array<{ id: string }>).filter((anchor) =>
+                data: (answer.data as { id: string }[]).filter((anchor) =>
                   ids.includes(anchor.id),
                 ),
               }
@@ -684,7 +684,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(error).toBeNull();
-        const ids = (data as Array<{ id: string }>).map((anchor) => anchor.id);
+        const ids = (data as { id: string }[]).map((anchor) => anchor.id);
         expect(ids).toHaveLength(100);
         expect(ids).toContain(waiting);
         expect(ids).toContain(backlog[1]);
@@ -722,7 +722,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(error).toBeNull();
-        const ids = (data as Array<{ id: string }>).map((anchor) => anchor.id);
+        const ids = (data as { id: string }[]).map((anchor) => anchor.id);
         expect(ids).toHaveLength(2_000);
         expect(ids).toContain(waiting);
         expect(ids).toContain(backlog[1]);
@@ -836,7 +836,7 @@ describe.skipIf(!ADMIN_URL)(
           { p_limit: 2_000 },
         );
 
-        expect((data as Array<{ id: string }>).map((a) => a.id)).toContain(id);
+        expect((data as { id: string }[]).map((a) => a.id)).toContain(id);
       } finally {
         await holder.query("ROLLBACK").catch(() => undefined);
         await holder.end();

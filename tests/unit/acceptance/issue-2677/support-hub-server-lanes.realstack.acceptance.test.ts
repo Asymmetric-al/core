@@ -488,7 +488,7 @@ describe.skipIf(!ADMIN_URL)(
           )
         ).rows[0].id as string;
 
-        const staffRoles: Array<[string, string, string]> = [
+        const staffRoles: [string, string, string][] = [
           ["UADM", "mAdm", AGENT_ADM],
           ["UFC", "mFin", AGENT_FIN],
           ["UFC", "mCare", AGENT_FIN],

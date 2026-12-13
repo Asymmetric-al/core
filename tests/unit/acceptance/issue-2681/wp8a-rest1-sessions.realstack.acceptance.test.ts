@@ -440,7 +440,7 @@ describe.skipIf(!ADMIN_URL)(
             "SELECT id, donor_id FROM public.donations WHERE id = ANY($1::uuid[]) ORDER BY id",
             [[a.donationId, b.donationId]],
           )
-        ).rows as Array<{ id: string; donor_id: string | null }>;
+        ).rows as { id: string; donor_id: string | null }[];
 
         expect(gifts).toHaveLength(2);
         expect(gifts[0]!.donor_id).not.toBeNull();

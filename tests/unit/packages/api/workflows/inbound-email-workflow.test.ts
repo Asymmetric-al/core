@@ -94,7 +94,7 @@ function createInboundClientMock(
   row: InboundEmailRow | null,
   options: InboundClientMockOptions = {},
 ) {
-  const updates: Array<{ values: Record<string, unknown> }> = [];
+  const updates: { values: Record<string, unknown> }[] = [];
 
   const tenants = strictTableClient({
     tenants: [

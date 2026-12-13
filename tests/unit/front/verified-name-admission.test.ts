@@ -78,7 +78,7 @@ vi.mock("@supabase/ssr", () => ({
     options: {
       cookies: {
         setAll: (
-          cookies: Array<{ name: string; value: string }>,
+          cookies: { name: string; value: string }[],
           headers: Record<string, string>,
         ) => void;
       };
@@ -250,7 +250,7 @@ function useMissionary() {
   vi.stubEnv("FRONT_STAMP_KEY", missionaryKey);
 }
 
-const ADMIN_PATHS: Array<[string, string, Init]> = [
+const ADMIN_PATHS: [string, string, Init][] = [
   ["a page", "/donors", {}],
   ["an RSC request", "/donors", { headers: { rsc: "1" } }],
   [
@@ -282,7 +282,7 @@ const ADMIN_PATHS: Array<[string, string, Init]> = [
   ["/invite/x", "/invite/x", {}],
 ];
 
-const MISSIONARY_PATHS: Array<[string, string, Init]> = [
+const MISSIONARY_PATHS: [string, string, Init][] = [
   ["a page", "/donors", {}],
   ["an RSC request", "/donors", { headers: { rsc: "1" } }],
   [
@@ -312,7 +312,7 @@ const MISSIONARY_PATHS: Array<[string, string, Init]> = [
   ["/invite/x", "/invite/x", {}],
 ];
 
-const REFUSED_NAMES: Array<[string, () => Answer]> = [
+const REFUSED_NAMES: [string, () => Answer][] = [
   ["an unknown name", () => ({ data: [], error: null })],
   ["a name that is not home", () => home(TA, { is_home: false })],
   [

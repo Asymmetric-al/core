@@ -57,7 +57,7 @@ import React, {
 
 type TabId = "profile" | "email" | "security";
 
-const TABS: Array<{ id: TabId; label: string; icon: React.ElementType }> = [
+const TABS: { id: TabId; label: string; icon: React.ElementType }[] = [
   { id: "profile", label: "Profile", icon: UserRound },
   { id: "email", label: "Email & privacy", icon: Mail },
   { id: "security", label: "Security", icon: Lock },

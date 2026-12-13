@@ -120,7 +120,7 @@ export interface WebStudioOrganizationChoice {
   tenantId: string;
   name: string;
   /** The staff rows there; `subRole` only where the person holds several. */
-  options: Array<{ subRole: StaffSubrole | null; assignmentId: string }>;
+  options: { subRole: StaffSubrole | null; assignmentId: string }[];
 }
 
 export type WebStudioOrganizationChoices =

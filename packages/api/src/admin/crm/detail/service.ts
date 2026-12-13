@@ -175,7 +175,7 @@ function getLabel(
   return id ? (map.get(id) ?? fallback) : fallback;
 }
 
-function mergeUniqueIds(ids: Array<string | null | undefined>): string[] {
+function mergeUniqueIds(ids: (string | null | undefined)[]): string[] {
   return Array.from(new Set(ids.filter((id): id is string => Boolean(id))));
 }
 

@@ -384,13 +384,13 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         );
 
         const restBody = (await rest.json()) as {
-          donations?: Array<{
+          donations?: {
             id: string;
             missionary: {
               worker_public_name: string | null;
               profile: object | null;
             };
-          }>;
+          }[];
         };
 
         expect(rest.status, JSON.stringify(restBody)).toBe(200);
@@ -430,10 +430,10 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         );
 
         const restBody = (await rest.json()) as {
-          donations?: Array<{
+          donations?: {
             id: string;
             missionary: Record<string, unknown>;
-          }>;
+          }[];
         };
 
         expect(rest.status, JSON.stringify(restBody)).toBe(200);

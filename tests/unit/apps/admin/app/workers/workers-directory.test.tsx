@@ -739,7 +739,7 @@ describe("AL-2678 r2b1: the workers' directory", () => {
   const RETRY = "Load the legal entities again";
   const NOT_HERS = "That legal entity is not this organization's.";
 
-  function refusingAddWorker(lists: Array<unknown>) {
+  function refusingAddWorker(lists: unknown[]) {
     state.caps = ["safety.restrict_publication"];
     const posted: unknown[] = [];
     let reads = 0;

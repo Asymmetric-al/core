@@ -401,7 +401,7 @@ function psqlProblem(file: string, source: string): string | null {
 }
 
 /** The forms the last check (phase 15, P2) found passing the patterns. */
-const REVIEWER_FORMS: Array<[string, string, string]> = [
+const REVIEWER_FORMS: [string, string, string][] = [
   [
     "execSync with a command string and no import",
     "scripts/x/exec-sync.mjs",

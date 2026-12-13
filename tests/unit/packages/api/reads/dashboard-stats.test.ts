@@ -130,9 +130,9 @@ let activeClient: DashboardStatsClient;
 
 /** Wires the four first-wave queries; extra gift pages follow in order. */
 function mockClient(
-  giftPages: Array<ReturnType<typeof createThenableQuery>>,
+  giftPages: ReturnType<typeof createThenableQuery>[],
   counts: { donors?: number; missionaries?: number } = {},
-  adjustmentPages: Array<ReturnType<typeof createThenableQuery>> = [],
+  adjustmentPages: ReturnType<typeof createThenableQuery>[] = [],
 ) {
   const [firstPage, ...laterPages] = giftPages;
 

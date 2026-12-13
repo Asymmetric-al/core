@@ -134,8 +134,7 @@ function createdAtTime(candidate: DonorMatchCandidate): number | null {
 function orderByUniqueOldestCreatedAt(
   candidates: DonorMatchCandidate[],
 ): DonorMatchCandidate[] | null {
-  const comparable: Array<{ candidate: DonorMatchCandidate; time: number }> =
-    [];
+  const comparable: { candidate: DonorMatchCandidate; time: number }[] = [];
 
   for (const candidate of candidates) {
     const time = createdAtTime(candidate);

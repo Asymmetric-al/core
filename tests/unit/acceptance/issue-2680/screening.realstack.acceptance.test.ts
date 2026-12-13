@@ -137,14 +137,14 @@ function pageBody(
   };
 }
 
-function navBody(items: Array<{ label: string; href: string }>) {
+function navBody(items: { label: string; href: string }[]) {
   return {
     label: "Main menu",
     items: items.map((item) => ({ ...item, openInNewTab: false })),
   };
 }
 
-function richText(children: Array<Record<string, unknown>>) {
+function richText(children: Record<string, unknown>[]) {
   return {
     blockType: "rich-text",
     heading: "Stories",
@@ -812,10 +812,7 @@ describe.skipIf(!ADMIN_URL)(
         },
       ];
 
-      const page = (
-        prefix: string,
-        children: Array<Record<string, unknown>>,
-      ) => {
+      const page = (prefix: string, children: Record<string, unknown>[]) => {
         const slug = `${prefix}-${randomUUID().slice(0, 8)}`;
 
         return { slug, body: pageBody(slug, { blocks: [richText(children)] }) };
@@ -1543,7 +1540,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(menuHead?.release_id).toBe(newMenuRelease);
 
       const liveMenu = (
-        await db.query<{ body: { items: Array<{ href: string }> } }>(
+        await db.query<{ body: { items: { href: string }[] } }>(
           "select body from public.site_releases where tenant_id = $1 and id = $2",
           [id.TA, menuHead?.release_id],
         )
@@ -1669,7 +1666,7 @@ describe.skipIf(!ADMIN_URL)(
       it("withdraws a listed page and a menu that link to a worker in any form a browser reads, empty segments before .. included, once the worker is restricted", async () => {
         const site = await newSite("fix 1 readable");
         const worker = await newWorker({ name: `${word()} ${word()}` });
-        const docs: Array<[string, string]> = [];
+        const docs: [string, string][] = [];
 
         for (const href of readableLinks(worker.worker)) {
           const slug = `f1r-${randomUUID().slice(0, 8)}`;
@@ -2058,7 +2055,7 @@ describe.skipIf(!ADMIN_URL)(
         const [c, d] = [`${word()}é`, `${word()}ía`];
         const first = await newWorker({ name: `${a} ${b}` });
         const second = await newWorker({ name: `${c} ${d}` });
-        const docs: Array<[string, string]> = [];
+        const docs: [string, string][] = [];
 
         for (const item of escaped(a, b, c, d)) {
           const res = await publishCase(site, item);

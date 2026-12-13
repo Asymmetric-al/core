@@ -1260,7 +1260,7 @@ describe("contribution operations action executor", () => {
     { amount: -500 },
     { amount: Number.MAX_SAFE_INTEGER + 1 },
     {},
-  ] as Array<Record<string, unknown>>)(
+  ] as Record<string, unknown>[])(
     "does not call Stripe when refund amount is %j",
     async (payload) => {
       const refundContribution = vi.fn();

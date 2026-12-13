@@ -1,12 +1,12 @@
 import type { BadgeOption, BadgeVariant } from "./types";
 
 export function createBadgeOptions(
-  options: Array<{
+  options: {
     value: string;
     label: string;
     variant?: BadgeVariant;
     icon?: React.ComponentType<{ className?: string }>;
-  }>,
+  }[],
 ): BadgeOption[] {
   return options.map((opt) => ({
     value: opt.value,

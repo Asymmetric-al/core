@@ -275,7 +275,7 @@ const RECHECK = new Set([
 
 async function readings(
   deps: GuestIntakeDeps,
-  reads: Array<{ payment_intent: string; account: string }>,
+  reads: { payment_intent: string; account: string }[],
 ) {
   const answers = await Promise.all(
     reads.map(async (read) => {

@@ -110,10 +110,10 @@ export interface PlannedApprovalNotification {
 export function planApprovalNotifications(input: {
   requestId: string;
   settings: ApprovalNotificationSettings;
-  eligibleApprovers: Array<{
+  eligibleApprovers: {
     profileId: string;
     preference: ApproverNotificationPreference;
-  }>;
+  }[];
   existingTaskId: string | null;
   kind?: "approval_requested" | "reminder" | "escalation";
   dedupeSuffix?: string;
@@ -804,7 +804,7 @@ export async function processCorrectionApprovalSla(input: {
 
   let remindersSent = 0;
   let escalationsSent = 0;
-  const failures: Array<{ requestId: string; message: string }> = [];
+  const failures: { requestId: string; message: string }[] = [];
 
   for (const row of (data ?? []) as JsonRecord[]) {
     const requestId = asString(row.id) ?? "";

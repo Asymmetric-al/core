@@ -553,7 +553,7 @@ describe("querySupabaseCollectionOnce", () => {
     },
   );
 
-  const unsupportedWhereCases: Array<[string, Record<string, unknown>]> = [
+  const unsupportedWhereCases: [string, Record<string, unknown>][] = [
     [
       "or",
       {
@@ -699,7 +699,7 @@ describe("querySupabaseCollectionOnce", () => {
     expect(supabaseQueryOnceMock).toHaveBeenCalledWith(callback, client);
   });
 
-  const delegatedQueryCases: Array<[string, Record<string, unknown>]> = [
+  const delegatedQueryCases: [string, Record<string, unknown>][] = [
     [
       "projection selects",
       createCollectionQuery({

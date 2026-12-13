@@ -175,7 +175,7 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(rows).toHaveLength(1);
 
-      return rows[0]!.lines_snapshot as Array<Record<string, unknown>>;
+      return rows[0]!.lines_snapshot as Record<string, unknown>[];
     }
 
     function expected(w: string, own: string, general: string) {
@@ -282,7 +282,7 @@ describe.skipIf(!ADMIN_URL)(
                               'tenant_guard.auto_post_staged_gift(uuid,uuid)'::regprocedure)
               ORDER BY 1`,
           )
-        ).rows as Array<{ fn: string; def: string }>;
+        ).rows as { fn: string; def: string }[];
 
         expect(defs).toHaveLength(2);
 

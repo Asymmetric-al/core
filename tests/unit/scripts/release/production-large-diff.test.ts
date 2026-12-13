@@ -70,7 +70,7 @@ function dataBlock(content: string): string {
 
 interface FixtureOptions {
   productionPaths: string[];
-  developPaths: Array<{ path: string; mark: string }>;
+  developPaths: { path: string; mark: string }[];
 }
 
 const roots: string[] = [];

@@ -59,7 +59,7 @@ async function readErrorMessage(
 ): Promise<string> {
   const payload = (await response.json().catch(() => null)) as {
     error?: unknown;
-    errors?: Array<{ message?: unknown }>;
+    errors?: { message?: unknown }[];
   } | null;
 
   if (typeof payload?.error === "string" && payload.error.trim()) {

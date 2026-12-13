@@ -268,7 +268,7 @@ describe("AL-2681 P4a staff receipt-file field", () => {
   it("refreshes gift detail on 409 stale-revision while keeping evidence and idempotencyKey, and renders a scrollable dialog (T2/T3)", async () => {
     const STAGED = "00000000-0000-4000-8000-000000000102";
     const PARENT = "00000000-0000-4000-8000-000000000103";
-    const postedBodies: Array<Record<string, unknown>> = [];
+    const postedBodies: Record<string, unknown>[] = [];
 
     const replies = [
       new Response(

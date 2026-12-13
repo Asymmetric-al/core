@@ -29,7 +29,7 @@ function makeResponse(body: unknown, init: { status?: number } = {}) {
 }
 
 function makeFetch(routes: Record<string, unknown[]>) {
-  const calls: Array<{ method: string; path: string; body?: unknown }> = [];
+  const calls: { method: string; path: string; body?: unknown }[] = [];
 
   const fetchImpl = async (url: string, init: RequestInit = {}) => {
     const parsed = new URL(url);

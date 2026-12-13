@@ -88,7 +88,7 @@ const savedEnv = Object.fromEntries(
 
 /** Every request that left for Supabase's Data API, with its headers. */
 let sessionRows: E2EAuthMembership[] = [];
-const dataApi: Array<{ url: string; headers: Headers }> = [];
+const dataApi: { url: string; headers: Headers }[] = [];
 
 beforeEach(() => {
   Object.assign(process.env, {

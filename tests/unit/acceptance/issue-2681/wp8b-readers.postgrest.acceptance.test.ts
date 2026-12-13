@@ -1574,11 +1574,11 @@ describe.skipIf(!ready)(
                 WHERE tenant_id = $1 AND staged_gift_id = $2`,
               [fx.A.tenant, heldStagedGiftId],
             )
-          ).rows as Array<{
+          ).rows as {
             id: string;
             reason: string;
             resolved_at: string | null;
-          }>;
+          }[];
 
           expect(holdRows.map((h) => h.reason)).toContain("name_mismatch");
           holdId = holdRows.find((h) => h.reason === "name_mismatch")!.id;

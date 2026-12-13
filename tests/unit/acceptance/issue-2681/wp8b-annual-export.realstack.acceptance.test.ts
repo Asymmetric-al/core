@@ -582,13 +582,13 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
       expect(Number(annual.rows[0]!.page_number)).toBe(1);
       expect(Number(annual.rows[0]!.gift_count)).toBe(4);
 
-      const gifts = annual.rows[0]!.gifts as Array<{
+      const gifts = annual.rows[0]!.gifts as {
         id: string;
         gross: number;
         refunded: number;
         designation: string;
         source: string;
-      }>;
+      }[];
 
       expect(gifts.map((g) => g.id)).toEqual([
         amountCorrected,
@@ -1045,14 +1045,14 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
         expect(res.ok, res.message).toBe(true);
         expect(res.rows).toHaveLength(1);
 
-        return res.rows[0]!.gifts as Array<{
+        return res.rows[0]!.gifts as {
           id: string;
           gross: number;
           refunded: number;
           designation: string;
           currency: string;
           source: string;
-        }>;
+        }[];
       };
 
       const readLifetimeAndEffective = async (

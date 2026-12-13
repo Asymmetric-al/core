@@ -134,9 +134,11 @@ describe("writes to /web-studio/api", () => {
     }
   });
 
-  const OVERRIDE_LOCK_SPELLING_TABLE: ReadonlyArray<
-    readonly [query: string, outcome: "refused" | "passed", why: string]
-  > = [
+  const OVERRIDE_LOCK_SPELLING_TABLE: readonly (readonly [
+    query: string,
+    outcome: "refused" | "passed",
+    why: string,
+  ])[] = [
     ["?overrideLock=true", "refused", "value true overrides lock"],
     ["?overrideLock=", "refused", "empty value is not exact false"],
     ["?overrideLock", "refused", "valueless key is not exact false"],

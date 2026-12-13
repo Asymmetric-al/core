@@ -1072,11 +1072,11 @@ describe("dispatchWithWorkClaim reread and inbound ownership guard", () => {
   function createClaimLedgerClient(options: {
     storedRow: WorkflowDispatchRequestRow;
     rereadAnswer?: { data: null; error: { message: string } | null };
-    inboundMessages?: Array<{
+    inboundMessages?: {
       id: string;
       tenant_id: string;
       initial_dispatch_request_id: string | null;
-    }>;
+    }[];
   }) {
     let currentRow: WorkflowDispatchRequestRow = { ...options.storedRow };
     const inboundRows = [...(options.inboundMessages ?? [])];
@@ -1195,7 +1195,7 @@ describe("dispatchWithWorkClaim reread and inbound ownership guard", () => {
       if (table === "workflow_dispatch_requests") {
         return {
           select: () => {
-            const filters: Array<[string, unknown]> = [];
+            const filters: [string, unknown][] = [];
 
             const chain = {
               eq: (col: string, val: unknown) => {
@@ -1223,7 +1223,7 @@ describe("dispatchWithWorkClaim reread and inbound ownership guard", () => {
             return chain;
           },
           update: (patch: Partial<WorkflowDispatchRequestRow>) => {
-            const eqFilters: Array<[string, unknown]> = [];
+            const eqFilters: [string, unknown][] = [];
             let inFilter: [string, unknown[]] | null = null;
 
             const chain = {
@@ -1270,7 +1270,7 @@ describe("dispatchWithWorkClaim reread and inbound ownership guard", () => {
       if (table === "email_inbound_messages") {
         return {
           select: () => {
-            const filters: Array<[string, unknown]> = [];
+            const filters: [string, unknown][] = [];
 
             const chain = {
               eq: (col: string, val: unknown) => {

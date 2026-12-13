@@ -430,13 +430,13 @@ describe("Eve operator notifications by email go through the mail gateway", () =
   };
 
   function harness(
-    suppressions: Array<{ suppression_type: string }> = [],
+    suppressions: { suppression_type: string }[] = [],
     options: {
       donor?: Record<string, unknown>;
       suppressionsFail?: boolean;
     } = {},
   ) {
-    const logs: Array<Record<string, unknown>> = [];
+    const logs: Record<string, unknown>[] = [];
     let clock = new Date(NOW);
     const world = { logs, gift: () => undefined, now: () => clock };
 
@@ -707,15 +707,12 @@ describe("Eve operator notifications by email wait out the mail claim's window",
   function sweep() {
     vi.stubEnv("RESEND_ENCRYPTION_KEY", randomBytes(32).toString("hex"));
     const sealed = encryptResendApiKey("re_test_key");
-    const logs: Array<Record<string, unknown>> = [];
+    const logs: Record<string, unknown>[] = [];
     let clock = new Date(NOW);
     const world = { logs, gift: () => undefined, now: () => clock };
-    const attempts: Array<[string, Record<string, unknown>]> = [];
+    const attempts: [string, Record<string, unknown>][] = [];
 
-    const answers: Record<
-      string,
-      (calls: Array<[string, unknown[]]>) => unknown
-    > = {
+    const answers: Record<string, (calls: [string, unknown[]][]) => unknown> = {
       profiles: () => [
         {
           id: profileId,
@@ -740,7 +737,7 @@ describe("Eve operator notifications by email wait out the mail claim's window",
 
     const supabaseAdmin = {
       from: vi.fn((table: string) => {
-        const calls: Array<[string, unknown[]]> = [];
+        const calls: [string, unknown[]][] = [];
 
         const answer = () => ({
           data: answers[table]?.(calls) ?? null,

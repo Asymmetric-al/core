@@ -29,7 +29,7 @@ const B = "00000000-0000-4000-8000-0000000000b1";
 
 const state = vi.hoisted(() => ({
   signedIn: {} as unknown,
-  set: [] as Array<Record<string, unknown>>,
+  set: [] as Record<string, unknown>[],
   choices: {} as unknown,
 }));
 

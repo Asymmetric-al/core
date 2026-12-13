@@ -73,8 +73,8 @@ class FakeQuery implements PromiseLike<{
   count: number;
   error: null;
 }> {
-  private filters: Array<(row: Row) => boolean> = [];
-  private orders: Array<{ column: string; ascending: boolean }> = [];
+  private filters: ((row: Row) => boolean)[] = [];
+  private orders: { column: string; ascending: boolean }[] = [];
   private limitCount: number | null = null;
   private rangeWindow: { from: number; to: number } | null = null;
   private headOnly = false;
@@ -247,7 +247,7 @@ function createFakeClient(
   tables: Record<string, Row[]>,
   rpcHandlers: Record<string, (args: Row) => Row[] | unknown> = {},
 ) {
-  const rpcCalls: Array<{ fn: string; args: Row }> = [];
+  const rpcCalls: { fn: string; args: Row }[] = [];
 
   const client = {
     rpc(fn: string, args: Row = {}) {

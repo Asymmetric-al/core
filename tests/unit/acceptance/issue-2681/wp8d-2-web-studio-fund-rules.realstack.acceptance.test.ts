@@ -26,7 +26,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 
 type Refusal = {
   ok: boolean;
-  rows: Array<Record<string, unknown>>;
+  rows: Record<string, unknown>[];
   code?: string;
   message?: string;
   hint?: string;
@@ -50,7 +50,7 @@ describe.skipIf(!ADMIN_URL)(
 
         return {
           ok: true,
-          rows: result.rows as Array<Record<string, unknown>>,
+          rows: result.rows as Record<string, unknown>[],
         };
       } catch (error) {
         await db.query("ROLLBACK TO SAVEPOINT wp8d_2_studio");
@@ -289,7 +289,7 @@ describe.skipIf(!ADMIN_URL)(
       return client.query(sql, params).then(
         (res) => ({
           ok: true,
-          rows: res.rows as Array<Record<string, unknown>>,
+          rows: res.rows as Record<string, unknown>[],
         }),
         (e: Refusal) => ({
           ok: false,

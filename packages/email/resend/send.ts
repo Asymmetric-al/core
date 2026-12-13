@@ -62,10 +62,10 @@ function sanitizeTagToken(value: string): string {
 }
 
 function buildTags(
-  tags?: Array<{ name: string; value: string }>,
+  tags?: { name: string; value: string }[],
   customArgs?: Record<string, string>,
-): Array<{ name: string; value: string }> | undefined {
-  const normalized: Array<{ name: string; value: string }> = [];
+): { name: string; value: string }[] | undefined {
+  const normalized: { name: string; value: string }[] = [];
 
   if (Array.isArray(tags)) {
     for (const tag of tags) {
@@ -149,7 +149,7 @@ function displayNameHasControlCharacters(name: string | undefined): boolean {
 
 function collectDisplayNames(
   options: SendEmailOptions,
-): Array<string | undefined> {
+): (string | undefined)[] {
   const recipients = Array.isArray(options.to) ? options.to : [options.to];
 
   return [

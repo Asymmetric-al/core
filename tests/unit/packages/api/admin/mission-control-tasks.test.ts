@@ -15,11 +15,11 @@ import {
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
 interface StubState {
-  queues: Array<Record<string, unknown>>;
-  tasks: Array<Record<string, unknown>>;
-  links: Array<Record<string, unknown>>;
-  events: Array<Record<string, unknown>>;
-  attentionRows: Array<Record<string, unknown>>;
+  queues: Record<string, unknown>[];
+  tasks: Record<string, unknown>[];
+  links: Record<string, unknown>[];
+  events: Record<string, unknown>[];
+  attentionRows: Record<string, unknown>[];
   excludedIssueTypes?: string[];
 }
 
@@ -110,7 +110,7 @@ class QueryBuilder {
         this.state.links.push(
           ...((Array.isArray(this.payload)
             ? this.payload
-            : [this.payload]) as Array<Record<string, unknown>>),
+            : [this.payload]) as Record<string, unknown>[]),
         );
       }
 

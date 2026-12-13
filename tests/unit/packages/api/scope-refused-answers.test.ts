@@ -83,7 +83,7 @@ const request = (path: string, init: RequestInit = {}) =>
 
 type Answer = () => Promise<Response>;
 
-const answers: Array<[string, Answer]> = [
+const answers: [string, Answer][] = [
   [
     "Member Care's gate",
     async () => {

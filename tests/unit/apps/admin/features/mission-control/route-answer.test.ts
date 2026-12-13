@@ -25,16 +25,15 @@ function answering(status: number, body: string, type = "application/json") {
     );
 }
 
-const writers: Array<
-  [string, (send: () => Promise<Response>) => Promise<unknown>]
-> = [
-  ["writeRoute", (send) => writeRoute(send, receipt, { refused: REFUSED })],
+const writers: [string, (send: () => Promise<Response>) => Promise<unknown>][] =
   [
-    "writeRouteWithRefusal",
-    (send) =>
-      writeRouteWithRefusal(send, receipt, refusal, { refused: REFUSED }),
-  ],
-];
+    ["writeRoute", (send) => writeRoute(send, receipt, { refused: REFUSED })],
+    [
+      "writeRouteWithRefusal",
+      (send) =>
+        writeRouteWithRefusal(send, receipt, refusal, { refused: REFUSED }),
+    ],
+  ];
 
 describe.each(writers)("%s", (_, write) => {
   it("reads a 408 as an unknown outcome, even when it says why, since the write may still be running", async () => {
@@ -76,9 +75,10 @@ describe.each(writers)("%s", (_, write) => {
   });
 });
 
-const onlyTheRouteRefuses: Array<
-  [string, (send: () => Promise<Response>) => Promise<unknown>]
-> = [
+const onlyTheRouteRefuses: [
+  string,
+  (send: () => Promise<Response>) => Promise<unknown>,
+][] = [
   [
     "writeRoute",
     (send) =>

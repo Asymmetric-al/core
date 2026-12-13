@@ -24,9 +24,9 @@ type FieldLike = Field & {
   name?: string;
   type: string;
   fields?: Field[];
-  tabs?: Array<{ name?: string; fields: Field[] }>;
-  blocks?: Array<{ slug: string; fields: Field[] }>;
-  blockReferences?: Array<string | { slug: string; fields: Field[] }>;
+  tabs?: { name?: string; fields: Field[] }[];
+  blocks?: { slug: string; fields: Field[] }[];
+  blockReferences?: (string | { slug: string; fields: Field[] })[];
   relationTo?: string | string[];
   hasMany?: boolean;
 };
@@ -426,7 +426,7 @@ async function readTargets(
     docs = await serviceFind(req.payload, { collection, depth: 0, req, where });
   }
 
-  for (const doc of docs as Array<Record<string, unknown>>) {
+  for (const doc of docs as Record<string, unknown>[]) {
     found.set(String(doc.id), {
       id: String(doc.id),
       tenant: doc.tenant,

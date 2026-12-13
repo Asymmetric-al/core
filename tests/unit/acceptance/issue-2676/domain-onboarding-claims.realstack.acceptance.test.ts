@@ -1776,11 +1776,11 @@ describe.skipIf(!ADMIN_URL)(
 
         const opAttemptsLive = (
           opReadLive.rows[0]!.result as {
-            attempts: Array<{
+            attempts: {
               id: string;
               attempt_status: string;
               challenge_token: string | null;
-            }>;
+            }[];
           }
         ).attempts;
 
@@ -1807,11 +1807,11 @@ describe.skipIf(!ADMIN_URL)(
 
         const tenantExpired = (
           tenantReadExpired.rows[0]!.result as {
-            attempts: Array<{
+            attempts: {
               id: string;
               attempt_status: string;
               challenge_token: string | null;
-            }>;
+            }[];
           }
         ).attempts.find((a) => a.id === humanAttemptId);
 
@@ -1831,11 +1831,11 @@ describe.skipIf(!ADMIN_URL)(
 
         const opExpired = (
           opReadExpired.rows[0]!.result as {
-            attempts: Array<{
+            attempts: {
               id: string;
               attempt_status: string;
               challenge_token: string | null;
-            }>;
+            }[];
           }
         ).attempts.find((a) => a.id === opAttemptId);
 

@@ -122,7 +122,7 @@ function fixturePage(
 ) {
   const tenantSurface = surface !== "donor";
   const marker = tenantSurface && hosted.scope !== false ? SCOPE_MARKER : "";
-  const responses: Array<(response: unknown) => void> = [];
+  const responses: ((response: unknown) => void)[] = [];
 
   const respond = () => {
     for (const listener of responses) {

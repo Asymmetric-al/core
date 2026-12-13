@@ -33,13 +33,13 @@ const loadComposerModules = async () => ({
 type ComposerModules = Awaited<ReturnType<typeof loadComposerModules>>;
 
 const agentState = vi.hoisted(() => ({
-  agents: [] as Array<{
+  agents: [] as {
     id: string;
     name: string;
     email: string;
     title: null;
     avatarUrl: null;
-  }>,
+  }[],
 }));
 
 vi.mock(

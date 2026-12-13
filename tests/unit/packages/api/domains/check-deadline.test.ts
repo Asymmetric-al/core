@@ -410,7 +410,7 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
   });
 
   it("a probe or refusal still waiting at the deadline is handed the deadline's signal, which fires at the deadline, so its port starts no request after it", async () => {
-    const signals: Array<AbortSignal | undefined> = [];
+    const signals: (AbortSignal | undefined)[] = [];
     vi.mocked(ports.probeTransport.fetchSignedProbe).mockImplementation(
       (input) => {
         signals.push(input.signal);

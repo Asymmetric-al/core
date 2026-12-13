@@ -149,7 +149,7 @@ const DASHBOARD_PREFIXES = [
 
 const ASSISTANT_PATH_PREFIX = `${APP_BASE_PATHS.admin}/eve/v1/`;
 
-const ASSISTANT_ROUTES: ReadonlyArray<{ method: string; remainder: RegExp }> = [
+const ASSISTANT_ROUTES: readonly { method: string; remainder: RegExp }[] = [
   { method: "GET", remainder: /^health$/ },
   { method: "POST", remainder: /^session$/ },
   { method: "POST", remainder: /^session\/[^/]+$/ },

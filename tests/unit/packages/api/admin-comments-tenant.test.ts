@@ -258,7 +258,7 @@ describe("admin comments tenant isolation", () => {
     expect(getRes.status).toBe(200);
 
     const getBody = (await getRes.json()) as {
-      comments: Array<{ author: { avatar_url: string | null } | null }>;
+      comments: { author: { avatar_url: string | null } | null }[];
     };
 
     expect(getBody.comments[0]?.author?.avatar_url).toBeNull();

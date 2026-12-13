@@ -223,7 +223,7 @@ export type StepRequest = {
   actor?: Record<string, unknown> | null;
   key?: string;
   lines?: Line[];
-  targets?: Array<{ fund?: string; missionary?: string }>;
+  targets?: { fund?: string; missionary?: string }[];
   fee?: number;
   sourceSite?: string | null;
   repeatCheck?: string;

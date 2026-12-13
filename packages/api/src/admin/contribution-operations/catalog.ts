@@ -31,7 +31,7 @@ export interface OperationDefinition {
   requiresReason: boolean;
   requiresConfirmation: boolean;
   /** Which operation-specific inputs to render. */
-  fields: Array<"amount" | "fundId">;
+  fields: ("amount" | "fundId")[];
   /**
    * Receipt-visible fields this operation changes (AL-263). When non-empty
    * and the gift's receipt was already sent, the shell renders the updated

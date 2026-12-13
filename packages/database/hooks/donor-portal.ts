@@ -103,11 +103,11 @@ export type DonorPortalSnapshot = {
   };
   summary: {
     yearToDateCents: number | null;
-    yearToDateByCurrency: Array<{
+    yearToDateByCurrency: {
       currency: string;
       amountCents: number;
       amount: number;
-    }>;
+    }[];
     lifetimeGivenCents: number;
     giftCount: number;
     activeRecurringGiftCount: number;
@@ -128,13 +128,13 @@ export type DonorPortalSnapshot = {
    * them can miss an older active gift. Absent means the list is complete.
    */
   recurringGiftsComplete?: boolean;
-  paymentMethods: Array<{
+  paymentMethods: {
     id: string;
     label: string;
     source: "stripe_subscription" | "donation_history";
     stripeManaged: boolean;
     recurringGiftIds: string[];
-  }>;
+  }[];
   feedPreferences: {
     showOrgPosts: boolean;
     showMissionaryPosts: boolean;

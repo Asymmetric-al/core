@@ -238,7 +238,7 @@ it("rejects a replay whose posted refund amount or confirmed reason changes", as
 });
 
 it("calls the selected staff session once per posted batch item with the same key on retry", async () => {
-  const calls: Array<Record<string, unknown>> = [];
+  const calls: Record<string, unknown>[] = [];
 
   const send = async (
     input: Parameters<typeof executePostedBatchItem>[0],

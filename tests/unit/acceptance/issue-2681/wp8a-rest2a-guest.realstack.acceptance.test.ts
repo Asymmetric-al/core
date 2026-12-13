@@ -119,7 +119,7 @@ describe.skipIf(!ADMIN_URL)(
             ORDER BY t.created_at`,
           [tenant],
         )
-      ).rows as Array<{ id: string; issue_type: string; links: string[] }>;
+      ).rows as { id: string; issue_type: string; links: string[] }[];
     }
 
     describe("the anonymous config read (W8-R18, plan :1125)", () => {

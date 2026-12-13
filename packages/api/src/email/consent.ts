@@ -299,7 +299,7 @@ async function loadSuppressions(input: {
   supabaseAdmin: SupabaseAdminClient;
   tenantId: string;
   email: string;
-}): Promise<Array<{ id: string | null; type: string }>> {
+}): Promise<{ id: string | null; type: string }[]> {
   const key = await suppressionKey(input.supabaseAdmin, input.email);
 
   const { data, error } = await input.supabaseAdmin
@@ -359,7 +359,7 @@ export interface EmailConsentRecord {
     do_not_contact: boolean;
     do_not_email: boolean;
   };
-  suppressions: Array<{ id: string | null; type: string }>;
+  suppressions: { id: string | null; type: string }[];
   message_type: EmailMessageType;
   rule_version: string;
 }

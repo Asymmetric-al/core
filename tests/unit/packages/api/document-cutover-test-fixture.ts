@@ -15,7 +15,7 @@ import type {
  * fails loudly. `snapshot()` supports the byte-for-byte unchanged assertions.
  */
 export class DocumentEnvironmentFixture {
-  readonly tables = new Map<string, Array<Record<string, unknown>>>();
+  readonly tables = new Map<string, Record<string, unknown>[]>();
   readonly storageObjects: string[] = [];
   readonly externalUrls: string[] = [];
   activeJobs = 0;

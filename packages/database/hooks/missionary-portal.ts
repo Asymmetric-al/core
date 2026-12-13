@@ -59,7 +59,7 @@ export type MissionaryPortalSnapshot = {
     giftCount: number;
     lastGiftAt: string | null;
   };
-  donorRelationships: Array<{
+  donorRelationships: {
     id: string;
     displayName: string;
     email: string | null;
@@ -75,17 +75,17 @@ export type MissionaryPortalSnapshot = {
     frequency: string | null;
     tags: string[];
     hasActivePledge: boolean;
-  }>;
-  recentGifts: Array<{
+  }[];
+  recentGifts: {
     id: string;
     donorId: string | null;
     amountCents: number;
     currency: string | null;
     type: "Recurring" | "One-Time";
     date: string;
-  }>;
+  }[];
   tasks: MissionaryPortalTask[];
-  ministryUpdates: Array<{
+  ministryUpdates: {
     id: string;
     title: string;
     excerpt: string;
@@ -95,7 +95,7 @@ export type MissionaryPortalSnapshot = {
     status: string;
     createdAt: string | null;
     engagementCount: number;
-  }>;
+  }[];
   actions: {
     editProfileUrl: string;
     createUpdateUrl: string;

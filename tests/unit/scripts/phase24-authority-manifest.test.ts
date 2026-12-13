@@ -28,7 +28,7 @@ type Result = {
   schemaVersion: number;
   inputIdentity: string;
   outcome: "valid" | "invalid";
-  diagnostics: Array<{ owner: string; token: string; code: string }>;
+  diagnostics: { owner: string; token: string; code: string }[];
 };
 
 type Manifest = {
@@ -45,7 +45,7 @@ type Manifest = {
     retry: { first: Result; second: Result };
     recovery: Result;
   };
-  diagnostics?: Array<{ owner: string; token: string; code: string }>;
+  diagnostics?: { owner: string; token: string; code: string }[];
 };
 
 function git(root: string, args: string[]) {

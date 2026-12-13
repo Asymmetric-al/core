@@ -32,14 +32,14 @@ const scratchDirectories: string[] = [];
 type Catalog = {
   schemaVersion: number;
   contract: string;
-  proofs: Array<{ id: string; owners: string[]; validationKinds: string[] }>;
-  releases: Array<{ id: string; owners: string[] }>;
+  proofs: { id: string; owners: string[]; validationKinds: string[] }[];
+  releases: { id: string; owners: string[] }[];
   authorities: Record<string, string>;
-  predecessors: Array<{
+  predecessors: {
     issue: number;
     excludedClauses?: string[];
     allowedClauses?: string[];
-  }>;
+  }[];
 };
 
 type Diagnostic = {

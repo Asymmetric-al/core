@@ -134,7 +134,7 @@ describe("notification preferences routes", () => {
     );
 
     const body = (await response.json()) as {
-      preferences: Array<{ agentId: string }>;
+      preferences: { agentId: string }[];
       access: unknown;
     };
 
@@ -203,7 +203,7 @@ describe("saved view routes", () => {
           headers: { cookie: SESSION_COOKIE },
         }),
       )
-    ).json()) as { savedViews: Array<{ id: string }> };
+    ).json()) as { savedViews: { id: string }[] };
 
     expect(listed.savedViews.map((row) => row.id)).not.toContain(id);
 

@@ -60,12 +60,12 @@ type Manifest = {
 };
 
 type DryRun = {
-  tasks: Array<{
+  tasks: {
     taskId: string;
     hash: string;
     cache: { status: string };
     inputs: Record<string, string>;
-  }>;
+  }[];
 };
 
 function write(root: string, relative: string, source: string) {

@@ -89,7 +89,7 @@ describe("Item 6c: Web Studio fetch wrapper and document scope under /admin", ()
       "/admin/web-studio/collections/pages",
     );
 
-    const sent: Array<{ url: string; headers: Headers }> = [];
+    const sent: { url: string; headers: Headers }[] = [];
     window.fetch = vi.fn(
       async (input: RequestInfo | URL, init?: RequestInit) => {
         const url =

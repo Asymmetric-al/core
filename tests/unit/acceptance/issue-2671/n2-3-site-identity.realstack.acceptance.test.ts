@@ -522,7 +522,7 @@ describe.skipIf(!ADMIN_URL)(
       ).toBe(true);
 
       const v2Settings = await asRole<{
-        result: { sites: Array<Record<string, unknown>> };
+        result: { sites: Record<string, unknown>[] };
       }>(
         "authenticated",
         adminA,
@@ -570,7 +570,7 @@ describe.skipIf(!ADMIN_URL)(
           const createdSite = createRes.rows[0]!.result;
 
           const settingsRes = await db.query<{
-            result: { sites: Array<Record<string, unknown>> };
+            result: { sites: Record<string, unknown>[] };
           }>("select public.tenant_site_settings_v2($1) as result", [id.TA]);
 
           const listed = settingsRes.rows[0]!.result.sites.find(
@@ -769,7 +769,7 @@ describe.skipIf(!ADMIN_URL)(
       }
 
       const settingsB = await asRole<{
-        result: { sites: Array<Record<string, unknown>> };
+        result: { sites: Record<string, unknown>[] };
       }>(
         "authenticated",
         adminB,
@@ -822,7 +822,7 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         const settingsA = await db.query<{
-          result: { sites: Array<Record<string, unknown>> };
+          result: { sites: Record<string, unknown>[] };
         }>("select public.tenant_site_settings_v2($1) as result", [id.TA]);
 
         expect(settingsA.rows[0]!.result.sites).toHaveLength(2);
@@ -940,7 +940,7 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           const reread = await db.query<{
-            result: { sites: Array<Record<string, unknown>> };
+            result: { sites: Record<string, unknown>[] };
           }>("select public.tenant_site_settings_v2($1) as result", [id.TA]);
 
           return {

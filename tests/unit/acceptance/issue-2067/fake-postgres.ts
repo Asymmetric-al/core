@@ -171,7 +171,7 @@ export interface FakePgState {
   roles: Map<string, FakePgRole>;
   /** Overrides the role derived from the connection string, when set. */
   sessionUserOverride: string | null;
-  connections: Array<{ connectionString: string | undefined; user: string }>;
+  connections: { connectionString: string | undefined; user: string }[];
   /** Every `connect()` call, recorded first (see header). */
   connectAttempts: FakePgConnectAttempt[];
   /** `current_user` after a SET ROLE-like switch; `session_user` stays the login role. */
@@ -916,7 +916,7 @@ export interface FakePgResult {
   command: string;
   rowCount: number;
   rows: Row[];
-  fields: Array<{ name: string }>;
+  fields: { name: string }[];
 }
 
 function result(rows: Row[], command = "SELECT"): FakePgResult {

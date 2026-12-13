@@ -349,7 +349,7 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
       [people[person]],
     );
 
-    return r.rows as Array<Record<string, unknown>>;
+    return r.rows as Record<string, unknown>[];
   }
 
   it("refuses a staff caller and changes no role", () =>

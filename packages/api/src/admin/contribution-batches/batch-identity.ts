@@ -106,11 +106,11 @@ export async function replayContributionBatch(input: {
   actorProfileId: string | null;
   actionType: string;
   recordIds: string[];
-  records?: Array<{
+  records?: {
     id: string;
     stagedGiftId?: string | null;
     payload?: Record<string, unknown>;
-  }>;
+  }[];
   reason?: string | null;
 }) {
   const { data, error } = await input.supabaseAdmin

@@ -882,7 +882,7 @@ describe.skipIf(!ADMIN_URL)(
             ),
           );
 
-          const shapes: Array<[string, string | null, boolean, boolean]> = [
+          const shapes: [string, string | null, boolean, boolean][] = [
             ["donor", null, false, true],
             ["missionary", null, false, true],
             ...[

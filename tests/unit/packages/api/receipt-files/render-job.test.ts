@@ -109,12 +109,12 @@ function fakeClient(options: {
   const log: string[] = [];
   const rpcCalls: Call[] = [];
 
-  const storageCalls: Array<{
+  const storageCalls: {
     op: string;
     bucket: string;
     key: string;
     options?: unknown;
-  }> = [];
+  }[] = [];
 
   const tables: string[] = [];
 
@@ -202,7 +202,7 @@ function fakeClient(options: {
 }
 
 function countingRenderer(bytes: Uint8Array = RENDERED) {
-  const calls: Array<{ html: string; title: string; fileId: string }> = [];
+  const calls: { html: string; title: string; fileId: string }[] = [];
 
   const renderer: ReceiptRenderer = {
     render: async (input) => {
@@ -458,9 +458,7 @@ describe("AL-2681 WP8b P4a: the receipt-file job", () => {
     const buckets = new Set<string>();
     const tables: string[] = [];
 
-    const runs: Array<
-      [Parameters<typeof fakeClient>[0], ReceiptRenderer | null]
-    > = [
+    const runs: [Parameters<typeof fakeClient>[0], ReceiptRenderer | null][] = [
       [{ rows: [claimedRow()] }, null],
       [{ rows: [claimedRow()] }, countingRenderer().renderer],
       [

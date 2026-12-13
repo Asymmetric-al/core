@@ -233,7 +233,7 @@ function fakeClient(input: {
   objects?: Record<string, Uint8Array<ArrayBuffer>>;
   receiptProjection?: string;
 }) {
-  const reads: Array<{ table: string; filters: Record<string, unknown> }> = [];
+  const reads: { table: string; filters: Record<string, unknown> }[] = [];
   const downloads: string[] = [];
   const calls: string[] = [];
 
@@ -804,14 +804,14 @@ describe("AL-2681 P4b donor receipt-file route", () => {
     );
     const who = ["profiles", "account_links", "donors"];
 
-    const cases: Array<{
+    const cases: {
       name: string;
       person: Person | null;
       giftId?: string;
       tables?: Record<string, Row[]>;
       status: number;
       reads: string[];
-    }> = [
+    }[] = [
       {
         name: "a malformed id",
         person: DONOR_A,

@@ -124,9 +124,9 @@ function makeAdminStub(options: {
   approvalMode?: "no_approval_required" | "separation_of_duties";
   receiptStatus?: string;
 }) {
-  const adjustmentInserts: Array<Record<string, unknown>> = [];
-  const requestInserts: Array<Record<string, unknown>> = [];
-  const refundAttemptInserts: Array<Record<string, unknown>> = [];
+  const adjustmentInserts: Record<string, unknown>[] = [];
+  const requestInserts: Record<string, unknown>[] = [];
+  const refundAttemptInserts: Record<string, unknown>[] = [];
 
   const donationRow = {
     id: DONATION_ID,

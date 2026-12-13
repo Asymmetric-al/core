@@ -76,7 +76,7 @@ async function resolvedPlaywrightStarts(): Promise<Start[]> {
 
   async function readStarts(file: string) {
     const config = (await import(path.join(ROOT, file))).default as {
-      webServer?: { command: string } | Array<{ command: string }>;
+      webServer?: { command: string } | { command: string }[];
     };
 
     const servers = Array.isArray(config.webServer)

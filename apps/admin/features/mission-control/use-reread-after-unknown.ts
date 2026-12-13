@@ -130,7 +130,7 @@ function releaseByChoice(key: string, thing: string) {
   });
 }
 
-function newestOf(holds: Array<[string, Hold]>) {
+function newestOf(holds: [string, Hold][]) {
   return holds.reduce<[string, Hold] | undefined>(
     (found, held) =>
       !found || held[1].ticket > found[1].ticket ? held : found,

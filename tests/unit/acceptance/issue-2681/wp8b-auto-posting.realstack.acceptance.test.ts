@@ -1063,7 +1063,7 @@ describe.skipIf(!ADMIN_URL)(
               await outcome(toGeneral.id);
 
               return factsOf(toGeneral.id);
-            })) as Array<Array<Record<string, unknown>>>
+            })) as Record<string, unknown>[][]
           )[0]![0],
         ).toMatchObject({
           fund_id: general,

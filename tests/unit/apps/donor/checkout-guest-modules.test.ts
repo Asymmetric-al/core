@@ -88,7 +88,7 @@ function storeWith(refuse: (write: number) => boolean) {
 
 function laggingTabs(lag: number) {
   const truth = new Map<string, string>();
-  const caches: Array<Map<string, string>> = [];
+  const caches: Map<string, string>[] = [];
 
   const deliver = (from: Map<string, string>, k: string) => {
     for (const other of caches) {
@@ -132,7 +132,7 @@ function laggingTabs(lag: number) {
 
 function lockManager(): GiftLocks & { held: Set<string> } {
   const held = new Set<string>();
-  const waiting = new Map<string, Array<() => void>>();
+  const waiting = new Map<string, (() => void)[]>();
 
   return {
     held,
@@ -1597,8 +1597,7 @@ describe("AL-2671 N6 part 3f: checkout-gift-key tags signed-in keys with the ses
     expect(claimA.state).toBe("held");
     expect(claimB.state).toBe("held");
 
-    const rawEntries: Array<{ key: string; mode?: string; owner?: string }> =
-      [];
+    const rawEntries: { key: string; mode?: string; owner?: string }[] = [];
 
     for (let i = 0; i < shared.length; i += 1) {
       const k = shared.key(i);

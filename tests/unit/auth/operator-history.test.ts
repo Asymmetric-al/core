@@ -129,7 +129,7 @@ describe("AL-2675 WP2c rest: the operator area's history with no organization", 
   });
 
   it("answers failed, never an empty history, for any other error, a throw or a shape it does not know", async () => {
-    const answers: Array<() => Promise<RpcAnswer>> = [
+    const answers: (() => Promise<RpcAnswer>)[] = [
       async () => ({ data: null, error: { code: "PGRST202", message: "x" } }),
       async () => ({ data: null, error: { message: "network" } }),
       async () => {

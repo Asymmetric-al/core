@@ -851,10 +851,10 @@ describe.skipIf(!adminDatabaseUrl)(
             command === "bun" &&
             args[0] === "scripts/cms/sweep-site-presentations.mjs"
           ) {
-            const sites = JSON.parse(options?.input ?? "[]") as Array<{
+            const sites = JSON.parse(options?.input ?? "[]") as {
               id: string;
               tenantId: string;
-            }>;
+            }[];
 
             for (const site of sites) {
               psql(

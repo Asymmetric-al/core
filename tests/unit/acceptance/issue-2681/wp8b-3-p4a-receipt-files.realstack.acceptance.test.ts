@@ -58,7 +58,7 @@ type Claimed = {
   attempt: number;
   stored: boolean;
   facts: Record<string, unknown>;
-  lines: Array<Record<string, unknown>>;
+  lines: Record<string, unknown>[];
 };
 
 const STORAGE_DELETE_GUARD = `
@@ -282,7 +282,7 @@ describe.skipIf(!ADMIN_URL)(
             ORDER BY f.facts_version`,
           [giftId],
         )
-      ).rows as Array<{ id: string; tenant_id: string; facts_version: number }>;
+      ).rows as { id: string; tenant_id: string; facts_version: number }[];
     }
 
     async function filesOf(giftId: string) {
@@ -437,10 +437,10 @@ describe.skipIf(!ADMIN_URL)(
             ORDER BY f.facts_version`,
           [giftId],
         )
-      ).rows as Array<{
+      ).rows as {
         facts_version: number;
-        lines_snapshot: Array<Record<string, unknown>>;
-      }>;
+        lines_snapshot: Record<string, unknown>[];
+      }[];
     }
 
     async function olderVersion(factsId: string, lines: unknown[]) {
@@ -1231,7 +1231,7 @@ describe.skipIf(!ADMIN_URL)(
                JOIN pg_attrdef AS d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
               WHERE a.attrelid = 'public.gift_receipt_files'::regclass AND a.attname = 'storage_key'`,
           )
-        ).rows as Array<{ attgenerated: string; expr: string }>;
+        ).rows as { attgenerated: string; expr: string }[];
 
         expect(key).toHaveLength(1);
         expect(key[0]!.attgenerated).toBe("s");
@@ -1287,7 +1287,7 @@ describe.skipIf(!ADMIN_URL)(
               ORDER BY 1, 2`,
             [fns, roles],
           )
-        ).rows as Array<{ fn: string; role: string; can: boolean }>;
+        ).rows as { fn: string; role: string; can: boolean }[];
 
         expect(
           exec.filter((e) => e.can).map((e) => `${e.fn} ${e.role}`),
@@ -1787,7 +1787,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(
-          (firstSweep.reissues as Array<{ staged_gift_id: string }>).filter(
+          (firstSweep.reissues as { staged_gift_id: string }[]).filter(
             (row) =>
               row.staged_gift_id === failedGift ||
               row.staged_gift_id === sentGift,

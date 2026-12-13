@@ -539,7 +539,7 @@ describe.skipIf(!ADMIN_URL)(
           "published",
         );
 
-        const forbiddenStatements: Array<[string, string, unknown[]]> = [
+        const forbiddenStatements: [string, string, unknown[]][] = [
           [
             "tenant_id",
             `update public.media_assets set tenant_id = $1 where id = $2`,

@@ -8,7 +8,7 @@ const UUID_PATTERN =
 export async function loadWorkerPublicNames(
   supabaseAdmin: AdminSupabaseClient,
   tenantId: string,
-  ids: ReadonlyArray<string | null | undefined>,
+  ids: readonly (string | null | undefined)[],
 ): Promise<ReadonlyMap<string, string | null>> {
   const queryable = [
     ...new Set(
@@ -34,7 +34,7 @@ export async function loadWorkerPublicNames(
     throw new Error(error.message || "Failed to load worker public names.");
   }
 
-  for (const row of (data ?? []) as unknown as Array<Record<string, unknown>>) {
+  for (const row of (data ?? []) as unknown as Record<string, unknown>[]) {
     if (typeof row.id === "string") {
       names.set(
         row.id,
@@ -65,20 +65,20 @@ async function rowsOf(
     error: { message?: string } | null;
   }>,
   fallback: string,
-): Promise<Array<Record<string, unknown>>> {
+): Promise<Record<string, unknown>[]> {
   const { data, error } = await query;
 
   if (error) {
     throw new Error(error.message || fallback);
   }
 
-  return Array.isArray(data) ? (data as Array<Record<string, unknown>>) : [];
+  return Array.isArray(data) ? (data as Record<string, unknown>[]) : [];
 }
 
 export async function loadWorkerReceiptNames(
   supabaseAdmin: AdminSupabaseClient,
   tenantId: string,
-  ids: ReadonlyArray<string | null | undefined>,
+  ids: readonly (string | null | undefined)[],
 ): Promise<(workerId: string) => string> {
   const queryable = [
     ...new Set(
@@ -152,7 +152,7 @@ export async function loadWorkerReceiptNames(
 export async function loadFundPublicNames(
   supabaseAdmin: AdminSupabaseClient,
   tenantId: string,
-  funds: ReadonlyArray<ReceiptFundRow>,
+  funds: readonly ReceiptFundRow[],
   workerNames: ReadonlyMap<string, string | null>,
 ): Promise<ReadonlyMap<string, string>> {
   const ownerIds = [

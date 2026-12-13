@@ -549,7 +549,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const claims1 = (
         claim1.rows[0]!.res as {
-          claims: Array<{ claim_id: string; storage_keys: string[] }>;
+          claims: { claim_id: string; storage_keys: string[] }[];
         }
       ).claims;
 
@@ -572,7 +572,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const claims2 = (
         claim2.rows[0]!.res as {
-          claims: Array<{ claim_id: string; storage_keys: string[] }>;
+          claims: { claim_id: string; storage_keys: string[] }[];
         }
       ).claims;
 
@@ -641,7 +641,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const claimed = (
           c1.rows[0]!.res as {
-            claims: Array<{ claim_id: string; storage_keys: string[] }>;
+            claims: { claim_id: string; storage_keys: string[] }[];
           }
         ).claims.find((c) => c.storage_keys.includes(expired.masterKey!));
 
@@ -664,7 +664,7 @@ describe.skipIf(!ADMIN_URL)(
         const c2 = await p2;
 
         const dup = (
-          c2.rows[0]!.res as { claims: Array<{ storage_keys: string[] }> }
+          c2.rows[0]!.res as { claims: { storage_keys: string[] }[] }
         ).claims.find((c) => c.storage_keys.includes(expired.masterKey!));
 
         expect(dup).toBeUndefined();
@@ -758,7 +758,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         const claimed = (
-          claim.rows[0]!.res as { claims: Array<{ storage_keys: string[] }> }
+          claim.rows[0]!.res as { claims: { storage_keys: string[] }[] }
         ).claims.find((c) => c.storage_keys.includes(unknownAsset.masterKey!));
 
         expect(claimed).toBeUndefined();
@@ -826,7 +826,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const claimId = (
         claim.rows[0]!.res as {
-          claims: Array<{ claim_id: string; storage_keys: string[] }>;
+          claims: { claim_id: string; storage_keys: string[] }[];
         }
       ).claims.find((c) =>
         c.storage_keys.includes(failedAsset.masterKey!),
@@ -1104,7 +1104,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const claimed = (
         claims.rows[0]!.res as {
-          claims: Array<{ claim_id: string; storage_keys: string[] }>;
+          claims: { claim_id: string; storage_keys: string[] }[];
         }
       ).claims;
 
@@ -1174,7 +1174,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         const payload = res.rows[0]!.res as {
-          claims: Array<{ storage_keys: string[] }>;
+          claims: { storage_keys: string[] }[];
         };
 
         expect(payload.claims).toHaveLength(1);
@@ -1239,7 +1239,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const claims = (
         claimRes.rows[0]!.res as {
-          claims: Array<{ claim_id: string; storage_keys: string[] }>;
+          claims: { claim_id: string; storage_keys: string[] }[];
         }
       ).claims;
 

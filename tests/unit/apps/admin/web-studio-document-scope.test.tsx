@@ -26,7 +26,7 @@ const SCOPE = {
   addressPrefix: "",
 };
 
-const sent: Array<{ url: string; method: string; headers: Headers }> = [];
+const sent: { url: string; method: string; headers: Headers }[] = [];
 
 const underlyingFetch = vi.fn(
   async (input: RequestInfo | URL, init?: RequestInit) => {

@@ -176,7 +176,7 @@ const submission = {
 
 describe("receiptMailPayload gift_date Date handling", () => {
   it("preserves the calendar date from pg Date instances across UTC, positive, and negative offsets", async () => {
-    const cases: Array<{ label: string; value: Date; expected: string }> = [
+    const cases: { label: string; value: Date; expected: string }[] = [
       {
         label: "local midnight",
         value: new Date(2026, 5, 1),

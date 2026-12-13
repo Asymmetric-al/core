@@ -178,7 +178,7 @@ describe("AL-2681 WP8a part 2 rest, PR 1: what a person reads of a line-based gi
   });
 
   function pagedRpc(pages: unknown[][]) {
-    const ranges: Array<[number, number]> = [];
+    const ranges: [number, number][] = [];
     const orders: string[] = [];
 
     const rpc = vi.fn(() => {

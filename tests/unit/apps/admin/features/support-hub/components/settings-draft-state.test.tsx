@@ -29,10 +29,10 @@ const hooks = vi.hoisted(() => ({
   settingsLoading: false,
   settingsError: false,
   settingsRefetch: vi.fn().mockResolvedValue(undefined),
-  inboxes: [{ id: "inbox-1", name: "Donor Care" }] as Array<{
+  inboxes: [{ id: "inbox-1", name: "Donor Care" }] as {
     id: string;
     name: string;
-  }>,
+  }[],
   agents: [] as SupportAssignee[],
   currentAgentId: null as string | null,
   preferences: [] as SupportNotificationPreferences[],

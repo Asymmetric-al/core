@@ -38,7 +38,7 @@ type ActivityItem = {
 const fixture = vi.hoisted(() => ({
   pathname: "/web-studio",
   items: [] as ActivityItem[],
-  collections: undefined as Array<{ slug: string }> | undefined,
+  collections: undefined as { slug: string }[] | undefined,
   serverFunctionMissing: false,
   getPreference: vi.fn(async (key: string): Promise<unknown> => {
     if (key === "web-studio.navCollapsed") {

@@ -11,7 +11,7 @@ const ROW = "00000000-0000-4000-8000-0000000000a1";
 const CLAIM = "x-asym-scope-generation";
 const FUNCTION_CLAIM = "x-asym-web-studio-generation";
 
-const sent: Array<{ url: string; headers: Headers }> = [];
+const sent: { url: string; headers: Headers }[] = [];
 const ORIGINAL_FETCH = window.fetch;
 
 function underlyingFetch() {

@@ -81,7 +81,7 @@ const NOT_SET_UP = () =>
 
 it("WP7 1e, issue 2835 point 2: a read that started before a refusal does not clear the notice when it finishes after it", async () => {
   vi.spyOn(console, "error").mockImplementation(() => {});
-  const pending: Array<() => void> = [];
+  const pending: (() => void)[] = [];
   vi.stubGlobal(
     "fetch",
     vi.fn(

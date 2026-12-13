@@ -412,7 +412,7 @@ describe("The new ticket form reads the create's answer through its route's sche
 });
 
 describe("an unconfirmed ticket create stays held until a read of the support tickets says what is stored, and never quietly becomes two (note 6)", () => {
-  function serve(reads: Array<() => Promise<Response>>) {
+  function serve(reads: (() => Promise<Response>)[]) {
     const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
       if (init?.method === "POST") {
         throw new TypeError("Failed to fetch");

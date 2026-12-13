@@ -169,7 +169,7 @@ function fakeClient(calls: string[]) {
 }
 
 function query(source: Row[]) {
-  const filters: Array<(row: Row) => boolean> = [];
+  const filters: ((row: Row) => boolean)[] = [];
   let limitVal: number | null = null;
   let rangeVal: [number, number] | null = null;
 

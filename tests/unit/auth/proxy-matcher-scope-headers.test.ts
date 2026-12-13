@@ -217,7 +217,7 @@ it("reads each app's declared public folders from git and its own config", () =>
   expect(declaredPublicFolders("missionary")).toEqual(new Set());
 });
 
-describe.each(Object.keys(PROXIES) as Array<keyof typeof PROXIES>)(
+describe.each(Object.keys(PROXIES) as (keyof typeof PROXIES)[])(
   "the %s proxy's matcher",
   (app) => {
     it.each(ROUTE_PATHS_WITH_EXTENSIONS[app])(

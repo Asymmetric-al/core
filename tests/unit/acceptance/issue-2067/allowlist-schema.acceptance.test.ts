@@ -121,7 +121,7 @@ function allowlistText(nonProductionProjects: unknown[]): string {
   return JSON.stringify({ owners: [MOCK_OWNER], nonProductionProjects });
 }
 
-const INVALID_ENTRIES: Array<[string, unknown[]]> = [
+const INVALID_ENTRIES: [string, unknown[]][] = [
   ["an object entry", [{ ref: "acceptance2067objectref" }]],
   ["an empty string", [""]],
   ["a whitespace-only string", ["   "]],

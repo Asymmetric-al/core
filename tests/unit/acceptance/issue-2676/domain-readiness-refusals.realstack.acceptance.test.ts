@@ -114,7 +114,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function readOf(org: Org) {
       const row = await w.inTx<{
-        result: { domains: Array<Record<string, unknown>> };
+        result: { domains: Record<string, unknown>[] };
       }>(
         s1,
         (c) => w.asStaff(c, org),

@@ -125,20 +125,20 @@ function fakeProvider(
 
 function fakeDatabase(
   options: {
-    mappings?: Array<{
+    mappings?: {
       tenant_id: string;
       provider_account_id: string;
       livemode: boolean;
-    }>;
+    }[];
     claim?: Record<string, unknown>;
     applyError?: { code?: string; message: string };
     confirmOutcome?: string;
-    seed?: Array<Record<string, unknown>>;
+    seed?: Record<string, unknown>[];
   } = {},
 ) {
   const mappings = [...(options.mappings ?? [])];
-  const stored: Array<Record<string, unknown>> = [...(options.seed ?? [])];
-  const rpcCalls: Array<{ fn: string; args: Record<string, unknown> }> = [];
+  const stored: Record<string, unknown>[] = [...(options.seed ?? [])];
+  const rpcCalls: { fn: string; args: Record<string, unknown> }[] = [];
   const order: string[] = [];
   const tablesTouched: string[] = [];
   let seq = 0;

@@ -46,13 +46,13 @@ const attention = vi.hoisted(() => ({
   refetch: vi.fn(),
   data: undefined as
     | {
-        groups: Array<{
+        groups: {
           key: string;
           title: string;
           urgency: "normal" | "high" | "critical";
           count: number;
           items: unknown[];
-        }>;
+        }[];
         items: unknown[];
       }
     | undefined,

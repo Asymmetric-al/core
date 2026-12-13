@@ -24,12 +24,12 @@ const PREFLIGHT_PATH = "scripts/verify/ci-preflight.mjs";
 type Stage = {
   id: string;
   script?: string;
-  runs?: Array<{ args: string[]; env?: Record<string, string> }>;
+  runs?: { args: string[]; env?: Record<string, string> }[];
   env?: Record<string, string>;
   skip?: string;
 };
 
-const EXPECTED_STAGES: Array<{ id: string; script: string }> = [
+const EXPECTED_STAGES: { id: string; script: string }[] = [
   { id: "runtime", script: "verify:node-version" },
   { id: "format", script: "format:check" },
   { id: "skills-verify", script: "skills:verify" },

@@ -38,7 +38,7 @@ function answer(result: Attempt) {
     id: string;
     status: string;
     reason?: string;
-    requests: Array<{ id: string; canDecide: boolean }>;
+    requests: { id: string; canDecide: boolean }[];
   };
 }
 

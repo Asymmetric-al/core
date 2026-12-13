@@ -11,7 +11,7 @@ import { createSupabaseAuthStrategy } from "../../../../apps/admin/src/cms/auth/
 
 const state = vi.hoisted(() => ({
   headers: new Headers(),
-  rows: [] as Array<Record<string, unknown>>,
+  rows: [] as Record<string, unknown>[],
   userId: "",
   scope: {
     userId: "",
@@ -19,10 +19,10 @@ const state = vi.hoisted(() => ({
     assignmentId: "",
     addressPrefix: "",
   },
-  strategies: [] as Array<{
+  strategies: [] as {
     name: string;
     authenticate: (args: never) => Promise<{ user: unknown }>;
-  }>,
+  }[],
   findByID: vi.fn(),
 }));
 
@@ -129,7 +129,7 @@ const R_DEV = row("00000000-0000-4000-8000-000000000b01", R, TB, "development");
 
 async function signedInAs(
   userId: string,
-  rows: Array<ReturnType<typeof row>>,
+  rows: ReturnType<typeof row>[],
   selected: ReturnType<typeof row>,
 ) {
   state.userId = userId;

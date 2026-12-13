@@ -1089,9 +1089,10 @@ describe("reviewed raw managed-skill restoration", () => {
       await readFile(path.join(fixtureRoot, "source-manifest.json"), "utf-8"),
     );
 
-    for (const [name, entry] of Object.entries(manifest.files) as Array<
-      [string, { rawSkillHash: string }]
-    >) {
+    for (const [name, entry] of Object.entries(manifest.files) as [
+      string,
+      { rawSkillHash: string },
+    ][]) {
       expect(
         createHash("sha256")
           .update(await readFile(path.join(fixtureRoot, name, "SKILL.md.raw")))

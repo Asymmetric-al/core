@@ -532,7 +532,7 @@ describe.skipIf(!ADMIN_URL)(
         }
       }
 
-      const gifts: Array<[string, DonorKey, WorkerKey, number]> = [
+      const gifts: [string, DonorKey, WorkerKey, number][] = [
         ...[...PUBLISHABLE_A, ...WITHHELD].map(
           (key, index) =>
             [gift.self[key], "self", key, 1_050 + index * 1_001] as [

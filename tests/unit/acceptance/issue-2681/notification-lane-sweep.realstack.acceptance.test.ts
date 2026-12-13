@@ -91,12 +91,12 @@ vi.mock("@asym/api/eve/governance", () => ({
 }));
 
 const consults = vi.hoisted(() => ({
-  calls: [] as Array<{
+  calls: [] as {
     actorId: string;
     sessionId: string;
     targetKey: string;
     tenantId: string;
-  }>,
+  }[],
   refused: new Set<string>(),
 }));
 
@@ -380,7 +380,7 @@ describe.skipIf(!ADMIN_URL)(
             "SELECT tenant_id, action, to_jsonb(e)::text AS written FROM public.eve_audit_events AS e WHERE target = $1",
             [`notification:${foreign}`],
           )
-        ).rows as Array<{ tenant_id: string; action: string; written: string }>;
+        ).rows as { tenant_id: string; action: string; written: string }[];
 
         expect(audits.map((row) => [row.tenant_id, row.action])).toEqual([
           [b.tenant, "notification.delivery_failed"],
@@ -561,7 +561,7 @@ describe.skipIf(!ADMIN_URL)(
             "SELECT status, count(*)::int AS n FROM public.eve_notification_records WHERE id = ANY($1::uuid[]) GROUP BY status",
             [backlog],
           )
-        ).rows as Array<{ status: string; n: number }>;
+        ).rows as { status: string; n: number }[];
 
         const pending = states.find((row) => row.status === "pending")?.n ?? 0;
 

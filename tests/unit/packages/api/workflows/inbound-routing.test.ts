@@ -64,19 +64,19 @@ function chain(result: { data: unknown; error: unknown }) {
 interface RoutingTables {
   threadParent?: { conversation_id: string } | null;
   conversationInbox?: { inbox_id: string } | null;
-  inboxes?: Array<{ id: string; inbound_address: string }>;
-  routes?: Array<{
+  inboxes?: { id: string; inbound_address: string }[];
+  routes?: {
     id: string;
     tenant_id: string;
     scope: string;
     match_value: string;
     inbox_id: string;
     is_active: boolean;
-  }>;
+  }[];
 }
 
 function createRoutingClientMock(tables: RoutingTables) {
-  const writes: Array<{ table: string; op: string; values?: unknown }> = [];
+  const writes: { table: string; op: string; values?: unknown }[] = [];
 
   const from = vi.fn((table: string) => {
     if (table === "email_inbound_messages") {

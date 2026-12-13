@@ -54,7 +54,7 @@ vi.mock(
     ReportBarChart: ({
       series: chartSeries,
     }: {
-      series: { buckets: Array<{ label: string }> };
+      series: { buckets: { label: string }[] };
     }) => (
       <ul aria-label="Chart bars">
         {chartSeries.buckets.map((bucket) => (

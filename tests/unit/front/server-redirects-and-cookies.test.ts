@@ -6,7 +6,7 @@ const ROW_A = "00000000-0000-4000-8000-0000000000a1";
 
 const state = vi.hoisted(() => ({
   requestHeaders: new Headers(),
-  setCookies: [] as Array<Record<string, unknown>>,
+  setCookies: [] as Record<string, unknown>[],
   signedIn: {} as unknown,
 }));
 

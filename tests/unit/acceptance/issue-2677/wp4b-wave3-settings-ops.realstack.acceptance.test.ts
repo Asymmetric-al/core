@@ -442,7 +442,7 @@ describe.skipIf(!ADMIN_URL)(
           "docs/security/rls-deny-by-default-exceptions.json",
           "utf-8",
         ),
-      ) as { entries: Array<{ table: string }> };
+      ) as { entries: { table: string }[] };
 
       const catalog = await queryTenantRlsCatalog(db);
 
@@ -452,10 +452,10 @@ describe.skipIf(!ADMIN_URL)(
 
       const retiredFailures = (list: typeof exceptions) =>
         (
-          evaluateTenantRlsCatalog(snapshot, list).failures as Array<{
+          evaluateTenantRlsCatalog(snapshot, list).failures as {
             code: string;
             table?: string;
-          }>
+          }[]
         )
           .filter((failure) =>
             (RETIRED_TABLES as readonly string[]).includes(failure.table ?? ""),
@@ -906,10 +906,10 @@ describe.skipIf(!ADMIN_URL)(
         const read =
           "SELECT id, full_name FROM public.admin_missionary_directory_rows(200, 0)";
 
-        const rows = (await asCaller(db, staffA, read)).rows as Array<{
+        const rows = (await asCaller(db, staffA, read)).rows as {
           id: string;
           full_name: string | null;
-        }>;
+        }[];
 
         expect(rows).toEqual(
           expect.arrayContaining([
@@ -941,7 +941,7 @@ describe.skipIf(!ADMIN_URL)(
         const admin = await caller(db, T, "admin");
         const staff = await caller(db, T, "staff");
 
-        const commands: Array<[string, unknown[]]> = [
+        const commands: [string, unknown[]][] = [
           [
             "SELECT public.save_mission_control_automation_rule($1::uuid, NULL, 'Rule', 'simple', '{}'::jsonb, '[]'::jsonb, '[]'::jsonb, 'review_first', false, 'draft') AS r",
             [T],
@@ -1302,7 +1302,7 @@ describe.skipIf(!ADMIN_URL)(
               JSON.stringify(PROVIDER_FACTS),
             ],
           ],
-        ] as Array<[string, unknown[]]>) {
+        ] as [string, unknown[]][]) {
           expectRefused(await asCaller(db, admin, sql, params), "42501");
         }
 
@@ -1401,7 +1401,7 @@ describe.skipIf(!ADMIN_URL)(
              RETURNING id, status`,
             [T, `wave3-${randomUUID()}`, `wave3-${randomUUID()}`],
           )
-        ).rows as Array<{ id: string; status: string }>;
+        ).rows as { id: string; status: string }[];
 
         const sent = sends.find((s) => s.status === "sent")!.id;
         const suppressed = sends.find((s) => s.status === "suppressed")!.id;
@@ -1437,7 +1437,7 @@ describe.skipIf(!ADMIN_URL)(
               `wave3-${randomUUID()}`,
             ],
           )
-        ).rows as Array<{ id: string; status: string; error_code: string }>;
+        ).rows as { id: string; status: string; error_code: string }[];
 
         const [refused, changed, failed] = sends.map((row) => row.id);
 
@@ -2132,7 +2132,7 @@ describe.skipIf(!ADMIN_URL)(
               "SELECT public.restore_email_template_version($1::uuid, $2::uuid, 1, $3, NULL, false)",
               [T, template.id, template.version],
             ],
-          ] as Array<[string, unknown[]]>) {
+          ] as [string, unknown[]][]) {
             expectRefused(await asCaller(db, admin, sql, params), "42501");
           }
 
@@ -2224,7 +2224,7 @@ describe.skipIf(!ADMIN_URL)(
               "SELECT public.archive_pdf_template($1::uuid, $2::uuid)",
               [T, template],
             ],
-          ] as Array<[string, unknown[]]>) {
+          ] as [string, unknown[]][]) {
             expectRefused(await asCaller(db, admin, sql, params), "42501");
           }
 

@@ -82,7 +82,7 @@ describe.skipIf(!ADMIN_URL)(
       options: Record<string, unknown>,
     ) => Promise<unknown>;
 
-    const created: Array<[string, Doc]> = [];
+    const created: [string, Doc][] = [];
     let user: Record<string, unknown>;
     let documentOfB: Doc;
     // Round 2: two editors of A, an editor of B, and a document of A.
@@ -319,7 +319,7 @@ describe.skipIf(!ADMIN_URL)(
           "select l.id, r.principal_links_id as user_id from cms.payload_locked_documents l join cms.payload_locked_documents_rels d on d.parent_id = l.id and d.navigation_id = $1 left join cms.payload_locked_documents_rels r on r.parent_id = l.id and r.path = 'user' order by l.id",
           [doc.id],
         )
-      ).rows as Array<{ id: string; user_id: string | null }>;
+      ).rows as { id: string; user_id: string | null }[];
 
     const formStateAs = async (person: Record<string, unknown>, doc: Doc) =>
       (await webStudioFormState({
@@ -846,7 +846,7 @@ describe.skipIf(!ADMIN_URL)(
             where: { id: { equals: lockedDoc.id } },
             overrideAccess: true,
           })) as unknown as {
-            docs: Array<{ id: string; label: string }>;
+            docs: { id: string; label: string }[];
           };
 
           expect(stored.docs).toHaveLength(1);

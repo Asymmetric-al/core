@@ -17,8 +17,8 @@ function factor(id: string, status: "verified" | "unverified") {
 
 const h = vi.hoisted(() => ({
   level: "aal1",
-  factors: [] as Array<{ id: string; status: string; factor_type: string }>,
-  staleReads: [] as Array<Array<{ id: string; status: string }>>,
+  factors: [] as { id: string; status: string; factor_type: string }[],
+  staleReads: [] as { id: string; status: string }[][],
   lease: null as string | null,
   leases: 0,
   enroll: vi.fn(),

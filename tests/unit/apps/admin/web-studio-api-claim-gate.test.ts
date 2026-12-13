@@ -202,9 +202,11 @@ function concrete(pathname: string): string {
     .replace(":key", "nav");
 }
 
-const REQUESTS: ReadonlyArray<
-  readonly [label: string, method: Method, url: string]
-> = [
+const REQUESTS: readonly (readonly [
+  label: string,
+  method: Method,
+  url: string,
+])[] = [
   ...ROOT.map(
     ({ method, path: pathname }) =>
       [`root ${method} ${pathname}`, method, pathname] as const,
@@ -332,7 +334,7 @@ async function expectRefusal(
   expect(response.headers.get("cache-control"), label).toBe("no-store");
 
   const body = (await response.json()) as {
-    errors: Array<{ message: string }>;
+    errors: { message: string }[];
   };
 
   expect(body.errors[0]!.message, label).toBe(

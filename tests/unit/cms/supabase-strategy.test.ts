@@ -82,7 +82,7 @@ function supabaseFakes(email = "staff@example.org", userId = USER) {
 }
 
 function payloadFake(
-  rows: Array<Record<string, unknown> | null>,
+  rows: (Record<string, unknown> | null)[],
   createImpl?: (
     data: Record<string, unknown>,
   ) => Promise<Record<string, unknown>>,

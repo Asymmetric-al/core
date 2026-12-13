@@ -234,7 +234,7 @@ describe("member care derivations", () => {
     const withBirthdays = [
       { ...personnel[0], birthDate: "1991-04-20" },
       { ...personnel[1], birthDate: "1992-05-10" },
-    ] as Array<CarePersonnel & { birthDate: string }>;
+    ] as (CarePersonnel & { birthDate: string })[];
 
     const birthdays = getUpcomingBirthdays(withBirthdays, now, 14);
 

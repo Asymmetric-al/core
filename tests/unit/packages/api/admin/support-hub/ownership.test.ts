@@ -67,7 +67,7 @@ afterEach(() => __resetInMemorySupportHubStore());
 
 describe("support agent identity", () => {
   function withAgents(
-    agents: Array<{ id: string; email: string; userId?: string | null }>,
+    agents: { id: string; email: string; userId?: string | null }[],
   ) {
     return createSupportOwnershipService({
       ...inMemorySupportHubAdapter,

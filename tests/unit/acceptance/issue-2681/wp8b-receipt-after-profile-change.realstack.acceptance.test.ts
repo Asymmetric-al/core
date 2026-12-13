@@ -380,8 +380,7 @@ describe.skipIf(!ADMIN_URL)(
           const answer = await service.rpc(fn, args);
 
           if (fn === "gift_receipt_file_claim") {
-            const rows = (answer.data as { rows?: Array<{ id: string }> })
-              ?.rows;
+            const rows = (answer.data as { rows?: { id: string }[] })?.rows;
 
             claimed.push(...(rows ?? []).map((row) => row.id));
           }
