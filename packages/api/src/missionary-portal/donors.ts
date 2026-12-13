@@ -563,7 +563,7 @@ async function readRelatedRows<T>(
   return readAllPages<T>(async (from, to) => {
     const { data, error } = await page(from, to);
 
-    if (error) throw toApiHttpError(error, error.message || fallbackMessage);
+    if (error) throw toApiHttpError(error, fallbackMessage);
 
     return { data: Array.isArray(data) ? (data as T[]) : [], error: null };
   });
@@ -642,10 +642,7 @@ export async function getMissionaryDonorRows(input: {
     .order("id", { ascending: true });
 
   if (donorsRes.error) {
-    throw toApiHttpError(
-      donorsRes.error,
-      donorsRes.error.message || "Unable to load donors",
-    );
+    throw toApiHttpError(donorsRes.error, "Unable to load donors");
   }
 
   const fetchedDonors = (donorsRes.data ??

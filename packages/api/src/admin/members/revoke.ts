@@ -3,7 +3,11 @@ import { z } from "zod";
 
 import { type MembershipRevokeAnswer } from "./command-answers";
 import { databaseStaffRefusal } from "../../identity/staff-refusal";
-import { ApiHttpError, ensureJsonBody } from "../../shared/http-errors";
+import {
+  ApiHttpError,
+  ensureJsonBody,
+  logApiError,
+} from "../../shared/http-errors";
 import { withOperation } from "../../shared/with-operation";
 
 const revokeMembershipBodySchema = z.object({
@@ -73,18 +77,42 @@ export const POST = withOperation(
 
       if (staffRefusal) return staffRefusal;
 
-      const status =
-        error?.code === "42501"
-          ? 403
-          : error?.code === "P0002"
-            ? 404
-            : error?.code === "22023"
-              ? 400
-              : 500;
+      if (error?.code === "42501") {
+        const isLastAdminRefusal =
+          typeof error.message === "string" &&
+          error.message.includes("make someone else an administrator first");
+
+        return NextResponse.json(
+          {
+            error: isLastAdminRefusal
+              ? "This is the organization's last administrator; make someone else an administrator first"
+              : "You do not have permission to revoke this membership.",
+          },
+          { status: 403, headers: NO_STORE_HEADERS },
+        );
+      }
+
+      if (error?.code === "P0002") {
+        return NextResponse.json(
+          { error: "Membership not found." },
+          { status: 404, headers: NO_STORE_HEADERS },
+        );
+      }
+
+      if (error?.code === "22023") {
+        return NextResponse.json(
+          { error: "Invalid revoke request." },
+          { status: 400, headers: NO_STORE_HEADERS },
+        );
+      }
+
+      if (error) {
+        logApiError("admin.members.revoke", error);
+      }
 
       return NextResponse.json(
-        { error: error?.message || "Could not revoke membership" },
-        { status, headers: NO_STORE_HEADERS },
+        { error: "Could not revoke membership" },
+        { status: 500, headers: NO_STORE_HEADERS },
       );
     }
 

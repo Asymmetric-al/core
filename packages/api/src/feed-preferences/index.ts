@@ -10,6 +10,7 @@ import { z } from "zod";
 
 import {
   ApiHttpError,
+  logApiError,
   readJsonBodyOrNull,
   respondToSessionOutage,
 } from "../shared/http-errors";
@@ -124,7 +125,7 @@ async function findDonorByAuthenticatedUser(
       return { status: "multiple-donors" };
     }
 
-    throw new Error(error.message || "Failed to resolve donor context");
+    throw new Error("Failed to resolve donor context", { cause: error });
   }
 
   const rows = (data ?? []).filter(
@@ -255,7 +256,7 @@ export async function GET(request: Request) {
         return NextResponse.json({ error: "Forbidden" }, { status: 403 });
       }
 
-      console.error("Error fetching feed preferences:", error);
+      logApiError("feed_preferences.fetch", error);
 
       return NextResponse.json(
         { error: "Failed to fetch preferences" },
@@ -265,7 +266,7 @@ export async function GET(request: Request) {
 
     return NextResponse.json(toFeedPreferencesResponse(preferences));
   } catch (error) {
-    console.error("Error fetching feed preferences:", error);
+    logApiError("feed_preferences.fetch", error);
 
     return NextResponse.json(
       { error: "Failed to fetch preferences" },
@@ -318,7 +319,7 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: "Forbidden" }, { status: 403 });
       }
 
-      console.error("Error updating feed preferences:", error);
+      logApiError("feed_preferences.update", error);
 
       return NextResponse.json(
         { error: "Failed to update preferences" },
@@ -332,7 +333,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: error.message }, { status: 415 });
     }
 
-    console.error("Error updating feed preferences:", error);
+    logApiError("feed_preferences.update", error);
 
     return NextResponse.json(
       { error: "Failed to update preferences" },

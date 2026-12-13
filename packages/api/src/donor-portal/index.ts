@@ -20,6 +20,7 @@ import { commandClient } from "../posts/command-client";
 import {
   ApiHttpError,
   ensureJsonBody,
+  logApiError,
   toErrorResponse,
 } from "../shared/http-errors";
 import { withOperation } from "../shared/with-operation";
@@ -156,7 +157,7 @@ export const PATCH = withOperation(
           throw new ApiHttpError(400, AVATAR_CHOICE_ERROR);
         }
 
-        console.error("[donor-portal] Avatar check failed", admitError);
+        logApiError("donor_portal.avatar_admit", admitError);
 
         return NextResponse.json(
           { error: DONOR_PORTAL_UPDATE_ERROR },
@@ -172,10 +173,7 @@ export const PATCH = withOperation(
       );
 
       if (readyError) {
-        console.error(
-          "[donor-portal] Avatar readiness check failed",
-          readyError,
-        );
+        logApiError("donor_portal.avatar_ready", readyError);
 
         return NextResponse.json(
           { error: DONOR_PORTAL_UPDATE_ERROR },
@@ -286,7 +284,7 @@ export const PATCH = withOperation(
           throw new ApiHttpError(404, "Donor profile not found");
         }
 
-        console.error("[donor-portal] Profile update failed", error);
+        logApiError("donor_portal.profile_update", error);
 
         return NextResponse.json(
           { error: DONOR_PORTAL_UPDATE_ERROR },
@@ -311,7 +309,7 @@ export const PATCH = withOperation(
         saved: true,
       });
     } catch (error) {
-      console.error("[donor-portal] Refresh after save failed", error);
+      logApiError("donor_portal.refresh_after_save", error);
 
       return NextResponse.json({
         portal: null,

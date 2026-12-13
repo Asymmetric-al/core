@@ -13,7 +13,7 @@ import { z } from "zod";
 import { createMissionaryPost } from "./create";
 import { FEED_POST_SELECT, forReader, type FeedPostRow } from "./select";
 import { postsQuerySchema, postWriteSchema } from "../schemas/posts";
-import { readJsonBodyOrNull } from "../shared/http-errors";
+import { logApiError, readJsonBodyOrNull } from "../shared/http-errors";
 import {
   missionaryScope,
   resolveWorkspaceWorker,
@@ -180,10 +180,7 @@ export const POST = withOperation(
     const post = await withPostAuthors(sessionClient, [result.post]).then(
       ([named]) => named ?? unnamed,
       (error: unknown) => {
-        console.error(
-          "[posts] naming a submitted update's author failed",
-          error,
-        );
+        logApiError("posts.create.author_name", error);
 
         return unnamed;
       },

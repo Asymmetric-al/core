@@ -164,7 +164,7 @@ function assertResult<T>(
   }
 
   if (result.error) {
-    throw toApiHttpError(result.error, result.error.message || fallbackMessage);
+    throw toApiHttpError(result.error, fallbackMessage);
   }
 
   if (!result.data) {
@@ -256,10 +256,7 @@ export async function readCurrentDonorAvatarState(
   const result = await portalReads(sessionClient).rpc("donor_own_avatar_state");
 
   if (result.error) {
-    throw toApiHttpError(
-      result.error,
-      result.error.message || "Unable to load donor avatar",
-    );
+    throw toApiHttpError(result.error, "Unable to load donor avatar");
   }
 
   const row = Array.isArray(result.data)
@@ -343,10 +340,7 @@ async function readGiftHistory(client: RequestSessionClient) {
     });
 
     if (result.error) {
-      throw toApiHttpError(
-        result.error,
-        result.error.message || "Unable to load donor giving history",
-      );
+      throw toApiHttpError(result.error, "Unable to load donor giving history");
     }
 
     if (!result.data) {
@@ -384,10 +378,7 @@ async function settledLifetime(
   const { data, error } = await portalReads(client).rpc("donor_own_lifetime");
 
   if (error) {
-    throw toApiHttpError(
-      error,
-      error.message || "Unable to load donor giving totals",
-    );
+    throw toApiHttpError(error, "Unable to load donor giving totals");
   }
 
   return parseSettledLifetime(data);
@@ -441,10 +432,7 @@ async function postedRefundEntryCount(
     );
 
     if (error) {
-      throw toApiHttpError(
-        error,
-        error.message || "Unable to verify returned gift amounts",
-      );
+      throw toApiHttpError(error, "Unable to verify returned gift amounts");
     }
 
     const parsed = wholeCents.safeParse(data);
@@ -532,10 +520,7 @@ async function loadOwnGivingYears(
   const { data, error } = await sessionClient.rpc("donor_own_giving_years");
 
   if (error) {
-    throw toApiHttpError(
-      error,
-      error.message || "Unable to load donor giving years",
-    );
+    throw toApiHttpError(error, "Unable to load donor giving years");
   }
 
   const parsed = givingYearRowsSchema.safeParse(data ?? []);
@@ -600,7 +585,7 @@ export async function getDonorPortalSnapshot(input: {
   if (pledgesResult.error) {
     throw toApiHttpError(
       pledgesResult.error,
-      pledgesResult.error.message || "Unable to load donor recurring gifts",
+      "Unable to load donor recurring gifts",
     );
   }
 
@@ -617,7 +602,7 @@ export async function getDonorPortalSnapshot(input: {
   if (preferencesResult.error && preferencesResult.error.code !== "PGRST116") {
     throw toApiHttpError(
       preferencesResult.error,
-      preferencesResult.error.message || "Unable to load donor preferences",
+      "Unable to load donor preferences",
     );
   }
 

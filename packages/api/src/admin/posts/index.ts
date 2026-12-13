@@ -3,7 +3,11 @@ import { type NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
 import { withheldImages } from "../../posts/select";
-import { ApiHttpError } from "../../shared/http-errors";
+import {
+  ApiHttpError,
+  logApiError,
+  toErrorResponse,
+} from "../../shared/http-errors";
 import { withOperation } from "../../shared/with-operation";
 
 import type { RequestSessionClient } from "../../shared/request-session-client";
@@ -95,8 +99,11 @@ export const GET = withOperation(
 
     const { data: posts, error, count: filteredCount } = await query;
 
-    if (error)
-      return NextResponse.json({ error: error.message }, { status: 500 });
+    if (error) {
+      logApiError("admin.posts.list", error);
+
+      return toErrorResponse(error);
+    }
 
     const counted = (column?: string, value?: string) => {
       let count = sessionClient
@@ -117,8 +124,14 @@ export const GET = withOperation(
     const countError =
       flagged.error ?? hidden.error ?? total.error ?? waiting.error;
 
-    if (countError)
-      return NextResponse.json({ error: countError.message }, { status: 500 });
+    if (countError) {
+      logApiError("admin.posts.counts", countError);
+
+      return NextResponse.json(
+        { error: "Post counts unavailable" },
+        { status: 500 },
+      );
+    }
 
     if (
       filteredCount === null ||

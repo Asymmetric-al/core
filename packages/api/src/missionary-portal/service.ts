@@ -18,7 +18,11 @@ import {
   type PortalAssignment,
 } from "../projection/portal";
 import { ownLegacyGiftNet } from "../shared/effective-legacy-gifts";
-import { ApiHttpError, toApiHttpError } from "../shared/http-errors";
+import {
+  ApiHttpError,
+  logApiError,
+  toApiHttpError,
+} from "../shared/http-errors";
 import { loadPostedEffectiveLinesForMissionary } from "../shared/line-based-gifts";
 import { readAllPages } from "../shared/read-all-pages";
 
@@ -174,7 +178,7 @@ function assertResult<T>(
   }
 
   if (result.error) {
-    throw toApiHttpError(result.error, result.error.message || fallbackMessage);
+    throw toApiHttpError(result.error, fallbackMessage);
   }
 
   if (!result.data) {
@@ -189,7 +193,7 @@ function assertArrayResult<T>(
   fallbackMessage: string,
 ): T[] {
   if (result.error) {
-    throw toApiHttpError(result.error, result.error.message || fallbackMessage);
+    throw toApiHttpError(result.error, fallbackMessage);
   }
 
   return result.data ?? [];
@@ -605,8 +609,8 @@ export async function writeMissionaryTask(
       }>;
 
       if (partnerRes.error && partnerRes.error.code !== "PGRST116") {
-        console.error(
-          "[missionary-portal] Post-write task donor enrichment failed",
+        logApiError(
+          "missionary_portal.task_donor_enrichment",
           partnerRes.error,
         );
       } else {
@@ -618,10 +622,7 @@ export async function writeMissionaryTask(
           : null;
       }
     } catch (enrichError) {
-      console.error(
-        "[missionary-portal] Post-write task donor enrichment threw",
-        enrichError,
-      );
+      logApiError("missionary_portal.task_donor_enrichment", enrichError);
     }
   }
 

@@ -560,9 +560,11 @@ describe("missionary handler delegation", () => {
       }
 
       expect(response.status).toBe(403);
-      expect(await response.json()).toMatchObject({
-        error: "Insufficient privilege",
+      const body = await response.json();
+      expect(body).toMatchObject({
+        error: "You do not have permission to perform this action.",
       });
+      expect(JSON.stringify(body)).not.toContain("Insufficient privilege");
     },
   );
   it.each(["missionary", "donor", "staff"])(

@@ -3,6 +3,8 @@ import { getAdminClient } from "@asym/database/supabase/admin";
 import { serverEnv } from "@asym/env";
 import { NextResponse } from "next/server";
 
+import { logApiError } from "../shared/http-errors";
+
 const MONEY_TABLES = [
   "donations",
   "donor_pledges",
@@ -171,9 +173,12 @@ export async function POST(request: Request) {
     const { data: users, error } = await supabase.auth.admin.listUsers();
 
     if (error) {
-      console.error("Error listing users:", error);
+      logApiError("auth.cleanup_demo_users.list", error);
 
-      return NextResponse.json({ error: error.message }, { status: 500 });
+      return NextResponse.json(
+        { error: "Failed to list demo users." },
+        { status: 500 },
+      );
     }
 
     const now = Date.now();
@@ -203,8 +208,8 @@ export async function POST(request: Request) {
       );
 
       if (deleteError) {
-        console.error(`Error deleting user ${user.id}:`, deleteError);
-        errors.push({ id: user.id, error: deleteError.message });
+        logApiError("auth.cleanup_demo_users.delete", deleteError);
+        errors.push({ id: user.id, error: "Failed to delete demo user." });
       } else {
         deletedUsers.push(user.id);
       }
@@ -221,7 +226,7 @@ export async function POST(request: Request) {
       { status: errors.length === 0 ? 200 : 500 },
     );
   } catch (error) {
-    console.error("Cleanup internal error:", error);
+    logApiError("auth.cleanup_demo_users", error);
 
     return NextResponse.json(
       { error: "Internal server error" },
