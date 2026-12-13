@@ -4,7 +4,7 @@ import type {
   SpawnSyncReturns,
 } from "node:child_process";
 import { spawnSync } from "node:child_process";
-import { realpathSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import path from "node:path";
 
 const root = realpathSync(path.resolve(import.meta.dirname, "../.."));
@@ -120,10 +120,11 @@ export function runFix(
       path.join(root, "node_modules/oxfmt/bin/oxfmt"),
       "--no-error-on-unmatched-pattern",
       "--disable-nested-config",
-      "--ignore-path",
-      path.join(root, ".gitignore"),
-      "--ignore-path",
-      path.join(root, ".prettierignore"),
+      ...[".gitignore", ".prettierignore"].flatMap((file) => {
+        const candidate = path.join(root, file);
+
+        return existsSync(candidate) ? ["--ignore-path", candidate] : [];
+      }),
       "--write",
       "--",
       ...paths,

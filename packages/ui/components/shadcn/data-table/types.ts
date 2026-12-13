@@ -173,7 +173,6 @@ declare module "@tanstack/react-table" {
     enableResizing?: boolean;
     sticky?: "left" | "right";
   }
-  /* oxlint-enable eslint/no-unused-vars */
 }
 
 export type {

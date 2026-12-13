@@ -867,7 +867,7 @@ describe("preflight arguments and output", () => {
     expect(text).not.toMatch(/run the full preflight/);
     expect(text).not.toMatch(/build stages on every pull request/);
     expect(text).toMatch(
-      /the whole unit and acceptance suites, the oracle laws, skills:verify and verify:eslint on every pull request/,
+      /the whole unit and acceptance suites, the oracle laws, skills:verify, verify:eslint and verify:supabase-client-inventory on every pull request/,
     );
     expect(text).toMatch(/the build when the change calls for one/);
     expect(text).toContain("docs/ai/rules/general.md");

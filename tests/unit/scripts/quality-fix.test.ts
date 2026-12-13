@@ -162,13 +162,23 @@ describe("tooling/quality/fix.mts", () => {
       const directory = createFixFixture();
       const workspace = join(directory, "apps/admin");
       const target = join(workspace, "payload-types.ts");
+      const sibling = join(workspace, "sibling-probe.ts");
       const generated = "export   type   PayloadProbe = { id:string }\n";
       mkdirSync(workspace, { recursive: true });
       writeFileSync(target, generated);
+      writeFileSync(sibling, "export   const   sibling = 1;\n");
 
-      runFix(workspace, ["payload-types.ts"], directory);
+      const result = runFix(
+        workspace,
+        ["payload-types.ts", "sibling-probe.ts"],
+        directory,
+      );
 
+      expect(result.status).toBe(0);
       expect(readFileSync(target, "utf-8")).toBe(generated);
+      expect(readFileSync(sibling, "utf-8")).toBe(
+        "export const sibling = 1;\n",
+      );
     },
   );
 

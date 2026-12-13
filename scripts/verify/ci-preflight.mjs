@@ -278,6 +278,7 @@ const STAGE_INPUTS = {
     "apps/",
     "packages/",
     "tests/",
+    ".oss-scanner/",
     /(?:^|\/)tsconfig[^/]*\.json$/,
     /^[^/]+\.(?:[cm]?[jt]s|[jt]sx)$/,
   ],
@@ -594,7 +595,7 @@ export function completionLines({
     ];
 
   return [
-    `==> PASS fast pre-push profile: ${ran} stages ran and ${skipped} were skipped, in ${seconds}s. Required CI runs what this profile leaves out: the whole unit and acceptance suites, the oracle laws, skills:verify and verify:eslint on every pull request, and the build when the change calls for one; the local checks before a handback are in docs/ai/rules/general.md (CI gate)`,
+    `==> PASS fast pre-push profile: ${ran} stages ran and ${skipped} were skipped, in ${seconds}s. Required CI runs what this profile leaves out: the whole unit and acceptance suites, the oracle laws, skills:verify, verify:eslint and verify:supabase-client-inventory on every pull request, and the build when the change calls for one; the local checks before a handback are in docs/ai/rules/general.md (CI gate)`,
   ];
 }
 

@@ -27,7 +27,9 @@ const GENERATED_OR_DATA = [
 ];
 
 export const ESLINT_DIRECTIVE =
-  /^\s*eslint-(?:disable|enable)(?:-next-line|-line)?(?=\s|$)/;
+  /^\s*eslint-(?:disable(?:-next-line|-line)?|enable)(?=\s|$)/;
+
+const ESLINT_LINE_DIRECTIVE = /^\s*eslint-disable(?:-next-line|-line)(?=\s|$)/;
 
 const SHADCN_RULE = /^shadcn\/[\w-]+$/;
 
@@ -85,12 +87,24 @@ export function eslintDirectiveRules(value) {
     .filter((name) => name !== "");
 }
 
-export function eslintDirectiveIsRead(value, file) {
-  if (vendoredGrid.has(file)) {
+export function eslintDirectiveIsRead(value, file, type = "Block") {
+  if (!ESLINT_DIRECTIVE.test(value)) {
+    return false;
+  }
+
+  if (type !== "Block" && !ESLINT_LINE_DIRECTIVE.test(value)) {
+    return false;
+  }
+
+  const normalized = file.replaceAll("\\", "/");
+
+  if (vendoredGrid.has(normalized)) {
     return true;
   }
 
-  if (!uiWorkspaces.some((workspace) => file.startsWith(`${workspace}/`))) {
+  if (
+    !uiWorkspaces.some((workspace) => normalized.startsWith(`${workspace}/`))
+  ) {
     return false;
   }
 
@@ -103,7 +117,7 @@ function isMachineRead(comment, file) {
   if (comment.type === "Shebang") return true;
 
   if (ESLINT_DIRECTIVE.test(comment.value)) {
-    return eslintDirectiveIsRead(comment.value, file);
+    return eslintDirectiveIsRead(comment.value, file, comment.type);
   }
 
   if (DIRECTIVES.some((pattern) => pattern.test(comment.value))) return true;

@@ -321,24 +321,63 @@ describe("bannedComments", () => {
     " eslint-disable-next-line shadcn/no-inline-styles -- TODO(AL-1): runtime layer order";
 
   it.each([
-    ["apps/admin/components/panel.tsx", shadcnLine],
-    ["apps/factory-console/src/app/page.tsx", shadcnLine],
-    ["packages/missionary/src/card.tsx", shadcnLine],
+    ["apps/admin/components/panel.tsx", "Line", shadcnLine],
+    ["apps/factory-console/src/app/page.tsx", "Line", shadcnLine],
+    ["packages/missionary/src/card.tsx", "Line", shadcnLine],
     [
       "packages/ui/components/shadcn/chart.tsx",
+      "Block",
       " eslint-disable shadcn/no-inline-styles, shadcn/no-arbitrary-values -- TODO(AL-1): chart theme variables ",
     ],
     [
       "packages/ui/components/shadcn/chart.tsx",
+      "Block",
       " eslint-enable shadcn/no-inline-styles, shadcn/no-arbitrary-values ",
     ],
     [
       "packages/ui/components/reui/data-grid/data-grid.tsx",
+      "Line",
       " eslint-disable-next-line @typescript-eslint/no-explicit-any -- TODO(AL-1): invariant row type",
     ],
-  ])("keeps the ESLint directive the UI bridge reads in %s", (file, value) => {
-    expect(bannedComments([{ type: "Line", value }], file)).toEqual([]);
-  });
+  ])(
+    "keeps the ESLint directive the UI bridge reads in %s",
+    (file, type, value) => {
+      expect(bannedComments([{ type, value }], file)).toEqual([]);
+    },
+  );
+
+  it.each([
+    [
+      "Line",
+      " eslint-disable shadcn/no-inline-styles -- TODO(AL-1): line comment ignored by ESLint",
+    ],
+    [
+      "Line",
+      " eslint-enable shadcn/no-inline-styles -- line comment ignored by ESLint",
+    ],
+    [
+      "Line",
+      " eslint-enable-next-line shadcn/no-inline-styles -- nonexistent directive",
+    ],
+    [
+      "Block",
+      " eslint-enable-next-line shadcn/no-inline-styles -- nonexistent directive ",
+    ],
+    [
+      "Block",
+      " eslint-enable-line shadcn/no-inline-styles -- nonexistent directive ",
+    ],
+  ])(
+    "bans %s comment ESLint form that ESLint does not read (%s)",
+    (type, value) => {
+      expect(
+        bannedComments(
+          [{ type, value }],
+          "packages/ui/components/shadcn/chart.tsx",
+        ),
+      ).toHaveLength(1);
+    },
+  );
 
   it.each([
     ["scripts/tool.mjs", shadcnLine],

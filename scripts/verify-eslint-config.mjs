@@ -242,18 +242,28 @@ async function verifyDisableCommentFormat() {
     const relative = toRelative(filePath);
     const isPayloadGeneratedFile = content.includes(PAYLOAD_GENERATED_MARKER);
 
-    for (const { value, loc } of parseSource(content, relative).comments) {
-      if (!ESLINT_DIRECTIVE.test(value)) {
+    for (const { type, value, loc } of parseSource(content, relative)
+      .comments) {
+      if (
+        !ESLINT_DIRECTIVE.test(value) &&
+        !/^\s*eslint-(?:disable|enable)(?:-next-line|-line)?(?=\s|$)/.test(
+          value,
+        )
+      ) {
         continue;
       }
 
       const at = `${relative}:${loc.start.line}`;
 
-      if (isPayloadGeneratedFile) {
-        if (value.trim() === "eslint-disable") {
-          continue;
-        }
-      } else if (!eslintDirectiveIsRead(value, relative)) {
+      if (
+        isPayloadGeneratedFile &&
+        type === "Block" &&
+        value.trim() === "eslint-disable"
+      ) {
+        continue;
+      }
+
+      if (!eslintDirectiveIsRead(value, relative, type)) {
         errors.push(
           `Unread ESLint directive at ${at}. Oxlint ignores ESLint directives and only the UI bridge reads them, for shadcn/ rules in a UI workspace; use a justified oxlint-disable or fix the finding.`,
         );
