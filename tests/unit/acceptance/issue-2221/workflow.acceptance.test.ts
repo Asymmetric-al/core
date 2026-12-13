@@ -82,7 +82,7 @@ const memberPath = (node: E.ExprNode): string | undefined => {
 describe("#2221 criterion 3: runs only for settled same-repo pull_request runs", () => {
   it("the job if: is exactly the spec §1 contract", () => {
     const job = H.commentJob();
-    expect(typeof job.if, "job-level if: is required").toBe("string");
+    expect(job.if).toBeTypeOf("string");
     expect(W.stripExpressionWrapper(job.if as string)).toBe(PINNED_IF);
   });
 
@@ -246,7 +246,7 @@ describe("#2221 criterion 8: no untrusted interpolation", () => {
   it("there is exactly one step, an inline run: with no ${{ in its body", () => {
     const steps = W.allSteps(H.commentJob());
     expect(steps).toHaveLength(1);
-    expect(typeof steps[0]!.run).toBe("string");
+    expect(steps[0]!.run).toBeTypeOf("string");
     expect(steps[0]!.run).not.toContain("${{");
   });
 

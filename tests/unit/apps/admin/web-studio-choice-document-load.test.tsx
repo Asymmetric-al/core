@@ -172,7 +172,7 @@ describe("on: the choice's action", () => {
       | ((state: unknown, data: FormData) => Promise<unknown>)
       | undefined;
 
-    expect(typeof chooseToLoad).toBe("function");
+    expect(chooseToLoad).toBeTypeOf("function");
     await expect(
       chooseToLoad!(
         null,
@@ -199,7 +199,7 @@ describe("on: the choice's action", () => {
       data: FormData,
     ) => Promise<unknown>;
 
-    expect(typeof chooseToLoad).toBe("function");
+    expect(chooseToLoad).toBeTypeOf("function");
     await expect(
       chooseToLoad(
         null,
@@ -216,7 +216,7 @@ describe("on: the choice's action", () => {
       data: FormData,
     ) => Promise<unknown>;
 
-    expect(typeof chooseToLoad).toBe("function");
+    expect(chooseToLoad).toBeTypeOf("function");
     await expect(
       chooseToLoad(
         null,

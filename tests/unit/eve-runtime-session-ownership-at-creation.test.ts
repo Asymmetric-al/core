@@ -1407,7 +1407,7 @@ describe("Eve session ownership at creation (AL-2796)", () => {
         unknown
       >;
 
-      expect(typeof adapter["turn.started"]).toBe("function");
+      expect(adapter["turn.started"]).toBeTypeOf("function");
     });
   });
 

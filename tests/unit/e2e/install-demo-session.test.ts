@@ -74,7 +74,7 @@ describe("installDemoSessionInBrowser hermetic client identity", () => {
     expect(fixture.addCookies).not.toHaveBeenCalled();
     expect(fixture.route).toHaveBeenCalledOnce();
     const matches = fixture.route.mock.calls[0]![0] as (url: URL) => boolean;
-    expect(typeof matches).toBe("function");
+    expect(matches).toBeTypeOf("function");
 
     for (const address of [
       "http://127.0.0.1:3005/api/auth/session",

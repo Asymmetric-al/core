@@ -72,7 +72,7 @@ describe("api/health/db", () => {
     expect(response.headers.get("Cache-Control")).toBe("no-store");
     expect(body.status).toBe("healthy");
     expect(body.checks.admin_client.status).toBe("ok");
-    expect(typeof body.checks.admin_client.latency_ms).toBe("number");
+    expect(body.checks.admin_client.latency_ms).toBeTypeOf("number");
     expect(body.checks.admin_client.latency_ms).toBeGreaterThanOrEqual(0);
     expect(JSON.stringify(body)).not.toContain("SUPABASE_SERVICE_ROLE_KEY");
     expect(from).toHaveBeenCalledWith("tenants");

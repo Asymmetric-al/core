@@ -391,7 +391,7 @@ describe.skipIf(!ADMIN_URL)(
         kind: "recovery",
         surface: "staff",
       });
-      expect(typeof peek.sealed_credential).toBe("string");
+      expect(peek.sealed_credential).toBeTypeOf("string");
       await expect(stored(link)).resolves.toMatchObject({
         status: "issued",
         seal_version: 1,

@@ -390,7 +390,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
       const k = await answer(await record(who, id.wK!), 200);
       expect((k.worker as Record<string, unknown>).hasLegalIdentity).toBeNull();
-      expect(typeof (await count(who))).toBe("number");
+      await expect(count(who)).resolves.toBeTypeOf("number");
       const state = await parties();
       const revealedBefore = (await reveals(id.pK!)).length;
 

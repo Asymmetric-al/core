@@ -203,7 +203,7 @@ describe("AL-2671 N6 PR 1 addendum 1, A6 (ruled): guessing the operator's code i
       resource_type: "operator_mfa",
       ip_address: VISITOR,
     });
-    expect(typeof rows[0]!.created_at).toBe("string");
+    expect(rows[0]!.created_at).toBeTypeOf("string");
     expect(JSON.stringify(rows[0])).not.toContain("000000");
     expect(JSON.stringify(logged)).not.toContain("000000");
   });

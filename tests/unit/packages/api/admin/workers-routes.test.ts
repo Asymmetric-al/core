@@ -276,7 +276,7 @@ async function read(response: Response) {
   >;
 
   if (requestId !== undefined) {
-    expect(typeof requestId).toBe("string");
+    expect(requestId).toBeTypeOf("string");
   }
 
   return body;
@@ -395,7 +395,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
     const response = await GET(get("/api/admin/workers"));
     expect(response.status).toBe(500);
     const raw = (await response.clone().json()) as Record<string, unknown>;
-    expect(typeof raw.requestId).toBe("string");
+    expect(raw.requestId).toBeTypeOf("string");
     await expect(read(response)).resolves.toEqual({ error: FAILURE });
     expect(h.captureError).toHaveBeenCalledOnce();
   });
@@ -1020,7 +1020,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
 
       expect(response.status).toBe(500);
       const raw = (await response.clone().json()) as Record<string, unknown>;
-      expect(typeof raw.requestId).toBe("string");
+      expect(raw.requestId).toBeTypeOf("string");
       const answer = await read(response);
       expect(answer).toEqual({
         error: OUTCOME_UNKNOWN,

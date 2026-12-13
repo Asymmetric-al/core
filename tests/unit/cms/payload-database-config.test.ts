@@ -797,7 +797,7 @@ describe("the role a protected deployment's Payload session runs as (832, T-B6)"
       VERCEL_ENV: "production",
     });
 
-    expect(typeof hosted.pool.onConnect).toBe("function");
+    expect(hosted.pool.onConnect).toBeTypeOf("function");
     expect(hosted.pool.onConnect).toBe(requirePayloadRuntimeSession);
 
     const local = resolvePayloadDatabaseConfig({

@@ -407,7 +407,7 @@ describe("ContributionOperationShell", () => {
       expectedRevision: "2026-05-01T00:00:00.000Z#0",
       payload: { amount: 20_000 },
     });
-    expect(typeof body.idempotencyKey).toBe("string");
+    expect(body.idempotencyKey).toBeTypeOf("string");
     expect(body.idempotencyKey.length).toBeGreaterThan(10);
   });
 

@@ -137,7 +137,7 @@ describe.skipIf(!ADMIN_URL)(
           const parked = await claim(db, operationId);
           expect(parked.outcome).toBe("parked");
           repairCaseId = parked.case_id;
-          expect(typeof repairCaseId).toBe("string");
+          expect(repairCaseId).toBeTypeOf("string");
         }
 
         const { rows } = await db.query<{ amount: string; status: string }>(

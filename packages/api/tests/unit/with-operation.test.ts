@@ -467,7 +467,7 @@ describe("withOperation", () => {
     const handler = withOperation(
       async ({ auth, requestId }) => {
         expect(auth.userId).toBe("user-1");
-        expect(typeof requestId).toBe("string");
+        expect(requestId).toBeTypeOf("string");
 
         return NextResponse.json({ ok: true }, { status: 200 });
       },

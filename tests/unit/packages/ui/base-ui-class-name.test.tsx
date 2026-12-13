@@ -28,7 +28,7 @@ describe("Base UI className merging", () => {
 
     const className = mergeBaseUIClassName("px-2 baseline", callback);
     expect(callback).not.toHaveBeenCalled();
-    expect(typeof className).toBe("function");
+    expect(className).toBeTypeOf("function");
 
     if (typeof className !== "function") {
       throw new Error("State callback was lost");

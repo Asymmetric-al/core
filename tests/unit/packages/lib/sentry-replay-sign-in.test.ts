@@ -524,7 +524,7 @@ describe.each(["admin", "missionary"] as const)(
           }
         )._replay;
 
-        expect(typeof container._stopRecording).toBe("function");
+        expect(container._stopRecording).toBeTypeOf("function");
 
         let releaseFlush!: () => void;
         const origFlush = container.flushImmediate.bind(container);

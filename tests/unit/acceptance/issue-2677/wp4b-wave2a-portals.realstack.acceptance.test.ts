@@ -157,7 +157,7 @@ describe("AL-2677 WP4b Wave 2A static contract: retired allowlist, deleted route
 
   it("exposes portal projection helper stripping manifest-forbidden and unclassified fields including person_id while keeping anonymous donors redacted", async () => {
     const mod = await import("../../../../packages/api/src/projection/portal");
-    expect(typeof mod.projectPortalRow).toBe("function");
+    expect(mod.projectPortalRow).toBeTypeOf("function");
 
     const donorPolicies = {
       surface: "donor" as const,

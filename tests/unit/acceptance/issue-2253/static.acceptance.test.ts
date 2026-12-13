@@ -32,8 +32,8 @@ describe("#2253 static (1, 12)", () => {
     )) as Record<string, unknown>;
 
     expect(String(m.TENANT_RLS_CATALOG_SQL)).toContain(MARKER);
-    expect(typeof m.evaluateTenantRlsCatalog).toBe("function");
-    expect(typeof m.runTenantRlsCatalogGate).toBe("function");
+    expect(m.evaluateTenantRlsCatalog).toBeTypeOf("function");
+    expect(m.runTenantRlsCatalogGate).toBeTypeOf("function");
   });
 
   it(`1: ${VERIFIER} runs the gate after the census and before the success line`, () => {

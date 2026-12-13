@@ -252,7 +252,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         expect(minted.status).toBe(200);
         const result = await minted.json();
         expect(result.invitation_id).toBe(invitation);
-        expect(typeof result.verifier).toBe("string");
+        expect(result.verifier).toBeTypeOf("string");
         const again = await call(service!, service!);
         expect(again.status).toBe(200);
         const replay = await again.json();

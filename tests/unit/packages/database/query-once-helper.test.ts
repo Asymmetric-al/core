@@ -764,7 +764,7 @@ describe("querySupabaseCollectionOnce", () => {
       pathToFileURL(path.join(packageDir, "collections/query-once.ts")).href
     )) as Record<string, unknown>;
 
-    expect(typeof exportedModule.querySupabaseCollectionOnce).toBe("function");
+    expect(exportedModule.querySupabaseCollectionOnce).toBeTypeOf("function");
   });
 
   it("stays a server module: no client directive, and its client type comes from the server client module", () => {

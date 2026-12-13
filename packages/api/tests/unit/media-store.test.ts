@@ -3169,7 +3169,7 @@ describe("AL-2680 WP7 PR 3 R6: contained media asset custody state", () => {
       { status: 409 },
     );
     expect(publishParams).toHaveLength(1);
-    expect(typeof publishParams[0]!.p_expected_master_key).toBe("string");
+    expect(publishParams[0]!.p_expected_master_key).toBeTypeOf("string");
     expect(String(publishParams[0]!.p_expected_master_key)).toMatch(
       new RegExp(`^${tenantA}/[0-9a-f]{64}/[0-9a-f-]{36}$`),
     );

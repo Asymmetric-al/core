@@ -40,6 +40,6 @@ describe("shared controls' public import contract", () => {
     expect(tabsListVariants({ variant: "line" })).toContain("bg-transparent");
     expect(toggleVariants({ variant: "outline" })).toContain("border-input");
     expect(navigationMenuTriggerStyle()).toContain("inline-flex");
-    expect(typeof createComboboxItems).toBe("function");
+    expect(createComboboxItems).toBeTypeOf("function");
   });
 });

@@ -181,7 +181,7 @@ describe("AL-2681 #2857 item 77: contribution operations route returns 500 Inter
 
         expect(response.status).toBe(500);
         expect(body.error).toBe("Internal error");
-        expect(typeof body.requestId).toBe("string");
+        expect(body.requestId).toBeTypeOf("string");
         expect(JSON.stringify(body)).not.toContain(lookupMessage);
         expect(JSON.stringify(body)).not.toContain("Unauthorized");
         expect(JSON.stringify(body)).not.toContain("Forbidden");

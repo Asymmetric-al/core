@@ -220,7 +220,7 @@ describe("AL-2681: caller-token gift hold and large-gift threshold commands", ()
       h.auth.mockResolvedValue(makeAuth("finance"));
       const res = await resolveHold(body);
       expect(res.status).toBe(400);
-      expect(typeof (await bodyOf(res)).error).toBe("string");
+      expect((await bodyOf(res)).error).toBeTypeOf("string");
       expect(rpc).not.toHaveBeenCalled();
     });
 
@@ -315,7 +315,7 @@ describe("AL-2681: caller-token gift hold and large-gift threshold commands", ()
       expect(res.status).toBe(500);
       const body = await bodyOf(res);
       expect(body.error).toBe("Failed to resolve gift hold.");
-      expect(typeof body.requestId).toBe("string");
+      expect(body.requestId).toBeTypeOf("string");
       expect(JSON.stringify(body)).not.toContain(RAW_DATABASE_TEXT);
       expect(h.captureError).toHaveBeenCalledOnce();
       expect(JSON.stringify(h.captureError.mock.calls)).not.toContain(

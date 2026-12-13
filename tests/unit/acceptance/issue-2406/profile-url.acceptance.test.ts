@@ -506,7 +506,7 @@ async function rejected(
   const before = structuredClone(m.tables);
   const r = await send(route, actor, body);
   expect(r.status, JSON.stringify(r.body)).toBe(status);
-  expect(typeof r.body.error).toBe("string");
+  expect(r.body.error).toBeTypeOf("string");
   expect(m.writes).toEqual([]);
   expect(m.tables).toEqual(before);
 }

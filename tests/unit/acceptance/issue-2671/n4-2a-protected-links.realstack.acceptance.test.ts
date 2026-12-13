@@ -411,7 +411,7 @@ describe.skipIf(!ADMIN_URL)(
         kind: "recovery",
         surface: "staff",
       });
-      expect(typeof first.sealed_credential).toBe("string");
+      expect(first.sealed_credential).toBeTypeOf("string");
       expect(first.landing_seconds).toBeGreaterThan(890);
       expect(first.landing_seconds).toBeLessThanOrEqual(900);
 

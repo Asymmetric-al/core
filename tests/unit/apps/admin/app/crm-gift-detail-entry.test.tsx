@@ -949,7 +949,7 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
         contributionDetailPayloadFor(donationId).contribution.revision,
       payload: {},
     });
-    expect(typeof body.idempotencyKey).toBe("string");
+    expect(body.idempotencyKey).toBeTypeOf("string");
     expect(body.idempotencyKey.length).toBeGreaterThan(10);
 
     // Freshness appears only after the shared row refetch succeeds.

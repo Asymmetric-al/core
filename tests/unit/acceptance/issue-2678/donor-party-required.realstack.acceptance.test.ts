@@ -377,7 +377,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(r.rows).toHaveLength(1);
           expect(r.rows[0].tenant_id).toBe(id.TA);
           expect(r.rows[0].party_tenant).toBe(id.TA);
-          expect(typeof r.rows[0].party_id).toBe("string");
+          expect(r.rows[0].party_id).toBeTypeOf("string");
 
           if (expectedParty) {
             expect(r.rows[0].party_id).toBe(expectedParty);

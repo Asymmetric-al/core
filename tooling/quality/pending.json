@@ -3484,8 +3484,9 @@
   },
   {
     "rule": "vitest/prefer-expect-type-of",
+    "workspace": "tests",
     "task": "RS-vitest",
-    "count": 33
+    "count": 1
   },
   {
     "rule": "vitest/prefer-hooks-in-order",

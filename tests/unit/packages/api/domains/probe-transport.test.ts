@@ -372,7 +372,7 @@ describe("R5 domain probe transport: single public resolution, pinned address, b
       expect(
         (options.headers as Record<string, string>)[DOMAIN_PROBE_HEADER],
       ).toBe("signed-probe");
-      expect(typeof options.lookup).toBe("function");
+      expect(options.lookup).toBeTypeOf("function");
 
       options.lookup!(
         "hope-missions.org",

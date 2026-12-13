@@ -190,7 +190,7 @@ describe("PATCH /api/donor/portal avatarUrl (#2406)", () => {
   ])("rejects %s with 400 before any write", async (_label, avatarUrl) => {
     const r = await patch({ firstName: "Changed", phone: "1", avatarUrl });
     expect(r.status).toBe(400);
-    expect(typeof r.body.error).toBe("string");
+    expect(r.body.error).toBeTypeOf("string");
     expect(m.writes).toEqual([]);
     expect(m.sessionRpc).not.toHaveBeenCalled();
   });

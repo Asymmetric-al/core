@@ -126,7 +126,7 @@ afterEach(() => {
 describe("issue #2066 — minimal test seam (spec §2)", () => {
   it("the command module exports main() or a thin adapter taking detectors, store, env and argv", async () => {
     const command = await loadCommand();
-    expect(typeof command.run).toBe("function");
+    expect(command.run).toBeTypeOf("function");
   });
 
   it("importing the command module does not run the command", async () => {

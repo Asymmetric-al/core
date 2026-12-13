@@ -613,7 +613,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
   }, 90_000);
 
   it("exports a client component (function) that renders the contributions UI", () => {
-    expect(typeof ContributionsPage).toBe("function");
+    expect(ContributionsPage).toBeTypeOf("function");
   });
 
   it("renders contributions shell with empty data", async () => {

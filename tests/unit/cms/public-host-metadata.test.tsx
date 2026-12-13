@@ -392,7 +392,7 @@ describe("Y5: Core routes outside the public group keep Core defaults on Core's 
         metadata?: Record<string, unknown>;
       };
 
-    expect(typeof noAccess.generateMetadata).toBe("function");
+    expect(noAccess.generateMetadata).toBeTypeOf("function");
     expect(noAccess.metadata).toBeUndefined();
 
     state.headers = new Headers({

@@ -353,7 +353,7 @@ describe("on: the helpers build addresses with the sub-role, never the ID", () =
       | (() => (href: string) => string)
       | undefined;
 
-    expect(typeof useCopiedLinkHref).toBe("function");
+    expect(useCopiedLinkHref).toBeTypeOf("function");
 
     const TenantDocument = mod.TenantDocument as (props: {
       scope: typeof finance;

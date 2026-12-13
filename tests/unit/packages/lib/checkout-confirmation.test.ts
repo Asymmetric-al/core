@@ -147,7 +147,7 @@ describe("decideCheckoutOutcome (server truth only)", () => {
     expect(outcome.showConfirmation).toBe(false);
     // Must still return a usable description (no undefined → no UI crash).
     expect(outcome.description).toBeTruthy();
-    expect(typeof outcome.description.label).toBe("string");
+    expect(outcome.description.label).toBeTypeOf("string");
   });
 
   it("INVARIANT: no PI status other than 'succeeded' is ever reported as success", () => {

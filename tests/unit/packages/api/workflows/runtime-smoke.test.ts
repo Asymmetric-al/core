@@ -158,9 +158,9 @@ describe("workflow runtime smoke (#287)", () => {
         const serveModule =
           await import("../../../../../packages/api/src/workflows/serve");
 
-        expect(typeof serveModule.GET).toBe("function");
-        expect(typeof serveModule.POST).toBe("function");
-        expect(typeof serveModule.PUT).toBe("function");
+        expect(serveModule.GET).toBeTypeOf("function");
+        expect(serveModule.POST).toBeTypeOf("function");
+        expect(serveModule.PUT).toBeTypeOf("function");
       },
     );
   });

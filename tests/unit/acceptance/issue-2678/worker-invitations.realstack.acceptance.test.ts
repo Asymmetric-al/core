@@ -354,8 +354,8 @@ describe.skipIf(!ADMIN_URL)(
         staff_role: null,
         is_tenant_admin: false,
       });
-      expect(typeof r.selector).toBe("string");
-      expect(typeof r.verifier).toBe("string");
+      expect(r.selector).toBeTypeOf("string");
+      expect(r.verifier).toBeTypeOf("string");
 
       const [made] = await q(
         "select p.id, p.security_level, p.security_level_source, m.id worker, m.profile_id from public.parties p join public.missionaries m on m.party_id = p.id and m.tenant_id = p.tenant_id where p.tenant_id = $1 and p.id = $2",

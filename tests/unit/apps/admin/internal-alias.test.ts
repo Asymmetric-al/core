@@ -24,7 +24,7 @@ describe("apps/admin internal @/ alias", () => {
 
     // Importing at all proves the root vitest config resolved the module's
     // `@/features/...` import against apps/admin rather than the repo root.
-    expect(typeof loadingModule.default).toBe("function");
+    expect(loadingModule.default).toBeTypeOf("function");
   });
 
   it("keeps that app module importing through the @/ alias", () => {

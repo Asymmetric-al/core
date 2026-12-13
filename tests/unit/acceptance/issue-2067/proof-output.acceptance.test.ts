@@ -126,11 +126,11 @@ describe("issue #2067 — DC2 provenance replaces attestation", () => {
     const minted = await mintCleanProof();
     const keys = collectKeys(minted.proof);
 
-    expect(typeof minted.proof.recordedBy).toBe("string");
+    expect(minted.proof.recordedBy).toBeTypeOf("string");
     expect(String(minted.proof.recordedBy).trim()).not.toBe("");
-    expect(typeof minted.proof.digest).toBe("string");
+    expect(minted.proof.digest).toBeTypeOf("string");
     expect(String(minted.proof.digest)).toMatch(/^[0-9a-f]{64}$/);
-    expect(typeof minted.proof.proofPath).toBe("string");
+    expect(minted.proof.proofPath).toBeTypeOf("string");
     expect(String(minted.proof.proofPath)).toContain(PROOFS_DIR_REL);
     expect(String(minted.proof.proofPath).endsWith(minted.name)).toBe(true);
     expect(keys.has("attestedBy")).toBe(false);

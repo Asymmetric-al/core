@@ -678,7 +678,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(first.code).toBeNull();
         const hand = first.rows[0]?.r as Record<string, unknown>;
         expect(hand.outcome).toBe("handoff");
-        expect(typeof hand.verifier).toBe("string");
+        expect(hand.verifier).toBeTypeOf("string");
         await sender(i);
         const repeated = await call(key);
         expect(repeated.code).toBeNull();
@@ -967,7 +967,7 @@ describe.skipIf(!ADMIN_URL)(
         const key = randomUUID();
         const hand = await opened(i, key, "member_handoff");
         expect(hand.outcome).toBe("handoff");
-        expect(typeof hand.verifier).toBe("string");
+        expect(hand.verifier).toBeTypeOf("string");
         expect(
           Object.hasOwn(await opened(i, key, "member_handoff"), "verifier"),
         ).toBe(false);
@@ -1149,7 +1149,7 @@ describe.skipIf(!ADMIN_URL)(
         ]);
         const minted = values.find((r) => r.outcome === "minted")!;
         const replay = values.find((r) => r.outcome === "already_minted")!;
-        expect(typeof minted.verifier).toBe("string");
+        expect(minted.verifier).toBeTypeOf("string");
         expect(Object.hasOwn(replay, "verifier")).toBe(false);
         expect(values.every((r) => r.submission_id === first.dispatch_id)).toBe(
           true,

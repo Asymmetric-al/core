@@ -522,8 +522,8 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
     const mod =
       await import("../../../../../packages/api/src/storage/media-store");
 
-    expect(typeof mod.parseLegacyDonorAvatarObjectKey).toBe("function");
-    expect(typeof mod.backfillLegacyDonorAvatars).toBe("function");
+    expect(mod.parseLegacyDonorAvatarObjectKey).toBeTypeOf("function");
+    expect(mod.backfillLegacyDonorAvatars).toBeTypeOf("function");
 
     const ownLegacy = `${ORIGIN}/storage/v1/object/public/profiles/avatars/${TENANT_A}/${USER_DONOR_A}/photo.webp`;
     expect(
@@ -1151,7 +1151,7 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
         unknown
       >;
 
-    expect(typeof serviceMod.readCurrentDonorAvatarState).toBe("function");
+    expect(serviceMod.readCurrentDonorAvatarState).toBeTypeOf("function");
 
     const stateA = await readCurrentDonorAvatarState(
       makeSessionClientForTenant(TENANT_A) as never,
@@ -1273,7 +1273,7 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
       mod as unknown as { uploadDonorAvatar?: (file: File) => Promise<string> }
     ).uploadDonorAvatar;
 
-    expect(typeof uploadFn).toBe("function");
+    expect(uploadFn).toBeTypeOf("function");
 
     try {
       globalThis.fetch = vi.fn().mockResolvedValueOnce(

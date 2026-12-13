@@ -297,7 +297,7 @@ describe("AL-2671 N6 PR 1 addendum 1, A1: every change to an operator's factors 
       fetch?: typeof fetch;
     };
 
-    expect(typeof transport?.fetch).toBe("function");
+    expect(transport?.fetch).toBeTypeOf("function");
     vi.stubGlobal(
       "fetch",
       (_input: unknown, init?: RequestInit) =>

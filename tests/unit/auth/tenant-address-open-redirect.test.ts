@@ -38,7 +38,7 @@ const EVIL = [
 
 /** An href the browser resolves on the app's own origin, with nothing a parser strips or turns into a slash. */
 function expectSameOrigin(href: string | null | undefined) {
-  expect(typeof href).toBe("string");
+  expect(href).toBeTypeOf("string");
   const value = href as string;
   expect(value.startsWith("/"), value).toBe(true);
   expect(/^[/\\]{2}/.test(value), value).toBe(false);

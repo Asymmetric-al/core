@@ -4013,7 +4013,7 @@ describe("AL-2681 WP8b PR 2a posted tables ENABLE ALWAYS immutability gate", () 
     const buildProbe = (tenantRlsCatalog as Record<string, unknown>)
       .buildPostedImmutabilityProbe as (() => string) | undefined;
 
-    expect(typeof buildProbe).toBe("function");
+    expect(buildProbe).toBeTypeOf("function");
     const sql = buildProbe!();
 
     for (const t of POSTED_IMMUTABLE_TABLES) {
@@ -4038,7 +4038,7 @@ describe("AL-2681 WP8b PR 2a posted tables ENABLE ALWAYS immutability gate", () 
     const scanLimit = (tenantRlsCatalog as Record<string, unknown>)
       .POSTED_IMMUTABILITY_SCAN_LIMIT as string | undefined;
 
-    expect(typeof scanLimit).toBe("string");
+    expect(scanLimit).toBeTypeOf("string");
     expect(scanLimit).toMatch(/dynamic SQL|EXECUTE/i);
     expect(scanLimit).toMatch(/reviewer/i);
 

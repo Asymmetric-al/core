@@ -292,9 +292,9 @@ describe("WP8a part 2 R1b: the provider worker stays unmounted (ruling Q4)", () 
     const adapter =
       await import("../../../../../packages/api/src/donate/provider-operations/stripe-adapter");
 
-    expect(typeof run.runProviderOperation).toBe("function");
-    expect(typeof adapter.createStripePaymentAdapter).toBe("function");
-    expect(typeof adapter.classifyStripeAnswer).toBe("function");
+    expect(run.runProviderOperation).toBeTypeOf("function");
+    expect(adapter.createStripePaymentAdapter).toBeTypeOf("function");
+    expect(adapter.classifyStripeAnswer).toBeTypeOf("function");
     expect(
       readdirSync(MODULE_DIR)
         .filter((f) => SOURCE.test(f))

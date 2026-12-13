@@ -77,7 +77,7 @@ describe("app health handler", () => {
       environment: "production",
       runtime: "nodejs",
     });
-    expect(typeof body.observability.supabaseLatencyMs).toBe("number");
+    expect(body.observability.supabaseLatencyMs).toBeTypeOf("number");
     expect(from).toHaveBeenCalledWith("profiles");
     expect(query.select).toHaveBeenCalledWith("id");
     expect(query.limit).toHaveBeenCalledWith(1);

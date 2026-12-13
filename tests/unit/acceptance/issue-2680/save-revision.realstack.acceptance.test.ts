@@ -208,7 +208,7 @@ describe.skipIf(!ADMIN_URL)(
       const r = await act(missionary, submitSql(id.TA, null, "Release 8"));
       expect(r.code, r.message).toBeNull();
       const post = r.rows[0]!.id as string;
-      expect(typeof post).toBe("string");
+      expect(post).toBeTypeOf("string");
       const revision = (await stored(post)).revision;
       await moveRevision(post);
 

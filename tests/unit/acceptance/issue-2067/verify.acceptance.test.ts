@@ -142,7 +142,7 @@ describe("issue #2067 — DC2 digest coverage (addendum 2 item 2: only `digest` 
     async (field) => {
       const minted = await mintCleanProof();
       const value = minted.proof[field];
-      expect(typeof value).toBe("string");
+      expect(value).toBeTypeOf("string");
       const original = value as string;
       const last = original.at(-1) === "x" ? "y" : "x";
 

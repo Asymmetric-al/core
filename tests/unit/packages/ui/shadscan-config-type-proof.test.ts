@@ -80,7 +80,7 @@ describe("Shadscan typed configuration status evidence", () => {
     expect(Object.keys(configuration)).toHaveLength(4);
 
     for (const value of Object.values(configuration)) {
-      expect(typeof value).toBe("object");
+      expect(value).toBeTypeOf("object");
       expect(Object.keys(value)).toHaveLength(0);
     }
   });

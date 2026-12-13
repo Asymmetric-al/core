@@ -350,8 +350,8 @@ describe.skipIf(!ADMIN_URL)(
           donors.rows.map((r) => [r.id, r.party_id]),
         );
 
-        expect(typeof party[dup1]).toBe("string");
-        expect(typeof party[dup2]).toBe("string");
+        expect(party[dup1]).toBeTypeOf("string");
+        expect(party[dup2]).toBeTypeOf("string");
         expect(party[dup1]).not.toBe(party[dup2]);
         expect(party[orphan]).toBeNull();
 
