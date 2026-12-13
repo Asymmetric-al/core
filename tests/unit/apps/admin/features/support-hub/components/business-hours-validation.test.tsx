@@ -8,7 +8,6 @@ import {
 } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 
-// eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) Round 12: regression test at the business hours editor's public UI boundary.
 import { BusinessHoursForm } from "../../../../../../../apps/admin/features/support-hub/components/settings/business-hours/BusinessHoursForm";
 const mocks = vi.hoisted(() => ({
   save: vi.fn().mockResolvedValue("schedule-1"),

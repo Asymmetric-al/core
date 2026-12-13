@@ -9,9 +9,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-// eslint-disable-next-line no-restricted-imports -- AL-1931: Exercise the actual missionary header/sidebar composition at its app boundary.
 import { AppHeader } from "../../../../apps/missionary/components/app-header";
-// eslint-disable-next-line no-restricted-imports -- AL-1931: Verify the flagged AppSidebar through the actual shared mobile Sheet.
 import { AppSidebar } from "../../../../apps/missionary/components/app-sidebar";
 import { SidebarProvider } from "../../../../packages/ui/components/shadcn/sidebar";
 

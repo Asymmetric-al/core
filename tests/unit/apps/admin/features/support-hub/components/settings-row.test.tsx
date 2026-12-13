@@ -7,7 +7,6 @@ import { Textarea } from "@asym/ui/components/shadcn/textarea";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 
-// eslint-disable-next-line no-restricted-imports -- AL-1894: Integration test exercises the app's actual field composition.
 import { SettingsRow } from "../../../../../../../apps/admin/features/support-hub/components/settings/SettingsRow";
 
 afterEach(cleanup);

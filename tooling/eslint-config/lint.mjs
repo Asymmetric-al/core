@@ -116,8 +116,9 @@ export function lintInvocation({ args, cwd, rootDir = repositoryRoot }) {
           );
         }),
       );
-  const configFile = path.join(rootDir, workspace ?? "", "eslint.config.mjs");
+  const configFile = path.join(rootDir, "tooling/quality/eslint-ui.config.mjs");
   const cliArgs = [
+    "--no-config-lookup",
     "--config",
     configFile,
     "--suppressions-location",

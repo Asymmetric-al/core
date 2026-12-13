@@ -10,10 +10,8 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// eslint-disable-next-line no-restricted-imports -- AL-1965: App regression test at the dry-run preview's public UI boundary.
 import { AutomationDryRunPreview } from "../../../../../../../apps/admin/features/support-hub/components/settings/automations/AutomationDryRunPreview";
 
-// eslint-disable-next-line no-restricted-imports -- AL-1965: Fixtures use the app's public wire-format types.
 import type {
   SupportAutomationRule,
   SupportConversation,

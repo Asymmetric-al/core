@@ -12,6 +12,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
   invoke,
+  policyFiles,
   removeFixture,
   root,
   timeout,
@@ -43,13 +44,7 @@ beforeAll(() => {
     "junction",
   );
   // Exercise the public launcher with the full policy, including rules that still have pending repairs.
-  for (const file of [
-    "oxlint.config.mts",
-    "tooling/quality/lint.mts",
-    "tooling/quality/eslint-parity.json",
-    "scripts/verify/lint-pending.mts",
-    "tests/fixtures/base-ui-compliance/tsconfig.json",
-  ]) {
+  for (const file of [...policyFiles, "tooling/quality/lint.mts"]) {
     mkdirSync(dirname(join(directory, file)), { recursive: true });
     copyFileSync(join(root, file), join(directory, file));
   }

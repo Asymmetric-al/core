@@ -6,6 +6,7 @@ import { ESLint } from "eslint";
 import { describe, expect, it } from "vitest";
 
 const root = process.cwd();
+const uiConfig = path.join(root, "tooling/quality/eslint-ui.config.mjs");
 const rootRequire = createRequire(path.join(root, "package.json"));
 const tailwindPostcss = rootRequire("@tailwindcss/postcss");
 // PostCSS is owned by the declared Tailwind PostCSS plugin, not a new root dependency.
@@ -96,7 +97,8 @@ describe("Core shared theme discovery", () => {
     "uses the real Tailwind theme in %s",
     async (workspace) => {
       const eslint = new ESLint({
-        cwd: path.join(root, workspace),
+        cwd: root,
+        overrideConfigFile: uiConfig,
         overrideConfig: {
           languageOptions: { parserOptions: { projectService: false } },
         },
@@ -125,7 +127,8 @@ describe("Core shared theme discovery", () => {
 
   it("reads Core radius values instead of silently falling back to Tailwind defaults", async () => {
     const eslint = new ESLint({
-      cwd: path.join(root, "apps/donor"),
+      cwd: root,
+      overrideConfigFile: uiConfig,
       overrideConfig: {
         languageOptions: { parserOptions: { projectService: false } },
       },

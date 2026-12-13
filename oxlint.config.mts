@@ -13,7 +13,12 @@ import vitest from "ultracite/oxlint/vitest";
 
 import { overlapsParity, readPending } from "./scripts/verify/lint-pending.mts";
 import fixtureProgram from "./tests/fixtures/base-ui-compliance/tsconfig.json" with { type: "json" };
-import parity from "./tooling/quality/eslint-parity.json" with { type: "json" };
+import { ownApiWorkspaces } from "./tooling/eslint-config/own-api.mjs";
+import {
+  tenantNavigationConfig,
+  tenantNavigationScopes,
+} from "./tooling/eslint-config/tenant-navigation.mjs";
+import parity from "./tooling/quality/parity-rules.json" with { type: "json" };
 
 const source = "**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}";
 const typescript = "**/*.{ts,tsx,mts,cts}";
@@ -171,7 +176,7 @@ const adaptations: DummyRuleMap = Object.fromEntries(
   adaptationGroups.flatMap((group) => Object.entries(group.rules)),
 );
 
-const parityOptions: Record<string, DummyRule> = {
+export const parityOptions: Record<string, DummyRule> = {
   "no-unused-vars": [
     "error",
     {
@@ -206,32 +211,24 @@ const parityOptions: Record<string, DummyRule> = {
 };
 export const parityRules = new Set<string>();
 export const parityPaths = new Map<string, string[]>();
-const parityGroups = new Map<string, OxlintOverride>();
-for (const entry of parity.rules) {
-  const { kind, name } = entry.mapping;
-  if (kind !== "oxlint" || !name) continue;
-  parityRules.add(name);
-  const files = [
-    ...new Set(
-      Object.values(entry.scopes)
-        .flat()
-        .filter((file): file is string => typeof file === "string"),
-    ),
-  ].sort();
-  parityPaths.set(
-    name,
-    [...new Set([...(parityPaths.get(name) ?? []), ...files])].sort(),
-  );
-  if (name === "eslint/no-restricted-imports") continue;
-  const key = files.join("\n");
-  const group = parityGroups.get(key) ?? {
+const parityGroups: OxlintOverride[] = [];
+for (const { files, rules } of parity) {
+  const settings: DummyRuleMap = {};
+  for (const name of rules) {
+    if (parityRules.has(name) || files.length === 0)
+      throw new Error(`Duplicate or unscoped parity rule: ${name}`);
+    parityRules.add(name);
+    parityPaths.set(name, files);
+    if (name !== "eslint/no-restricted-imports") {
+      const id = configName(name);
+      settings[id] = parityOptions[id] ?? "error";
+    }
+  }
+  parityGroups.push({
     files,
     excludeFiles: ["**/*.config.mjs"],
-    rules: {},
-  };
-  const id = configName(name);
-  group.rules = { ...group.rules, [id]: parityOptions[id] ?? "error" };
-  parityGroups.set(key, group);
+    rules: settings,
+  });
 }
 
 const vendoredGrid = [
@@ -896,12 +893,50 @@ const scoped: Reasoned[] = [
   },
   ...each(
     "PL-0: each rule ESLint enforces at error today, on exactly the paths where it enforces it.",
-    parityGroups.values(),
+    parityGroups,
+  ),
+  {
+    reason:
+      "Design L10: enforce the comment allowance on every first-party source path the rule owns.",
+    override: { files: [source], rules: { "core/no-comments": "error" } },
+  },
+  {
+    reason:
+      "Design L10: client workspaces reach their own API only through the tenant-aware helper.",
+    override: {
+      files: ownApiWorkspaces.linted.map((area) => `${area}/${source}`),
+      excludeFiles: ["**/*.config.mjs"],
+      rules: { "own-api/no-direct-call": "error" },
+    },
+  },
+  ...each(
+    "Design L10: keep the tenant navigation helpers, adapter links and cache rules of each workspace.",
+    Object.entries(tenantNavigationScopes).map(([area, helpers]) => {
+      const [block] = tenantNavigationConfig({ workspace: area });
+      if (block === undefined)
+        throw new Error(`Missing tenant navigation policy for ${area}`);
+      const rules: DummyRuleMap = {};
+      for (const [name, [severity, ...options]] of Object.entries(
+        block.rules,
+      )) {
+        if (severity !== "error")
+          throw new Error(`Expected an error for ${name}`);
+        rules[name] = ["error", ...options];
+      }
+      return {
+        files: [`${area}/${source}`],
+        excludeFiles: [
+          "**/*.config.mjs",
+          ...helpers.map((file) => `${area}/${file}`),
+        ],
+        rules,
+      };
+    }),
   ),
   ...importTiers,
   {
     reason:
-      "PL-0 F1: React 19 exports none of react/no-deprecated's main targets, so react/no-unsafe with aliases keeps the incumbent's coverage in the apps.",
+      "Decision 6.7: check unsafe lifecycle aliases here and retain the other React deprecations on the ESLint bridge.",
     override: {
       files: apps.map((dir) => `${dir}/**/*.{ts,tsx,mts,cts,js,jsx,mjs}`),
       excludeFiles: ["**/*.config.mjs"],
@@ -923,6 +958,28 @@ const scoped: Reasoned[] = [
 ];
 
 export const reasons = {
+  landmines: {
+    "landmines-structure/colocated-tests":
+      "Decision 6.13: central suites intentionally exercise several workspaces through their public interfaces.",
+    "landmines-structure/package-exports":
+      "Decision 6.13: checking every source file repeats a single manifest error and misses packages with no linted source.",
+    "landmines-structure/test-file-names":
+      "Decision 6.13: the runner configurations distinguish browser specs, acceptance tests and oracle files by name.",
+    "landmines-style/no-comments":
+      "Decision 6.13: the Core ratchet preserves machine directives and enforces each file's decreasing allowance.",
+    "landmines-testing/no-fixed-sleep":
+      "Decision 6.13: concurrency tests exercise deliberate timing windows alongside waits that need observable readiness signals.",
+    "landmines-testing/no-flake-masking":
+      "Decision 6.13: explicit deadlines bound real subprocess and database checks independently of retries.",
+    "landmines-testing/no-test-doubles":
+      "Decision 6.13: tests must isolate external services while MK-1 targets mocks of the implementation under test.",
+    "landmines-testing/no-unsignaled-poll":
+      "Decision 6.13: browser and session tests need observable completion events before their polling can be replaced safely.",
+    "landmines-testing/strict-msw":
+      "Decision 6.13: no suite starts an MSW server or worker for this rule to check.",
+    "landmines-types/no-explicit-return-types":
+      "Decision 6.13: declared return types protect public API and monetary contracts from accidental widening.",
+  },
   ignores,
   adaptations: adaptationGroups,
   overrides: scoped,
@@ -934,6 +991,12 @@ export default defineConfig({
   plugins: [...core.plugins, ...react.plugins, ...next.plugins, "vitest"],
   jsPlugins: [
     ...antiSlop.jsPlugins,
+    { name: "own-api", specifier: "./tooling/quality/own-api.mjs" },
+    {
+      name: "tenant-navigation",
+      specifier: "./tooling/quality/tenant-navigation.mjs",
+    },
+    { name: "core", specifier: "./tooling/quality/no-comments.mjs" },
     { name: "query", specifier: "@tanstack/eslint-plugin-query" },
     { name: "playwright", specifier: "eslint-plugin-playwright" },
   ],

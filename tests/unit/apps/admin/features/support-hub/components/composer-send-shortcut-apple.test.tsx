@@ -12,10 +12,8 @@ import { setPlatform } from "@ui-sdk/core/testing";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) App regression test at the composer's public boundary.
 import { ConversationComposer } from "../../../../../../../apps/admin/features/support-hub/components/detail/composer/ConversationComposer";
 
-// eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) Fixtures use the app's public wire-format types.
 import type { SupportConversation } from "../../../../../../../apps/admin/features/support-hub/types";
 import type { Editor } from "@asym/ui/components/shadcn/rich-text-editor";
 

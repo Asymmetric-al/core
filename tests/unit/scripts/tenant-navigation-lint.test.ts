@@ -1,36 +1,31 @@
-import path from "node:path";
+import { tmpdir } from "node:os";
 
-import { ESLint } from "eslint";
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-/**
- * One way to build an address (plan 5.2; AL-2675; council round 1, A10). The
- * rule replaces the regular-expression boundary test: it runs through each
- * workspace's real ESLint configuration, across Mission Control, the
- * missionary workspace and the shared packages, with the helper modules as
- * the only exception.
- */
+import {
+  lintSamples,
+  policyFixture,
+  removeFixture,
+  timeout,
+} from "../../fixtures/quality/launcher.ts";
 
-const root = process.cwd();
-const RULE = "tenant-navigation/no-prefixless-navigation";
+const RULE = "tenant-navigation(no-prefixless-navigation)";
 
-/** One file in each covered place, signed-in and outside pages alike. */
 const COVERED = [
-  ["apps/admin", "features/probe/probe.tsx"],
-  ["apps/admin", "lib/admin-access-probe.tsx"],
-  ["apps/admin", "app/(app)/probe/page.tsx"],
-  ["apps/admin", "app/(auth)/probe/page.tsx"],
-  ["apps/missionary", "app/layout-probe.tsx"],
-  ["apps/missionary", "components/probe.tsx"],
-  ["packages/ui", "components/app-shell/probe.tsx"],
-  ["packages/lib", "probe.tsx"],
-  ["packages/missionary", "components/probe.tsx"],
-  ["packages/api", "src/probe.tsx"],
-  ["packages/auth", "probe.tsx"],
-  ["packages/database", "probe.tsx"],
+  ["apps/admin", "features/probe"],
+  ["apps/admin", "lib/admin-access-probe"],
+  ["apps/admin", "app/(app)/probe"],
+  ["apps/admin", "app/(auth)/probe"],
+  ["apps/missionary", "app/layout-probe"],
+  ["apps/missionary", "components/probe"],
+  ["packages/ui", "components/app-shell/probe"],
+  ["packages/lib", "probe"],
+  ["packages/missionary", "components/probe"],
+  ["packages/api", "src/probe"],
+  ["packages/auth", "probe"],
+  ["packages/database", "probe"],
 ] as const;
 
-/** The helper modules: the only files where the originals are used. */
 const HELPERS = [
   ["packages/auth", "tenant-navigation.tsx"],
   ["packages/auth", "tenant-server.ts"],
@@ -85,8 +80,6 @@ const OFFENDING: ReadonlyArray<[string, string]> = [
     'export function go() { window.location.assign("/crm"); }',
   ],
   ["location.replace", 'export function go() { location.replace("/crm"); }'],
-  // Council round 2, AR1: a history write whose address is not the live
-  // location's or the tenant helper's (the CRM list wrote the route path).
   [
     "history.replaceState with a path",
     'export function go(q: string) { window.history.replaceState(null, "", "/crm?" + q); }',
@@ -95,8 +88,6 @@ const OFFENDING: ReadonlyArray<[string, string]> = [
     "history.pushState with the route path",
     'export function go(pathname: string, q: string) { history.pushState(null, "", `${pathname}?${q}`); }',
   ],
-  // Council round 3, AR15: only the path part counts. The location may
-  // supply the query or the origin, and the path still drops the prefix.
   [
     "history.replaceState with the route path and the live query",
     'import { useRoutePathname } from "@asym/auth/tenant-navigation";\nexport function useGo() { const pathname = useRoutePathname(); return () => { const query = new URLSearchParams(window.location.search); window.history.replaceState(null, "", `${pathname}?${query}`); }; }',
@@ -184,89 +175,132 @@ const ALLOWED: ReadonlyArray<[string, string]> = [
   ],
 ];
 
-function eslintFor(workspace: string) {
-  return new ESLint({
-    cwd: path.join(root, workspace),
-    overrideConfigFile: path.join(root, workspace, "eslint.config.mjs"),
-    overrideConfig: {
-      languageOptions: { parserOptions: { projectService: false } },
-    },
-  });
-}
-
-async function ruleMessages(
-  eslint: ESLint,
-  workspace: string,
-  file: string,
-  code: string,
-) {
-  const [result] = await eslint.lintText(code, {
-    filePath: path.join(root, workspace, file),
-  });
-  return result!.messages.filter((message) => message.ruleId === RULE);
-}
-
 describe("the tenant navigation rule", () => {
-  describe.each(COVERED)("in %s/%s", (workspace, file) => {
-    const eslint = eslintFor(workspace);
+  let directory: string;
+  let findings: ReturnType<typeof lintSamples>;
 
-    it.each(OFFENDING)("reports %s", async (_label, code) => {
-      const messages = await ruleMessages(eslint, workspace, file, code);
-      expect(messages.length).toBeGreaterThan(0);
-      expect(messages.every((message) => message.severity === 2)).toBe(true);
-    });
-
-    it.each(ALLOWED)("allows %s", async (_label, code) => {
-      expect(await ruleMessages(eslint, workspace, file, code)).toEqual([]);
-    });
-  });
-
-  it.each(HELPERS)(
-    "leaves the helper module %s/%s, which implements the rule, alone",
-    async (workspace, file) => {
-      const eslint = eslintFor(workspace);
-      for (const [, code] of OFFENDING) {
-        expect(await ruleMessages(eslint, workspace, file, code)).toEqual([]);
-      }
-    },
-  );
-
-  // Payload's Link renders through the router adapter, which is built on the
-  // tenant helpers; only Mission Control, which hosts Web Studio, trusts it.
-  it("trusts Payload's Link, and Web Studio's re-export of it, in Mission Control only", async () => {
-    const admin = eslintFor("apps/admin");
+  beforeAll(() => {
+    directory = policyFixture();
+    const samples = new Map<string, string>();
+    for (const [workspace, dir] of COVERED) {
+      OFFENDING.forEach(([, code], index) => {
+        samples.set(`${workspace}/${dir}/offending-${index}.tsx`, code);
+      });
+      ALLOWED.forEach(([, code], index) => {
+        samples.set(`${workspace}/${dir}/allowed-${index}.tsx`, code);
+      });
+    }
     const payload =
       'import { Link } from "@payloadcms/ui";\nexport const A = () => <Link href="/web-studio">x</Link>;';
     const reExport =
       'import { Link } from "../routing";\nexport const A = () => <Link href="/">x</Link>;';
     const elsewhere =
       'import { Link } from "../other";\nexport const A = () => <Link href="/">x</Link>;';
-    const flow = "src/cms-ui/web-studio/flows/probe.tsx";
-
-    expect(await ruleMessages(admin, "apps/admin", flow, payload)).toEqual([]);
-    expect(await ruleMessages(admin, "apps/admin", flow, reExport)).toEqual([]);
-    expect(
-      await ruleMessages(admin, "apps/admin", flow, elsewhere),
-    ).toHaveLength(1);
-    expect(
-      await ruleMessages(
-        eslintFor("apps/missionary"),
-        "apps/missionary",
-        "components/probe.tsx",
-        payload,
-      ),
-    ).toHaveLength(1);
-  });
-
-  it("names the helper to use", async () => {
-    const eslint = eslintFor("apps/admin");
-    const messages = await ruleMessages(
-      eslint,
-      "apps/admin",
-      "features/probe/probe.tsx",
+    samples.set("apps/admin/src/cms-ui/web-studio/flows/payload.tsx", payload);
+    samples.set(
+      "apps/admin/src/cms-ui/web-studio/flows/re-export.tsx",
+      reExport,
+    );
+    samples.set(
+      "apps/admin/src/cms-ui/web-studio/flows/elsewhere.tsx",
+      elsewhere,
+    );
+    samples.set("apps/missionary/components/payload.tsx", payload);
+    samples.set(
+      "apps/admin/features/probe/names.tsx",
       'import { useRouter, redirect } from "next/navigation";\nexport { useRouter, redirect };',
     );
-    expect(messages.map((message) => message.message)).toEqual([
+    samples.set(
+      "apps/donor/components/probe.tsx",
+      'import Link from "next/link";\nexport { Link };',
+    );
+    findings = lintSamples(directory, samples, 1);
+  }, timeout);
+
+  afterAll(() => removeFixture(tmpdir(), directory));
+
+  const messagesFor = (file: string) =>
+    findings.filter((row) => row.filename === file && row.code === RULE);
+
+  describe.each(COVERED)("in %s/%s", (workspace, dir) => {
+    it.each(OFFENDING.map(([label], index) => [label, index] as const))(
+      "reports %s",
+      (_label, index) => {
+        expect(
+          messagesFor(`${workspace}/${dir}/offending-${index}.tsx`).length,
+        ).toBeGreaterThan(0);
+      },
+    );
+
+    it.each(ALLOWED.map(([label], index) => [label, index] as const))(
+      "allows %s",
+      (_label, index) => {
+        expect(messagesFor(`${workspace}/${dir}/allowed-${index}.tsx`)).toEqual(
+          [],
+        );
+      },
+    );
+  });
+
+  it.each(HELPERS)(
+    "leaves the helper module %s/%s, which implements the rule, alone",
+    (workspace, file) => {
+      const helperDir = policyFixture();
+      try {
+        const tsOnlyOffending = [
+          'import { useRouter, redirect, permanentRedirect } from "next/navigation";',
+          'import Link from "next/link";',
+          'export const go = () => { window.location.assign("/crm"); return [useRouter, redirect, permanentRedirect, Link]; };',
+        ].join("\n");
+        const helperFindings = lintSamples(
+          helperDir,
+          new Map([
+            [`${workspace}/${file}`, tsOnlyOffending],
+            ["apps/admin/features/probe/control.ts", tsOnlyOffending],
+          ]),
+          1,
+        );
+        expect(
+          helperFindings.filter(
+            (row) =>
+              row.filename === `${workspace}/${file}` && row.code === RULE,
+          ),
+        ).toEqual([]);
+        expect(
+          helperFindings.filter(
+            (row) =>
+              row.filename === "apps/admin/features/probe/control.ts" &&
+              row.code === RULE,
+          ).length,
+        ).toBeGreaterThan(0);
+      } finally {
+        removeFixture(tmpdir(), helperDir);
+      }
+    },
+    timeout,
+  );
+
+  it("trusts Payload's Link, and Web Studio's re-export of it, in Mission Control only", () => {
+    expect(
+      messagesFor("apps/admin/src/cms-ui/web-studio/flows/payload.tsx"),
+    ).toEqual([]);
+    expect(
+      messagesFor("apps/admin/src/cms-ui/web-studio/flows/re-export.tsx"),
+    ).toEqual([]);
+    expect(
+      messagesFor("apps/admin/src/cms-ui/web-studio/flows/elsewhere.tsx"),
+    ).toHaveLength(1);
+    expect(messagesFor("apps/missionary/components/payload.tsx")).toHaveLength(
+      1,
+    );
+  });
+
+  it("names the helper to use", () => {
+    expect(
+      messagesFor("apps/admin/features/probe/names.tsx").map(
+        (message) => message.message,
+      ),
+    ).toEqual([
       expect.stringContaining(
         "use useTenantRouter from @asym/auth/tenant-navigation",
       ),
@@ -276,29 +310,7 @@ describe("the tenant navigation rule", () => {
     ]);
   });
 
-  it("applies from the root configuration too, and not to the donor portal", async () => {
-    const eslint = new ESLint({
-      cwd: root,
-      overrideConfigFile: path.join(root, "eslint.config.mjs"),
-      overrideConfig: {
-        languageOptions: { parserOptions: { projectService: false } },
-      },
-    });
-    const code = 'import Link from "next/link";\nexport { Link };';
-    for (const [workspace, file] of COVERED) {
-      const [result] = await eslint.lintText(code, {
-        filePath: path.join(root, workspace, file),
-      });
-      expect(
-        result!.messages.some((message) => message.ruleId === RULE),
-        `${workspace}/${file}`,
-      ).toBe(true);
-    }
-    const [donor] = await eslint.lintText(code, {
-      filePath: path.join(root, "apps/donor/components/probe.tsx"),
-    });
-    expect(donor!.messages.some((message) => message.ruleId === RULE)).toBe(
-      false,
-    );
+  it("does not apply to the donor portal", () => {
+    expect(messagesFor("apps/donor/components/probe.tsx")).toEqual([]);
   });
 });

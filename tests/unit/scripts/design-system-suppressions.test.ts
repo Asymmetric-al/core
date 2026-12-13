@@ -96,8 +96,7 @@ function fixture() {
       ...designSystemConfig({ workspace: "apps/donor", rootDir: ${JSON.stringify(root)} }),
     ];
   `;
-  write(root, "eslint.config.mjs", config);
-  write(root, "apps/donor/eslint.config.mjs", config);
+  write(root, "tooling/quality/eslint-ui.config.mjs", config);
   write(root, "tooling/eslint-config/suppressions.json", "{}\n");
   write(root, legacyFile, legacySource);
   return root;
@@ -131,8 +130,9 @@ function lint(
 
 function baseline(root: string) {
   const args = [
+    "--no-config-lookup",
     "--config",
-    "eslint.config.mjs",
+    "tooling/quality/eslint-ui.config.mjs",
     "--suppressions-location",
     "tooling/eslint-config/suppressions.json",
     "--format",

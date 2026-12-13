@@ -206,8 +206,8 @@ Run `bun run format <paths>` to format selected files with Oxfmt. With no paths,
 check without writing. Both commands use the root configuration.
 
 Husky runs read-only checks on commit. Stage complete files or set aside
-unstaged edits to them. Run `bun run lint:ui --fix <paths>` for fixable ESLint
-findings, review the changes and stage again. Husky runs the fast profile
+unstaged edits to them. Run `bun run fix -- <paths>` for safe Oxlint fixes and formatting (then run
+`bun run typecheck`), review the changes and stage again. Husky runs the fast profile
 (`bun run ci:preflight -- --fast`) on push; a push that targets `production`
 runs `bun run ci:preflight -- --full`. Agent harnesses format and lint each
 edited file through `scripts/agent-hooks/after-edit.mjs`.

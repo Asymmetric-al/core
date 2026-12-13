@@ -43,10 +43,10 @@ export async function verifyDesignSystemHealth({
   }
   const root = path.resolve(rootDir);
   const scopes = workspace ? [workspace] : uiWorkspaces;
-  const cwd = workspace ? path.join(root, workspace) : root;
+  const cwd = root;
   const resolvedConfig = configFile
     ? path.resolve(cwd, configFile)
-    : path.join(cwd, "eslint.config.mjs");
+    : path.join(root, "tooling/quality/eslint-ui.config.mjs");
   const configured = new ESLint({
     cwd,
     overrideConfigFile: resolvedConfig,

@@ -9,21 +9,13 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// eslint-disable-next-line no-restricted-imports -- AL-1894: Exercise actual app consumers of the nullable Base UI callback contract.
 import { LocationEditor } from "../../../../apps/admin/features/mission-control/locations/components/LocationEditor";
-// eslint-disable-next-line no-restricted-imports -- AL-1894: Exercise actual app consumers of the nullable Base UI callback contract.
 import { ReportFilters } from "../../../../apps/admin/features/support-hub/components/reports/ReportFilters";
-// eslint-disable-next-line no-restricted-imports -- AL-1894: Exercise actual app consumers of the nullable Base UI callback contract.
 import { ReportScopeSelect } from "../../../../apps/admin/features/support-hub/components/reports/ReportScopeSelect";
-// eslint-disable-next-line no-restricted-imports -- AL-1894: Exercise actual automation action callbacks.
 import { AutomationActionRow } from "../../../../apps/admin/features/support-hub/components/settings/automations/AutomationActionRow";
-// eslint-disable-next-line no-restricted-imports -- AL-1894: Exercise actual automation condition callbacks.
 import { AutomationConditionRow } from "../../../../apps/admin/features/support-hub/components/settings/automations/AutomationConditionRow";
-// eslint-disable-next-line no-restricted-imports -- AL-1894: Exercise the actual automation trigger callback.
 import { AutomationRuleForm } from "../../../../apps/admin/features/support-hub/components/settings/automations/AutomationRuleForm";
-// eslint-disable-next-line no-restricted-imports -- AL-1894: Exercise actual macro action callbacks.
 import { MacroActionEditor } from "../../../../apps/admin/features/support-hub/components/settings/macros/MacroActionEditor";
-// eslint-disable-next-line no-restricted-imports -- AL-1894: Exercise the actual inbox status callback.
 import { StatusFilter } from "../../../../apps/admin/features/support-hub/components/toolbar/StatusFilter";
 import { TaskDialog } from "../../../../packages/missionary/components/task-dialog";
 import { DataGridCell } from "../../../../packages/ui/components/shadcn/data-grid/data-grid-cell";

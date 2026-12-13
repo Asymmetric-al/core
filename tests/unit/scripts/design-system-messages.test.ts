@@ -10,6 +10,7 @@ import {
 } from "../../../tooling/eslint-config/design-system.mjs";
 
 const root = process.cwd();
+const uiConfig = path.join(root, "tooling/quality/eslint-ui.config.mjs");
 const linters = new Map<string, ESLint>();
 
 async function lint(
@@ -20,7 +21,8 @@ async function lint(
   let eslint = linters.get(workspace);
   if (!eslint) {
     eslint = new ESLint({
-      cwd: path.join(root, workspace),
+      cwd: root,
+      overrideConfigFile: uiConfig,
       overrideConfig: {
         languageOptions: { parserOptions: { projectService: false } },
       },

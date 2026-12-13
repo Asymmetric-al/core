@@ -57,15 +57,10 @@ vi.mock("@asym/database/hooks", () => ({
   usePendingFollowRequestCount: () => ({ data: undefined }),
 }));
 
-// eslint-disable-next-line no-restricted-imports -- AL-1976: Test actual Missionary account composition rather than a replacement shell.
 import LoginLoading from "../../../../apps/missionary/app/(auth)/login/loading";
-// eslint-disable-next-line no-restricted-imports -- AL-1976: Preserve the app's existing password-help content in composed coverage.
 import ForgotPasswordPage from "../../../../apps/missionary/app/forgot-password/page";
-// eslint-disable-next-line no-restricted-imports -- AL-2673: The reset step's loading state must keep the account frame.
 import ResetPasswordLoading from "../../../../apps/missionary/app/forgot-password/reset/loading";
-// eslint-disable-next-line no-restricted-imports -- AL-1976: Verify the existing no-access page in its account frame.
 import NoAccessPage from "../../../../apps/missionary/app/no-access/page";
-// eslint-disable-next-line no-restricted-imports -- AL-1976: Verify the actual registration loading composition.
 import RegisterLoading from "../../../../apps/missionary/app/register/loading";
 import { LoginScreen } from "../../../../packages/ui/components/auth/LoginScreen";
 import { RegisterScreen } from "../../../../packages/ui/components/auth/RegisterScreen";

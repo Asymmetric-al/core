@@ -1,9 +1,14 @@
-import path from "node:path";
+import { tmpdir } from "node:os";
 
-import { ESLint } from "eslint";
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-const root = process.cwd();
+import {
+  lintSamples,
+  policyFixture,
+  removeFixture,
+  timeout,
+} from "../../fixtures/quality/launcher.ts";
+
 const targets = [
   "apps/admin",
   "apps/donor",
@@ -24,31 +29,33 @@ export function useValid(enabled: boolean) { const [value] = useState(0); useEff
 `;
 
 describe("native Rules of Hooks coverage for non-JSX modules", () => {
-  it.each(targets)(
-    "checks actual %s configuration from root and workspace cwd",
-    async (target) => {
-      const filePath = path.join(root, target, "native-hook-policy-probe.ts");
-      for (const cwd of [root, path.join(root, target)]) {
-        const eslint = new ESLint({
-          cwd,
-          overrideConfig: {
-            languageOptions: { parserOptions: { projectService: false } },
-          },
-        });
-        const [bad] = await eslint.lintText(invalid, { filePath });
-        const errors = bad.messages.filter(
-          (message) => message.ruleId === "react-hooks/rules-of-hooks",
-        );
-        expect(errors, cwd).toHaveLength(3);
-        expect(errors.every((message) => message.severity === 2)).toBe(true);
-        const [good] = await eslint.lintText(valid, { filePath });
-        expect(
-          good.messages.filter(
-            (message) => message.ruleId === "react-hooks/rules-of-hooks",
-          ),
-          cwd,
-        ).toEqual([]);
-      }
-    },
-  );
+  let directory: string;
+  let findings: ReturnType<typeof lintSamples>;
+
+  beforeAll(() => {
+    directory = policyFixture();
+    const samples = new Map<string, string>();
+    for (const target of targets) {
+      samples.set(`${target}/native-hook-invalid.ts`, invalid);
+      samples.set(`${target}/native-hook-valid.ts`, valid);
+    }
+    findings = lintSamples(directory, samples, 1);
+  }, timeout);
+
+  afterAll(() => removeFixture(tmpdir(), directory));
+
+  it.each(targets)("enforces react-hooks/rules-of-hooks in %s", (target) => {
+    const bad = findings.filter(
+      (row) =>
+        row.filename === `${target}/native-hook-invalid.ts` &&
+        row.code === "react-hooks(rules-of-hooks)",
+    );
+    expect(bad).toHaveLength(3);
+    const good = findings.filter(
+      (row) =>
+        row.filename === `${target}/native-hook-valid.ts` &&
+        row.code === "react-hooks(rules-of-hooks)",
+    );
+    expect(good).toEqual([]);
+  });
 });

@@ -8,9 +8,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 
-// eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) Round 12: regression test at the label editor's public UI boundary.
 import { LabelForm } from "../../../../../../../apps/admin/features/support-hub/components/labels/LabelForm";
-// eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) Round 12: regression test at the label manager's public UI boundary.
 import { LabelManagerDialog } from "../../../../../../../apps/admin/features/support-hub/components/labels/LabelManagerDialog";
 const { save } = vi.hoisted(() => ({ save: vi.fn().mockResolvedValue({}) }));
 vi.mock(

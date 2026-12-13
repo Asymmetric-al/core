@@ -75,6 +75,7 @@ beforeEach(() => {
   ]) {
     cpSync(name, path.join(root, name), { recursive: true });
   }
+  write("tooling/quality/lint.mts", "process.exitCode = 0;\n");
 
   chmodSync(path.join(root, ".husky/pre-commit"), 0o755);
 });
@@ -145,15 +146,24 @@ test("reports unformatted content without rewriting or staging anything", () => 
 });
 
 test("propagates a failing lint task and names the manual fix", () => {
-  write("tooling/eslint-config/lint.mjs", "process.exitCode = 7;\n");
+  write("tooling/quality/lint.mts", "process.exitCode = 7;\n");
   write("apps/example/source.ts", formatted);
   git("add", "apps/example/source.ts");
 
   const result = hook();
 
   expect(result.status).toBe(1);
-  expect(result.output).toContain("bun run lint:ui --fix");
+  expect(result.output).toContain("bun run fix --");
   expect(git("show", ":apps/example/source.ts")).toBe(formatted);
+});
+
+test("accepts staging only unsupported files without failing oxfmt", () => {
+  write("supabase/migrations/20270199000000_example.sql", "select 1;\n");
+  git("add", "supabase/migrations/20270199000000_example.sql");
+
+  const result = hook();
+
+  expect(result.status).toBe(0);
 });
 
 test("refuses a save during lint by name without losing it or recording it", () => {
@@ -161,7 +171,7 @@ test("refuses a save during lint by name without losing it or recording it", () 
   const saved = "export const saved = 2;\n";
 
   write(
-    "tooling/eslint-config/lint.mjs",
+    "tooling/quality/lint.mts",
     `import {writeFileSync} from "node:fs"; writeFileSync("${file}", ${JSON.stringify(saved)});\n`,
   );
   write(file, formatted);

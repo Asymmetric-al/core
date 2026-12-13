@@ -11,9 +11,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// eslint-disable-next-line no-restricted-imports -- AL-1894: Verify the real intake names, payload, reset, and pending contract.
 import { NewTicketForm } from "../../../../../../apps/admin/app/(app)/support/tickets/new/new-ticket-form";
-// eslint-disable-next-line no-restricted-imports -- AL-1894: Verify server-rendered GET controls preserve form submission semantics.
 import SupportTicketsPage from "../../../../../../apps/admin/app/(app)/support/tickets/page";
 import { READ_FAILED_TOO } from "../../../../../../apps/admin/features/mission-control/unconfirmed-write-alert";
 import { forgetUnconfirmedWrites } from "../../../../../../apps/admin/features/mission-control/use-reread-after-unknown";

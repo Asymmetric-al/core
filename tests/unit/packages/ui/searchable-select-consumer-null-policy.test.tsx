@@ -10,15 +10,10 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// eslint-disable-next-line no-restricted-imports -- AL-1894: Exercise actual location relationship state and mutation payload.
 import { LocationEditor } from "../../../../apps/admin/features/mission-control/locations/components/LocationEditor";
-// eslint-disable-next-line no-restricted-imports -- AL-1894: Exercise actual settings drafts at the nullable callback boundary.
 import { InboxSettingsForm } from "../../../../apps/admin/features/support-hub/components/settings/inbox/InboxSettingsForm";
-// eslint-disable-next-line no-restricted-imports -- AL-1894: Exercise actual agent preference draft ownership.
 import { NotificationPreferencesForm } from "../../../../apps/admin/features/support-hub/components/settings/notifications/NotificationPreferencesForm";
-// eslint-disable-next-line no-restricted-imports -- AL-1894: Exercise actual signature ownership mutation payload.
 import { SignatureForm } from "../../../../apps/admin/features/support-hub/components/settings/signatures/SignatureForm";
-// eslint-disable-next-line no-restricted-imports -- AL-1894: Exercise actual SLA policy mutation payload.
 import { SlaPolicyForm } from "../../../../apps/admin/features/support-hub/components/settings/sla/SlaPolicyForm";
 
 import type {
