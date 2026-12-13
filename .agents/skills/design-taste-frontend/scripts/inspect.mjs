@@ -29,9 +29,12 @@ import { judge, judgeLayout, judgeApp, APP_SKIP } from "./lib/rules.mjs";
 const args = process.argv.slice(2);
 
 const flag = (name, def) => {
-  const i = args.indexOf("--" + name);
+  const i = args.indexOf(`--${name}`);
 
-  if (i === -1) return def;
+  if (i === -1) {
+    return def;
+  }
+
   const v = args[i + 1];
   args.splice(i, 2);
 
@@ -39,9 +42,12 @@ const flag = (name, def) => {
 };
 
 const has = (name) => {
-  const i = args.indexOf("--" + name);
+  const i = args.indexOf(`--${name}`);
 
-  if (i === -1) return false;
+  if (i === -1) {
+    return false;
+  }
+
   args.splice(i, 1);
 
   return true;
@@ -85,12 +91,17 @@ for (const p of [
 ]) {
   if (existsSync(p)) {
     try {
-      const d = JSON.parse(readFileSync(p, "utf8"));
+      const d = JSON.parse(readFileSync(p, "utf-8"));
       allow = [...new Set([...allow, ...(d.allow || [])])];
 
-      if (d.kind === "app") appMode = true;
+      if (d.kind === "app") {
+        appMode = true;
+      }
 
-      if (Array.isArray(d.scenes) && d.scenes.length) film = true;
+      if (Array.isArray(d.scenes) && d.scenes.length) {
+        film = true;
+      }
+
       dealtFonts = (d.input?.keep || []).includes("type")
         ? []
         : d.kind === "app"
@@ -116,9 +127,11 @@ const name = (w) => (w >= 1100 ? "desktop" : w >= 600 ? "tablet" : "mobile");
 mkdirSync(outDir, { recursive: true });
 
 // Screenshots from an earlier run would sit beside the new ones when the page got shorter.
-for (const f of readdirSync(outDir))
-  if (/^(desktop|tablet|mobile)-(fold|page-\d+|film-\d+)\.jpg$/.test(f))
+for (const f of readdirSync(outDir)) {
+  if (/^(desktop|tablet|mobile)-(fold|page-\d+|film-\d+)\.jpg$/.test(f)) {
     unlinkSync(join(outDir, f));
+  }
+}
 
 const browser = await Browser.launch();
 const helper = await browser.newPage({ width: 1600, height: 1000 });
@@ -132,8 +145,8 @@ const report = {
   images: [],
 };
 
-const MOTION_MIN = 8,
-  MOTION_GOOD = 16; // distinct moving elements over load + one scroll through the page
+const MOTION_MIN = 8;
+const MOTION_GOOD = 16; // distinct moving elements over load + one scroll through the page
 
 // Runs in the page before any of its own scripts: counts the distinct elements that actually move while
 // the page loads and is scrolled (CSS animations, CSS transitions, Web Animations, and script-driven
@@ -209,7 +222,7 @@ try {
         source: MOTION_RECORDER,
       })
       .catch(() => {});
-    const how = await page.goto(url, { timeoutMs: 30000, settleMs: 600 });
+    const how = await page.goto(url, { timeoutMs: 30_000, settleMs: 600 });
     await sleep(600); // about 1.2s after the load event: is the title there to read yet?
     const early = await page.eval(TITLE_SEEN).catch(() => null);
     await page.eval("document.fonts.ready.then(() => true)").catch(() => {});
@@ -257,10 +270,11 @@ try {
     const lay = await page.eval(layout).catch(() => null);
     const appM = appMode ? await page.eval(app).catch(() => null) : null;
 
-    if (appM)
+    if (appM) {
       appM.colourShare = await helper
-        .eval(colourShare, "data:image/jpeg;base64," + frames[0])
+        .eval(colourShare, `data:image/jpeg;base64,${frames[0]}`)
         .catch(() => null);
+    }
 
     // scroll scenes (assets/scenes): each must have started, run live on desktop, and leave the page room
     const sceneState =
@@ -277,7 +291,7 @@ try {
     if (sceneState.length) {
       const idle = sceneState.filter((s) => !s.live && !s.rest);
 
-      if (idle.length && !allow.includes("scene-not-started"))
+      if (idle.length && !allow.includes("scene-not-started")) {
         sceneFindings.push({
           level: "FAIL",
           id: "scene-not-started",
@@ -285,9 +299,11 @@ try {
           message: `${idle.length} scene(s) never started: ${idle.map((s) => s.id).join(", ")}.`,
           fix: 'Load assets/scenes/stage.js and the scene file for each data-scene, then call Stage.smooth(); Stage.init(); at the end of <body> (references/scenes.md, "Putting a scene on a page").',
         });
+      }
+
       const atRest = sceneState.filter((s) => s.rest);
 
-      if (atRest.length && !allow.includes("scene-not-live"))
+      if (atRest.length && !allow.includes("scene-not-live")) {
         sceneFindings.push({
           level: "FAIL",
           id: "scene-not-live",
@@ -295,8 +311,9 @@ try {
           message: `${atRest.length} scene(s) show their finished composition on desktop instead of running: ${atRest.map((s) => s.id).join(", ")}.`,
           fix: "GSAP or ScrollTrigger did not load (check the pinned CDN lines and the console), or the scene threw while building. The scene must run where motion is allowed.",
         });
+      }
 
-      if (sceneState.length > 4 && !allow.includes("many-scenes"))
+      if (sceneState.length > 4 && !allow.includes("many-scenes")) {
         sceneFindings.push({
           level: "WARN",
           id: "many-scenes",
@@ -304,12 +321,14 @@ try {
           message: `${sceneState.length} scroll scenes on one page.`,
           fix: "Two or three scenes, with quiet sections between them, so each one lands. Cut the weakest.",
         });
+      }
+
       const held = sceneState.reduce((a, s) => a + Math.max(0, s.h - h), 0);
 
       if (
         held > (metrics.page.height || 1) * 0.6 &&
         !allow.includes("scene-heavy")
-      )
+      ) {
         sceneFindings.push({
           level: "WARN",
           id: "scene-heavy",
@@ -317,6 +336,7 @@ try {
           message: `Scenes hold ${Math.round(held / h)} of the page's ${Math.round((metrics.page.height || 0) / h)} screens.`,
           fix: "Shorten the holds (one screen per beat) or cut a scene; the reading sections need room between them.",
         });
+      }
     }
 
     // --film: the scroll as a visitor sees it. Real wheel input and a frame every third of a screen, so a
@@ -330,8 +350,8 @@ try {
       await sleep(700);
       const shots = [];
 
-      let lastY = -1,
-        still = 0;
+      let lastY = -1;
+      let still = 0;
 
       for (let i = 0; i < 96; i++) {
         shots.push(await page.screenshot({ quality: 70 }));
@@ -345,8 +365,13 @@ try {
           .catch(() => -1);
 
         if (y === lastY) {
-          if (++still >= 2) break;
-        } else still = 0;
+          if (++still >= 2) {
+            break;
+          }
+        } else {
+          still = 0;
+        }
+
         lastY = y;
       }
 
@@ -383,7 +408,7 @@ try {
       const norm = (f) =>
         String(f)
           .toLowerCase()
-          .replace(/["']/g, "")
+          .replaceAll(/["']/g, "")
           .replace(/\s+variable$/, "")
           .trim();
 
@@ -395,7 +420,7 @@ try {
         (f) => !used.some((u) => u === norm(f) || u.startsWith(norm(f))),
       );
 
-      if (missing.length === dealtFonts.length)
+      if (missing.length === dealtFonts.length) {
         findings.push({
           level: appMode ? "FAIL" : "WARN",
           id: "font-not-dealt",
@@ -406,6 +431,7 @@ try {
             .join(", ")}.`,
           fix: "Load the dealt face (the link on the sheet) and put it first in font-family. A build that falls back to a default face lands on the default look.",
         });
+      }
     }
 
     // a third of the studied award pages were still unreadable 4.5s after load; the house sequence is over by 1.2s
@@ -415,7 +441,7 @@ try {
       early.found &&
       !early.visible &&
       !allow.includes("late-title")
-    )
+    ) {
       findings.push({
         level: "FAIL",
         id: "late-title",
@@ -423,8 +449,11 @@ try {
         message: `The title is not readable 1.2s after the page loaded (${early.why}).`,
         fix: 'Put the headline in the HTML, painted on the first frame; the load sequence only adds arrival and is settled by 1.2s (references/motion.md, "Load sequence in 1.2 seconds"). No preloader, no gate, no waiting for the load event.',
       });
+    }
 
-    if (lay) findings.push(...judgeLayout(lay, { width: w, allow }));
+    if (lay) {
+      findings.push(...judgeLayout(lay, { width: w, allow }));
+    }
 
     if (appMode) {
       findings = findings.filter(
@@ -432,7 +461,9 @@ try {
           !APP_SKIP.has(f.id) && f.id !== "no-title" && f.id !== "small-title",
       );
 
-      if (appM) findings.push(...judgeApp(appM, m, { width: w, allow }));
+      if (appM) {
+        findings.push(...judgeApp(appM, m, { width: w, allow }));
+      }
     }
 
     // what only shows up while scrolling: text hidden under something, and screens with almost nothing on them
@@ -446,22 +477,21 @@ try {
       ).values(),
     ];
 
-    if (coveredText.length && !allow.includes("covered-text"))
+    if (coveredText.length && !allow.includes("covered-text")) {
       findings.push({
         level: "FAIL",
         id: "covered-text",
         width: w,
-        message:
-          `Large text lies under another element at some scroll position: ` +
-          coveredText
-            .slice(0, 4)
-            .map(
-              (c) =>
-                `"${c.text}" (screen ${c.screen}, ${Math.round(c.share * 100)}% hidden)`,
-            )
-            .join("; "),
+        message: `Large text lies under another element at some scroll position: ${coveredText
+          .slice(0, 4)
+          .map(
+            (c) =>
+              `"${c.text}" (screen ${c.screen}, ${Math.round(c.share * 100)}% hidden)`,
+          )
+          .join("; ")}`,
         fix: "Nothing may sit on top of a headline or statement. Move the picture, shorten the pinned run, or raise the text above it (z-index) and give it a ground.",
       });
+    }
 
     const clippedText = [
       ...new Map(
@@ -473,19 +503,18 @@ try {
       ).values(),
     ];
 
-    if (clippedText.length && !allow.includes("clipped-text"))
+    if (clippedText.length && !allow.includes("clipped-text")) {
       findings.push({
         level: "FAIL",
         id: "clipped-text",
         width: w,
-        message:
-          "Large text is cut off along its top by the box that holds it: " +
-          clippedText
-            .slice(0, 3)
-            .map((c) => `"${c.text}" (screen ${c.screen})`)
-            .join("; "),
+        message: `Large text is cut off along its top by the box that holds it: ${clippedText
+          .slice(0, 3)
+          .map((c) => `"${c.text}" (screen ${c.screen})`)
+          .join("; ")}`,
         fix: "Jurors read a wordmark sliced at the top as broken. Give the box room for the ascenders (line-height and padding), or crop at the bottom or a side edge on purpose.",
       });
+    }
 
     const overPictures = [
       ...new Map(
@@ -497,22 +526,21 @@ try {
       ).values(),
     ];
 
-    if (overPictures.length && !allow.includes("pinned-over-picture"))
+    if (overPictures.length && !allow.includes("pinned-over-picture")) {
       findings.push({
         level: "WARN",
         id: "pinned-over-picture",
         width: w,
-        message:
-          "Pinned large text slides across pictures while the page scrolls: " +
-          overPictures
-            .slice(0, 3)
-            .map(
-              (c) =>
-                `"${c.text}" (screen ${c.screen}, ${Math.round(c.share * 100)}% over a picture)`,
-            )
-            .join("; "),
+        message: `Pinned large text slides across pictures while the page scrolls: ${overPictures
+          .slice(0, 3)
+          .map(
+            (c) =>
+              `"${c.text}" (screen ${c.screen}, ${Math.round(c.share * 100)}% over a picture)`,
+          )
+          .join("; ")}`,
         fix: "Jurors read a pinned title crossing drawings or photographs as a collision. Keep the pictures in the column the title does not occupy, or unpin it.",
       });
+    }
 
     const empty = frameChecks
       .map((f, i) => ({ f, i }))
@@ -524,8 +552,9 @@ try {
       for (const t of f?.big || []) {
         const r = runs.get(t) || { start: i, last: i - 1, best: 0 };
 
-        if (r.last === i - 1) r.last = i;
-        else {
+        if (r.last === i - 1) {
+          r.last = i;
+        } else {
           r.start = i;
           r.last = i;
         }
@@ -536,25 +565,24 @@ try {
     });
     const longPins = [...runs.entries()].filter(([, r]) => r.best >= 3);
 
-    if (w >= 1100 && longPins.length && !allow.includes("long-pin"))
+    if (w >= 1100 && longPins.length && !allow.includes("long-pin")) {
       findings.push({
         level: "WARN",
         id: "long-pin",
         width: w,
-        message:
-          `The same large text stays on screen for ${Math.max(...longPins.map(([, r]) => r.best))} screens in a row: ` +
-          longPins
-            .slice(0, 2)
-            .map(([t]) => `"${t}"`)
-            .join("; "),
+        message: `The same large text stays on screen for ${Math.max(...longPins.map(([, r]) => r.best))} screens in a row: ${longPins
+          .slice(0, 2)
+          .map(([t]) => `"${t}"`)
+          .join("; ")}`,
         fix: "A pinned element earns two screens, and something must change at each. Shorten the run or give every screen its own content.",
       });
+    }
 
     // a page that barely moves: counted from what really animated while it loaded and was scrolled
     if (w >= 1100 && motion && !allow.includes("still-page")) {
       const moving = motion.elements + motion.playingVideos * 4;
 
-      if (moving < MOTION_MIN)
+      if (moving < MOTION_MIN) {
         findings.push({
           level: "FAIL",
           id: "still-page",
@@ -562,7 +590,7 @@ try {
           message: `Only ${motion.elements} element(s) moved while the page loaded and scrolled${motion.playingVideos ? ` (plus ${motion.playingVideos} playing video)` : ""}.`,
           fix: "Build the motion layer (SKILL.md step 9, references/motion.md): the signature move, an entrance for the parts of every section, feedback on every control, and one moving picture. Transform and opacity only, with a reduced-motion fallback.",
         });
-      else if (moving < MOTION_GOOD)
+      } else if (moving < MOTION_GOOD) {
         findings.push({
           level: "WARN",
           id: "still-page",
@@ -570,9 +598,10 @@ try {
           message: `Little motion: ${motion.elements} element(s) moved while the page loaded and scrolled.`,
           fix: "Give every section an entrance for its parts (not one fade of the whole block) and add one moving picture: a looping clip or a slow move on a photograph.",
         });
+      }
     }
 
-    if (w >= 1100 && empty.length >= 2 && !allow.includes("empty-screens"))
+    if (w >= 1100 && empty.length >= 2 && !allow.includes("empty-screens")) {
       findings.push({
         level: "FAIL",
         id: "empty-screens",
@@ -580,6 +609,8 @@ try {
         message: `${empty.length} of ${frameChecks.length} desktop screens are almost empty ground (under 20% of the screen holds text, a picture or a colour field): screens ${empty.map(({ i }) => i + 1).join(", ")}.`,
         fix: "An empty screen is a rest only once per page. Elsewhere it means the section is underbuilt: set its content larger, give it the full information, put it on a colour field, or cut it.",
       });
+    }
+
     report.viewports.push({
       width: w,
       height: h,
@@ -620,7 +651,7 @@ try {
     });
 
     try {
-      await rp.goto(url, { timeoutMs: 30000, settleMs: 1500 });
+      await rp.goto(url, { timeoutMs: 30_000, settleMs: 1500 });
 
       const hidden = await rp
         .eval(
@@ -637,19 +668,18 @@ try {
         )
         .catch(() => []);
 
-      if (hidden.length >= 2)
+      if (hidden.length >= 2) {
         report.findings.push({
           level: "FAIL",
           id: "reduced-hidden",
           width: 1440,
-          message:
-            `With reduced motion requested, ${hidden.length} text block(s) on the first screen stay invisible: ` +
-            hidden
-              .slice(0, 4)
-              .map((t) => `"${t}"`)
-              .join(", "),
+          message: `With reduced motion requested, ${hidden.length} text block(s) on the first screen stay invisible: ${hidden
+            .slice(0, 4)
+            .map((t) => `"${t}"`)
+            .join(", ")}`,
           fix: "Put every hidden starting state inside @media (prefers-reduced-motion: no-preference); the reduced page is the finished page (references/motion.md §8).",
         });
+      }
     } finally {
       await rp.close();
     }
@@ -690,16 +720,19 @@ line("");
 
 line("MEASURED (first viewport listed)");
 
-if (d.hero)
+if (d.hero) {
   line(
     `  hero headline   "${d.hero.text.slice(0, 70)}"  ${d.hero.words} words · ${d.hero.lines} line(s) · ${d.hero.size}px (${d.hero.vw}vw) · ${d.hero.font} ${d.hero.weight} · tracking ${d.hero.tracking}em · leading ${d.hero.leading}`,
   );
+}
 
-for (const v of report.viewports.slice(1))
-  if (v.metrics.hero)
+for (const v of report.viewports.slice(1)) {
+  if (v.metrics.hero) {
     line(
       `  @${v.width}px          ${v.metrics.hero.lines} line(s) · ${v.metrics.hero.size}px`,
     );
+  }
+}
 
 line(
   `  typefaces       ${d.type.families
@@ -715,17 +748,16 @@ line(
 line(
   `  colour          page ${d.color.bodyBg}${
     d.color.sectionBgs.length
-      ? " · sections " +
-        d.color.sectionBgs
+      ? ` · sections ${d.color.sectionBgs
           .map((s) => s.color)
           .slice(0, 6)
-          .join(" ")
+          .join(" ")}`
       : ""
-  }${d.color.button ? " · button " + d.color.button.bg : ""}`,
+  }${d.color.button ? ` · button ${d.color.button.bg}` : ""}`,
 );
 
 line(
-  `  page            ${d.page.screens} screens · ${d.page.words} words · ${d.page.img} images · hero media ${d.heroMedia[0] ? Math.round(d.heroMedia[0].ratio * 100) + "% " + d.heroMedia[0].type : "none"}`,
+  `  page            ${d.page.screens} screens · ${d.page.words} words · ${d.page.img} images · hero media ${d.heroMedia[0] ? `${Math.round(d.heroMedia[0].ratio * 100)}% ${d.heroMedia[0].type}` : "none"}`,
 );
 
 line(
@@ -734,22 +766,26 @@ line(
 
 line("");
 
-const fails = merged.filter((f) => f.level === "FAIL"),
-  warns = merged.filter((f) => f.level === "WARN");
+const fails = merged.filter((f) => f.level === "FAIL");
+const warns = merged.filter((f) => f.level === "WARN");
 
-if (!fails.length && !warns.length)
+if (!fails.length && !warns.length) {
   line("FINDINGS  none. Measurements are clean — now judge the pictures.");
+}
 
 for (const [title, list] of [
   ["FAIL — fix every one of these", fails],
   ["WARN — fix, or be able to defend", warns],
 ]) {
-  if (!list.length) continue;
+  if (!list.length) {
+    continue;
+  }
+
   line(title);
 
   for (const f of list) {
     line(
-      `  [${f.id}] @${f.width}px${f.alsoAt ? " (+" + f.alsoAt.join(", ") + ")" : ""}  ${f.message}`,
+      `  [${f.id}] @${f.width}px${f.alsoAt ? ` (+${f.alsoAt.join(", ")})` : ""}  ${f.message}`,
     );
     line(`      → ${f.fix}`);
   }
@@ -764,14 +800,17 @@ line(
 const rel = (p) => relative(process.cwd(), p).split("\\").join("/");
 
 for (const im of report.images) {
-  line(`  ${(im.viewport + " " + im.width + "px").padEnd(15)} ${rel(im.fold)}`);
+  line(`  ${`${im.viewport} ${im.width}px`.padEnd(15)} ${rel(im.fold)}`);
 
-  for (const p of im.pages) line(`  ${"".padEnd(15)} ${rel(p)}`);
+  for (const p of im.pages) {
+    line(`  ${"".padEnd(15)} ${rel(p)}`);
+  }
 
-  for (const p of im.film || [])
+  for (const p of im.film || []) {
     line(
       `  ${"scroll film".padEnd(15)} ${rel(p)}  (6 frames a row, a third of a screen apart)`,
     );
+  }
 }
 
 line("");

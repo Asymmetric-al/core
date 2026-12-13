@@ -660,12 +660,6 @@
     "count": 2
   },
   {
-    "rule": "eslint/no-case-declarations",
-    "workspace": "packages/eve-runtime",
-    "task": "RS-packages-eve-runtime",
-    "count": 1
-  },
-  {
     "rule": "eslint/no-constant-binary-expression",
     "workspace": "tests",
     "task": "RS-tests",
@@ -1853,11 +1847,6 @@
     "workspace": "tests",
     "task": "RS-tests",
     "count": 3
-  },
-  {
-    "rule": "typescript/no-import-type-side-effects",
-    "task": "RS-typescript",
-    "count": 45
   },
   {
     "rule": "typescript/no-inferrable-types",

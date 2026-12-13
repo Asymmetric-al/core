@@ -235,7 +235,7 @@ describe("AL-2675 WP2c part 2a, T7: the operator area journey", () => {
     expect(uploadedPaths()).toContain("test-results/auth-mail/");
     const spec = readFileSync("tests/e2e/auth-operator-area.spec.ts", "utf-8");
     expect(spec).toMatch(
-      /test\.afterEach\(\s*async\s*\(\{\s*page\s*\},\s*testInfo\)\s*=>\s*closePagesAfterFailure\(testInfo,\s*page\.context\(\)\)/,
+      /test\.afterEach\(\s*async\s*\(\{\s*page\s*\},\s*testInfo\)\s*=>\s*(?:await\s+)?closePagesAfterFailure\(testInfo,\s*page\.context\(\)\)/,
     );
   });
 

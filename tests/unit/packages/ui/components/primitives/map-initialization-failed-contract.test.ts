@@ -21,13 +21,13 @@ describe("Map initialization-failed source contract", () => {
 
   it("keeps map-only controls gated on a live map instance", () => {
     expect(mapSource).toMatch(
-      /export function MapControls\([\s\S]*?if\s*\(\s*!isLoaded\s*\|\|\s*!map\s*\)\s*return null/,
+      /export function MapControls\([\s\S]*?if\s*\(\s*!isLoaded\s*\|\|\s*!map\s*\)\s*\{?\s*return null/,
     );
     expect(mapSource).toMatch(
-      /export function MapStyleToggle\([\s\S]*?if\s*\(\s*!isLoaded\s*\|\|\s*!map\s*\)\s*return null/,
+      /export function MapStyleToggle\([\s\S]*?if\s*\(\s*!isLoaded\s*\|\|\s*!map\s*\)\s*\{?\s*return null/,
     );
     expect(mapSource).toMatch(
-      /export function MapLegend\([\s\S]*?if\s*\(\s*!isLoaded\s*\|\|\s*!map\s*\)\s*return null/,
+      /export function MapLegend\([\s\S]*?if\s*\(\s*!isLoaded\s*\|\|\s*!map\s*\)\s*\{?\s*return null/,
     );
   });
 });

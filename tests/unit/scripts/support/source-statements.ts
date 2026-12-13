@@ -11,7 +11,7 @@ export function joinWrappedStatements(source: string): string {
     const char = source[index];
     const next = source[index + 1];
 
-    if (char === '"' || char === "'" || char === "`") {
+    if (char === '"' || char === "'") {
       let end = index + 1;
 
       while (end < source.length && source[end] !== char) {
@@ -19,6 +19,44 @@ export function joinWrappedStatements(source: string): string {
       }
 
       out += source.slice(index, end + 1);
+      index = end;
+      continue;
+    }
+
+    if (char === "`") {
+      let end = index + 1;
+      let exprDepth = 0;
+
+      while (end < source.length) {
+        if (source[end] === "\\") {
+          end += 2;
+          continue;
+        }
+
+        if (exprDepth === 0 && source[end] === "`") {
+          break;
+        }
+
+        if (source[end] === "$" && source[end + 1] === "{") {
+          exprDepth += 1;
+          end += 2;
+          continue;
+        }
+
+        if (exprDepth > 0 && source[end] === "{") {
+          exprDepth += 1;
+        } else if (exprDepth > 0 && source[end] === "}") {
+          exprDepth -= 1;
+        }
+
+        end += 1;
+      }
+
+      const rawTemplate = source.slice(index, end + 1);
+
+      out += rawTemplate.includes("${")
+        ? rawTemplate.replaceAll(/\s*\n\s*/g, " ")
+        : rawTemplate;
       index = end;
       continue;
     }

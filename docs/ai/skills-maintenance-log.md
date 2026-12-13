@@ -1,6 +1,17 @@
 # Agent Skills Maintenance Log
 
-Last updated: 2026-12-13
+Last updated: 2026-12-14
+
+## Design taste frontend M2 safe-autofix refresh — 2026-12-14
+
+Refreshed the three Core-adapted preview scripts in `design-taste-frontend`
+(`scripts/inspect.mjs`, `scripts/scenes.mjs`, and
+`scripts/lib/preview-boundary.mjs`) after the M2 safe-autofix pass updated
+the matching templates under `scripts/refresh-overlays/`. Updated
+`scripts/refresh-overlays/taste-preview-safety.json`, synchronized all
+runtime mirrors via `bun run skills:sync`, and updated the skill's
+`treeHash` and `adaptedFileHashes` in `docs/ai/skill-source-audit.json`.
+Skill counts and runtime behavior are unchanged.
 
 ## Design taste frontend M1 spacing refresh — 2026-12-13
 

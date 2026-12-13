@@ -292,7 +292,7 @@ const PSQL_NAMERS: Record<string, { reason: string; lines: string[] }> = {
       "export function psqlCount({",
       'import { runPsqlQuery } from "../lib/psql.mjs";',
       'psqlBin = process.env.PSQL_BIN?.trim() || "psql",',
-      'return runPsqlQuery({ databaseUrl, sql, psqlBin }).replace(/\\s/g, "");',
+      'return runPsqlQuery({ databaseUrl, sql, psqlBin }).replaceAll(/\\s/g, "");',
     ],
   },
   "scripts/verify/supabase-migrations.mjs": {

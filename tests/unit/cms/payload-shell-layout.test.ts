@@ -15,7 +15,7 @@ describe("Payload Web Studio shell layout", () => {
       "utf-8",
     );
 
-    expect(source).toContain("console.error(cause)");
+    expect(source).toContain("console.error(error)");
     expect(source).toContain("<WebStudioDatabaseConfigurationError />");
     expect(source).not.toContain("{error.message}");
     expect(source).toMatch(/Ask your\s+administrator to check the setup/);

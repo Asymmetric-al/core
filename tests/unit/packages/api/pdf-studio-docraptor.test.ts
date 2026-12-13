@@ -62,7 +62,7 @@ describe("PDF Studio DocRaptor server boundary", () => {
 
     expect(source).toContain('await import("@asym/docraptor-client")');
     expect(source).toContain(
-      'return import("@asym/pdf-renderer/docraptor-preview")',
+      'return await import("@asym/pdf-renderer/docraptor-preview")',
     );
     expect(source).not.toMatch(
       /import\s+\{[^}]*createDocRaptorClient[^}]*\}\s+from\s+["']@asym\/docraptor-client["']/,

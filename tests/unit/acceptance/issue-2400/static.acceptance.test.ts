@@ -106,7 +106,9 @@ describe("#2400 criteria 1-2: parallel real-stack isolation", () => {
     const titles = [...t.matchAll(/"(\d{1,2}): [^"\n]+"/g)].map((m) => +m[1]!);
     expect(titles).toEqual([...Array(16).keys()].map((i) => i + 1));
     expect(t.match(/expect\(/g)?.length).toBeGreaterThanOrEqual(38);
-    expect(t.match(/await rerun\(\)/g)?.length).toBe(4);
+    expect(
+      t.match(/await rerun\(\)|expect\(rerun\(\)\)\.resolves/g)?.length,
+    ).toBe(4);
   });
 });
 

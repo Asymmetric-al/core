@@ -318,7 +318,7 @@ describe("#2254 criteria 12 + 13: docs", () => {
         "PARALLEL SAFE",
         "search_path",
         "NFKC",
-        "utf-8",
+        /utf-?8/i,
         "foo@bar.com",
         "a@x.com",
         "fi@x.com",

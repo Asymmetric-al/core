@@ -666,4 +666,391 @@ describe("lint scopes through the real root config", () => {
     expect(clean.findings).toEqual([]);
     expect(clean.status).toBe(0);
   });
+
+  it(
+    "enforces all 45 rules newly cleared from pending.json in M2 (VR-4)",
+    () => {
+      const directory = policyFixture();
+
+      directories.push(directory);
+      writeProgram(directory, "packages/probe");
+
+      const launcher = path.join(directory, "tooling/quality/lint.mts");
+
+      type Seed = {
+        rule: string;
+        file: string;
+        fail: string;
+        clean: string;
+        typed?: boolean;
+      };
+
+      const seeds: readonly Seed[] = [
+        {
+          rule: "eslint/arrow-body-style",
+          file: "packages/probe/arrow-body.ts",
+          fail: "export const inc = (n: number) => {\n  return n + 1;\n};\n",
+          clean: "export const inc = (n: number) => n + 1;\n",
+        },
+        {
+          rule: "eslint/no-else-return",
+          file: "packages/probe/no-else-return.ts",
+          fail: "export function pick(flag: boolean): number {\n  if (flag) {\n    return 1;\n  } else {\n    return 2;\n  }\n}\n",
+          clean:
+            "export function pick(flag: boolean): number {\n  if (flag) {\n    return 1;\n  }\n\n  return 2;\n}\n",
+        },
+        {
+          rule: "eslint/object-shorthand",
+          file: "packages/probe/object-shorthand.ts",
+          fail: "export function wrap(value: number) {\n  return { value: value };\n}\n",
+          clean:
+            "export function wrap(value: number) {\n  return { value };\n}\n",
+        },
+        {
+          rule: "eslint/one-var",
+          file: "packages/probe/one-var.ts",
+          fail: "export const a = 1,\n  b = 2;\n",
+          clean: "export const a = 1;\nexport const b = 2;\n",
+        },
+        {
+          rule: "eslint/prefer-object-has-own",
+          file: "packages/probe/has-own.ts",
+          fail: "export function hasKey(target: Record<string, number>, key: string) {\n  return Object.prototype.hasOwnProperty.call(target, key);\n}\n",
+          clean:
+            "export function hasKey(target: Record<string, number>, key: string) {\n  return Object.hasOwn(target, key);\n}\n",
+        },
+        {
+          rule: "eslint/prefer-template",
+          file: "packages/probe/prefer-template.ts",
+          fail: 'export function greet(name: string) {\n  return "hello " + name;\n}\n',
+          clean:
+            "export function greet(name: string) {\n  return `hello ${name}`;\n}\n",
+        },
+        {
+          rule: "eslint/unicode-bom",
+          file: "packages/probe/unicode-bom.ts",
+          fail: "\uFEFFexport const bomValue = 1;\n",
+          clean: "export const bomValue = 1;\n",
+        },
+        {
+          rule: "import/consistent-type-specifier-style",
+          file: "packages/probe/type-specifier.ts",
+          fail: 'import { type Stats, existsSync } from "node:fs";\n\nexport const check = (s: Stats, p: string) => existsSync(p) && s.size > 0;\n',
+          clean:
+            'import { existsSync } from "node:fs";\nimport type { Stats } from "node:fs";\n\nexport const check = (s: Stats, p: string) => existsSync(p) && s.size > 0;\n',
+        },
+        {
+          rule: "import/no-empty-named-blocks",
+          file: "packages/probe/empty-named.ts",
+          fail: 'import {} from "node:fs";\n\nexport const emptyNamed = 1;\n',
+          clean: "export const emptyNamed = 1;\n",
+        },
+        {
+          rule: "react/jsx-curly-brace-presence",
+          file: "packages/probe/jsx-curly.tsx",
+          fail: 'export function Badge() {\n  return <span title={"ok"}>ok</span>;\n}\n',
+          clean:
+            'export function Badge() {\n  return <span title="ok">ok</span>;\n}\n',
+        },
+        {
+          rule: "typescript/array-type",
+          file: "packages/probe/array-type.ts",
+          fail: "export type Names = Array<string>;\n",
+          clean: "export type Names = string[];\n",
+        },
+        {
+          rule: "typescript/consistent-type-exports",
+          file: "packages/probe/type-exports.ts",
+          typed: true,
+          fail: "type Item = { id: string };\n\nexport { Item };\n",
+          clean: "type Item = { id: string };\n\nexport type { Item };\n",
+        },
+        {
+          rule: "typescript/dot-notation",
+          file: "packages/probe/dot-notation.ts",
+          typed: true,
+          fail: 'export function readId(item: { id: string }) {\n  return item["id"];\n}\n',
+          clean:
+            "export function readId(item: { id: string }) {\n  return item.id;\n}\n",
+        },
+        {
+          rule: "typescript/no-import-type-side-effects",
+          file: "packages/probe/import-type-side-effects.ts",
+          fail: 'import { type Stats } from "node:fs";\n\nexport type SizeFn = (s: Stats) => number;\n',
+          clean:
+            'import type { Stats } from "node:fs";\n\nexport type SizeFn = (s: Stats) => number;\n',
+        },
+        {
+          rule: "typescript/no-unnecessary-type-arguments",
+          file: "packages/probe/unnecessary-type-arg.ts",
+          typed: true,
+          fail: "function box<T = number>(value: T) {\n  return value;\n}\n\nexport const boxed = box<number>(1);\n",
+          clean:
+            "function box<T = number>(value: T) {\n  return value;\n}\n\nexport const boxed = box(1);\n",
+        },
+        {
+          rule: "typescript/prefer-function-type",
+          file: "packages/probe/prefer-fn-type.ts",
+          fail: "export interface Handler {\n  (value: string): number;\n}\n",
+          clean: "export type Handler = (value: string) => number;\n",
+        },
+        {
+          rule: "typescript/prefer-readonly",
+          file: "packages/probe/prefer-readonly.ts",
+          typed: true,
+          fail: 'export class Box {\n  private label = "a";\n\n  read() {\n    return this.label;\n  }\n}\n',
+          clean:
+            'export class Box {\n  private readonly label = "a";\n\n  read() {\n    return this.label;\n  }\n}\n',
+        },
+        {
+          rule: "typescript/prefer-reduce-type-parameter",
+          file: "packages/probe/prefer-reduce-type.ts",
+          typed: true,
+          fail: "export const counts = [1, 2].reduce((acc, n) => {\n  acc.push(n);\n\n  return acc;\n}, [] as number[]);\n",
+          clean:
+            "export const counts = [1, 2].reduce<number[]>((acc, n) => {\n  acc.push(n);\n\n  return acc;\n}, []);\n",
+        },
+        {
+          rule: "unicorn/catch-error-name",
+          file: "packages/probe/catch-name.ts",
+          fail: "export function parse(text: string): string {\n  try {\n    return String(JSON.parse(text));\n  } catch (err) {\n    return String(err);\n  }\n}\n",
+          clean:
+            "export function parse(text: string): string {\n  try {\n    return String(JSON.parse(text));\n  } catch (error) {\n    return String(error);\n  }\n}\n",
+        },
+        {
+          rule: "unicorn/consistent-assert",
+          file: "packages/probe/consistent-assert.ts",
+          fail: 'import assert from "node:assert";\n\nexport function ensure(ok: boolean) {\n  assert(ok);\n}\n',
+          clean:
+            'import assert from "node:assert";\n\nexport function ensure(ok: boolean) {\n  assert.ok(ok);\n}\n',
+        },
+        {
+          rule: "unicorn/consistent-date-clone",
+          file: "packages/probe/date-clone.ts",
+          fail: "export function cloneDate(date: Date) {\n  return new Date(date.getTime());\n}\n",
+          clean:
+            "export function cloneDate(date: Date) {\n  return new Date(date);\n}\n",
+        },
+        {
+          rule: "unicorn/consistent-existence-index-check",
+          file: "packages/probe/index-check.ts",
+          fail: "export function missing(items: string[], target: string) {\n  const idx = items.indexOf(target);\n\n  return idx < 0;\n}\n",
+          clean:
+            "export function missing(items: string[], target: string) {\n  const idx = items.indexOf(target);\n\n  return idx === -1;\n}\n",
+        },
+        {
+          rule: "unicorn/escape-case",
+          file: "packages/probe/escape-case.ts",
+          fail: 'export const ch = "\\u00a9";\n',
+          clean: 'export const ch = "\\u00A9";\n',
+        },
+        {
+          rule: "unicorn/explicit-timer-delay",
+          file: "packages/probe/timer-delay.ts",
+          fail: "export function defer(fn: () => void) {\n  return setTimeout(fn);\n}\n",
+          clean:
+            "export function defer(fn: () => void) {\n  return setTimeout(fn, 0);\n}\n",
+        },
+        {
+          rule: "unicorn/no-hex-escape",
+          file: "packages/probe/no-hex-escape.ts",
+          fail: 'export const bell = "\\x1B";\n',
+          clean: 'export const bell = "\\u001B";\n',
+        },
+        {
+          rule: "unicorn/no-typeof-undefined",
+          file: "packages/probe/no-typeof-undefined.ts",
+          fail: 'export function isMissing(value: string | undefined) {\n  return typeof value === "undefined";\n}\n',
+          clean:
+            "export function isMissing(value: string | undefined) {\n  return value === undefined;\n}\n",
+        },
+        {
+          rule: "unicorn/no-useless-promise-resolve-reject",
+          file: "packages/probe/useless-resolve.ts",
+          fail: "export async function answer() {\n  return Promise.resolve(42);\n}\n",
+          clean: "export async function answer() {\n  return 42;\n}\n",
+        },
+        {
+          rule: "unicorn/no-zero-fractions",
+          file: "packages/probe/zero-fractions.ts",
+          fail: "export const whole = 1.0;\n",
+          clean: "export const whole = 1;\n",
+        },
+        {
+          rule: "unicorn/numeric-separators-style",
+          file: "packages/probe/numeric-sep.ts",
+          fail: "export const budget = 100000;\n",
+          clean: "export const budget = 100_000;\n",
+        },
+        {
+          rule: "unicorn/prefer-date-now",
+          file: "packages/probe/date-now.ts",
+          fail: "export function nowMs() {\n  return new Date().getTime();\n}\n",
+          clean: "export function nowMs() {\n  return Date.now();\n}\n",
+        },
+        {
+          rule: "unicorn/prefer-node-protocol",
+          file: "packages/probe/node-proto.ts",
+          fail: 'import path from "path";\n\nexport const joined = path.join("a", "b");\n',
+          clean:
+            'import path from "node:path";\n\nexport const joined = path.join("a", "b");\n',
+        },
+        {
+          rule: "unicorn/prefer-optional-catch-binding",
+          file: "packages/probe/optional-catch.ts",
+          fail: 'export function safeParse(text: string): string {\n  try {\n    return String(JSON.parse(text));\n  } catch (error) {\n    return "";\n  }\n}\n',
+          clean:
+            'export function safeParse(text: string): string {\n  try {\n    return String(JSON.parse(text));\n  } catch {\n    return "";\n  }\n}\n',
+        },
+        {
+          rule: "unicorn/prefer-string-replace-all",
+          file: "packages/probe/replace-all.ts",
+          fail: 'export function cleanText(input: string) {\n  return input.replace(/a/g, "b");\n}\n',
+          clean:
+            'export function cleanText(input: string) {\n  return input.replaceAll("a", "b");\n}\n',
+        },
+        {
+          rule: "unicorn/prefer-string-starts-ends-with",
+          file: "packages/probe/starts-with.ts",
+          fail: "export function startsWithA(input: string) {\n  return /^a/.test(input);\n}\n",
+          clean:
+            'export function startsWithA(input: string) {\n  return input.startsWith("a");\n}\n',
+        },
+        {
+          rule: "unicorn/require-array-join-separator",
+          file: "packages/probe/join-sep.ts",
+          fail: "export function csv(items: string[]) {\n  return items.join();\n}\n",
+          clean:
+            'export function csv(items: string[]) {\n  return items.join(",");\n}\n',
+        },
+        {
+          rule: "unicorn/switch-case-braces",
+          file: "packages/probe/switch-braces.ts",
+          fail: 'export function label(code: number) {\n  switch (code) {\n    case 1:\n      return "one";\n    default:\n      return "other";\n  }\n}\n',
+          clean:
+            'export function label(code: number) {\n  switch (code) {\n    case 1: {\n      return "one";\n    }\n\n    default: {\n      return "other";\n    }\n  }\n}\n',
+        },
+        {
+          rule: "unicorn/text-encoding-identifier-case",
+          file: "packages/probe/text-encoding.ts",
+          fail: 'import { readFileSync } from "node:fs";\n\nexport function readText(file: string) {\n  return readFileSync(file, "utf8");\n}\n',
+          clean:
+            'import { readFileSync } from "node:fs";\n\nexport function readText(file: string) {\n  return readFileSync(file, "utf-8");\n}\n',
+        },
+        {
+          rule: "unicorn/throw-new-error",
+          file: "packages/probe/throw-new.ts",
+          fail: 'export function boom(): never {\n  throw Error("boom");\n}\n',
+          clean:
+            'export function boom(): never {\n  throw new Error("boom");\n}\n',
+        },
+        {
+          rule: "vitest/no-alias-methods",
+          file: "tests/unit/m2-no-alias.test.ts",
+          fail: 'import { expect, it, vi } from "vitest";\n\nit("uses alias", () => {\n  const fn = vi.fn();\n  fn();\n  expect(fn).toBeCalled();\n});\n',
+          clean:
+            'import { expect, it, vi } from "vitest";\n\nit("uses canonical", () => {\n  const fn = vi.fn();\n  fn();\n  expect(fn).toHaveBeenCalled();\n});\n',
+        },
+        {
+          rule: "vitest/padding-around-after-all-blocks",
+          file: "tests/unit/m2-pad-after-all.test.ts",
+          fail: 'import { afterAll, describe, expect, it } from "vitest";\n\ndescribe("suite", () => {\n  const value = 1;\n  afterAll(() => undefined);\n\n  it("works", () => {\n    expect(value).toBe(1);\n  });\n});\n',
+          clean:
+            'import { afterAll, describe, expect, it } from "vitest";\n\ndescribe("suite", () => {\n  const value = 1;\n\n  afterAll(() => undefined);\n\n  it("works", () => {\n    expect(value).toBe(1);\n  });\n});\n',
+        },
+        {
+          rule: "vitest/padding-around-test-blocks",
+          file: "tests/unit/m2-pad-test.test.ts",
+          fail: 'import { describe, expect, it } from "vitest";\n\ndescribe("suite", () => {\n  const value = 1;\n  it("works", () => {\n    expect(value).toBe(1);\n  });\n});\n',
+          clean:
+            'import { describe, expect, it } from "vitest";\n\ndescribe("suite", () => {\n  const value = 1;\n\n  it("works", () => {\n    expect(value).toBe(1);\n  });\n});\n',
+        },
+        {
+          rule: "vitest/prefer-mock-promise-shorthand",
+          file: "tests/unit/m2-mock-promise.test.ts",
+          fail: 'import { expect, it, vi } from "vitest";\n\nit("resolves", async () => {\n  const fn = vi.fn().mockReturnValue(Promise.resolve(1));\n  const value = await fn();\n  expect(value).toBe(1);\n});\n',
+          clean:
+            'import { expect, it, vi } from "vitest";\n\nit("resolves", async () => {\n  const fn = vi.fn().mockResolvedValue(1);\n  const value = await fn();\n  expect(value).toBe(1);\n});\n',
+        },
+        {
+          rule: "vitest/prefer-to-have-been-called-times",
+          file: "tests/unit/m2-called-times.test.ts",
+          fail: 'import { expect, it, vi } from "vitest";\n\nit("counts calls", () => {\n  const fn = vi.fn();\n  fn();\n  fn();\n  expect(fn.mock.calls).toHaveLength(2);\n});\n',
+          clean:
+            'import { expect, it, vi } from "vitest";\n\nit("counts calls", () => {\n  const fn = vi.fn();\n  fn();\n  fn();\n  expect(fn).toHaveBeenCalledTimes(2);\n});\n',
+        },
+        {
+          rule: "vitest/prefer-to-have-length",
+          file: "tests/unit/m2-have-length.test.ts",
+          fail: 'import { expect, it } from "vitest";\n\nit("checks length", () => {\n  expect([1, 2].length).toBe(2);\n});\n',
+          clean:
+            'import { expect, it } from "vitest";\n\nit("checks length", () => {\n  expect([1, 2]).toHaveLength(2);\n});\n',
+        },
+        {
+          rule: "vitest/prefer-todo",
+          file: "tests/unit/m2-prefer-todo.test.ts",
+          fail: 'import { it } from "vitest";\n\nit("pending case");\n',
+          clean: 'import { it } from "vitest";\n\nit.todo("pending case");\n',
+        },
+      ];
+
+      const runBatch = (
+        batch: readonly Seed[],
+        mode: "fail" | "clean",
+        typed: boolean,
+      ) => {
+        for (const item of batch) {
+          const target = path.join(directory, item.file);
+
+          mkdirSync(path.dirname(target), { recursive: true });
+          writeFileSync(target, item[mode]);
+        }
+
+        const result = invoke(
+          [
+            ...(typed ? ["--typed"] : []),
+            "--format",
+            "json",
+            ...batch.map((item) => item.file),
+          ],
+          directory,
+          launcher,
+        );
+
+        return report(result.stdout, result.status);
+      };
+
+      const untypedBatch = seeds.filter((item) => !item.typed);
+      const typedBatch = seeds.filter((item) => item.typed);
+
+      const untypedFail = runBatch(untypedBatch, "fail", false);
+
+      for (const item of untypedBatch) {
+        const rules = untypedFail.findings
+          .filter((finding) => finding.file === item.file)
+          .map((finding) => finding.rule);
+
+        expect(rules, item.rule).toContain(item.rule);
+      }
+
+      const untypedClean = runBatch(untypedBatch, "clean", false);
+
+      expect(untypedClean.findings).toEqual([]);
+
+      const typedFail = runBatch(typedBatch, "fail", true);
+
+      for (const item of typedBatch) {
+        const rules = typedFail.findings
+          .filter((finding) => finding.file === item.file)
+          .map((finding) => finding.rule);
+
+        expect(rules, item.rule).toContain(item.rule);
+      }
+
+      const typedClean = runBatch(typedBatch, "clean", true);
+
+      expect(typedClean.findings).toEqual([]);
+    },
+    2 * timeout,
+  );
 });

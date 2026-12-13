@@ -8,7 +8,7 @@ import { PERF, loadSpec, read, runOne, sha256 } from "./harness";
 
 const [HOME, LOGIN] = [/^Public page LCP/, /^Login page LCP/];
 const url = "http://app.test/_next/static/chunks/main-abc.js";
-const HEAD = "8b030b53e4e966cfb0f3ed6c3281fd742f6ae5e2135dfac2d9724317682a88b3";
+const HEAD = "36852bd489daea8db8ced7bfc4760a8f104d299f7946a9035c1542955b38e0c7";
 const ASSET = { url, cacheControl: "public, max-age=31536000, immutable" };
 
 describe("#2225 C4 perf budgets", () => {

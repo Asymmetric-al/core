@@ -148,7 +148,7 @@ function keyListeners() {
 
 const ALLOWED_KEY_LISTENERS = [
   // The shortcut owner: takes repeats of a held shortcut from the browser.
-  'packages/ui/components/primitives/shortcut.tsx: if (!held.size) document.addEventListener("keydown", takeHeldKey);',
+  'packages/ui/components/primitives/shortcut.tsx: document.addEventListener("keydown", takeHeldKey);',
   // Enter and Space on a map marker the map library renders, which has no
   // React props: the marker's own button activation, not a shortcut.
   'packages/ui/components/primitives/map.tsx: markerElement.addEventListener("keydown", handleKeyDown);',

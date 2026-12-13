@@ -319,7 +319,7 @@ describe("every reset and reseed script checks the marker first", () => {
     expect(src).toMatch(
       // Review M2: the hosted check now runs for every command on a hosted
       // address, so the disposable-marker check names the writes it is for.
-      /if \(isMigrationWrite && command !== "migrate"\)\s*requireDisposableDatabase\(\{\s*databaseUrl: markerUrl,/,
+      /if \(isMigrationWrite && command !== "migrate"\)\s*\{?\s*requireDisposableDatabase\(\{\s*databaseUrl: markerUrl,/,
     );
   });
 

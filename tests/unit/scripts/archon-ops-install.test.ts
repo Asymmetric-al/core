@@ -964,9 +964,9 @@ describe("legacy check slots", () => {
   it("is wired into install.mjs: refused while live, removed only after every check passed", () => {
     const [before, after] = installer.split("// --- Layout");
     expect(before).toContain("legacyCheckSlots(");
-    expect(before).toMatch(/legacySlots\.live\.length\)\s*fail\(/);
+    expect(before).toMatch(/legacySlots\.live\.length\)\s*\{?\s*fail\(/);
     expect(after).toMatch(
-      /for \(const dir of legacySlots\.remove\)\s*rmSync\(dir/,
+      /for \(const dir of legacySlots\.remove\)\s*\{?\s*rmSync\(dir/,
     );
   });
 });

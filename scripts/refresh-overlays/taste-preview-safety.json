@@ -6,20 +6,20 @@
     {
       "path": "scripts/inspect.mjs",
       "upstreamNormalizedHash": "4054a8617122ab5541a95c69594a96d0bcb526fc51b43af3035094f7d51985a3",
-      "coreHash": "39d574c492b7765f7664218d40269104602ac2eff4bd22f4461c27c40dcd6c31",
+      "coreHash": "27867815d47a97c4440d2d8908b33bd83b5b8ef60404780d901d7d2f98fa047f",
       "template": "taste-inspect.mjs"
     },
     {
       "path": "scripts/scenes.mjs",
       "upstreamNormalizedHash": "2372caf01e575bb86f49eb6baa3d78f5cdcda20357e01eff0925a7fd8a9f6a2d",
-      "coreHash": "efaa1d99f26892432ee9abe26bd607568ead83a94f68a7c22a88d91ec5eadb69",
+      "coreHash": "5a3661d58dbba97a7bb28c22ae83f1936b4a5fcef8728890741719625f05e67d",
       "template": "taste-scenes.mjs"
     }
   ],
   "helper": {
     "path": "scripts/lib/preview-boundary.mjs",
     "template": "taste-preview-boundary.mjs",
-    "sha256": "93d2599ef1d2eb3821390427f87eaf6bc4e3fc49dce6152aa5c2f99449c17343"
+    "sha256": "55c75a8e315c3a674fa988845f569054876eb9ba5c21232069c6f60edd71753b"
   },
   "documents": [
     {

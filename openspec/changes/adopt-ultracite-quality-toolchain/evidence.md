@@ -3103,3 +3103,55 @@ behavior change test-first (the new cases failed before the change and pass afte
   Windows-only and also fail without this change (`.github/CODEOWNERS` checked out with CRLF, `chmod` a no-op in
   `review-class.test.ts`, and a `/new.tsx` suffix match against ESLint's backslash paths in
   `design-system-suppressions.test.ts`).
+
+## E118. M2 safe autofix pass [X]
+
+Executed on `chore/AL-2728-m2-autofix` directly on top of post-#3232 `develop`
+(`16ac0650790666a397c2693f8ada84ce79929b78`), strictly one rule per commit, each
+gated by `tooling/quality/lint.mts [--typed]`, `oxfmt`, `bun run typecheck`, and
+the real pre-commit hook (`lint-staged`), followed by a full unit-suite and
+static-acceptance runtime sweep (34,450+ unit tests and 3,302 static acceptance
+tests) and Vitest test-name parity verification:
+
+- **59 mechanical rule commits:** `eslint/curly` (a105670b99, 2522 files), `unicorn/text-encoding-identifier-case` (d4bcf0cf21, 957 files), `import/consistent-type-specifier-style` (4d84c77057, 905 files), `vitest/prefer-expect-resolves` (235e1518dc, 695 files), `typescript/array-type` (5cb1adef3f, 615 files), `unicorn/numeric-separators-style` (f63cd8375e, 432 files), `unicorn/prefer-string-replace-all` (e6c126cc12, 341 files), `vitest/padding-around-test-blocks` (c5094f9932, 291 files), `vitest/prefer-called-once` (8d2f73b918, 290 files), `eslint/prefer-template` (2fd0c69280, 278 files), `vitest/padding-around-after-all-blocks` (62afae163c, 194 files), `unicorn/catch-error-name` (cb68193f2e, 151 files), `unicorn/switch-case-braces` (5d2676833c, 146 files), `unicorn/prefer-import-meta-properties` (b2608844d7, 102 files), `unicorn/consistent-existence-index-check` (546c26b2c6, 88 files), `eslint/one-var` (6a814f8e07, 77 files), `unicorn/escape-case` (32dc601c84, 60 files), `vitest/prefer-expect-type-of` (1bb82ae2d3, 56 files), `vitest/prefer-to-have-length` (d7d5a89a01, 57 files), `typescript/prefer-includes` (e08d7d3888, 42 files), `eslint/arrow-body-style` (54e91051df, 34 files), `unicorn/throw-new-error` (91a1f55eed, 28 files), `typescript/no-unnecessary-type-arguments` (e775910a78, 19 files), `typescript/dot-notation` (e8c142e047, 16 files), `typescript/prefer-readonly` (6991fbef2d, 16 files), `unicorn/no-hex-escape` (5c5201ed61, 16 files), `eslint/prefer-object-has-own` (2eb0ea111b, 12 files), `unicorn/require-array-join-separator` (758f754113, 12 files), `unicorn/no-zero-fractions` (9ae198b0cd, 11 files), `vitest/no-alias-methods` (4f782ae359, 6 files), `eslint/object-shorthand` (29e8842983, 6 files), `unicorn/prefer-node-protocol` (86e234ff8f, 5 files), `vitest/prefer-to-have-been-called-times` (b9049448c3, 14 files), `typescript/no-duplicate-type-constituents` (7f42aa9df1, 2 files), `unicorn/prefer-optional-catch-binding` (6c76fbf1ce, 4 files), `import/no-empty-named-blocks` (e49a207396, 3 files), `react/jsx-curly-brace-presence` (ceb84b77f6, 3 files), `typescript/consistent-type-exports` (d9a1f2f038, 3 files), `unicorn/consistent-assert` (1ff4d46650, 3 files), `unicorn/explicit-timer-delay` (80cfa7fdfc, 3 files), `unicorn/no-typeof-undefined` (7099434107, 2 files), `unicorn/no-useless-promise-resolve-reject` (118a53111e, 2 files), `eslint/no-else-return` (170aca9f9e, 1 files), `eslint/unicode-bom` (ce371a92a8, 1 files), `import/newline-after-import` (7af08916bb, 1 files), `typescript/prefer-function-type` (36bdfceaf0, 1 files), `typescript/prefer-reduce-type-parameter` (e524d289ab, 1 files), `unicorn/consistent-date-clone` (def3affbcd, 1 files), `unicorn/prefer-date-now` (2e52de46f7, 1 files), `vitest/prefer-mock-promise-shorthand` (dab0288141, 1 files), `vitest/prefer-todo` (2761d38f74, 1 files), `typescript/return-await` (48a958d6d8, 508 files), `unicorn/no-negated-condition` (d509a9059b, 177 files), `typescript/prefer-string-starts-ends-with` (9f18f9cf7d, 25 files), `unicorn/prefer-single-call` (07c32f799d, 25 files), `unicorn/no-useless-fallback-in-spread` (81d28bde11, 19 files), `unicorn/prefer-string-starts-ends-with` (0db61ccaac, 2 files), `unicorn/relative-url-style` (554001e975, 8 files), `vitest/prefer-mock-return-shorthand` (4788ffb7ef, 66 files).
+- **Pending reduction:** `tooling/quality/pending.json` dropped from `737` to
+  `565` entries (`-172` net entries, including 2 bonus clean entries cleared
+  automatically: `eslint/no-case-declarations` in `packages/eve-runtime` and
+  `typescript/no-import-type-side-effects` across all workspaces). **46 rules**
+  were removed completely from `pending.json` (`import/newline-after-import`
+  already seeded in M1, plus **45 new VR-4 failing/clean seed pairs** added in
+  `tests/unit/scripts/quality-lint-scopes.test.ts`, all 56/56 cases passing).
+- **Unsafe / compile- or test-breaking autofix rules documented in `docs/ai/rules/code-quality.md`:**
+  - Excluded completely from M2 after full compile + 34,450-test qualification:
+    `vitest/consistent-test-it` (missing `test` import across 346 files),
+    `typescript/no-unnecessary-boolean-literal-compare` (rewrote `=== false` /
+    `!== false` to `!x` / `x` on optional/untyped booleans, flipping fail-closed
+    anonymity and report completeness checks to fail-open),
+    `eslint/prefer-arrow-callback` (broke `vi.fn(function () { ... })`
+    constructor mocks in 3 map tests), `unicorn/prefer-dom-node-append`
+    (`.append()` returns `undefined` instead of the appended element in
+    `donor-task-completion-focus.test.tsx`), and `vitest/prefer-comparison-matcher`
+    (`toBeGreaterThan` rejects string comparisons across 7 migration/release tests).
+  - Kept in M2 with failing files reverted and pending scope retained:
+    `unicorn/prefer-import-meta-properties` (4 `scripts/` files with `TS6133`
+    unused `fileURLToPath`), `unicorn/no-useless-fallback-in-spread` (3
+    `apps/factory-console/tests/` files with `TS2698`),
+    `vitest/prefer-expect-resolves` (2 test files awaiting non-Promise union
+    values: `payload-configuration-contract.test.ts`, `wallet.test.ts`), and
+    `vitest/prefer-expect-type-of` (1 test file checking `typeof document`
+    without a DOM global: `server-html-outputs.test.ts`).
+- **Vitest test-name parity:** `node node_modules/vitest/vitest.mjs list --json`
+  (excluding `tests/unit/acceptance/**` and the two ESLint `RuleTester` files)
+  confirmed all `19,521` pre-M2 unit test names are preserved verbatim (`0`
+  missing; `+1` PR #3232 symlink test and `+1` M2 VR-4 45-rule seed test).
+- **Baselines, blame-ignore, and inventories refreshed:** Added all 59
+  mechanical commit SHAs to `.git-blame-ignore-revs`; refreshed
+  `tooling/shadcn/upstream-review-baseline.json` (`17` registry diffs + `54`
+  local hashes via `shadcn-diff.mjs`), `docs/security/service-role-client-allowlist.json`
+  (`media-store.ts` line `294 -> 305`), `scripts/refresh-overlays/taste-preview-safety.json`
+  - `design-taste-frontend` mirrors (`skills:sync`) + `docs/ai/skill-source-audit.json`
+  - `docs/ai/skills-maintenance-log.md`, `performance.acceptance.test.ts`
+    (`HEAD` digest `36852bd489...`, thresholds and 3 s window unchanged), 14
+    contract-test source-text/line-number pins, `records/module-mock-inventory.json`,
+    `records/supabase-client-inventory.json`, `program-inventory.json`, and
+    `lint-counts.json`.

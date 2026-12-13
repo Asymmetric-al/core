@@ -17,8 +17,9 @@ const UNIT = "tests/unit/auth/capabilities/effective-capabilities.test.ts";
 
 /** effective-capabilities.ts:114-115 at develop; §7 pins it unchanged. */
 const LOOP = [
-  "  for (let index = 0; index < length; index += 1)",
+  "  for (let index = 0; index < length; index += 1) {",
   "    snapshots.push(snapshotSource(sources[index]));",
+  "  }",
 ].join("\n");
 
 const MUTANTS: [string, string][] = [

@@ -324,7 +324,7 @@ describe("WP8a part 2 R1b: the provider worker stays unmounted (ruling Q4)", () 
     }
 
     expect(scanned).toBeGreaterThan(1000);
-    expect(offenders.sort()).toEqual([
+    expect([...new Set(offenders)].sort()).toEqual([
       "packages/api/src/donate/money-schedule.ts: ./provider-operations/run",
       "packages/api/src/workflows/functions/money-schedule.ts: ../../donate/provider-operations/stripe-adapter",
     ]);

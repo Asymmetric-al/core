@@ -58,7 +58,7 @@ between pull requests.
 ## 6. Mechanical fixes
 
 - [x] 6.1 **M1** (merged into `develop` via PR #3229 at `5aad98a9ffda76021cccdc18e53c7a9132cff31c`, preserving mechanical commit `2cd47c36fd7be85d1e30658471a0cc3353c6b42f` in `.git-blame-ignore-revs`; 31/31 hosted CI checks green; independent Opus 5.5 replay + recheck approved; E115) Apply the spacing fix with formatting to a fixed point, as one commit; add its blame-ignore entry. Verify: the reviewer's replay; typecheck; tests; the unit run's test names unchanged
-- [ ] 6.2 **M2** (planned) Apply safe autofix rules, one commit each, each gated by typecheck and tests and replayed by its reviewer; revert files that fail; list in the rulebook any rule whose fix broke the compile
+- [ ] 6.2 **M2** (implemented on `chore/AL-2728-m2-autofix`, E118; awaiting independent replay/review, CI green, and merge) Apply safe autofix rules, one commit each, each gated by typecheck and tests and replayed by its reviewer; revert files that fail; list in the rulebook any rule whose fix broke the compile
 
 ## 7. Repairs
 
