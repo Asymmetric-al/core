@@ -1,6 +1,6 @@
 {
   "command": "CORE_LINT_AUDIT_PENDING=1 node tooling/quality/lint.mts --typed --format json",
-  "revision": "13f21f27327e7e73ed4284217a05b8d704628746",
+  "revision": "66ad335a2a3b4cf1b0679714a142a8a22ac89467",
   "counts": [
     {
       "rule": "anti-slop/no-array-filter-map",
@@ -186,7 +186,7 @@
       "rule": "anti-slop/no-conditional-empty-object-spread",
       "workspace": "packages/api",
       "scope": "tests",
-      "count": 10
+      "count": 12
     },
     {
       "rule": "anti-slop/no-conditional-empty-object-spread",
@@ -4512,7 +4512,7 @@
       "rule": "typescript/no-unnecessary-type-conversion",
       "workspace": "tests",
       "scope": "tests",
-      "count": 141
+      "count": 140
     },
     {
       "rule": "typescript/no-unnecessary-type-parameters",
@@ -5496,7 +5496,7 @@
       "rule": "typescript/strict-boolean-expressions",
       "workspace": "packages/api",
       "scope": "tests",
-      "count": 16
+      "count": 17
     },
     {
       "rule": "typescript/strict-boolean-expressions",
@@ -7764,7 +7764,7 @@
       "rule": "unicorn/text-encoding-identifier-case",
       "workspace": "tests",
       "scope": "tests",
-      "count": 2360
+      "count": 2359
     },
     {
       "rule": "unicorn/text-encoding-identifier-case",
