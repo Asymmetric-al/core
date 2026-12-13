@@ -24,7 +24,8 @@ export function normalizeRequestHost(
 }
 
 export type ChallengeVerdict =
-  { ok: true } | { ok: false; reason: "missing" | "invalid" | "unavailable" };
+  | { ok: true }
+  | { ok: false; reason: "missing" | "invalid" | "unavailable" };
 
 export type VerifyChallengeInput = {
   token: string | null | undefined;

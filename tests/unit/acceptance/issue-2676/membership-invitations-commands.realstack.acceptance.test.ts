@@ -1,10 +1,11 @@
-import { fixtureSessionId } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
+import { expectSecondDonorRefused } from "../shared/donor-party";
+import { fixtureSessionId } from "../shared/provider-session";
 
 const GENERIC_ACCEPT_REFUSAL = "Invitation is invalid or no longer available";
 
@@ -356,7 +357,7 @@ describe.skipIf(!ADMIN_URL)(
         ]);
       }));
 
-    it("refuses a handoff when the invitee's linked party names multiple donors", () =>
+    it("refuses a second donor on the invitee's Party and honors the original donor's contact preference at handoff", () =>
       tx(async (i) => {
         const party = randomUUID();
         await db.query(
@@ -368,11 +369,19 @@ describe.skipIf(!ADMIN_URL)(
           [i.tenantA, i.inviteeStaff, party],
         );
         await db.query(
-          "insert into public.donors(tenant_id,party_id,name) values($1,$2,'First'),($1,$2,'Second')",
+          "insert into public.donors(tenant_id,party_id,name,do_not_contact) values($1,$2,'First',true)",
           [i.tenantA, party],
         );
+        await expectSecondDonorRefused(db, i.tenantA, party);
         const refused = await prepare(i, randomUUID(), "member_handoff");
         expect(refused.code).toBe("55000");
+        await db.query(
+          "update public.donors set do_not_contact=false where tenant_id=$1 and party_id=$2",
+          [i.tenantA, party],
+        );
+        expect((await opened(i, randomUUID(), "member_handoff")).outcome).toBe(
+          "handoff",
+        );
       }));
 
     it("reads only the issuer of the dispatch's own invitation and tenant before minting", () =>

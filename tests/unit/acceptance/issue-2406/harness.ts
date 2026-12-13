@@ -206,8 +206,7 @@ export class Stack {
     );
   }
   policies() {
-    return this
-      .rows(`select policyname, permissive, roles::text[] as roles, cmd, qual, with_check
+    return this.rows(`select policyname, permissive, roles::text[] as roles, cmd, qual, with_check
       from pg_policies where schemaname='storage' and tablename='objects' order by policyname`);
   }
   buckets() {
@@ -216,8 +215,8 @@ export class Stack {
     );
   }
   async limits() {
-    const [r] = await this
-      .rows(`select file_size_limit::text as size, allowed_mime_types as types
+    const [r] =
+      await this.rows(`select file_size_limit::text as size, allowed_mime_types as types
       from storage.buckets where id='profiles'`);
     return {
       size: (r?.size ?? null) as string | null,

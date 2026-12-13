@@ -25,7 +25,11 @@ export const SUPPORT_REPORT_SLICES = [
 export type SupportReportSlice = (typeof SUPPORT_REPORT_SLICES)[number];
 export type SupportReportGroupBy = "day" | "week" | "month";
 export type SupportReportScopeKind =
-  "all" | "inbox" | "agent" | "team" | "label";
+  | "all"
+  | "inbox"
+  | "agent"
+  | "team"
+  | "label";
 
 export interface SupportReportExportParams {
   slice: SupportReportSlice;

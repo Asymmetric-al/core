@@ -1915,7 +1915,7 @@
     },
     {
       "path": "packages/ui/components/primitives/map.tsx",
-      "localSha256": "3a44ddc6358295d2d736b5ed45e1e6b0da18342a1df1b803914a073b1185acb8",
+      "localSha256": "a7ad89917b5436453c7321af302ee1df8b7cf8ff291b57b1486849b9513a50fb",
       "reason": "Reviewed shared implementation/helper/token source supporting preserved component and custom-adapter public contracts.",
       "proofs": [
         "packages/ui/components/primitives/map.tsx",
@@ -2208,7 +2208,7 @@
     },
     {
       "path": "packages/ui/components/primitives/map.tsx",
-      "sha256": "3a44ddc6358295d2d736b5ed45e1e6b0da18342a1df1b803914a073b1185acb8"
+      "sha256": "a7ad89917b5436453c7321af302ee1df8b7cf8ff291b57b1486849b9513a50fb"
     },
     {
       "path": "packages/ui/components/primitives/motion-preset.tsx",

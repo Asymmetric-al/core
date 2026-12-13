@@ -453,7 +453,8 @@ export function rpcClient(client: RequestSessionClient): WorkersRpcClient {
 }
 
 type WorkerRowsRead =
-  { ok: true; rows: WorkerRow[] } | { ok: false; error: RpcError | null };
+  | { ok: true; rows: WorkerRow[] }
+  | { ok: false; error: RpcError | null };
 
 async function readDirectory(
   client: WorkersRpcClient,

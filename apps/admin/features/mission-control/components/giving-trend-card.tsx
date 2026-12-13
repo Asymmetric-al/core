@@ -100,7 +100,8 @@ const TrendChart = dynamic<{ data: TrendPoint[]; compact: Intl.NumberFormat }>(
                   <ChartTooltipContent
                     labelFormatter={(_label, payload) => {
                       const point = payload?.[0]?.payload as
-                        TrendPoint | undefined;
+                        | TrendPoint
+                        | undefined;
                       return point?.name ?? "";
                     }}
                     formatter={(_value, _name, item) =>

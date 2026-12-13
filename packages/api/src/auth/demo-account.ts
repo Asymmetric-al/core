@@ -109,7 +109,8 @@ function appRoleToUserRole(role: AppRole): UserRole | null {
 }
 
 type E2EBypassReadiness =
-  { ready: true; tenantId: string } | { ready: false; reason: string };
+  | { ready: true; tenantId: string }
+  | { ready: false; reason: string };
 
 /**
  * Whether the E2E bypass can actually mint a cookie that the verifiers will

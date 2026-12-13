@@ -892,7 +892,7 @@ distinction:
   is saved, then one plain-language release status. The preview must identify
   the page, site, locale, safety tier, and exact revision being previewed.
 - Explain protected fields in situ: `Your organization manages the giving
-destination and support-progress source.` Do not merely disable unexplained
+  destination and support-progress source.` Do not merely disable unexplained
   controls.
 - Show collaborator names and current editing presence without exposing private
   account details. A contributor can see who else may edit but cannot change
@@ -1271,7 +1271,7 @@ exposure, not merely search optimization.
 The common setup path should have three short stages:
 
 1. **Choose the scope.** Show the exact Site and Page Family (`Missionary
-Ministry Page` or `Project/Campaign Page`) in the heading. If a tenant has one
+   Ministry Page` or `Project/Campaign Page`) in the heading. If a tenant has one
    Site, do not make staff select it. If it has several, show one Site at a time
    with the inherited tenant default and any existing prospective override.
 2. **Choose one default reach.** Use a native radio group with three vertically
@@ -2042,7 +2042,7 @@ The hardened distinction is narrower and more honest:
 - **Review before publishing:** an authorized staff member must review the exact
   submitted revision before release.
 - **Publish after checks:** the contributor deliberately chooses `Publish
-changes`; Asym releases that exact revision without staff review when every
+  changes`; Asym releases that exact revision without staff review when every
   current owning-phase, authority, structural, privacy, safety, media, link,
   accessibility, and reference proof succeeds.
 - Autosave is private in both modes. It never creates release intent.
@@ -2200,8 +2200,8 @@ screen contains one default choice and only the used content paths:
    `A staff member reviews each missionary submission before it goes live.`
 2. **Publish after checks**
    `Missionaries choose when to publish. Changes go live without staff review
-after required privacy, safety, media, link, accessibility, and reference
-checks pass. Anything needing judgment goes to staff review.`
+   after required privacy, safety, media, link, accessibility, and reference
+   checks pass. Anything needing judgment goes to staff review.`
 
 `Customize` reveals at most Missionary Ministry Page revisions,
 Project/Campaign Page revisions, and Ministry Updates. Before activation, show
@@ -2215,7 +2215,7 @@ dual control.
 #### Missionary experience
 
 - The editor always autosaves privately and says `Draft saved - your live page
-has not changed.`
+  has not changed.`
 - In review mode the primary action is `Submit for review`; the persistent
   explanation is `Your organization reviews changes before they go live.`
 - In automatic mode the primary action is `Publish changes`; the explanation is
@@ -2718,11 +2718,11 @@ When shown, the page selects at most one primary metric from a small code-owned,
 source-certified catalog:
 
 - **Missionary Ministry Page:** `No public progress`, `Active monthly
-commitments toward support goal`, or `Gross support received for an exact
-period toward support goal`.
+  commitments toward support goal`, or `Gross support received for an exact
+  period toward support goal`.
 - **Project/Campaign Page:** `No public progress`, `Cumulative gross gifts
-received toward campaign goal`, `Gross gifts received during an exact
-recurring or fixed period toward a compatible goal`, or one compatible Phase
+  received toward campaign goal`, `Gross gifts received during an exact
+  recurring or fixed period toward a compatible goal`, or one compatible Phase
   13 typed `supporter count`, `gift count`, or `recurring supporter count` goal.
 
 These Page-Family lists are compatibility boundaries and recommended starting
@@ -4566,7 +4566,7 @@ The ordinary mobile-first flow is:
 2. **Add images** through D9, with crop/focal preview, caption, alt-text help,
    processing/error state, and no source filename or raw provider URL.
 3. **Choose who can read this:** `Supporters`, `Public page`, or `Public page
-and supporters`. Show only currently supported choices and seed the tenant's
+   and supporters`. Show only currently supported choices and seed the tenant's
    default. `Save draft` is a separate action, not a fictional private release.
 4. **Preview consequences** in `Supporters` and/or `Public page` tabs. If both
    audiences use one body, no duplicate editing appears. A collapsed
@@ -6050,7 +6050,7 @@ second per-page directory toggle.
    **Give** action appears only when D7 currently admits it; its absence does
    not imply that the ministry or page is inactive.
 5. Dynamic result status (`12 ministries`, `No matching ministries`, `Search
-unavailable`) is visible and politely announced. The no-result state keeps
+   unavailable`) is visible and politely announced. The no-result state keeps
    the query, offers **Clear search**, and never hints that withheld records
    exist.
 6. Results use a stable deterministic order: tenant-featured eligible releases
@@ -6285,7 +6285,7 @@ The present repository is migration input, not a usable D13 seam:
   mock `getFieldWorkers()` corpus into the browser, searches full location and
   description strings, derives region facets client-side, displays exact
   counts, and presents an unexplained `Priority` sort plus unsupported `100%
-Direct. 0% Delay.` copy.
+  Direct. 0% Delay.` copy.
 - `apps/donor/app/(public)/(solid)/workers/[id]/page.tsx` statically enumerates
   mock workers; stale static generation cannot become current publication or
   safety authority.
@@ -6349,9 +6349,9 @@ Directory setup is one surface under the exact Site and locale, not a matrix and
 not a setting on every page. A vertical two-choice fieldset says:
 
 - **Together — recommended:** `Supporters search missionaries and projects from
-one page. Results remain clearly separated.`
+  one page. Results remain clearly separated.`
 - **Separate pages:** `Supporters use a Missionaries page and a Projects page,
-each with its own search.`
+  each with its own search.`
 
 The same screen previews the exact public URLs and navigation labels, desktop
 and mobile composition, current eligible public cards, and a private diagnostic
@@ -6442,7 +6442,7 @@ canonical/sitemap proof. Healthy tenants never recertify every page.
    fallback.
 9. **Bounded failure.** If search fails while a current authorized browse
    projection remains provable, show that browse view plus `Search is
-temporarily unavailable`. If current projection authority is uncertain,
+   temporarily unavailable`. If current projection authority is uncertain,
    return a safe no-store unavailable state. Missing progress removes progress;
    missing Giving removes Give; neither makes a safe page disappear. Metrics
    record scoped lag, mismatches, removals, cursor rejections, query latency,
@@ -9020,7 +9020,7 @@ when D9 selected that exact module and its owning projection reports an outage.
   links, and in-flight paginated requests all fail after deny-first revocation.
 - Catalog/pgTAP checks prove forced RLS, absent raw browser grants,
   security-invoker exposed views, safe owners/search paths, absent `PUBLIC
-EXECUTE`, and application-PDP use on service/bypass paths.
+  EXECUTE`, and application-PDP use on service/bypass paths.
 - Production-cardinality query plans prove bounded indexed assignment,
   membership, binding, and grant resolution without per-row recursive policy or
   raw Realtime fan-out.

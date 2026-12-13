@@ -162,7 +162,7 @@ interface ConversationComposerHandlers {
 Per-mode behavior:
 
 - **Reply → send.** Calls `useSendSupportReply.mutateAsync(... mode:
-"send")`. Sonner toast confirms; the Phase 2 collection writer flips the
+  "send")`. Sonner toast confirms; the Phase 2 collection writer flips the
   conversation's `firstRespondedAt`, `lastMessageAt`,
   `lastMessageDirection`, and unsnoozes if needed.
 - **Reply → save draft.** Same hook with `mode: "draft"`. The collection
@@ -221,7 +221,7 @@ component renders a `<TimelineSeparator />` for new days. Day labels are
 2. **Mention target.** Same hook — Phase 5 adds an `@`-mention extension
    via the same `extraExtensions` channel.
 3. **Quick actions slots.** `<ConversationComposer slots={{
-beforeToolbar, afterToolbar, beforeSend }} />` accepts React nodes that
+   beforeToolbar, afterToolbar, beforeSend }} />` accepts React nodes that
    mount inside the composer chrome (macros launcher, canned-response
    palette, etc.). The existing `<QuickActionsSlot />` wraps `beforeSend`.
 4. **Keyboard surface.** `useComposerHotkeys({ onPrimaryAction })` is the
@@ -239,7 +239,7 @@ beforeToolbar, afterToolbar, beforeSend }} />` accepts React nodes that
   skeleton (`<DetailSkeleton />`).
 - **`?id` set, conversation missing** → "Conversation not found" with a
   "Back to inbox" button that calls `setState({ selectedConversationId:
-null })`.
+  null })`.
 - **Mutation failure** → sonner toast with the error message; the composer
   keeps the draft state so nothing is lost.
 - **Empty timeline** → `<EmptyTimeline />` ("No messages yet" line).

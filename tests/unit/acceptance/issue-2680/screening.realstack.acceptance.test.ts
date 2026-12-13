@@ -327,9 +327,11 @@ describe.skipIf(!ADMIN_URL)(
         pageDoc: res.pageDoc!,
         navDoc: res.navDoc!,
         pageReleaseId: (resOf(res.result).page_release_id ?? null) as
-          string | null,
+          | string
+          | null,
         navReleaseId: (resOf(res.result).navigation_release_id ?? null) as
-          string | null,
+          | string
+          | null,
       };
     };
 

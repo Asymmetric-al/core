@@ -618,7 +618,7 @@ Good tests here assert **external behavior and safety invariants**, not implemen
   shareable/bearer non-staff preview token is rejected by Phase 22 D10 rather
   than reserved; a named external recipient must use the existing identity and
   tenant-membership onboarding plus one exact Phase 12 page-scoped `Preview
-only` grant.
+  only` grant.
 - **Events, opportunities, advocacy campaigns, and dynamic listing/search** public runtimes — reserved to build on this contract (the slice proves the template).
 - **The `apps/web` extraction** and the alternate cache/CDN transport that removes admin from the hot read path.
 - **A least-privilege Payload DB role scoped to `cms`** — reserved hardening (verify current privileges first).

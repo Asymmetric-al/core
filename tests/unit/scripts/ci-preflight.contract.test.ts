@@ -222,7 +222,12 @@ const SHARED_INPUT_SAMPLES = [
   "apps/admin/package.json",
   "bun.lock",
   ".node-version",
-  "docs/.prettierrc.json",
+  "oxfmt.config.mts",
+  "scripts/lib/format-options.mts",
+  "scripts/lib/format-source.mts",
+  ".prettierignore",
+  ".gitignore",
+  "docs/.editorconfig",
   "scripts/verify/ci-preflight.mjs",
 ];
 
@@ -478,7 +483,13 @@ describe("fast pre-push profile", () => {
   it("checks formatting of the changed files that still exist", () => {
     const format = stage(
       fastStages(
-        ["apps/donor/app/page.tsx", "docs/removed.md", "README.md"],
+        [
+          "apps/donor/app/page.tsx",
+          "docs/removed.md",
+          "README.md",
+          "--write",
+          "!notes.md",
+        ],
         (file) => file !== "docs/removed.md",
       ),
       "format",
@@ -488,11 +499,11 @@ describe("fast pre-push profile", () => {
       {
         args: [
           "run",
-          "prettier",
-          "--check",
-          "--ignore-unknown",
-          "apps/donor/app/page.tsx",
-          "README.md",
+          "format:check",
+          "./apps/donor/app/page.tsx",
+          "./README.md",
+          "./--write",
+          "./!notes.md",
         ],
       },
     ]);

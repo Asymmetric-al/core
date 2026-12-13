@@ -493,7 +493,7 @@ one coherent journey.
   specifically warns that unexpected focus movement breaks the user's mental
   model.
 - When an iframe is used, give it a precise title such as `Hope Global Missions
-site preview — Spanish (Latin America)`. W3C
+  site preview — Spanish (Latin America)`. W3C
   [H64](https://www.w3.org/WAI/WCAG22/Techniques/html/H64) distinguishes that
   frame label from the inner document title; both are required for orientation.
 - Use visible text labels for viewport, return, candidate update, and Page

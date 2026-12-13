@@ -37,7 +37,7 @@ Adopt the exact Phase 22 D22 C-prime-R formulation:
 > may know exists. These are navigation views, never Page states. D5's `Draft`,
 > `Waiting for review`, `Changes requested`, and `Published`; D18's `Public`,
 > `Updating`, and `Not public`; D7's `Ready`, `Giving unavailable`, and `Staff
-action needed`; and every other owner outcome remain separate
+> action needed`; and every other owner outcome remain separate
 > plain-language facets, with no overall Healthy, Failed, Live, broken,
 > completion-percentage, or red-amber-green Page score.**
 >
@@ -133,7 +133,7 @@ action needed`; and every other owner outcome remain separate
 > locale comprehension testing—without a mutable task or alert ledger, ticket
 > or workflow engine, custom status/priority/due-date/assignment matrix,
 > arbitrary action URL, bulk approval or resolution, `Dismiss`, `Snooze`, `Mark
-fixed`, `Force live`, generic retry or purge, direct database repair, raw
+> fixed`, `Force live`, generic retry or purge, direct database repair, raw
 > provider error, broad notification, relationship-derived access, public
 > diagnostic leakage, absence-as-resolution, substituted Giving, duplicate
 > owner authority, or any claim that drafted, reviewed, published, public,

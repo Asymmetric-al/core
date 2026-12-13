@@ -936,7 +936,7 @@ amendment required for the accepted permanent decision.
 - **Likelihood:** High if implemented from current broad-role or browser-write
   patterns.
 - **Evidence or reasoning:** PostgreSQL documents separate `USING` and `WITH
-CHECK`, table-owner/BYPASSRLS behavior, default deny, and permissive-policy
+  CHECK`, table-owner/BYPASSRLS behavior, default deny, and permissive-policy
   combination. Supabase states secret/service keys bypass RLS. Current Core
   roles are intentionally broad MVP compatibility, not D30 capabilities.
 - **Decision effect:** Requires server command ownership, append-only tables,

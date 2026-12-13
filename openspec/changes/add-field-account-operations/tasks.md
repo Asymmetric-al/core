@@ -260,7 +260,7 @@ unchanged and outside the implementation hierarchy.
 
 - [ ] 9.1 Add Opening Source Packages, complete activation cohorts, precedence,
       the exact `exact_history | opening_residual | reference_only |
-intentional_exclusion | unresolved` disposition catalog, atomic-group and
+  intentional_exclusion | unresolved` disposition catalog, atomic-group and
       nonnegative exact-history-prefix proof, negative-legacy blockers, residual
       positions, inert reference history, and control totals.
 - [ ] 9.2 Add private chunked resumable staging, production-shaped side-effect-

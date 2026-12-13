@@ -74,7 +74,8 @@ export async function mailStub(address: string) {
       sent.push({
         authorization: request.headers.authorization,
         idempotencyKey: request.headers["idempotency-key"] as
-          string | undefined,
+          | string
+          | undefined,
         body,
       });
       response

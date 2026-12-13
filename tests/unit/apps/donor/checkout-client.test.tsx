@@ -87,7 +87,8 @@ function instance(key: string, options: { stripeAccount?: string }) {
       const fields =
         (
           stripe.paymentElementOptions.at(-1)?.fields as
-            { billingDetails?: Record<string, string> } | undefined
+            | { billingDetails?: Record<string, string> }
+            | undefined
         )?.billingDetails ?? {};
       const details =
         params.confirmParams.payment_method_data?.billing_details ?? {};

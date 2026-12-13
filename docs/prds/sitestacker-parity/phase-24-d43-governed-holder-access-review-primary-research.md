@@ -123,7 +123,7 @@ The corrected D43 contract is:
    routing policy, task, notification, or current access explanation.
 9. A partial unique invariant admits at most one `pending_review` holder-review
    request for `(tenant, exact Active Tenant Assignment, exact direct grant,
-request kind)`. The immutable version separately pins the source head. Exact
+   request kind)`. The immutable version separately pins the source head. Exact
    replay returns the existing receipt and current status. A changed reason,
    target, source head, Tenant, assignment, or request kind under the same
    idempotency token hard-conflicts.

@@ -7657,7 +7657,7 @@ holders allowed, after a complete Core UX/UI and modern-practice review.
 > rules apply; D38 creates no duplicate approval or break-glass system.
 >
 > Phase 12's registry coverage becomes `registry = bundled-map capabilities ∪
-explicit-only catalog`. Bundled capabilities remain covered by the reviewed
+> explicit-only catalog`. Bundled capabilities remain covered by the reviewed
 > None/View/Manage/Admin map; explicit-only capabilities remain deliberately
 > assignable but absent from every ladder and seed. D38 is explicit-only, and
 > its presence in Owner, Web Studio, a role, or default group is a build
@@ -7905,7 +7905,7 @@ after deeper modern-practice and Core UX/UI review.
 > Every authorization relation has `tenant_id NOT NULL`, composite same-Tenant
 > foreign keys, immutable scope, restrictive deletion, current-edge
 > uniqueness, indexed resolver predicates, `ENABLE` plus `FORCE ROW LEVEL
-SECURITY`, operation-correct `USING` and `WITH CHECK`, browser-write revoke,
+> SECURITY`, operation-correct `USING` and `WITH CHECK`, browser-write revoke,
 > pinned privileged functions, and owner/service/RPC/worker/support/repair/
 > import/AI parity. Group writes remain O(1) authoritative relationship writes
 > plus one epoch, with set-based paginated consequence calculation and no
@@ -8992,7 +8992,7 @@ they are one interchangeable channel.
 >
 > A missing, legacy, unknown, or unproved Tenant plan means Off. The exact
 > recipient's `preference.access_request_responsibility_email@1` is `inherit |
-disabled`: absence/`inherit` follows a
+> disabled`: absence/`inherit` follows a
 > deliberate Tenant On, `disabled` narrows it, and neither value can broaden a
 > Tenant-disabled or contract-forbidden step. A recipient may manage only their
 > own exact current-assignment preference. Only a current same-Tenant actor with
@@ -12252,7 +12252,7 @@ Record this corrected decision:
 >
 > **D60-R4 — Preserve source truth; add only honest presentation states.** Each
 > applicable requirement preserves Phase 17's source-owned `Ready`, `Uses
-compatible fallback`, or `Needs attention` result. The Site presentation
+> compatible fallback`, or `Needs attention` result. The Site presentation
 > adds **Status unavailable** only when it cannot prove one current complete
 > projection. **Checking** may describe an active verification or rebuild, and
 > **Setup needed** may explain a known `Needs attention` cause, but neither is
@@ -15394,7 +15394,7 @@ Supabase, Next, Vercel, accessibility, cache, SEO, and rollback proof.
 - PostgreSQL 15 and 17: duplicate locale/head/digest, cross-Tenant/Site/locale
   FKs, restrictive delete, referenced-FK indexes, direct DML denial,
   `anon`, authorized/unauthorized authenticated, old-row `USING`, new-row `WITH
-CHECK`, table-owner, security-definer, and service/secret-role poisoning.
+  CHECK`, table-owner, security-definer, and service/secret-role poisoning.
 - RLS-introspection proves no role/capability predicate; Phase 12 PDP/PEP denies
   missing manage/publish capability, while direct authority-table DML is denied
   to `anon`, `authenticated`, service-role, and secret-key application paths.

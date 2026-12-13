@@ -497,7 +497,7 @@ These amendments complete Option 1 without replacing it.
   `profile.access_governance_attention@1` under
   `plan.required_in_product_optional_email@1`.
 - **Tenant D45 plan choice:** future-occurrence choice `email_disabled |
-email_enabled`, default disabled.
+  email_enabled`, default disabled.
 - **Coordinator email preference:** the self-owned
   `preference.access_request_responsibility_email@1` with `inherit | disabled`
   for the exact Tenant, Active Tenant Assignment, Party, registered role/

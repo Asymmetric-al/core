@@ -228,15 +228,15 @@ export class Stack {
   }
   async catalog() {
     return {
-      policies: await this
-        .rows(`select tablename, policyname, permissive, cmd, roles::text[], qual, with_check
+      policies:
+        await this.rows(`select tablename, policyname, permissive, cmd, roles::text[], qual, with_check
         from pg_policies where schemaname='public' and tablename in ('missionaries','donations','donor_pledges') order by 1,2`),
-      table: await this
-        .rows(`select case when a.grantee=0 then 'PUBLIC' else a.grantee::regrole::text end as role,
+      table:
+        await this.rows(`select case when a.grantee=0 then 'PUBLIC' else a.grantee::regrole::text end as role,
         a.privilege_type from pg_class c cross join lateral aclexplode(coalesce(c.relacl,acldefault('r',c.relowner))) a
         where c.oid='public.missionaries'::regclass order by 1,2`),
-      columns: await this
-        .rows(`select a.attname, case when x.grantee=0 then 'PUBLIC' else x.grantee::regrole::text end as role,
+      columns:
+        await this.rows(`select a.attname, case when x.grantee=0 then 'PUBLIC' else x.grantee::regrole::text end as role,
         x.privilege_type from pg_attribute a cross join lateral aclexplode(a.attacl) x
         where a.attrelid='public.missionaries'::regclass order by 1,2,3`),
       rls: await this.rows(

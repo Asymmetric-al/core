@@ -121,7 +121,7 @@ governed convenience command that creates an independent private draft.
 > While running it shows an announced busy/reconciliation state and prevents a
 > second submission. Success navigates in the same tab to the target editor,
 > focuses its heading, and persistently shows **`<Site> · <domain> · <locale> ·
-Draft — not live`**, calm independent-copy provenance, and release-blocking
+> Draft — not live`**, calm independent-copy provenance, and release-blocking
 > repairs before review-only items. Every repair links to the affected field or
 > block; no essential state exists only in a toast, color, icon, hover, or
 > motion. Cancel restores focus and submitted errors retain input, expose a

@@ -2683,7 +2683,7 @@ site/locale context); and optional Phase 21 support projections.
 - **Missionary edit workflow**: private workspace drafts become immutable
   release candidates only after deliberate submission. _(Amended 2026-11-30 by
   founder ruling:)_ Non-restricted missionaries default to **`Publish after
-checks`** for both Public Page revisions and Ministry Updates (once mandatory
+  checks`** for both Public Page revisions and Ministry Updates (once mandatory
   safety, permission, and dependency checks pass), while the tenant may switch
   prospectively to **`Review before publishing`** for Missionary Pages,
   Project/Campaign Pages, Ministry Updates, or any combination; sensitive/

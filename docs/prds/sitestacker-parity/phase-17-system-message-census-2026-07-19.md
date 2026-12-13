@@ -448,17 +448,17 @@ For one recorded code SHA and catalog generation, CI must generate and hash:
 - the expanded 44-key manifest (20 Target Live + 24 Reserved, `KEY-R01`–`KEY-R24`) and generated trigger-binding projection;
 - canonical `phase17-runtime-census-closure@1`, containing every discovered
   `RUN-*` row in ascending numeric order as `{row_id, repository_anchor,
-symbol, observed_role, disposition, required_closure}`. `disposition` is one
+  symbol, observed_role, disposition, required_closure}`. `disposition` is one
   required enum value from **Census Row Vocabulary**, never prose, an array, or
   a slash-combined value;
 - canonical `phase17-obligation-exclusion-closure@1`, containing every
   contiguous unique `OBL-001`–`OBL-045` row as
   `{row_id, product_meaning, source_owner_anchor, disposition,
-blocker_or_migration_rule, tenant_visibility}` plus every ordered Explicit
+  blocker_or_migration_rule, tenant_visibility}` plus every ordered Explicit
   Exclusion entry as `{ordinal, canonical_text}`;
 - the direct-send/tooling allow-list, with every entry encoded as
   `{repository_anchor, symbol, allow_list_class, owner, reviewed_at,
-nullable_expires_at, nullable_review_reason, review_trigger}` and exactly one
+  nullable_expires_at, nullable_review_reason, review_trigger}` and exactly one
   of expiry or review reason present;
 - per-Target-Live source adapter, migration row, and key-specific proof-pack ids; and
 - hashes for this census, the executable manifest, decision traceability, OpenSpec requirements, generated registry projection, and implementation source.

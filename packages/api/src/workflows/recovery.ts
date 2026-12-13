@@ -59,7 +59,10 @@ type RecoveryFailure =
   | DeferredRecoveryFailure
   | {
       operation:
-        "resume-inbound" | "scan-inbox" | "scan-ledger" | "dead-letter";
+        | "resume-inbound"
+        | "scan-inbox"
+        | "scan-ledger"
+        | "dead-letter";
     }
   | { operation: "dispatch-request"; requestId: string };
 

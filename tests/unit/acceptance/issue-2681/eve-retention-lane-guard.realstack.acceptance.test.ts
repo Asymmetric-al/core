@@ -214,8 +214,9 @@ describe.skipIf(!ADMIN_URL)(
         for (const [fn, own, foreign, key] of commands) {
           const sql = `SELECT ${fn}($1, $2) AS res`;
           await sameRefusal(sql, [a.tenant, foreign], [a.tenant, randomUUID()]);
-          held[fn] = (await service(sql, [a.tenant, randomUUID()])).error
-            ?.message;
+          held[fn] = (
+            await service(sql, [a.tenant, randomUUID()])
+          ).error?.message;
           expect((await service(sql, [a.tenant, own])).rows[0]?.res).toEqual({
             tenant_id: a.tenant,
             [key]: own,

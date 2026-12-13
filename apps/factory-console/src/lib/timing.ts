@@ -292,7 +292,11 @@ export type RoundTrace = {
 export type RoleTotal = { role: string; ms: number; attempts: number };
 
 export type AttemptState =
-  "running" | "waiting" | "between steps" | "finished" | "not observed";
+  | "running"
+  | "waiting"
+  | "between steps"
+  | "finished"
+  | "not observed";
 
 export type IssueTiming = {
   wall: {

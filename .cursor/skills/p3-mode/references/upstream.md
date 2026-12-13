@@ -131,7 +131,7 @@ This pack is **not** updated by `bun run skills:refresh-upstream`.
    renames, the adaptations above, the overlays, `agents/openai.yaml`, and
    provenance. Copy the entries into `skills-lock.json`, keyed by the Core
    name for renamed skills. Never hand-write a `computedHash`.
-4. Run `bunx prettier --write` on the changed canonical files, then
+4. Run `bun run format` on the changed canonical files, then
    `bun run skills:sync` and `bun run skills:verify`.
 5. Update the commit, dates, and hashes in every p3-stack `references/upstream.md`,
    then run `node scripts/update-skill-audit-hashes.mjs --skill <name>` for each

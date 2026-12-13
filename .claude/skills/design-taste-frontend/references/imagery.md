@@ -382,7 +382,7 @@ shorter clip. Licences, credits and honesty work exactly as for pictures (sectio
 
 - Muted, looping, inline, with a poster and a fixed size, as `--get` prints it:
   `<video autoplay muted loop playsinline preload="metadata" poster="assets/river-poster.jpg"
-width="854" height="480" aria-hidden="true"><source src="assets/river.webm" type="video/webm"></video>`.
+  width="854" height="480" aria-hidden="true"><source src="assets/river.webm" type="video/webm"></video>`.
   No sound and no controls on a decorative loop. `aria-hidden` because it is decoration: whatever the
   clip says that matters belongs in the text beside it.
 - The poster shows before the clip plays, on slow connections and under reduced motion, so it must

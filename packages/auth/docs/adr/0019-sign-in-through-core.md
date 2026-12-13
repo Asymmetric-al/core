@@ -155,7 +155,7 @@ own password.
    called a failure, and a failure is never called unknown: once the request to
    save has gone to the provider (the route watches its own request leave), any
    answer but a parsed success or a parsed refusal is `502
-PASSWORD_UNCONFIRMED`, and both forms say they could not confirm the change
+   PASSWORD_UNCONFIRMED`, and both forms say they could not confirm the change
    and what to try; a failure known before sending (a refusal, an unavailable
    provider, an answer from in front of the route) says the password was not
    changed. On the reset screen an ended recovery window, or a recovery

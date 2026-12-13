@@ -155,7 +155,7 @@ on your changed files instead.
 - Branch: `advisor/007-staged-gift-allocation-unique` created from `4126f0a4`
   (this branch's current HEAD — NOT a661bfb9, because this plan builds on the
   plan-004 change already in history). In SETUP: `git checkout -b
-advisor/007-staged-gift-allocation-unique 4126f0a4`.
+  advisor/007-staged-gift-allocation-unique 4126f0a4`.
 - Commit style: conventional commits, e.g.
   `fix(api): enforce one initial staged-gift allocation per gift`
 - Do NOT push or open a PR.

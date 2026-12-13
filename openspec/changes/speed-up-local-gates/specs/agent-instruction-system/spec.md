@@ -205,7 +205,8 @@ missing.
 
 The edit hook MUST NOT apply a lint fix that can remove, move or rewrite code.
 It SHALL report the lint errors and the fixable problems it left in place, and
-pre-commit's lint fix SHALL remain the step that applies those fixes.
+pre-commit SHALL check without applying fixes. The author applies fixes
+explicitly and stages the reviewed changes.
 
 #### Scenario: An agent adds an import before using it
 
@@ -224,7 +225,7 @@ when no readable results came back.
 
 #### Scenario: The formatter rewrites an edited file
 
-- **WHEN** Prettier changes a file the agent just edited
+- **WHEN** the repository formatter changes a file the agent just edited
 - **THEN** the report names that file and says to re-read it before the next
   edit
 
