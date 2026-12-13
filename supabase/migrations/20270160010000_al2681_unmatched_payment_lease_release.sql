@@ -1,4 +1,5 @@
--- AL-2681 (E2-2): release the connected-account sync lease and transition
+-- EXPAND-EXCEPTION: The final REVOKE removes only this transaction's temporary CREATE grant on tenant_guard. The role retains USAGE and unchanged function privileges. issue=AL-2681
+-- AL-2681: release the connected-account sync lease and transition
 -- public.stripe_connect_events out of 'processing' when
 -- tenant_guard.apply_payment_outcome returns 'unmatched' before max_attempts.
 --

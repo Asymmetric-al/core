@@ -44,6 +44,7 @@ const HOLD_TITLES = new Map<string, string>([
   ["large_gift", "Large gift"],
   ["threshold_currency_unknown", "Currency outside the large-gift threshold"],
   ["auto_post_failed", "Automatic posting failed"],
+  ["donor_legal_name_missing", "Donor legal name missing"],
   ["dispute_review", "Payment dispute review"],
   ["provider_adoption_review", "Payment provider review"],
 ]);

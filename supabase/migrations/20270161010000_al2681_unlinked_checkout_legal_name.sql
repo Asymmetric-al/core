@@ -1,3 +1,4 @@
+-- EXPAND-EXCEPTION: The final REVOKE removes only this transaction's temporary CREATE grant on tenant_guard. The role retains USAGE and unchanged function privileges. issue=AL-2681
 -- AL-2681: unlinked signed-in checkout legal name signal and auto-post guard.
 --
 -- 1. public.staged_gift_holds_reason_check: expand the allowed hold reasons to
