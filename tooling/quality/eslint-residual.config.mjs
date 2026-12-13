@@ -12,11 +12,18 @@ import {
 const react = next.find((block) => block.plugins?.react)?.plugins.react;
 if (!react) throw new Error("Missing incumbent React lint plugin");
 
+const nestedOracleIgnores = oxlint.ignorePatterns.flatMap((pattern) =>
+  pattern.startsWith("**/") && !pattern.endsWith("/**")
+    ? [`**/tests/oracles/${pattern}/**`]
+    : [],
+);
+
 export default [
   {
     ignores: [
       ...oxlint.ignorePatterns,
-      "!**/tests/oracles/**",
+      ...nestedOracleIgnores,
+      "!**/tests/oracles/**/",
       "!**/tests/oracles/**/*.oracle.ts",
       ...ORACLE_GAP_WORKING_COPIES,
     ],

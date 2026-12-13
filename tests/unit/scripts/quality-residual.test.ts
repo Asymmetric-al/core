@@ -262,6 +262,17 @@ test("the residual bridge still enforces oracle rules under preset-ignored subfo
   await expect(errors(residual, file, unit)).resolves.toContain(
     "oracle/no-unit-test",
   );
+  await expect(
+    residual.isPathIgnored("packages/api/tests/oracles/dist/bundle.js"),
+  ).resolves.toBe(true);
+  await expect(
+    residual.isPathIgnored("packages/api/tests/oracles/out/helper.js"),
+  ).resolves.toBe(true);
+  await expect(
+    residual.isPathIgnored(
+      "packages/api/.oracle-gaps-17/tests/oracles/out/example.oracle.ts",
+    ),
+  ).resolves.toBe(true);
 });
 
 test("the residual bridge leaves regular tests alone and skips oracle gap copies", async () => {

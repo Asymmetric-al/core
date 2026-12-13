@@ -62,7 +62,7 @@ narrow ESLint bridges.
 
 Workspace `lint` scripts invoke `node ../../tooling/quality/lint.mts --typed .`
 so `turbo run lint --filter=<pkg>` runs typed Oxlint for that workspace
-uncached (`cache: false`). Workspace scripts do not run `lint:residual`,
+uncached (`cache: false`). Workspace `lint` scripts do not run `lint:residual`,
 `lint:query`, or `lint:ui`; run root `bun run lint` for the complete gate.
 
 ## Directives, Comments, and Repair Discipline
