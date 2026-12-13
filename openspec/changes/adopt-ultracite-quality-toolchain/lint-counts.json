@@ -1,6 +1,6 @@
 {
   "command": "CORE_LINT_AUDIT_PENDING=1 node tooling/quality/lint.mts --typed --format json",
-  "revision": "07a4696afee511ad9f065b300b663d7d70274cd8",
+  "revision": "6dd7eccd27f8283e0e95fd4470cec97953f09b4c",
   "counts": [
     {
       "rule": "anti-slop/no-array-filter-map",
