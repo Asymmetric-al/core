@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 
 import ts from "typescript";
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const __dirname = import.meta.dirname;
 const repoRoot = path.resolve(__dirname, "..", "..");
 
 export const PUBLIC_CODE_PATH_PATTERNS = [
@@ -639,8 +639,7 @@ function main() {
 }
 
 const isDirectRun =
-  process.argv[1] &&
-  fileURLToPath(import.meta.url) === path.resolve(process.argv[1]);
+  process.argv[1] && import.meta.filename === path.resolve(process.argv[1]);
 
 if (isDirectRun) {
   main();

@@ -397,7 +397,7 @@ const isEntrypoint = () => {
   try {
     return (
       fs.realpathSync(path.resolve(process.argv[1])) ===
-      fs.realpathSync(fileURLToPath(import.meta.url))
+      fs.realpathSync(import.meta.filename)
     );
   } catch {
     return false;

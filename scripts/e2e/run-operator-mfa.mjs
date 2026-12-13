@@ -23,10 +23,7 @@ import { fileURLToPath } from "node:url";
 
 import { LOOPBACK_HOSTS, isLoopbackDatabaseUrl } from "../lib/psql.mjs";
 
-const repoRoot = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "../..",
-);
+const repoRoot = path.resolve(import.meta.dirname, "../..");
 
 export const SUITE =
   "tests/unit/acceptance/issue-2675/operator-mfa.localstack.test.ts";
@@ -142,8 +139,7 @@ export function runOperatorMfa(args, spawn = spawnSync) {
 }
 
 const invokedDirectly =
-  process.argv[1] &&
-  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+  process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename;
 
 if (invokedDirectly) {
   process.exit(runOperatorMfa(process.argv.slice(2)));

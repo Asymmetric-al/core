@@ -73,10 +73,7 @@ vi.mock("@supabase/supabase-js", async (importOriginal) => {
   };
 });
 
-const REPO_ROOT = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "../../..",
-);
+const REPO_ROOT = path.resolve(import.meta.dirname, "../../..");
 
 const SCRIPT_PATH = path.join(
   REPO_ROOT,

@@ -13,10 +13,7 @@ import {
 
 import { encodeMcpHeader, mcpToolHeaders } from "../lib/mcp-http-headers.mjs";
 
-const REPO_ROOT = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "../..",
-);
+const REPO_ROOT = path.resolve(import.meta.dirname, "../..");
 
 const MCP_URL = "https://mcp.reui.io";
 const REGISTRY_URL = "https://reui.io/r/{style}/{name}.json";
@@ -619,9 +616,6 @@ async function main() {
   }
 }
 
-if (
-  process.argv[1] &&
-  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
-) {
+if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) {
   await main();
 }

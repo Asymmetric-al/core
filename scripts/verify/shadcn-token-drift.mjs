@@ -3,10 +3,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const REPO_ROOT = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "../..",
-);
+const REPO_ROOT = path.resolve(import.meta.dirname, "../..");
 
 const SCAN_ROOTS = ["apps", "packages"];
 const SCAN_EXTENSIONS = new Set([".tsx", ".css"]);

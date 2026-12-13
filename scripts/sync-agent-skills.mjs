@@ -24,8 +24,8 @@ import { applyManagedSkillCompatibility } from "./lib/managed-skill-compatibilit
 import { assertReviewedSkillFileModes } from "./lib/skill-file-modes.mjs";
 import { normalizeImpeccableLauncher } from "./lib/impeccable-source-adapter.mjs";
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+const __filename = import.meta.filename;
+const __dirname = import.meta.dirname;
 
 let repoRoot = path.resolve(__dirname, "..");
 let sourceRoot = path.join(repoRoot, "docs", "ai", "skills");

@@ -17,10 +17,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { formatSource } from "./lib/format-source.mts";
 
-const defaultRoot = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "..",
-);
+const defaultRoot = path.resolve(import.meta.dirname, "..");
 
 const safeName = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u;
 

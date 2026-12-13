@@ -91,7 +91,7 @@ export function discoverSuites(root = ROOT) {
 }
 
 const batchArgument = "--vitest-batch";
-const runnerPath = fileURLToPath(import.meta.url);
+const runnerPath = import.meta.filename;
 
 async function runVitestBatch(files) {
   if (!files.length) {

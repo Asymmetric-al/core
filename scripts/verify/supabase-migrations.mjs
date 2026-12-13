@@ -15,7 +15,7 @@ import {
   runTenantRlsCatalogGate,
 } from "./tenant-rls-catalog.mjs";
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const __dirname = import.meta.dirname;
 const repoRoot = path.resolve(__dirname, "..", "..");
 const foundationMigration = "20260214090000_foundation_1_schema.sql";
 

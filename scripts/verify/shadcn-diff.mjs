@@ -111,7 +111,7 @@ export const SHADCN_VIEW_UI_ENTRIES = Object.freeze([
 const VERIFIER_ROOT = fileURLToPath(new URL("../..", import.meta.url));
 
 const VERIFIER_PATH = path
-  .relative(VERIFIER_ROOT, fileURLToPath(import.meta.url))
+  .relative(VERIFIER_ROOT, import.meta.filename)
   .split(path.sep)
   .join("/");
 

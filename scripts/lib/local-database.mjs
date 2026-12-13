@@ -58,6 +58,6 @@ export function localDatabaseCommand(argv, env = process.env) {
   return result.status ?? 1;
 }
 
-if (path.resolve(process.argv[1] ?? "") === fileURLToPath(import.meta.url)) {
+if (path.resolve(process.argv[1] ?? "") === import.meta.filename) {
   process.exitCode = localDatabaseCommand(process.argv.slice(2));
 }

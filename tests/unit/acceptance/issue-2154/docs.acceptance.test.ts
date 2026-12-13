@@ -71,13 +71,7 @@ import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
-const REPO_ROOT = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "..",
-  "..",
-  "..",
-  "..",
-);
+const REPO_ROOT = path.resolve(import.meta.dirname, "..", "..", "..", "..");
 
 const ACCEPTANCE_DIR = "tests/unit/acceptance/issue-2154/";
 const MIRRORS = [".agents", ".claude", ".cursor"];

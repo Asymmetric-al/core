@@ -7,8 +7,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { verifyContractReferences } from "../lib/openspec-contracts.mjs";
 
-const scriptPath = fileURLToPath(import.meta.url);
-const defaultRepoRoot = path.resolve(path.dirname(scriptPath), "../..");
+const scriptPath = import.meta.filename;
+const defaultRepoRoot = path.resolve(import.meta.dirname, "../..");
 const require = createRequire(import.meta.url);
 
 // Use the repository-pinned merger, not a second Markdown parser. These

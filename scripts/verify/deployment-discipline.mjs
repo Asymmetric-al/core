@@ -459,8 +459,7 @@ async function main() {
   }
 }
 
-const isDirectRun =
-  process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1];
+const isDirectRun = process.argv[1] && import.meta.filename === process.argv[1];
 
 if (isDirectRun) {
   await main();

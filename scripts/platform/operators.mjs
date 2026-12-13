@@ -377,8 +377,7 @@ export function main(argv = process.argv.slice(2), env = process.env) {
 }
 
 const invokedDirectly =
-  process.argv[1] &&
-  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+  process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename;
 
 if (invokedDirectly) {
   process.exit(main());

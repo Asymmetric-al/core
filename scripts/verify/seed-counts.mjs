@@ -14,11 +14,7 @@ import { runPsqlQuery } from "../lib/psql.mjs";
 export const EXPECTATIONS_PATH = "supabase/seed-expectations.json";
 const TABLE = /^[a-z_][a-z0-9_]*\.[a-z_][a-z0-9_]*$/;
 
-const repoRoot = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "..",
-  "..",
-);
+const repoRoot = path.resolve(import.meta.dirname, "..", "..");
 
 /** The validated `{ "schema.table": count }` map from the expectation file. */
 export function readSeedExpectations(root = repoRoot) {
@@ -168,9 +164,6 @@ export function main({
   }
 }
 
-if (
-  process.argv[1] &&
-  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
-) {
+if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) {
   process.exitCode = main();
 }

@@ -37,10 +37,7 @@ import {
 
 import type { DocumentCutoverDetector } from "../../../packages/api/src/document-cutover";
 
-const REPO_ROOT = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "../../..",
-);
+const REPO_ROOT = path.resolve(import.meta.dirname, "../../..");
 
 const PROOFS_ROOT = path.join(REPO_ROOT, DOCUMENT_CUTOVER_PROOFS_DIR);
 const LOCAL_ENV = { SUPABASE_URL: "http://127.0.0.1:54321" };

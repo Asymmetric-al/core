@@ -281,6 +281,6 @@ function runCli(argv) {
 
 const executedPath = process.argv[1] ? path.resolve(process.argv[1]) : null;
 
-if (executedPath === fileURLToPath(import.meta.url)) {
+if (executedPath === import.meta.filename) {
   process.exitCode = runCli(process.argv.slice(2));
 }

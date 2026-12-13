@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 import { z } from "zod";
 
 export const root = import.meta.url.startsWith("file:")
-  ? resolve(dirname(fileURLToPath(import.meta.url)), "../../..")
+  ? resolve(import.meta.dirname, "../../..")
   : process.cwd();
 
 export const policyFiles = [

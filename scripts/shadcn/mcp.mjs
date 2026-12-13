@@ -13,10 +13,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseEnv } from "node:util";
 
-const REPO_ROOT = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "../..",
-);
+const REPO_ROOT = path.resolve(import.meta.dirname, "../..");
 
 const UI_PACKAGE_DIR = path.join(REPO_ROOT, "packages/ui");
 const INSTALLED_PACKAGE_DIR = path.join(REPO_ROOT, "node_modules/shadcn");

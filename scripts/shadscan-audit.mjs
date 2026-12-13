@@ -10,10 +10,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { renderSummary, summarizeReport } from "./shadscan-summary.mjs";
 
-const REPO_ROOT = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "..",
-);
+const REPO_ROOT = path.resolve(import.meta.dirname, "..");
 
 const require = createRequire(import.meta.url);
 

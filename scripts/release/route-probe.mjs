@@ -3,10 +3,7 @@ import { readdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const ROOT = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "../..",
-);
+const ROOT = path.resolve(import.meta.dirname, "../..");
 
 export const ROUTE_APPS = Object.freeze(["admin", "donor", "missionary"]);
 export const DYNAMIC_SEGMENT = "00000000-0000-0000-0000-000000000000";

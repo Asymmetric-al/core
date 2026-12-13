@@ -180,7 +180,7 @@ export function mirrorImages(file, env) {
 
 const invokedDirectly =
   process.argv[1] !== undefined &&
-  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+  path.resolve(process.argv[1]) === import.meta.filename;
 
 if (invokedDirectly) {
   const [file] = process.argv.slice(2);

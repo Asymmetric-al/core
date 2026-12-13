@@ -11,7 +11,7 @@ import {
   splitTopLevelCommas,
 } from "../lib/sql-signature.mjs";
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const __dirname = import.meta.dirname;
 
 const defaultMigrationsDir = path.resolve(
   __dirname,

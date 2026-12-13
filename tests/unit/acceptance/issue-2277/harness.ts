@@ -22,10 +22,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-export const REPO_ROOT = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "../../../..",
-);
+export const REPO_ROOT = path.resolve(import.meta.dirname, "../../../..");
 
 export const SPEC_BASE_SHA = "02bd6e661ad8a94ccaf97111942658982cb6fe78";
 export const MODULE_PATH = "scripts/release/release-blockers.mjs";

@@ -5,8 +5,8 @@ import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const scriptPath = fileURLToPath(import.meta.url);
-const repoRoot = path.resolve(path.dirname(scriptPath), "..", "..");
+const scriptPath = import.meta.filename;
+const repoRoot = path.resolve(import.meta.dirname, "..", "..");
 
 export const missionControlCloudEnvDefaults = {
   ASYM_USE_CI_ENV_DEFAULTS: "1",

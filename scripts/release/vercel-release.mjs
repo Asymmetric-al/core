@@ -1299,10 +1299,7 @@ export async function runCli(
   }
 }
 
-if (
-  process.argv[1] &&
-  fileURLToPath(import.meta.url) === path.resolve(process.argv[1])
-) {
+if (process.argv[1] && import.meta.filename === path.resolve(process.argv[1])) {
   runCli(process.argv.slice(2)).catch((error) => {
     console.error(`vercel-release: ${error.message}`);
     process.exitCode = 1;

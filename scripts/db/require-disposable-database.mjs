@@ -16,11 +16,7 @@ import { fileURLToPath } from "node:url";
 
 import { requireDisposableDatabase } from "../lib/environment-marker.mjs";
 
-const repoRoot = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "..",
-  "..",
-);
+const repoRoot = path.resolve(import.meta.dirname, "..", "..");
 
 /** DB_URL from `supabase status -o env` output, or null. */
 export function parseStatusDatabaseUrl(output) {
@@ -84,8 +80,7 @@ export function resolveTarget(
 }
 
 const invokedDirectly =
-  process.argv[1] &&
-  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+  process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename;
 
 if (invokedDirectly) {
   try {

@@ -12,10 +12,7 @@ import { fileURLToPath } from "node:url";
 
 import { repairWorkspaceLinks } from "../repair-workspace-links.mjs";
 
-const REPO_ROOT = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "../..",
-);
+const REPO_ROOT = path.resolve(import.meta.dirname, "../..");
 
 const TURBO_BIN = resolveTurboBin();
 
@@ -515,8 +512,7 @@ function debugPrerender() {
 }
 
 const isDirectExecution =
-  process.argv[1] &&
-  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+  process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename;
 
 if (isDirectExecution) {
   if (process.argv.includes("--debug-prerender")) {

@@ -29,7 +29,7 @@ import {
   splitTopLevelCommas,
 } from "../lib/sql-signature.mjs";
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const __dirname = import.meta.dirname;
 const defaultRepoRoot = path.resolve(__dirname, "..", "..");
 
 const FORWARD_MIGRATION_PATH_RE = /^supabase\/migrations\/\d{14}_.+\.sql$/;

@@ -641,7 +641,7 @@ async function main() {
   process.exit(baseline.status);
 }
 
-const currentFile = fileURLToPath(import.meta.url);
+const currentFile = import.meta.filename;
 
 if (process.argv[1] && path.resolve(process.argv[1]) === currentFile) {
   main().catch((error) => {

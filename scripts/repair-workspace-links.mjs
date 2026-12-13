@@ -17,7 +17,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const __dirname = import.meta.dirname;
 
 const SKIPPABLE_SYMLINK_ERROR_CODES = new Set([
   "EPERM",
@@ -247,8 +247,7 @@ export function repairWorkspaceLinks(repoRoot, fileSystem = fs) {
 }
 
 const isDirectRun =
-  process.argv[1] &&
-  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+  process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename;
 
 if (isDirectRun) {
   const repoRoot = path.resolve(__dirname, "..");

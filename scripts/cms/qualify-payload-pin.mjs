@@ -1278,7 +1278,7 @@ export async function main(argv = process.argv.slice(2)) {
   process.exitCode = summary.exitCode;
 }
 
-if (path.resolve(process.argv[1] ?? "") === fileURLToPath(import.meta.url)) {
+if (path.resolve(process.argv[1] ?? "") === import.meta.filename) {
   main().catch((error) => {
     console.error(error instanceof Error ? error.message : error);
     process.exitCode = 1;

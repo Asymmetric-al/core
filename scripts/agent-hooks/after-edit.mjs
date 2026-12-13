@@ -572,10 +572,7 @@ function invokedDirectly() {
   }
 
   try {
-    return (
-      realpathSync(path.resolve(process.argv[1])) ===
-      fileURLToPath(import.meta.url)
-    );
+    return realpathSync(path.resolve(process.argv[1])) === import.meta.filename;
   } catch {
     return false;
   }

@@ -79,11 +79,7 @@ import {
   readFingerprint,
 } from "./schema-fingerprint.mjs";
 
-const repoRoot = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "..",
-  "..",
-);
+const repoRoot = path.resolve(import.meta.dirname, "..", "..");
 
 export {
   RELEASE_ENVIRONMENTS,
@@ -2364,10 +2360,7 @@ export async function runStep(step, env = process.env) {
   }
 }
 
-if (
-  process.argv[1] &&
-  fileURLToPath(import.meta.url) === path.resolve(process.argv[1])
-) {
+if (process.argv[1] && import.meta.filename === path.resolve(process.argv[1])) {
   runStep(process.argv[2]).catch((error) => {
     console.error(`release-database: ${error.message}`);
     process.exitCode = 1;

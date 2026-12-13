@@ -50,11 +50,7 @@ import { DATABASE_URL_ROUTING_KEYS } from "../../packages/env/src/database-url.m
 import { requireDisposableDatabase } from "../lib/environment-marker.mjs";
 import { isLoopbackDatabaseUrl, spawnPsql } from "../lib/psql.mjs";
 
-const repoRoot = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "..",
-  "..",
-);
+const repoRoot = path.resolve(import.meta.dirname, "..", "..");
 
 /** The image the repository's pinned Supabase CLI runs for its REST service. */
 export const POSTGREST_IMAGE =
@@ -885,10 +881,7 @@ async function main(argv) {
   }
 }
 
-if (
-  process.argv[1] &&
-  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
-) {
+if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) {
   main(process.argv.slice(2)).then(
     (code) => process.exit(code),
     (error) => {

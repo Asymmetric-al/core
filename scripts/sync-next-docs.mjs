@@ -24,10 +24,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-const repoRoot = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "..",
-);
+const repoRoot = path.resolve(import.meta.dirname, "..");
 
 export const FALLBACK_DIRECTORY = ".next-docs";
 const FIX_COMMAND = "node scripts/sync-next-docs.mjs --write";

@@ -277,7 +277,7 @@ async function main() {
   console.log(`- bun run verify:vercel-production -- --commit ${commit}`);
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+if (process.argv[1] && import.meta.filename === process.argv[1]) {
   main().catch((error) => {
     console.error(`release:production failed: ${error.message}`);
     process.exitCode = 1;

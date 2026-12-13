@@ -26,10 +26,7 @@ import {
   isLoopbackDatabaseUrl,
 } from "../../packages/env/src/database-url.mjs";
 
-const repoRoot = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "../..",
-);
+const repoRoot = path.resolve(import.meta.dirname, "../..");
 
 /** `supabase status -o env` name → the name the apps and journeys read. */
 const STATUS_NAMES = {
@@ -203,8 +200,7 @@ function main(args) {
 }
 
 const invokedDirectly =
-  process.argv[1] &&
-  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+  process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename;
 
 if (invokedDirectly) {
   process.exit(main(process.argv.slice(2)));

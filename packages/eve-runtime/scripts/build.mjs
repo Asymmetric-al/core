@@ -219,10 +219,7 @@ export function runEveBuild({
   return result.status ?? 1;
 }
 
-if (
-  process.argv[1] &&
-  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
-) {
+if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) {
   try {
     const args = process.argv.slice(2);
     const service = args[0] === "--service";

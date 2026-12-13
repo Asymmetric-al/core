@@ -80,10 +80,7 @@ import type {
   DocumentCutoverProofStore,
 } from "../../../../packages/api/src/document-cutover";
 
-export const REPO_ROOT = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "../../../..",
-);
+export const REPO_ROOT = path.resolve(import.meta.dirname, "../../../..");
 
 export const COMMAND_SCRIPT_PATH = path.join(
   REPO_ROOT,

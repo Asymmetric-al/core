@@ -10,10 +10,7 @@ const DEFAULT_SCOPE = "asymmetric-al";
 const DEFAULT_TEAM_ID = "team_YrLB8jJARcRH0jnF1HPpPGTB";
 const REQUIRED_BUILD_QUEUE_CONFIGURATION = "WAIT_FOR_NAMESPACE_QUEUE";
 
-const REPO_ROOT = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "../..",
-);
+const REPO_ROOT = path.resolve(import.meta.dirname, "../..");
 
 export const EXPECTED_PROJECTS = Object.freeze([
   Object.freeze({
@@ -566,6 +563,6 @@ async function main() {
 
 const executedPath = process.argv[1] ? path.resolve(process.argv[1]) : null;
 
-if (executedPath === fileURLToPath(import.meta.url)) {
+if (executedPath === import.meta.filename) {
   await main();
 }

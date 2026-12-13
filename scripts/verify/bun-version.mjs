@@ -6,12 +6,9 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const defaultRepoRoot = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "../..",
-);
+const defaultRepoRoot = path.resolve(import.meta.dirname, "../..");
 
-const scriptPath = fileURLToPath(import.meta.url);
+const scriptPath = import.meta.filename;
 const STABLE_BUN_VERSION = /^\d+\.\d+\.\d+$/;
 const ENGINES_NODE_RANGE = /^>=(\d+)\.(\d+)\.(\d+) <(\d+)$/;
 const RELEASED_NODE_VERSION = /^v?(\d+)\.(\d+)\.(\d+)$/;

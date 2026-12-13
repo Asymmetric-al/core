@@ -107,10 +107,7 @@ const LOCAL_ENV = {
   DOCUMENT_CUTOVER_DATABASE_URL: `postgresql://${READER}:${PASSWORD}@127.0.0.1:54322/postgres`,
 };
 
-const REPO_ROOT = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "../../..",
-);
+const REPO_ROOT = path.resolve(import.meta.dirname, "../../..");
 
 let output: string[] = [];
 let scratchDir: string | null = null;

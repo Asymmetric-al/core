@@ -45,7 +45,7 @@ import {
   assertSecurityAuditSource,
 } from "./lib/security-audit-source.mjs";
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const __dirname = import.meta.dirname;
 const repoRoot = path.resolve(__dirname, "..");
 
 const canonicalRoot = path.join(repoRoot, "docs", "ai", "skills");

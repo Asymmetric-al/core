@@ -262,7 +262,7 @@ function getEnv(commandParts = []) {
 }
 
 const commandParts = getCommandParts();
-const scriptPath = fileURLToPath(import.meta.url);
+const scriptPath = import.meta.filename;
 
 const isDirectExecution =
   process.argv[1] && path.resolve(process.argv[1]) === scriptPath;

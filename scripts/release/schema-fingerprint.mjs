@@ -374,10 +374,7 @@ export function runCli(argv, { env = process.env, log = console.log } = {}) {
   throw new Error("Usage: schema-fingerprint.mjs capture|compare ...");
 }
 
-if (
-  process.argv[1] &&
-  fileURLToPath(import.meta.url) === path.resolve(process.argv[1])
-) {
+if (process.argv[1] && import.meta.filename === path.resolve(process.argv[1])) {
   try {
     process.exitCode = runCli(process.argv.slice(2));
   } catch (error) {

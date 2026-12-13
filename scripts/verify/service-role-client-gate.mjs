@@ -12,11 +12,7 @@ import { parseArgs } from "node:util";
 
 import ts from "typescript";
 
-const repoRoot = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "..",
-  "..",
-);
+const repoRoot = path.resolve(import.meta.dirname, "..", "..");
 
 export const ALLOWLIST_PATH =
   "docs/security/service-role-client-allowlist.json";

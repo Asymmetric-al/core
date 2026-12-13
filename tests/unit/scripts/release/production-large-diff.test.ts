@@ -14,10 +14,7 @@ import { fileURLToPath } from "node:url";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-const REPO_ROOT = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "../../../..",
-);
+const REPO_ROOT = path.resolve(import.meta.dirname, "../../../..");
 
 const PRODUCTION_SCRIPT = path.join(
   REPO_ROOT,

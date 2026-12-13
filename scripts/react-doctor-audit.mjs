@@ -878,10 +878,10 @@ export function runReactDoctorAuditCommand(
   }
 }
 
-const scriptPath = fileURLToPath(import.meta.url);
+const scriptPath = import.meta.filename;
 
 if (process.argv[1] && path.resolve(process.argv[1]) === scriptPath) {
   process.exitCode = runReactDoctorAuditCommand(process.argv.slice(2), {
-    root: path.resolve(path.dirname(scriptPath), ".."),
+    root: path.resolve(import.meta.dirname, ".."),
   });
 }

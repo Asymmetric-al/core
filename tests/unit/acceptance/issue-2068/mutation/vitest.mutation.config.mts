@@ -20,7 +20,7 @@ import { mergeConfig } from "vitest/config";
 
 import rootConfig from "../../../../../vitest.config.mts";
 
-const here = path.dirname(fileURLToPath(import.meta.url));
+const here = import.meta.dirname;
 
 const catalogDir = path.resolve(
   here,

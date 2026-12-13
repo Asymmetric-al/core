@@ -49,11 +49,7 @@ import {
 import keyExceptions from "../../docs/security/tenant-key-exceptions.json" with { type: "json" };
 import sameTenantKeyExceptions from "../../docs/security/same-tenant-key-exceptions.json" with { type: "json" };
 
-const repoRoot = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "..",
-  "..",
-);
+const repoRoot = path.resolve(import.meta.dirname, "..", "..");
 
 export const TENANT_RLS_EXCEPTIONS_PATH =
   "docs/security/rls-deny-by-default-exceptions.json";

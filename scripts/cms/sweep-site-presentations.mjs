@@ -132,10 +132,7 @@ async function main() {
   }
 }
 
-if (
-  process.argv[1] &&
-  fileURLToPath(import.meta.url) === path.resolve(process.argv[1])
-) {
+if (process.argv[1] && import.meta.filename === path.resolve(process.argv[1])) {
   main()
     .then(() => process.exit(0))
     .catch((error) => {

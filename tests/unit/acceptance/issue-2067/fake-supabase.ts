@@ -51,7 +51,7 @@ export const FAKE_SERVICE_ROLE_KEY = [
 ].join("-");
 
 const CONFIG_TOML = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
+  import.meta.dirname,
   "../../../../supabase/config.toml",
 );
 

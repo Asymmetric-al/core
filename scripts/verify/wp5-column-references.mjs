@@ -5,11 +5,7 @@ import { fileURLToPath } from "node:url";
 
 import { repositoryGitEnvironment } from "../git/environment.mjs";
 
-const repoRoot = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "..",
-  "..",
-);
+const repoRoot = path.resolve(import.meta.dirname, "..", "..");
 
 export const LEGACY_COLUMNS = Object.freeze({
   donors: ["profile_id"],
@@ -3771,9 +3767,6 @@ function main() {
   );
 }
 
-if (
-  process.argv[1] &&
-  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
-) {
+if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) {
   main();
 }

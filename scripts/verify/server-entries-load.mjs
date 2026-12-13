@@ -13,10 +13,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-const ROOT = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "../..",
-);
+const ROOT = path.resolve(import.meta.dirname, "../..");
 
 const LIBRARY_ENTRIES = [
   ["@asym/lib/posts/link-policy", "packages/lib/posts/link-policy.ts"],

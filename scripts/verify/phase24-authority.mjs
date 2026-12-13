@@ -1210,9 +1210,6 @@ function main() {
   return result.outcome === "valid" ? 0 : 1;
 }
 
-if (
-  process.argv[1] &&
-  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
-) {
+if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) {
   process.exitCode = main();
 }

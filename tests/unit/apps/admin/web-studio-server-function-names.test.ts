@@ -17,7 +17,7 @@ import { expect, it } from "vitest";
  * (`webStudioServerFunctions`).
  */
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../../../..");
+const ROOT = join(import.meta.dirname, "../../../..");
 const SOURCES = ["apps/admin/src", "apps/admin/app/(payload)"];
 const CALL = /\bserverFunction\(/g;
 const NAMED_CALL = /\bserverFunction\(\s*\{\s*name:\s*["']([^"']+)["']/g;

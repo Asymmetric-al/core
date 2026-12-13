@@ -19,10 +19,7 @@ import {
   shadcnMcpSpawnSpec,
 } from "../../../scripts/shadcn/mcp.mjs";
 
-const repoRoot = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "../../..",
-);
+const repoRoot = path.resolve(import.meta.dirname, "../../..");
 
 const launcher = "scripts/shadcn/mcp.mjs";
 

@@ -86,10 +86,7 @@ export function runSetupCloud({
   }
 }
 
-if (
-  process.argv[1] &&
-  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
-) {
+if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) {
   try {
     runSetupCloud({ args: process.argv.slice(2) });
     console.log(

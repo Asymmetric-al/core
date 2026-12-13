@@ -195,15 +195,9 @@ describe("canonical serialization and the catalog digest", () => {
 // writes what it observed so the parent can prove the locale really took
 // effect (collator locale and two collation probes) instead of silently
 // falling back to English.
-const REPO_ROOT = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "..",
-  "..",
-  "..",
-  "..",
-);
+const REPO_ROOT = path.resolve(import.meta.dirname, "..", "..", "..", "..");
 
-const THIS_FILE = path.relative(REPO_ROOT, fileURLToPath(import.meta.url));
+const THIS_FILE = path.relative(REPO_ROOT, import.meta.filename);
 
 interface LocaleReport {
   env: { LANG: string | null; LC_ALL: string | null };

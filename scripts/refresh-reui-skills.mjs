@@ -24,10 +24,7 @@ const end = "<!-- END:core-reui-overlay -->";
 const provenancePath = "references/upstream.md";
 const manifestPath = "references/upstream-manifest.json";
 
-const repoRoot = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "..",
-);
+const repoRoot = path.resolve(import.meta.dirname, "..");
 
 function options(args) {
   const result = {};

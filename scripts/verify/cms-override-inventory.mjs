@@ -5,11 +5,7 @@ import { fileURLToPath } from "node:url";
 
 import ts from "typescript";
 
-const repoRoot = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "..",
-  "..",
-);
+const repoRoot = path.resolve(import.meta.dirname, "..", "..");
 
 export const SERVICE_PORT_FILE = "apps/admin/src/cms/ports/service-port.ts";
 
@@ -658,7 +654,7 @@ export function runOverrideInventory({ roots = SCAN_ROOTS } = {}) {
   return { findings, failures: judgeOverrideInventory(findings) };
 }
 
-if (path.resolve(process.argv[1] ?? "") === fileURLToPath(import.meta.url)) {
+if (path.resolve(process.argv[1] ?? "") === import.meta.filename) {
   const { findings, failures } = runOverrideInventory();
 
   if (failures.length > 0) {

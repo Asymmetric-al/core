@@ -55,10 +55,7 @@ const COLUMN_KEYS = new Set([
   ...SURFACES,
 ]);
 
-const repoRoot = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "../..",
-);
+const repoRoot = path.resolve(import.meta.dirname, "../..");
 
 export function loadManifest(root = repoRoot) {
   return JSON.parse(readFileSync(path.join(root, MANIFEST_PATH), "utf-8"));
@@ -605,10 +602,7 @@ const invokedDirectly = () => {
   }
 
   try {
-    return (
-      realpathSync(process.argv[1]) ===
-      realpathSync(fileURLToPath(import.meta.url))
-    );
+    return realpathSync(process.argv[1]) === realpathSync(import.meta.filename);
   } catch {
     return false;
   }

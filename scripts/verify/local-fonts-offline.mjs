@@ -15,8 +15,8 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const scriptPath = fileURLToPath(import.meta.url);
-const root = path.resolve(path.dirname(scriptPath), "../..");
+const scriptPath = import.meta.filename;
+const root = path.resolve(import.meta.dirname, "../..");
 const require = createRequire(path.join(root, "package.json"));
 const fontRoot = path.join(root, "packages/ui/fonts");
 
