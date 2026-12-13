@@ -26,7 +26,7 @@ export const ADMIN_CONTRIBUTIONS_QUERY_KEY = [
 /** The server's maximum page size for `GET /api/admin/contributions`. */
 export const ADMIN_CONTRIBUTIONS_PAGE_SIZE = 100;
 
-export { ADMIN_CONTRIBUTIONS_LOAD_CEILING };
+export { ADMIN_CONTRIBUTIONS_LOAD_CEILING } from "./hub-model";
 
 /** Keyset cursor of the page to read; null reads the newest gifts. */
 type ContributionsPageCursor = string | null;

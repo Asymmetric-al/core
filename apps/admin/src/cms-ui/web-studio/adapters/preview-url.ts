@@ -1,10 +1,8 @@
 import { withAppBasePath } from "@asym/database/document-reload";
 
-import { resolveDonorOrigin } from "./resolve-donor-origin";
-
 import type { GeneratePreviewURL } from "payload";
 
-export { resolveDonorOrigin };
+export { resolveDonorOrigin } from "./resolve-donor-origin";
 
 type PreviewCollectionSlug = "pages";
 
