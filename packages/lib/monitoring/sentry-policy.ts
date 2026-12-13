@@ -92,7 +92,7 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
 export function scrubInviteFragmentsDeep<T>(
   value: T,
   depth = 0,
-  seen = new WeakSet<object>(),
+  seen = new WeakSet(),
 ): T {
   if (depth > 16 || value === null || value === undefined) {
     return value;

@@ -55,7 +55,7 @@ function SortableHeader({
   title,
   align = "start",
 }: {
-  column: Column<Transaction, unknown>;
+  column: Column<Transaction>;
   title: string;
   align?: "start" | "end";
 }) {

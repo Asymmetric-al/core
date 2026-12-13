@@ -300,7 +300,7 @@ function ApprovalPolicySection({
   setTargetKey,
   matchingApproval,
 }: {
-  mutation: UseMutationResult<ResponseBody, Error, MutationBody, unknown>;
+  mutation: UseMutationResult<ResponseBody, Error, MutationBody>;
   refused: Error | null;
   unconfirmed: ReactNode;
   busy: boolean;
@@ -485,8 +485,8 @@ function ApprovalBudgetSummary({
   busy,
   unresolved,
 }: {
-  query: UseQueryResult<ResponseBody, Error>;
-  mutation: UseMutationResult<ResponseBody, Error, MutationBody, unknown>;
+  query: UseQueryResult<ResponseBody>;
+  mutation: UseMutationResult<ResponseBody, Error, MutationBody>;
   busy: boolean;
   unresolved: OverrideBody[];
 }) {
@@ -583,7 +583,7 @@ function BudgetRow({
 }: {
   budget: ResponseBody["budgets"][number];
   busy: boolean;
-  mutation: UseMutationResult<ResponseBody, Error, MutationBody, unknown>;
+  mutation: UseMutationResult<ResponseBody, Error, MutationBody>;
   earlier: OverrideBody | undefined;
 }) {
   const scope = `${budget.scopeType}: ${budget.scopeId}`;
@@ -677,12 +677,12 @@ function PendingApprovalsSection({
   mutation,
   busy,
 }: {
-  query: UseQueryResult<ResponseBody, Error>;
+  query: UseQueryResult<ResponseBody>;
   formatDateTime: (
     value: DateInput,
     options?: Intl.DateTimeFormatOptions,
   ) => string;
-  mutation: UseMutationResult<ResponseBody, Error, MutationBody, unknown>;
+  mutation: UseMutationResult<ResponseBody, Error, MutationBody>;
   busy: boolean;
 }) {
   return (
@@ -802,7 +802,7 @@ function PendingApprovalsSection({
 function RecentApprovalActions({
   query,
 }: {
-  query: UseQueryResult<ResponseBody, Error>;
+  query: UseQueryResult<ResponseBody>;
 }) {
   return (
     <Card id="eve-recent-actions">

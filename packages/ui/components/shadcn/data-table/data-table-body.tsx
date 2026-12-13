@@ -355,7 +355,7 @@ function DataTableBodyTableFrame<TData extends RowData>({
   isLoading,
 }: {
   table: DataTableInstance<TData>;
-  tableColumns: ColumnDef<TData, unknown>[];
+  tableColumns: ColumnDef<TData>[];
   tableContainerRef: React.RefObject<HTMLDivElement | null>;
   isVirtualized: boolean;
   containerHeight?: number | string;
@@ -540,7 +540,7 @@ export function DataTableBodyWithTableState<TData extends RowData, TValue>({
     manualFiltering = false,
   } = config;
 
-  const selectColumn = React.useMemo<ColumnDef<TData, unknown>>(
+  const selectColumn = React.useMemo<ColumnDef<TData>>(
     () => ({
       id: "select",
       header: ({ table }) => (
@@ -572,10 +572,10 @@ export function DataTableBodyWithTableState<TData extends RowData, TValue>({
     [],
   );
 
-  const tableColumns = React.useMemo<ColumnDef<TData, unknown>[]>(() => {
+  const tableColumns = React.useMemo<ColumnDef<TData>[]>(() => {
     // Columns with heterogeneous TValue collapse to `unknown` for the engine,
     // mirroring v8's `ColumnDef<TData, any>[]` table option.
-    const baseColumns = columns as ColumnDef<TData, unknown>[];
+    const baseColumns = columns as ColumnDef<TData>[];
 
     if (enableRowSelection) {
       return [selectColumn, ...baseColumns];

@@ -486,7 +486,7 @@ function MemoryProfileSection({
   content,
   setContent,
 }: {
-  mutation: UseMutationResult<ResponseBody, Error, Mutation, unknown>;
+  mutation: UseMutationResult<ResponseBody, Error, Mutation>;
   refused: Error | null;
   unconfirmed: {
     write: UnconfirmedWrite | undefined;
@@ -660,8 +660,8 @@ function MemoryCategorySettings({
   mutation,
   busy,
 }: {
-  query: UseQueryResult<ResponseBody, Error>;
-  mutation: UseMutationResult<ResponseBody, Error, Mutation, unknown>;
+  query: UseQueryResult<ResponseBody>;
+  mutation: UseMutationResult<ResponseBody, Error, Mutation>;
   busy: boolean;
 }) {
   return (
@@ -740,10 +740,10 @@ function MemoryEntriesSection({
   setQueryText: Dispatch<SetStateAction<string>>;
   setShowDeleted: Dispatch<SetStateAction<boolean>>;
   showDeleted: boolean;
-  query: UseQueryResult<ResponseBody, Error>;
+  query: UseQueryResult<ResponseBody>;
   entries: EveAdminMemoryEntry[];
   editingIntent: EntryMutationIntent | undefined;
-  mutation: UseMutationResult<ResponseBody, Error, Mutation, unknown>;
+  mutation: UseMutationResult<ResponseBody, Error, Mutation>;
   busy: boolean;
   setEditingIntent: Dispatch<SetStateAction<EntryMutationIntent | undefined>>;
   formatDateTime: (
@@ -1025,7 +1025,7 @@ function MemoryControlsSection({
   query,
   formatDateTime,
 }: {
-  query: UseQueryResult<ResponseBody, Error>;
+  query: UseQueryResult<ResponseBody>;
   formatDateTime: (
     value: DateInput,
     options?: Intl.DateTimeFormatOptions,

@@ -115,7 +115,7 @@ function SearchFilterHarness({
     manualSorting: true,
     manualPagination: true,
     data: donors,
-    columns: columns as ColumnDef<Donor, unknown>[],
+    columns: columns as ColumnDef<Donor>[],
     getRowId: (row) => row.id,
     state: { globalFilter },
     onGlobalFilterChange: setGlobalFilter,

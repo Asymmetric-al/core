@@ -67,7 +67,7 @@ function sanitizeEveAuthRequest(request: Request): Request {
   return new Request(request.url, { method: request.method, headers });
 }
 
-export const adminEveRouteAuth: AuthFn<Request> = async (request) => {
+export const adminEveRouteAuth: AuthFn = async (request) => {
   const loopbackEval = isLoopbackVerificationRequest(request);
 
   if (

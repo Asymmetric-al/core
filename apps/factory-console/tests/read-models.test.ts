@@ -452,7 +452,7 @@ describe("performance", () => {
     hours: number,
     extra: Record<string, unknown> = {},
   ) {
-    const source = state.value<Record<string, unknown>>("core/issues/103")!;
+    const source = state.value("core/issues/103")!;
     const assignedAt = new Date(BASE - (hours + 1) * 3_600_000).toISOString();
     const at = new Date(BASE - 3_600_000).toISOString();
     state.set(`core/issues/${issue}`, {

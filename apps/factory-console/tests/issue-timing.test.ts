@@ -85,7 +85,7 @@ describe("durable round traces", () => {
   it("keeps a round the engine no longer has, with the reason and its recorded times", async () => {
     const { factory, state } = harness();
     const name = "core/issues/105";
-    const value = state.value<Record<string, unknown>>(name) ?? {};
+    const value = state.value(name) ?? {};
     state.set(name, {
       ...value,
       history: [

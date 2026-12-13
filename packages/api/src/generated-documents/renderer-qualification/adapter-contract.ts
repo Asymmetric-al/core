@@ -120,7 +120,7 @@ export const PHASE_18_RENDERER_ADAPTER_CONTRACT_DIGEST =
 function hasExactProtocolValue(
   actual: unknown,
   expected: unknown,
-  ancestors = new WeakSet<object>(),
+  ancestors = new WeakSet(),
 ): boolean {
   if (actual === expected) {
     return true;

@@ -27,7 +27,7 @@ export type SearchableSelectOption = {
 };
 
 type SearchableSelectProps = Pick<
-  ComboboxPrimitive.Root.Props<string, false>,
+  ComboboxPrimitive.Root.Props<string>,
   | "value"
   | "defaultValue"
   | "onValueChange"

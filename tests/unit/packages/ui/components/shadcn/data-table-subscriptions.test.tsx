@@ -192,7 +192,7 @@ function PaginationProbeHarness({
   const table = useTable({
     features: dataTableFeatures,
     data: people,
-    columns: columns as ColumnDef<Person, unknown>[],
+    columns: columns as ColumnDef<Person>[],
     getRowId: (row) => row.id,
     state: { rowSelection, pagination },
     enableRowSelection: true,

@@ -298,7 +298,7 @@ export function DataTableResponsiveInner<TData extends RowData, TValue>({
     initialState.advancedFilter ?? createEmptyFilterState(),
   );
 
-  const selectColumn = React.useMemo<ColumnDef<TData, unknown>>(
+  const selectColumn = React.useMemo<ColumnDef<TData>>(
     () => ({
       id: "select",
       header: ({ table }) => (
@@ -336,10 +336,10 @@ export function DataTableResponsiveInner<TData extends RowData, TValue>({
     [],
   );
 
-  const tableColumns = React.useMemo<ColumnDef<TData, unknown>[]>(() => {
+  const tableColumns = React.useMemo<ColumnDef<TData>[]>(() => {
     // Columns with heterogeneous TValue collapse to `unknown` for the engine,
     // mirroring v8's `ColumnDef<TData, any>[]` table option.
-    const baseColumns = columns as ColumnDef<TData, unknown>[];
+    const baseColumns = columns as ColumnDef<TData>[];
 
     if (enableRowSelection) {
       return [selectColumn, ...baseColumns];

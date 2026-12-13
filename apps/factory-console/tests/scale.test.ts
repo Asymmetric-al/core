@@ -35,7 +35,7 @@ describe("bounded snapshot summaries", () => {
   it("keeps only the latest rounds in the snapshot, links engine runs to issues from full histories, and the issue detail keeps every recorded round", async () => {
     const { factory, state } = harness({ base: BASE });
     const name = "core/issues/103";
-    const value = state.value<Record<string, unknown>>(name) ?? {};
+    const value = state.value(name) ?? {};
 
     const history = Array.from({ length: 40 }, (_, index) => ({
       round: index + 1,

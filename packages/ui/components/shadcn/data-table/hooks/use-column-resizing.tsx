@@ -11,7 +11,7 @@ export interface UseColumnResizingReturn {
   setColumnSizing: (sizing: ColumnSizingState) => void;
   resetColumnSizing: () => void;
   getResizeHandler: (
-    header: Header<RowData, unknown>,
+    header: Header<RowData>,
   ) => (e: React.MouseEvent | React.TouchEvent) => void;
   isResizing: boolean;
 }
@@ -138,7 +138,7 @@ export function useColumnResizing(
   }, [persistKey, onColumnSizeChange]);
 
   const getResizeHandler = useCallback(
-    (header: Header<RowData, unknown>) => {
+    (header: Header<RowData>) => {
       if (!enabled) {
         return () => {};
       }

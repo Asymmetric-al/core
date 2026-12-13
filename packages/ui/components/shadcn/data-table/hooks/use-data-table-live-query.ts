@@ -211,7 +211,7 @@ export function useDataTableWithLiveQuery<
     data: filteredData,
     // Columns with heterogeneous TValue collapse to `unknown` for the engine,
     // mirroring v8's `ColumnDef<TData, any>[]` table option.
-    columns: columns as ColumnDef<TData, unknown>[],
+    columns: columns as ColumnDef<TData>[],
     // Devtools identity: registration is skipped unless a key exists.
     key: devtoolsKey,
     state: {

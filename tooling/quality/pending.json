@@ -2022,11 +2022,6 @@
     "count": 1
   },
   {
-    "rule": "typescript/no-unnecessary-type-arguments",
-    "task": "RS-typescript",
-    "count": 34
-  },
-  {
     "rule": "typescript/no-unnecessary-type-assertion",
     "workspace": "apps/admin",
     "task": "RS-apps-admin",

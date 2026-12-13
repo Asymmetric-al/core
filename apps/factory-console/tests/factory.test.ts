@@ -717,7 +717,7 @@ describe("review regressions", () => {
 
   it("reports a proposal older than the retained request window as unknown and needs confirmation", async () => {
     const { factory, state, control } = harness();
-    const item = state.value<Record<string, unknown>>("core/issues/102") ?? {};
+    const item = state.value("core/issues/102") ?? {};
     const later = new Date().toISOString();
     state.set("core/issues/102", {
       ...item,

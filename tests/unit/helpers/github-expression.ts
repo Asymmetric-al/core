@@ -723,7 +723,7 @@ function contextObjects(ctx: EvalContext): WeakSet<object> {
     return cached;
   }
 
-  const seen = new WeakSet<object>();
+  const seen = new WeakSet();
 
   const visit = (value: ExprValue) => {
     if (value === null || typeof value !== "object" || seen.has(value)) {

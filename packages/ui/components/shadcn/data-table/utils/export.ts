@@ -19,9 +19,7 @@ export interface ExportColumn {
   header: string;
 }
 
-function getColumnHeader<TData extends RowData>(
-  column: Column<TData, unknown>,
-): string {
+function getColumnHeader<TData extends RowData>(column: Column<TData>): string {
   const columnDef = column.columnDef;
 
   if (typeof columnDef.header === "string") {
