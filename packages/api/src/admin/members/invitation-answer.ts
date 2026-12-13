@@ -31,6 +31,8 @@ export const membershipInvitationSummarySchema = z.object({
       "not_sent",
     ])
     .nullish(),
+  revoked_at: z.string().nullish(),
+  revocation_reason: z.string().nullish(),
 });
 
 export type MembershipInvitationSummary = z.infer<
