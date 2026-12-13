@@ -119,7 +119,7 @@
   },
   "scripts": {
     "build": "tsc --noEmit",
-    "lint": "eslint .",
+    "lint": "node ../../tooling/quality/lint.mts --typed .",
     "typecheck": "tsc --noEmit",
     "seed:demo-users": "bun scripts/seed-demo-users.ts",
     "lint:query": "node ../../node_modules/eslint/bin/eslint.js --config ../../tooling/quality/eslint-query.config.mjs --no-inline-config --exit-on-fatal-error --max-warnings 0 \"**/*.{ts,tsx}\""

@@ -64,9 +64,10 @@
       ]
     },
     "lint": {
-      "outputs": [],
+      "cache": false,
       "passThroughEnv": [
         "CI",
+        "CORE_LINT_PARALLEL",
         "NODE_OPTIONS",
         "FORCE_COLOR",
         "NO_COLOR",
