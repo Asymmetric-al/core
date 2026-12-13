@@ -62,10 +62,10 @@ describe("AL-2681 part C item 49: a link on the public site never names a fund t
       const text = readFileSync(path.join(ROOT, file), "utf-8");
 
       return (
-        /fund=general/.test(text) ||
+        text.includes("fund=general") ||
         /fundId:\s*["']general["']/i.test(text) ||
-        /GENERAL_CHECKOUT_ALIAS/.test(text) ||
-        /Global Resilience/.test(text)
+        text.includes("GENERAL_CHECKOUT_ALIAS") ||
+        text.includes("Global Resilience")
       );
     });
 

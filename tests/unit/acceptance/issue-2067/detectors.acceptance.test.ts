@@ -337,7 +337,7 @@ describe("issue #2067 — DC7 schemaVersion is read from the target DB", () => {
       ),
     ).not.toEqual([]);
     expect(fakeDb.reads.filter((read) => /migrations/i.test(read))).toEqual([]);
-    expect(fakeDb.writes.filter((write) => /rpc/.test(write))).toEqual([]);
+    expect(fakeDb.writes.filter((write) => write.includes("rpc"))).toEqual([]);
   });
 
   it("DC7: a DB-reported version that differs from the checkout's migration version yields stop_the_line", async () => {

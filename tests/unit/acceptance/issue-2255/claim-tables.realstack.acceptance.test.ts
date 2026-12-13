@@ -873,10 +873,10 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
           : v;
 
       const notThisFile = (v: string) =>
-        rewrittenLater(v) || /account_claim_requests_id_idx/.test(v);
+        rewrittenLater(v) || v.includes("account_claim_requests_id_idx");
 
       expect(
-        before.filter((v) => /account_claim_requests_id_idx/.test(v)),
+        before.filter((v) => v.includes("account_claim_requests_id_idx")),
       ).toHaveLength(3);
       expect(
         (await catalog())

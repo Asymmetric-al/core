@@ -1183,7 +1183,7 @@ describe("@asym/email resend service", () => {
     });
 
     const domainListCalls = fetchSpy.mock.calls.filter(([url]) =>
-      /\/domains\?/.test(String(url)),
+      String(url).includes("/domains?"),
     );
 
     expect(domainListCalls).toHaveLength(RESEND_LIMITS.maxDomainListPages);

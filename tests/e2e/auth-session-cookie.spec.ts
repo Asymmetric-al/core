@@ -217,7 +217,7 @@ test("a sign-out in a second tab clears the tab signal, and both sign-in pages r
     await page
       .evaluate(() => window.dispatchEvent(new Event("focus")))
       .catch((error: Error) => {
-        if (!/Execution context was destroyed/.test(error.message)) {
+        if (!error.message.includes("Execution context was destroyed")) {
           throw error;
         }
       });

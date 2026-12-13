@@ -274,7 +274,7 @@ describe.skipIf(!ADMIN_URL)(
             fn,
             calls: def.includes("private.line_worker_id("),
           }).toEqual({ fn, calls: true });
-          expect({ fn, inline: /f\.missionary_id/.test(def) }).toEqual({
+          expect({ fn, inline: def.includes("f.missionary_id") }).toEqual({
             fn,
             inline: false,
           });

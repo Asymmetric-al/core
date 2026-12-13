@@ -575,7 +575,7 @@ test.describe("Mission Control on its production build", () => {
     });
 
     const worker = page.waitForEvent("worker", {
-      predicate: (started) => /\/maplibre\//.test(started.url()),
+      predicate: (started) => started.url().includes("/maplibre/"),
       timeout: 60_000,
     });
 

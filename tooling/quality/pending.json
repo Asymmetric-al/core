@@ -2491,7 +2491,7 @@
     "rule": "typescript/prefer-includes",
     "workspace": "tests",
     "task": "RS-tests",
-    "count": 39
+    "count": 2
   },
   {
     "rule": "typescript/prefer-nullish-coalescing",

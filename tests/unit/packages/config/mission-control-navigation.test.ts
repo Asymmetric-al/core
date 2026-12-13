@@ -376,7 +376,9 @@ describe("Mission Control destinations by role", () => {
       (item.items ?? []).map((sub) => sub.title),
     );
 
-    expect(titles.filter((title) => /General Fund/.test(title))).toEqual([]);
+    expect(titles.filter((title) => title.includes("General Fund"))).toEqual(
+      [],
+    );
   });
 });
 

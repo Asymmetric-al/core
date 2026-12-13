@@ -268,7 +268,7 @@ async function reads(s: H.Stack) {
 }
 
 const profilesPolicy = (p: Record<string, unknown>) =>
-  /'profiles'/.test(`${p.qual} ${p.with_check}`);
+  `${p.qual} ${p.with_check}`.includes("'profiles'");
 
 function criteria(hosted: boolean) {
   const tag = hosted ? " [c8 hosted grants]" : "";

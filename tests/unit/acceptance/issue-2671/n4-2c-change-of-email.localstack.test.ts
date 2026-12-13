@@ -482,7 +482,7 @@ describe.skipIf(!READY)(
         hash: before!.hash,
       });
       expect(
-        [...pressing.jar.keys()].some((name) => /auth-token/.test(name)),
+        [...pressing.jar.keys()].some((name) => name.includes("auth-token")),
       ).toBe(false);
     });
 
@@ -523,7 +523,7 @@ describe.skipIf(!READY)(
 
           if (
             failNext &&
-            /\/auth\/v1\/admin\/users\//.test(url) &&
+            url.includes("/auth/v1/admin/users/") &&
             (init?.method ?? "GET").toUpperCase() === "PUT"
           ) {
             failNext = false;

@@ -204,7 +204,7 @@ const form = (password: string) =>
 const producer = () => doorwayProducer("registration")!;
 
 const authCookies = () =>
-  Array.from(h.jar.keys()).filter((name) => /auth-token/.test(name));
+  Array.from(h.jar.keys()).filter((name) => name.includes("auth-token"));
 
 const authSetCookies = (response: Response) =>
   response.headers

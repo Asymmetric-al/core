@@ -165,7 +165,7 @@ function registryLoginProblems(job: Job, script: string): string[] {
     .map((step, index) => ({ step, index }))
     .filter(
       ({ step }) =>
-        TOKEN.test(JSON.stringify(step)) || /login/.test(step.run ?? ""),
+        TOKEN.test(JSON.stringify(step)) || (step.run ?? "").includes("login"),
     );
 
   if (holders.length !== 1 || holders[0]!.index !== 1) {
@@ -321,7 +321,7 @@ describe("CI pulls its pinned images only from the organization's mirror (ruling
     const holders = Object.entries(workflowTexts).flatMap(([file, text]) => {
       const doc = parse(text);
 
-      if (!/pull_request/.test(JSON.stringify(doc.on))) {
+      if (!JSON.stringify(doc.on).includes("pull_request")) {
         return [];
       }
 
@@ -371,7 +371,7 @@ describe("API contract: the registry token is gone before any code of the pull r
         const [login] = steps.splice(1, 1);
 
         const canvas = steps.findIndex((step) =>
-          /canvas-prebuild/.test(step.run ?? ""),
+          (step.run ?? "").includes("canvas-prebuild"),
         );
 
         steps.splice(canvas + 1, 0, login!);

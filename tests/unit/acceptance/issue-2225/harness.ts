@@ -103,10 +103,10 @@ function judge(w: World, p: string, m: string, args: unknown[]) {
   const item = /\bTable\b/.test(p) ? "table" : /\bBoard\b/.test(p) && "board";
 
   if (item && /pressed|checked/i.test(m + fmt(args))) {
-    return /"false"/.test(fmt(args)) !== (w.layout === item);
+    return fmt(args).includes('"false"') !== (w.layout === item);
   }
 
-  if (!p.includes("Status filter") || !/Text/.test(m)) {
+  if (!p.includes("Status filter") || !m.includes("Text")) {
     return undefined;
   }
 

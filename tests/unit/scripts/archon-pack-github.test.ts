@@ -356,7 +356,7 @@ describe("transient retries", () => {
     expect([
       error.status,
       error.rateLimited,
-      /Validation Failed/.test(error.message),
+      error.message.includes("Validation Failed"),
       fetchImpl.mock.calls.length,
     ]).toEqual([422, false, true, 1]);
   });
@@ -397,7 +397,7 @@ describe("transient retries", () => {
     const error = await rejection(github.pull(2));
     expect([
       error instanceof GitHubError,
-      /unavailable/.test(error.message),
+      error.message.includes("unavailable"),
       error.cause,
       error.outcome,
       fetchImpl.mock.calls.length,

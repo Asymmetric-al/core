@@ -849,7 +849,7 @@ describe.skipIf(!ADMIN_URL)(
             walk(full);
           } else if (
             /\.(ts|tsx|mts|cts)$/.test(entry.name) &&
-            !/\.test\./.test(entry.name)
+            !entry.name.includes(".test.")
           ) {
             if (retiredPattern.test(readFileSync(full, "utf-8"))) {
               callers.push(path.relative(ROOT, full));

@@ -117,7 +117,7 @@ describe("AL-2671 N6 PR 1 addendum 2, E1: a render only reads the document's sco
 
       expect(
         errors.some((args) =>
-          /Cannot update a component/.test(String(args[0])),
+          String(args[0]).includes("Cannot update a component"),
         ),
       ).toBe(false);
       expect(reads.at(-1)).toBeNull();

@@ -47,7 +47,7 @@ type Failure = { code: string; table?: string; function?: string };
 /** Every function this suite plants is named acc2674_*. */
 const planted = (failures: Failure[]) =>
   failures
-    .filter((f) => /acc2674_/.test(String(f.function ?? f.table)))
+    .filter((f) => String(f.function ?? f.table).includes("acc2674_"))
     .map((f) => `${f.code} ${f.function ?? f.table}`)
     .sort();
 

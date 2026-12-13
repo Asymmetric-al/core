@@ -144,8 +144,8 @@ describe("#2225 C3 Support Hub smoke", () => {
     expect(at).toBeGreaterThan(0);
     const [before, after] = [r.steps.slice(0, at), r.steps.slice(at)];
     const gotos = r.steps.filter((s) => s.kind === "goto").map((s) => s.path);
-    expect(gotos.filter((u) => /layout=board/.test(u))).toHaveLength(1);
-    expect(gotos.filter((u) => /layout=table/.test(u))).toEqual([]);
+    expect(gotos.filter((u) => u.includes("layout=board"))).toHaveLength(1);
+    expect(gotos.filter((u) => u.includes("layout=table"))).toEqual([]);
     const subject = JSON.stringify(conversation.subject);
     expect(
       asserted(before, /board view/i, /toBeVisible/).some(({ path }) =>

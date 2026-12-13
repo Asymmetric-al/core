@@ -90,7 +90,11 @@ describe("#2153 criterion 7: .github/CODEOWNERS effective owners", () => {
 
   it("every new protected-path entry sits after * and before the #2067 entries", () => {
     const all = rules();
-    const first2067 = all.findIndex((r) => /document-cutover/.test(r.pattern));
+
+    const first2067 = all.findIndex((r) =>
+      r.pattern.includes("document-cutover"),
+    );
+
     const new2153 = [/workflows/, /CODEOWNERS/, /skills/, /migrations/];
 
     for (const p of new2153) {

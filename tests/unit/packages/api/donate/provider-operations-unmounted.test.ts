@@ -451,7 +451,7 @@ describe("WP8a part 2 R1b: the provider worker stays unmounted (ruling Q4)", () 
       }
 
       for (const spec of specifiers(file, text)) {
-        if (/(^|\/)workflows(\/|$)/.test(spec) || /inngest/.test(spec)) {
+        if (/(^|\/)workflows(\/|$)/.test(spec) || spec.includes("inngest")) {
           problems.push(`${name}: imports ${spec}`);
         }
       }

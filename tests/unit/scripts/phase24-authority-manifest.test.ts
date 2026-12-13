@@ -247,7 +247,8 @@ describe("P24-01 approved repository-only proof through the existing runner", ()
     expect(
       report.evidence.adverse.diagnostics.some(
         (diagnostic) =>
-          diagnostic.owner === "US24-119" && /scenario/.test(diagnostic.code),
+          diagnostic.owner === "US24-119" &&
+          diagnostic.code.includes("scenario"),
       ),
     ).toBe(true);
     expect(report.evidence.retry.first).toEqual(report.evidence.adverse);

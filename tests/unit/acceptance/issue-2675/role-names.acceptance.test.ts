@@ -95,8 +95,9 @@ describe("AL-2675 sweep: no handler passes or fails on a role-name string", () =
         for (const m of text.matchAll(re)) {
           const near = text.slice(m.index!, m.index! + 160);
           expect(
-            /super_admin/.test(near) ||
-              (f.endsWith("demo-account.ts") && /role === "admin"/.test(near)),
+            near.includes("super_admin") ||
+              (f.endsWith("demo-account.ts") &&
+                near.includes('role === "admin"')),
             `${f}: ${near.split("\n")[0]!.trim()}`,
           ).toBe(true);
         }

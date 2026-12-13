@@ -255,7 +255,7 @@ describe("AL-2681 PR 2b, issue 2857 item 36: the lifetime figures are read by lo
       profileId: "p-1",
       tenantId: "t-1",
     });
-    const lifetime = rpcs.filter((r) => /lifetime/.test(r.fn));
+    const lifetime = rpcs.filter((r) => r.fn.includes("lifetime"));
 
     const read = {
       fn: "donor_own_lifetime",

@@ -77,7 +77,7 @@ beforeEach(() => {
   ];
   // Phone width: the roster lists partner cards without a measured scroll box.
   vi.stubGlobal("matchMedia", (query: string) => ({
-    matches: /max-width/.test(query),
+    matches: query.includes("max-width"),
     media: query,
     onchange: null,
     addEventListener: () => {},

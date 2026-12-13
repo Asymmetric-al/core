@@ -165,12 +165,12 @@ function simulate(
 }
 
 const publishScores = (step: WorkflowStep) =>
-  /node scripts\/shadscan-publish\.mjs "\$RUNNER_TEMP\/shadscan"/.test(
-    run(step),
+  run(step).includes(
+    'node scripts/shadscan-publish.mjs "$RUNNER_TEMP/shadscan"',
   );
 
 const publishUnavailable = (step: WorkflowStep) =>
-  /node scripts\/shadscan-publish\.mjs --unavailable/.test(run(step));
+  run(step).includes("node scripts/shadscan-publish.mjs --unavailable");
 
 describe("Shadscan reporting workflow", () => {
   it.each(["develop", "stack"])(
@@ -269,7 +269,7 @@ describe("Shadscan reporting workflow", () => {
     expect(audit["continue-on-error"]).toBeUndefined();
     expect(audit.if).toBeUndefined();
     expect(
-      steps().filter((step) => /shadscan:audit/.test(run(step))),
+      steps().filter((step) => run(step).includes("shadscan:audit")),
     ).toHaveLength(1);
     expect(steps().indexOf(install)).toBeLessThan(steps().indexOf(audit));
   });

@@ -244,7 +244,7 @@ function psql(url: string, args: string[]): Promise<number | null> {
           new Error(
             `psql ${args.at(-1)} failed: ${stderr
               .split("\n")
-              .filter((l) => /ERROR/.test(l))
+              .filter((l) => l.includes("ERROR"))
               .join(" ")}`,
           ),
         );

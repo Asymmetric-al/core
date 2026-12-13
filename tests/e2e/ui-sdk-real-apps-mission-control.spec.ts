@@ -121,7 +121,7 @@ async function requireMissionControl(
 
     if (response instanceof Error) {
       // No server listening skips the block; a server that hangs or errors fails it.
-      if (!/ECONNREFUSED/.test(response.message)) {
+      if (!response.message.includes("ECONNREFUSED")) {
         throw response;
       }
 

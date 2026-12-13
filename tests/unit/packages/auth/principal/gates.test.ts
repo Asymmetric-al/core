@@ -201,7 +201,9 @@ describe("Gate 4 (slice, criterion 10)", () => {
     const files = sources();
     expect(gate4(files)).toEqual([]);
     expect(
-      files.filter(([, s]) => /pickDefaultAssignment/.test(s)).map(([f]) => f),
+      files
+        .filter(([, s]) => s.includes("pickDefaultAssignment"))
+        .map(([f]) => f),
     ).toEqual([]);
   });
 

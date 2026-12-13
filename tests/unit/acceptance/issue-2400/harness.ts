@@ -117,7 +117,7 @@ export function rollbackProblems(sql: string, bodyText: string): string[] {
     [LOCK.test(s[1] ?? ""), "statement 2 is SET LOCAL lock_timeout = '5s'"],
     [JSON.stringify(rest) === JSON.stringify(ROLLBACK_REST), "rest equals a8fbab2f"],
     [LOCK.test(stmts(bodyText)[0] ?? ""), "body(): SET LOCAL runs first"],
-    [/55P03/.test(header(sql)), "header mentions 55P03"],
+    [header(sql).includes('55P03'), "header mentions 55P03"],
   ]);
 }
 
@@ -146,7 +146,7 @@ export function docProblems(md: string): string[] {
     ...DEPLOY_TERMS.map((t): [boolean, string] => [t.test(deploy), `deploy: ${t}`]),
     [!/no lock is held for a full scan/i.test(deploy), "deploy keeps 'no lock is held for a full scan'"],
     [/\b23\b/.test(rollback) && /\b15\b/.test(rollback), "rollback: ordinals 23 and 15"],
-    [/local_catalog/.test(rollback), "rollback: local_catalog"],
+    [rollback.includes('local_catalog'), "rollback: local_catalog"],
   ]);
 }
 
@@ -276,7 +276,7 @@ export function guard(run: string, text: (file: string) => string) {
 
         if (
           admin.includes(base) ||
-          /process\.env/.test(u) ||
+          u.includes("process.env") ||
           !pathname.test(t)
         ) {
           bad(`client ${c} connects to ${u}, not a private database`);

@@ -285,7 +285,7 @@ describe("issue #2154 done criterion 3: Samson merges under Blake's authorizatio
     (file) => {
       const handoff = blocks(read(file)).filter(
         (block) =>
-          /DELIVERY_READY/.test(block) &&
+          block.includes("DELIVERY_READY") &&
           /\bSamson\b/.test(block) &&
           /stop before merge/i.test(block),
       );
@@ -323,7 +323,7 @@ describe("issue #2154 done criterion 4: D1a triage mapping", () => {
       const problems: string[] = [];
       const needsTriage = row("needs-triage");
 
-      if (!NEGATED_READY.test(needsTriage) || /status:/.test(needsTriage)) {
+      if (!NEGATED_READY.test(needsTriage) || needsTriage.includes("status:")) {
         problems.push(`needs-triage (no readiness label): ${needsTriage}`);
       }
 
@@ -340,9 +340,9 @@ describe("issue #2154 done criterion 4: D1a triage mapping", () => {
       const forAgent = row("ready-for-agent");
 
       if (
-        !/`Ready`/.test(forAgent) ||
+        !forAgent.includes("`Ready`") ||
         NEGATED_READY.test(forAgent) ||
-        /status:/.test(forAgent)
+        forAgent.includes("status:")
       ) {
         problems.push(`ready-for-agent (Ready): ${forAgent}`);
       }
@@ -353,7 +353,7 @@ describe("issue #2154 done criterion 4: D1a triage mapping", () => {
         !NEGATED_READY.test(forHuman) ||
         !/assign/i.test(forHuman) ||
         !/human/i.test(forHuman) ||
-        /status:/.test(forHuman)
+        forHuman.includes("status:")
       ) {
         problems.push(
           `ready-for-human (no Ready, human assignee): ${forHuman}`,
@@ -378,13 +378,14 @@ describe("issue #2154 done criterion 4: D1a triage mapping", () => {
     expect(
       lines.some(
         (line) =>
-          /needs-review/.test(line) && /`factory:ready-to-merge`/.test(line),
+          line.includes("needs-review") &&
+          line.includes("`factory:ready-to-merge`"),
       ),
     ).toBe(true);
     expect(
       lines.some(
         (line) =>
-          /`factory:/.test(line) &&
+          line.includes("`factory:") &&
           /\bonly\b/i.test(line) &&
           /in-flight/i.test(line),
       ),

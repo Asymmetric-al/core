@@ -213,7 +213,9 @@ describe("#2312 migration text (criterion 4)", () => {
       "addendum 1 item 2: a post-assert DO block reads FORCE",
     ).not.toEqual([]);
     expect(
-      post.some((b) => /has_staff_membership/.test(b) && /auth\.uid/.test(b)),
+      post.some(
+        (b) => b.includes("has_staff_membership") && b.includes("auth.uid"),
+      ),
       "In 1.5: the follows post-assert checks has_staff_membership and auth.uid",
     ).toBe(true);
   });

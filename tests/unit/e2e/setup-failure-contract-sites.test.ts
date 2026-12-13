@@ -70,7 +70,7 @@ function webStudioPage(state: {
   return {
     getByTestId: () => shell,
     getByText: (pattern: RegExp) =>
-      /Postgres/.test(pattern.source) ? failure : login,
+      pattern.source.includes("Postgres") ? failure : login,
     content: async () => `<html><body>${state.body}</body></html>`,
     locator: () => ({ innerText: async () => state.body }),
     on: vi.fn(),

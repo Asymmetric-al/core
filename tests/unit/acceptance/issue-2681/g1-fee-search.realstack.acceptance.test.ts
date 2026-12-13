@@ -348,7 +348,7 @@ describe.skipIf(!ADMIN_URL)(
         expect.soft(filters).not.toMatch(boundTerm);
 
         const producers = matches[0]!.filter((n) =>
-          n.Output?.some((expr) => boundTerm.test(expr)),
+          n.Output?.some((expr) => expr.includes("lower($2)")),
         );
 
         expect(producers).toHaveLength(1);

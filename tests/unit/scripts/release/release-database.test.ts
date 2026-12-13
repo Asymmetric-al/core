@@ -3885,7 +3885,9 @@ describe("Core surface hosts: the reviewed file, the write after the push, the r
 
     expect(readsAfter.length).toBeGreaterThan(0);
     expect(
-      result.lines.find((line) => /Core surface hosts: verified/.test(line)),
+      result.lines.find((line) =>
+        line.includes("Core surface hosts: verified"),
+      ),
     ).toMatch(
       /donor_account donor\.asymmetric\.al.*missionary missionary\.asymmetric\.al.*staff admin\.asymmetric\.al/,
     );
@@ -3953,9 +3955,9 @@ describe("Core surface hosts: the reviewed file, the write after the push, the r
       );
       expect(result.stopped?.message).toMatch(pattern);
       expect(result.fake.events).toEqual(["supabase", "core surface hosts"]);
-      expect(result.lines.filter((line) => /moved from/.test(line))).toEqual(
-        [],
-      );
+      expect(
+        result.lines.filter((line) => line.includes("moved from")),
+      ).toEqual([]);
     },
   );
 
@@ -4051,10 +4053,10 @@ describe("Core surface hosts: the reviewed file, the write after the push, the r
     const after = moved.lines.slice(moved.writeAt + 1);
 
     const verifiedAt = after.findIndex((line) =>
-      /Core surface hosts: verified/.test(line),
+      line.includes("Core surface hosts: verified"),
     );
 
-    const notes = after.filter((line) => /moved from/.test(line));
+    const notes = after.filter((line) => line.includes("moved from"));
     expect(notes).toEqual([
       expect.stringMatching(
         /staff moved from old-admin\.asymmetric\.al to admin\.asymmetric\.al: every link, landing and pending invitation issued on old-admin\.asymmetric\.al stops working/,

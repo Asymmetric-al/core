@@ -375,7 +375,7 @@ describe("#2406 static contract", () => {
         .map((f) => H.read(`${at}/${f}`));
 
       expect(
-        tests.some((t) => /avatarUrl/.test(t) && /\b400\b/.test(t)),
+        tests.some((t) => t.includes("avatarUrl") && /\b400\b/.test(t)),
         `${at} handler test`,
       ).toBe(true);
     }

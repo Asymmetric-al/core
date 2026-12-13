@@ -150,7 +150,7 @@ describe.skipIf(!ADMIN_URL)(
       } catch (error) {
         const { code, message } = error as { code?: string; message?: string };
 
-        return /Core serves only website names/.test(message ?? "")
+        return (message ?? "").includes("Core serves only website names")
           ? `${code} website only`
           : `${code} ${message}`;
       }

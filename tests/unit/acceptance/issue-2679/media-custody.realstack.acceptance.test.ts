@@ -317,7 +317,7 @@ describe.skipIf(!ADMIN_URL)(
         true,
       );
       expect(
-        defs.some((d) => /\(tenant_id, status, created_at DESC\)/.test(d)),
+        defs.some((d) => d.includes("(tenant_id, status, created_at DESC)")),
       ).toBe(true);
       expect(indexNames).not.toContain("media_assets_pending_purge_idx");
       expect(indexNames).not.toContain(

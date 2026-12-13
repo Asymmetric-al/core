@@ -232,7 +232,7 @@ const landingCleared = (response: Response) =>
     .some((cookie) => cookie.startsWith("asym_landing=;"));
 
 const authCookies = () =>
-  Array.from(h.jar.keys()).filter((name) => /auth-token/.test(name));
+  Array.from(h.jar.keys()).filter((name) => name.includes("auth-token"));
 
 function holdSession(method: string, name = "sb-doorway-fixture-auth-token") {
   const held = {
