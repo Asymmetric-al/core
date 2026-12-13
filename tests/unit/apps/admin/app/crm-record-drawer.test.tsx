@@ -417,6 +417,63 @@ describe("CRM record drawer", () => {
     expect(stat.textContent).not.toContain("Includes");
   });
 
+  it("does not report a bogus outside-list lifetime note when a posted gift amount is already net of refunds", () => {
+    hooks.detail.mockReturnValue(
+      query(
+        detailWith({
+          support: { ...detailWith().support, lifetimeGivingCents: 6_500 },
+          giftHistory: [
+            {
+              id: "posted-1",
+              donationId: "posted-1",
+              stagedGiftId: "staged-1",
+              amountCents: 6_500,
+              currencyCode: "USD",
+              giftDate: "2026-10-25T10:31:00.000Z",
+              paymentStatus: "completed",
+              receiptStatus: "sent",
+              crmPostStatus: "posted",
+              refundState: "partial_refund",
+              correctionState: "none",
+              twentyRecordId: null,
+              fundId: "fund-clean-water",
+              fundName: "Clean Water Initiative",
+              missionaryId: null,
+              missionaryName: null,
+              shared: {
+                donationId: "posted-1",
+                amountCents: 6_500,
+                amountNetOfRefunds: true,
+                currencyCode: "USD",
+                giftDate: "2026-10-25T10:31:00.000Z",
+                donorId: contact.id,
+                donorName: "Theodore Lindqvist",
+                designationSummary: {
+                  fundId: "fund-clean-water",
+                  fundName: "Clean Water Initiative",
+                  missionaryId: null,
+                  missionaryName: null,
+                  lineCount: 1,
+                },
+                receiptStatus: "sent",
+                crmPostStatus: "posted",
+                paymentStatus: "completed",
+                refundState: "partial_refund",
+                refundedAmountCents: 1_500,
+                correctionState: "none",
+                recurringLinkState: "none",
+              },
+              inlineActions: { nextBestActionType: null, entries: [] },
+            },
+          ],
+        }),
+      ),
+    );
+    const dialog = renderDrawer();
+    const stat = within(dialog).getByText("Lifetime giving").parentElement!;
+    expect(stat.textContent).not.toContain("Includes");
+  });
+
   describe("giving by year", () => {
     const settledGift = (
       id: string,

@@ -310,6 +310,7 @@ export function buildContributionGridRow({
   corrections,
   designationSet,
   refundBasis,
+  amountNetOfRefunds,
 }: {
   donation: RawDonation;
   donor: RawDonor;
@@ -320,6 +321,7 @@ export function buildContributionGridRow({
   corrections?: SharedContributionCorrectionInput[];
   designationSet?: ContributionDesignationSet;
   refundBasis?: BuildSharedContributionRowFieldsInput["refundBasis"];
+  amountNetOfRefunds?: boolean;
 }): ContributionGridRow {
   const shared = buildSharedContributionRowFields({
     donation,
@@ -331,6 +333,7 @@ export function buildContributionGridRow({
     corrections,
     designationSet,
     refundBasis,
+    amountNetOfRefunds,
   });
   const donorEmail = donor?.email?.trim() || profile?.email?.trim() || "";
   const receiptStatus = shared.receiptStatus;
@@ -351,7 +354,9 @@ export function buildContributionGridRow({
     donorLocation: donor?.location ?? null,
     organizationName: donor?.organization ?? null,
     amount: shared.amountCents,
-    amountGross: shared.amountCents,
+    amountGross: shared.amountNetOfRefunds
+      ? (refundBasis?.originalAmountCents ?? shared.amountCents)
+      : shared.amountCents,
     amountNet: null,
     amountFee: null,
     amountTaxDeductible: null,

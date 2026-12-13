@@ -283,6 +283,9 @@ function MembersDirectory({
   const pendingInvitations = (invitations.data ?? []).filter(
     isPendingInvitationLive,
   );
+  const revokedInvitations = (invitations.data ?? []).filter(
+    (invitation) => invitation.status === "revoked",
+  );
   const revokeInviteTarget =
     pendingInvitations.find(
       (invitation) => invitation.id === revokeInviteTargetId,
@@ -292,6 +295,7 @@ function MembersDirectory({
 
   const headingId = useId();
   const invitationsHeadingId = useId();
+  const revokedInvitationsHeadingId = useId();
 
   const isOwnRow = useCallback(
     (account: StaffAccount): boolean =>
@@ -706,6 +710,50 @@ function MembersDirectory({
                 ))}
               </ul>
             )}
+          </section>
+        ) : null}
+
+        {canManage && !invitations.isError && revokedInvitations.length > 0 ? (
+          <section
+            aria-labelledby={revokedInvitationsHeadingId}
+            className="flex flex-col gap-3"
+          >
+            <h2
+              id={revokedInvitationsHeadingId}
+              className="text-lg font-semibold"
+            >
+              Revoked invitations
+            </h2>
+            <ul className="flex flex-col gap-2">
+              {revokedInvitations.map((invitation) => {
+                const revocationReason = invitation.revocation_reason?.trim();
+                return (
+                  <li key={invitation.id}>
+                    <Item variant="outline" render={<div />}>
+                      <ItemContent>
+                        <ItemTitle>
+                          <span>{invitation.email}</span>
+                          <Badge variant="secondary">Revoked</Badge>
+                        </ItemTitle>
+                        <ItemDescription>
+                          {invitation.role === "missionary"
+                            ? "Missionary"
+                            : invitation.is_tenant_admin
+                              ? `Administrator · ${staffSubroleLabel(invitation.staff_role)}`
+                              : staffSubroleLabel(invitation.staff_role)}
+                          {invitation.revoked_at
+                            ? ` · Revoked ${formatExpiry(invitation.revoked_at)}`
+                            : null}
+                        </ItemDescription>
+                        {revocationReason ? (
+                          <ItemDescription>{revocationReason}</ItemDescription>
+                        ) : null}
+                      </ItemContent>
+                    </Item>
+                  </li>
+                );
+              })}
+            </ul>
           </section>
         ) : null}
 

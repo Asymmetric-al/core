@@ -18,6 +18,7 @@ import type {
   AdminContributionsListResponse,
   AdminContributionsSummary,
 } from "./types";
+import type { PostedContributionRowsSourceClient } from "../contribution-shared/posted-rows";
 import type {
   AdminSupabaseFluentFilterBuilder,
   SupabaseColumn,
@@ -453,6 +454,7 @@ export async function listAdminContributions(
   supabaseAdmin: AdminSupabase,
   tenantId: string,
   params: AdminContributionsParams,
+  options?: { postedClient?: PostedContributionRowsSourceClient },
 ): Promise<AdminContributionsListResponse> {
   const rows = await fetchFilteredDonationRows(
     supabaseAdmin,
@@ -476,6 +478,7 @@ export async function listAdminContributions(
     tenantId,
     donations: pageRows,
     stagedGifts: relationData.stagedGiftRows,
+    postedClient: options?.postedClient,
   });
 
   const gridRows = pageRows.map((donationRow) => {
@@ -483,6 +486,7 @@ export async function listAdminContributions(
       donationRow,
       sharedInputs.effectiveByDonationId,
     );
+    const isPosted = sharedInputs.postedDonationIds.has(donationRow.id);
     const donor = donation.donor_id
       ? (relationData.donorsById.get(donation.donor_id) ?? null)
       : null;
@@ -512,6 +516,7 @@ export async function listAdminContributions(
       donation,
       // Effective amounts drive display; refund truth uses the provider charge.
       refundBasis: { originalAmountCents: donationRow.amount },
+      amountNetOfRefunds: isPosted,
       donor,
       profile: donorProfile,
       fund,

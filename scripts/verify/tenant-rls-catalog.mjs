@@ -183,12 +183,14 @@ export const AUTHENTICATED_DEFINERS = Object.freeze([
   "public.set_donor_avatar(p_tenant_id uuid, p_asset_id uuid)",
   "public.staff_donor_recipient_anonymity(p_donor_ids uuid[])",
   "public.staff_post_authors(p_post_ids uuid[])",
+  "public.staff_posted_contribution_rows(p_tenant_id uuid, p_donation_ids uuid[])",
   "public.staff_resolve_metrics_worker(p_identifier uuid)",
   "public.start_donor_avatar_upload(p_tenant_id uuid, p_byte_size bigint, p_mime_type text)",
   "public.support_member_names(p_tenant_id uuid, p_profile_ids uuid[])",
   "public.tenant_member_directory(p_tenant_id uuid)",
   "public.tenant_member_directory(p_tenant_id uuid, p_profile_ids uuid[])",
   "public.tenant_membership_invitations(p_tenant_id uuid)",
+  "public.tenant_membership_invitations_list(p_tenant_id uuid)",
   "public.unreviewed_worker_security_levels()",
   "public.update_crm_table_named_view(p_tenant_id uuid, p_table_id text, p_view_id text, p_name text, p_name_is_set boolean, p_is_default boolean, p_is_default_is_set boolean, p_schema_version integer, p_pinned_action_id text, p_pinned_action_id_is_set boolean, p_settings jsonb, p_settings_is_set boolean)",
   "public.update_donor_portal_profile(p_tenant_id uuid, p_profile_patch jsonb, p_donor_patch jsonb)",
@@ -632,6 +634,7 @@ select jsonb_build_object(
   'tenant_references', coalesce((
     with refs as (
       select c.conrelid, c.confrelid, c.conkey, c.confkey, c.conname,
+             c.convalidated,
              cn.nspname || '.' || cr.relname as child,
              pn.nspname || '.' || pr.relname as parent
         from pg_constraint c
@@ -653,7 +656,8 @@ select jsonb_build_object(
                     from unnest(r.conkey, r.confkey) with ordinality k(ck, pk, o)
                     join pg_attribute ca on ca.attrelid = r.conrelid and ca.attnum = k.ck
                     join pg_attribute pa on pa.attrelid = r.confrelid and pa.attnum = k.pk),
-        'parent', r.parent)
+        'parent', r.parent,
+        'convalidated', r.convalidated)
       order by r.child, r.conname)
       from refs r), '[]'::jsonb),
   'set_null_keys', coalesce((
@@ -1292,7 +1296,7 @@ function definerSearchPathProblem(searchPath) {
 
 export const CATALOG_RULES_SINCE = Object.freeze({
   DEFINER_SEARCH_PATH_EMPTY: "20270142010000",
-  SAME_TENANT_KEYS: "20270152010000",
+  SAME_TENANT_KEYS: "20270152020000",
 });
 
 const MIGRATION_VERSION_RE = /^\d{14}$/;
@@ -1860,12 +1864,17 @@ const mapsTenant = ([child, parent]) =>
   child === "tenant_id" && parent === "tenant_id";
 
 function classifyTenantReferences(references = []) {
-  const scoped = references.map((ref) => ref.pairs.some(mapsTenant));
+  const hasTenant = references.map((ref) => ref.pairs.some(mapsTenant));
+  const scoped = references.map(
+    (ref, i) => hasTenant[i] && ref.convalidated === true,
+  );
   return references.map((ref, i) => ({
     ...ref,
+    hasTenant: hasTenant[i],
+    validated: ref.convalidated === true,
     scoped: scoped[i],
     covered:
-      !scoped[i] &&
+      !hasTenant[i] &&
       ref.pairs.length > 0 &&
       references.some(
         (other, j) =>
@@ -1936,6 +1945,14 @@ export function evaluateSameTenantKeys(snapshot, list) {
   const matched = new Set();
   for (const ref of classifyTenantReferences(snapshot.tenant_references)) {
     if (ref.scoped || ref.covered) continue;
+    if (ref.hasTenant && !ref.validated) {
+      fail(
+        "SAME_TENANT_KEY_UNVALIDATED",
+        ref.table,
+        `${ref.constraint} (${ref.columns.join(", ")}) references ${ref.parent} with tenant_id on both sides but is NOT VALID (convalidated = false): run ALTER TABLE ${ref.table} VALIDATE CONSTRAINT ${ref.constraint}`,
+      );
+      continue;
+    }
     const key = `${ref.table}|${ref.constraint}`;
     const entry = listed.get(key);
     const columns = ref.columns.join(",");
@@ -3268,6 +3285,16 @@ function assertSnapshotShape(snapshot) {
     new Error(
       `tenant RLS catalog snapshot ${kind} row is incomplete: ${row?.function ?? row?.relation}`,
     );
+  for (const r of snapshot.tenant_references)
+    if (
+      ![r?.table, r?.constraint, r?.parent].every(isText) ||
+      !Array.isArray(r.columns) ||
+      !Array.isArray(r.pairs) ||
+      !isBool(r.convalidated)
+    )
+      throw incomplete("tenant reference", {
+        relation: `${r?.table} ${r?.constraint}`,
+      });
   for (const d of snapshot.definers)
     if (
       !isBool(d?.public_execute) ||

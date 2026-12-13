@@ -960,4 +960,44 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
         .receiptFileVisible,
     ).toBe(false);
   });
+
+  it("(AL-2681) GET answers canResolveHolds true for finance staff who hold contributions.apply_corrections, and the answer schema keeps it", async () => {
+    const contribution = await contributionOf({
+      receiptStatus: "pending",
+      stagedStatus: "needs_review",
+    });
+    expect(
+      contributionDetailAnswerSchema.parse({
+        contribution,
+        requestId: "detail",
+      }).contribution.canResolveHolds,
+    ).toBe(true);
+  });
+
+  it("(AL-2681) GET answers canResolveHolds false for staff without contributions.apply_corrections", async () => {
+    getAuthContextMock.mockResolvedValue({
+      userId: "user-2",
+      email: "care@example.test",
+      tenantId: "tenant-1",
+      role: "staff",
+      memberships: [
+        {
+          tenantId: "tenant-1",
+          role: "staff",
+          staffRole: "development",
+          isActive: true,
+        },
+      ],
+      profileId: "profile-2",
+      isAuthenticated: true,
+    });
+    expect(
+      (
+        (await contributionOf({
+          receiptStatus: "pending",
+          stagedStatus: "needs_review",
+        })) as { canResolveHolds?: boolean }
+      ).canResolveHolds,
+    ).toBe(false);
+  });
 });

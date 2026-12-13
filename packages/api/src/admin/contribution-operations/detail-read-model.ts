@@ -21,6 +21,7 @@ import {
 } from "../contribution-shared/effective-values";
 import {
   buildSharedContributionRowFields,
+  type SharedContributionCorrectionState,
   type SharedContributionRowFields,
 } from "../contribution-shared/row-contract";
 
@@ -141,6 +142,7 @@ export interface ContributionDetailInput {
   /** Allocation rows backing the designation set (staged_gift_allocations). */
   allocations?: DesignationAllocationInput[];
   postedLines?: LineBasedGiftLine[];
+  postedCorrectionState?: SharedContributionCorrectionState;
   /** Fund metadata for designation lines (subtype derivation). */
   allocationFunds?: DesignationFundInput[];
   /** Missionary display names for designation lines. */
@@ -623,6 +625,7 @@ export function buildContributionDetail(
   const shared = buildSharedContributionRowFields({
     designationSet: designations,
     refundBasis: { originalAmountCents: donation.amount },
+    amountNetOfRefunds: Boolean(input.postedLines?.length),
     donation: {
       id: donation.id,
       donor_id: donation.donorId,
@@ -663,6 +666,9 @@ export function buildContributionDetail(
       ...(input.correctionRequests ?? [])
         .filter((request) => request.status === "pending")
         .map(() => ({ status: "pending" })),
+      ...(input.postedCorrectionState && input.postedCorrectionState !== "none"
+        ? [{ status: input.postedCorrectionState }]
+        : []),
     ],
   });
 

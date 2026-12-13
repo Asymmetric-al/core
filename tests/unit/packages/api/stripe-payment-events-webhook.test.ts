@@ -210,13 +210,33 @@ describe("AL-2681 PR 2a: the payment-event destination (mounted; refuses without
     expect(db.rpcCalls).toEqual([]);
   });
 
-  it("refuses a live-mode event before it is stored", async () => {
+  it("stores verified mismatched evidence once, without attributing live money to a test binding or dispatching it", async () => {
     const db = fakeDatabase();
     const raw = JSON.stringify(snapshotEvent({ livemode: true }));
-    const res = await handlerWith(db)(request(raw, signed(raw)));
-    expect(res.status).toBe(400);
-    expect(await res.json()).toMatchObject({ error: "live_mode_refused" });
+    expect((await handlerWith(db)(request(raw))).status).toBe(400);
+    expect(
+      (await handlerWith(db)(request(raw, signed(raw, "whsec_other")))).status,
+    ).toBe(400);
     expect(db.stored).toEqual([]);
+    for (let i = 0; i < 2; i++) {
+      const res = await handlerWith(db)(request(raw, signed(raw)));
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({
+        received: true,
+        outcome: "ignored_mode_mismatch",
+      });
+    }
+    expect(db.stored).toHaveLength(1);
+    expect(db.stored[0]).toMatchObject({
+      tenant_id: null,
+      provider_account_id: "acct_alpha1",
+      livemode: true,
+      processing_status: "ignored",
+      processing_outcome: { outcome: "mode_mismatch" },
+      raw_payload: JSON.parse(raw),
+    });
+    expect(db.lookups).toEqual([]);
+    expect(db.rpcCalls).toEqual([]);
   });
 
   it("refuses an amount written as an exponent, which jsonb would read as an integer (ADR 0009 decision 17)", async () => {

@@ -442,12 +442,38 @@ export function createGiftBook(
     const owner = target.slice(0, target.lastIndexOf("|"));
     const identity = await digestGiftInputs({
       ...inputs,
-      contact: { email: owner },
+      contact: {
+        ...inputs.contact,
+        email: owner,
+      },
     });
     if (readKey(shared, GIFT_KEY_PREFIX + identity).state === "found")
       return identity;
-    const legacy = readKey(shared, GIFT_KEY_PREFIX + previous);
     const held = rememberedPayment(tab);
+    if (
+      trimmed(inputs.contact.firstName) !== null ||
+      trimmed(inputs.contact.lastName) !== null
+    ) {
+      const ownerOnly = await digestGiftInputs({
+        ...inputs,
+        contact: { email: owner },
+      });
+      const priorOwnerOnly = readKey(shared, GIFT_KEY_PREFIX + ownerOnly);
+      if (
+        (priorOwnerOnly.state === "found" &&
+          priorOwnerOnly.entry.target === target &&
+          unsettled(priorOwnerOnly.entry)) ||
+        (held &&
+          (held.checkoutOwner ?? held.owner) === owner &&
+          held.digest === ownerOnly &&
+          (priorOwnerOnly.state === "missing" ||
+            (priorOwnerOnly.state === "found" &&
+              priorOwnerOnly.entry.key === held.key &&
+              unsettled(priorOwnerOnly.entry))))
+      )
+        return ownerOnly;
+    }
+    const legacy = readKey(shared, GIFT_KEY_PREFIX + previous);
     if (
       (legacy.state === "found" && legacy.entry.target === target) ||
       (held &&

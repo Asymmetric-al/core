@@ -254,6 +254,78 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
       expect(t.calls[0]!.args.p_missionary_id).toBe(WORKER);
     });
 
+    it("AL-2681: signed-in intake passes trimmed legal first and last name to the designation wrapper, maps blank names to null, and refuses control characters with 400", async () => {
+      const t = intake(SIGNED_IN_FLOW, ACTOR);
+      const response = await t.handler(
+        post(
+          CORE,
+          "/api/donate",
+          intakeBody({
+            contact: {
+              email: "dana@example.test",
+              firstName: "  Ada  ",
+              lastName: "  Lovelace ",
+            },
+          }),
+        ),
+      );
+      expect(response.status).toBe(200);
+      for (const c of t.calls) {
+        expect(c.args.p_request).toMatchObject({
+          contact: {
+            email: "dana@example.test",
+            first_name: "Ada",
+            last_name: "Lovelace",
+            address: null,
+          },
+        });
+      }
+
+      const blank = intake(SIGNED_IN_FLOW, ACTOR);
+      const blankRes = await blank.handler(
+        post(
+          CORE,
+          "/api/donate",
+          intakeBody({
+            contact: {
+              email: "dana@example.test",
+              firstName: "   ",
+              lastName: "",
+            },
+          }),
+        ),
+      );
+      expect(blankRes.status).toBe(200);
+      expect(blank.calls[2]!.args.p_request).toMatchObject({
+        contact: {
+          email: "dana@example.test",
+          first_name: null,
+          last_name: null,
+          address: null,
+        },
+      });
+
+      for (const badName of ["Ada\u0000", "Ada\u202ELovelace", "Ada\nLine"]) {
+        const bad = intake(SIGNED_IN_FLOW, ACTOR);
+        const badRes = await bad.handler(
+          post(
+            CORE,
+            "/api/donate",
+            intakeBody({
+              contact: {
+                email: "dana@example.test",
+                firstName: badName,
+                lastName: "Lovelace",
+              },
+            }),
+          ),
+        );
+        expect(badRes.status, JSON.stringify(badName)).toBe(400);
+        expect(await badRes.json()).toEqual({ error: "invalid_request" });
+        expect(bad.rpc).not.toHaveBeenCalled();
+      }
+    });
+
     it("no donor account in the designation's organization answers 403 no_donor_account with that organization's website, and nothing is begun or paid", async () => {
       for (const at of ["limit", "check", "checked_begin"]) {
         const t = intake(
@@ -598,6 +670,55 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
           }),
         },
       ]);
+    });
+
+    it("AL-2681: signed-in config exposes needsLegalName when returned by the database and omits it when absent", async () => {
+      for (const flag of [true, false]) {
+        const t = config(
+          {
+            config: ok({
+              connected_account_id: "acct_alpha1",
+              way_back_host: ORGANIZATION,
+              recipient_name: "Hope Missions",
+              needs_legal_name: flag,
+            }),
+          },
+          ACTOR,
+        );
+        const response = await t.handler(
+          post(CORE, "/api/donate/config", {
+            targets,
+            surface: "donor_account",
+          }),
+        );
+        expect(response.status, String(flag)).toBe(200);
+        expect(await response.json(), String(flag)).toEqual({
+          publishableKey: "pk_test_abc123",
+          connectedAccountId: "acct_alpha1",
+          wayBackHost: ORGANIZATION,
+          recipientName: "Hope Missions",
+          needsLegalName: flag,
+        });
+      }
+
+      const legacy = config(
+        {
+          config: ok({
+            connected_account_id: "acct_alpha1",
+            way_back_host: ORGANIZATION,
+            recipient_name: "Hope Missions",
+          }),
+        },
+        ACTOR,
+      );
+      const legacyRes = await legacy.handler(
+        post(CORE, "/api/donate/config", {
+          targets,
+          surface: "donor_account",
+        }),
+      );
+      expect(legacyRes.status).toBe(200);
+      expect(await legacyRes.json()).not.toHaveProperty("needsLegalName");
     });
   });
 });
