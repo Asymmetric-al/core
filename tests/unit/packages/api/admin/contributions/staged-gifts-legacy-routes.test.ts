@@ -21,6 +21,8 @@ const REPLACEMENT_ROUTES = [
   "apps/admin/app/api/admin/contributions/relink/route.ts",
   "apps/admin/app/api/admin/contributions/approve/route.ts",
   "apps/admin/app/api/admin/contributions/auto-posting/route.ts",
+  "apps/admin/app/api/admin/contributions/resolve-hold/route.ts",
+  "apps/admin/app/api/admin/contributions/large-gift-threshold/route.ts",
 ] as const;
 
 describe("AL-2681 WP8b 2b: the five legacy staged-gift routes and their handler module are retired", () => {
