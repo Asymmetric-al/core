@@ -132,6 +132,7 @@ describe.skipIf(!URL)(`#2402 real-stack (${D18}) (${D18_CALLER_ORG})`, () => {
       }
     }
   });
+
   it.each(H.FNS)("3: private.%s denies all API roles", (fn) =>
     tx(async () => {
       const p = (await s.catalog("private", [fn]))[0];
@@ -202,6 +203,7 @@ describe.skipIf(!URL)(`#2402 real-stack (${D18}) (${D18_CALLER_ORG})`, () => {
         expect((await ok(3, actor)).profile_id).toBe(s.profiles[actor]);
       }),
   );
+
   check(
     "8 OQ2 (AL-2675): a super_admin profile with no membership has no authority in any tenant",
     async () => {

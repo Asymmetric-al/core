@@ -139,6 +139,7 @@ describe("bulk contribution preview and execution", () => {
     ]);
     expect(planned.skippedRecords).toEqual([]);
   });
+
   it("uses the same planner for affected and skipped records", () => {
     const preview = createContributionBatchPreview({
       actionType: "resend_receipt",

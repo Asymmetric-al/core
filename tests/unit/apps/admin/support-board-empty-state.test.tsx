@@ -24,6 +24,7 @@ describe("support board authoritative empty count", () => {
 
     expect(view.getByText("No conversations")).toBeTruthy();
   });
+
   it("shows the drop hint for the same empty child shape while dragging", () => {
     const view = render(
       <BoardColumn {...props} count={0} isDragging>
@@ -34,6 +35,7 @@ describe("support board authoritative empty count", () => {
 
     expect(view.getByText("Drop to move here")).toBeTruthy();
   });
+
   it("keeps existing cards when the record count is nonzero", () => {
     const view = render(
       <BoardColumn {...props} count={1} isDragging={false}>

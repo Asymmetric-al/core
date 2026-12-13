@@ -204,6 +204,7 @@ describe("Mission Control overview", () => {
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(attention.refetch).toHaveBeenCalledOnce();
   });
+
   it("keeps exact large financial amounts", () => {
     render(
       <MissionControlHome
@@ -220,6 +221,7 @@ describe("Mission Control overview", () => {
     expect(screen.getByText("$987,654,321,098.00")).toBeTruthy();
     expect(screen.getByText("123,456,789")).toBeTruthy();
   });
+
   it.each([
     [123_456, "$1,234.56"],
     [49, "$0.49"],

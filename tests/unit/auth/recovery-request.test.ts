@@ -553,6 +553,7 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
         errorCode: "mail_source_unavailable",
       });
     });
+
     it.each(["suppressed", "not_sent", "failed"])(
       "ends the record after a %s answer, and the person is told what they were told before",
       async (status) => {

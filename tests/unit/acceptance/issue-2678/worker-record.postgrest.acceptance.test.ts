@@ -920,6 +920,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         [id.wU, id.wK, id.wV, id.wR, id.wC].sort(),
       );
     });
+
     it("W1 (fix round of 2869): through the routes with A's real token, the legal-entities read lists only A's entity, and Add worker naming B's entity is refused 404 LEGAL_ENTITY_NOT_FOUND with nothing written (red: no read)", async () => {
       const who = as("A");
       const { GET_LEGAL_ENTITIES } = await routes.list();

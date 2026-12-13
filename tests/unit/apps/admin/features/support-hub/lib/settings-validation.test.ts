@@ -21,6 +21,7 @@ describe("Support settings validation", () => {
       expect(durationPartsToMinutes({ amount, unit: "hours" })).toBeNull();
     }
   });
+
   it("validates action targets, whole snooze hours and trimmed notes", () => {
     expect(macroActionIssue({ kind: "assign_agent", agentId: "" })).toBe(
       "Choose an agent.",

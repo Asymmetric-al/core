@@ -861,6 +861,7 @@ describe("the operator-notification lane's store calls (AL-2681)", () => {
         .map(([, args]) => args.p_notification_id),
     ).toEqual([R1, R2]);
   });
+
   it("the enqueue goes through the guarded commands by its finding: the channel defaults by the finding alone, the record with the finding and its delivery seconds, and no organization; a deduplicated record answers created false", async () => {
     const envelope = row(R1, T1).safe_envelope;
 
@@ -985,6 +986,7 @@ describe("the operator-notification lane's store calls (AL-2681)", () => {
       }),
     ).rejects.toThrow("another organization");
   });
+
   it("late item 6: the expiry starts no call, first or repeat, once its time budget has passed: an item whose first call failed past the budget is not asked again, is counted failed, and records remain", async () => {
     let clock = 0;
 

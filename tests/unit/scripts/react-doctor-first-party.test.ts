@@ -136,6 +136,7 @@ describe("react-doctor first-party wrapper", () => {
     ).toThrow(/snapshot/i);
     expect(spawn).not.toHaveBeenCalled();
   });
+
   it("stops at the first failing target", () => {
     const spawn = vi
       .fn()

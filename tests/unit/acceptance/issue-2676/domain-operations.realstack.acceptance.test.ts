@@ -123,6 +123,7 @@ describe.skipIf(!ADMIN_URL)(
         ).toBe("42501");
       }
     });
+
     it("refuses non-operators, AAL1, wrong tenants, inactive invitations and mail-ready recoveries", async () => {
       for (const [sub, aal] of [
         ["UDEV", "aal2"],
@@ -159,6 +160,7 @@ describe.skipIf(!ADMIN_URL)(
           .code,
       ).toBe("42501");
     });
+
     it.each(["recovery", "invitation"])(
       "issues a 15-minute Core %s for a custom-home organization",
       async (kind) => {
@@ -184,6 +186,7 @@ describe.skipIf(!ADMIN_URL)(
         );
       },
     );
+
     it.each(["recovery", "invitation"])(
       "replaces and redeems a %s only once and audits the target",
       async (kind) => {
@@ -237,6 +240,7 @@ describe.skipIf(!ADMIN_URL)(
         await expect(press("b".repeat(43))).resolves.toBe("replayed");
       },
     );
+
     it("records health once for the observed attached generation", async () => {
       const row = (
         await db.query(

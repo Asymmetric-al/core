@@ -100,6 +100,7 @@ describe("release settings", () => {
       /login-fixture|query\+fixture/,
     );
   });
+
   it("reports a refused local query before staging the hosted CA", async () => {
     await expect(
       runStep("preflight", {
@@ -110,6 +111,7 @@ describe("release settings", () => {
       }),
     ).rejects.toThrow(/query or shape is refused/);
   });
+
   it("derives the cms_owner login on the same pooler host from the job's connection", () => {
     const url = new URL(settings().cmsOwnerDatabaseUrl!);
     expect(url.username).toBe(`cms_owner.${ref}`);

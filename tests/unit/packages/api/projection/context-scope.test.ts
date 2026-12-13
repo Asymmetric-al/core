@@ -77,6 +77,7 @@ describe("exact qualified context and scope", () => {
   ])("refuses %s", (_name, mutate) => {
     expect(resolveProjection(mutate(fixture()))).toEqual({ kind: "refused" });
   });
+
   it("permits explicitly qualified not-applicable restrictions for a non-entity record", () => {
     const x = fixture("donor", "profiles");
     expect(
@@ -91,6 +92,7 @@ describe("exact qualified context and scope", () => {
       }),
     ).toEqual({ kind: "allowed", projection: { display_name: "Ada" } });
   });
+
   it.each(["public", "nhi", "operator", "unknown"])(
     "refuses unavailable %s variants without converting them to humans",
     (kind) => {

@@ -31,6 +31,7 @@ describe("Mission Control supported destinations", () => {
       }
     }
   });
+
   it("does not promise a create or download workflow through a browse destination", () => {
     const crm = tiles.find((tile) => tile.id === "crm")!;
     const contributions = tiles.find((tile) => tile.id === "contributions")!;

@@ -904,6 +904,7 @@ describe("dispatch recovery scan (#289)", () => {
       );
     },
   );
+
   it("skips work items that already hold an active claim", async () => {
     const mock = createScanClientMock({
       rows: [recoverableRow()],

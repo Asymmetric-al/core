@@ -16,12 +16,14 @@ describe("authoritative run wall intervals", () => {
     expect(duration(120_000)).toBe("2m 0s");
     expect(duration(3_726_000)).toBe("1h 2m");
   });
+
   it("does not invent duration for corrupt or reversed timestamps", () => {
     expect(elapsed("invalid", null, 0)).toBeNull();
     expect(
       elapsed("2026-11-10T00:02:00Z", "2026-11-10T00:00:00Z", 0),
     ).toBeNull();
   });
+
   it("redacts common credentials and privileged paths", () => {
     expect(
       scrub(

@@ -247,6 +247,7 @@ describe.skipIf(!ADMIN_URL)(
           (await asCaller(db, foreign, readPage, [null])).rows[0]?.page,
         ).toMatchObject({ findings: [] });
       }));
+
     it.each(["paid_while_parked", "paid_after_abandon"] as const)(
       "counts %s once without a recorded payment object and checks a later reference",
       (kind) =>

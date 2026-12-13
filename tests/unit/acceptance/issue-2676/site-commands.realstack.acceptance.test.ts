@@ -132,6 +132,7 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
         [host.hostB, id.homeB],
       );
       await db.query("set constraints all immediate");
+
       await test();
     } finally {
       await db.query("rollback");

@@ -27,6 +27,7 @@ describe("task fetch result lifecycle", () => {
     expect(result.current.error).toContain("network unavailable");
     expect(result.current.tasks).toEqual([]);
   });
+
   it("clears loading for HTTP failures and preserves their readable error", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     vi.stubGlobal(

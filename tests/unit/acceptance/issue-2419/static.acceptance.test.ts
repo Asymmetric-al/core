@@ -57,6 +57,7 @@ describe("#2419 static contract", () => {
         ),
     ).toEqual([]);
   });
+
   it("C6 self-check: the site rule finds the three base sites in a base-shaped text", () => {
     const base = [
       "const a = process.env.NEXT_PUBLIC_SUPABASE_URL;",
@@ -67,16 +68,20 @@ describe("#2419 static contract", () => {
 
     expect(keySiteLines(base)).toEqual([2, 4, 4]);
   });
+
   it("C6: allowlist count is between 1 and the frozen ceiling 3", () => {
     const { count } = entry();
     expect(count >= 1 && count <= 3, `count ${count}`).toBe(true);
   });
+
   it("C6: allowlist count equals the script's real key-site count", () => {
     expect(entry().count).toBe(keySiteLines(source()).length);
   });
+
   it("C6: allowlist lines are exactly the script's real key-site lines", () => {
     expect(entry().lines).toEqual(keySiteLines(source()));
   });
+
   it("C7: the service-role client gate (verify:service-role-clients) passes", () => {
     const r = spawnSync(
       "node",

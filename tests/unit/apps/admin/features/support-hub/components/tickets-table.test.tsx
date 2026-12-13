@@ -140,6 +140,7 @@ describe("Support tickets grid", () => {
     expect(screen.getByText("Follow-up")).toBeTruthy();
     expect(screen.getByText("Updated")).toBeTruthy();
   });
+
   it("distinguishes a filtered empty result from no tickets", () => {
     const { rerender } = render(
       <SupportTicketsTable tickets={[]} queues={[]} filtered />,

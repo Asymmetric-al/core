@@ -240,6 +240,7 @@ describe("api/email/assets/upload", () => {
       expect(uploadMock).not.toHaveBeenCalled();
     },
   );
+
   it("rejects unsupported image MIME types", async () => {
     const response = await POST(
       createUploadRequest(

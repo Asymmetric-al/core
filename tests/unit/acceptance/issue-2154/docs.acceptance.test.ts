@@ -214,6 +214,7 @@ describe("issue #2154 done criterion 1: retired readiness/status labels", () => 
   });
 
   const bodyFile = process.env.ACCEPTANCE_2154_PR_BODY_FILE?.trim() ?? "";
+
   it.skipIf(!bodyFile)(
     "criterion 1: the PR body explains each remaining reference (opt-in: ACCEPTANCE_2154_PR_BODY_FILE=<path>)",
     () => {

@@ -96,6 +96,7 @@ describe("sendContributionCorrectionNotification", () => {
     vi.stubEnv("NEXT_PUBLIC_DONOR_URL", "https://donor.asymmetric.al"),
   );
   afterEach(() => vi.unstubAllEnvs());
+
   it.each(["donor_portal_link", "receipt_link", "statement_link"])(
     "blocks a forged %s before delivery",
     async (key) => {

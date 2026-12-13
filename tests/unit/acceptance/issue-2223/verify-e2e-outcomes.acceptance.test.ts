@@ -126,6 +126,7 @@ describe("#2223 criterion 2: the reproduced false successes now fail; O1 control
     const r = wrapper({ report: rep, exit: 1 });
     expect([r.status, summary(r).ok]).toEqual([1, false]);
   });
+
   it("O1 positive control: passing + skipped tests, exit 0 → ok:true, exit 0", () => {
     const rep = report([
       spec("passes", test("expected", [result("passed")])),
@@ -163,6 +164,7 @@ describe("#2223 criteria 1, 3: outcome mapping O2-O13", () => {
       });
     },
   );
+
   it("O3: a valid expected failure passes and is not listed", () => {
     const t = test(
       "expected",
@@ -172,6 +174,7 @@ describe("#2223 criteria 1, 3: outcome mapping O2-O13", () => {
 
     expectPass(wrapper({ report: json(report([spec("known", t)])), exit: 0 }));
   });
+
   it.each([0, 1])(
     "O4/O12: an unexpected pass fails (child exit %i)",
     (exit) => {
@@ -182,6 +185,7 @@ describe("#2223 criteria 1, 3: outcome mapping O2-O13", () => {
       );
     },
   );
+
   it("O5a: flaky (failed, then passed on retry) passes with a stderr note", () => {
     const t = test("flaky", [
       failedAttempt("failed", 1),
@@ -192,6 +196,7 @@ describe("#2223 criteria 1, 3: outcome mapping O2-O13", () => {
     expectPass(r);
     expect(r.stderr).toContain("verify:e2e: 1 flaky test(s) passed on retry");
   });
+
   it("O5b: retries exhausted → the LAST failing attempt's message and trace (OQ-6)", () => {
     const t = test("unexpected", [
       failedAttempt("timedOut", 1),
@@ -209,6 +214,7 @@ describe("#2223 criteria 1, 3: outcome mapping O2-O13", () => {
       s.failed.filter((f) => f.test === titlePath("retried")),
     ).toHaveLength(1);
   });
+
   it.each([0, 1])(
     "O6/O12: one playwright-runner entry per runner error (child exit %i)",
     (exit) => {
@@ -257,7 +263,9 @@ describe("#2223 criteria 1, 3: outcome mapping O2-O13", () => {
       },
     ]);
   });
+
   const valid = PASSING();
+
   it.each([
     ["{}", {}],
     ["null", null],
@@ -283,6 +291,7 @@ describe("#2223 criteria 1, 3: outcome mapping O2-O13", () => {
       );
     },
   );
+
   it.each([
     [
       "no test cases",
@@ -306,6 +315,7 @@ describe("#2223 criteria 1, 3: outcome mapping O2-O13", () => {
 
     expect(hit.message).toBe(message);
   });
+
   it.each([
     [
       "a non-skipped case with zero results",
@@ -334,6 +344,7 @@ describe("#2223 criteria 1, 3: outcome mapping O2-O13", () => {
       "Incomplete run: ",
     );
   });
+
   it.each([0, 1])(
     "O6/O9/O10 overlap (child exit %i): every condition adds its own entries",
     (exit) => {
@@ -369,6 +380,7 @@ describe("#2223 criteria 1, 3: outcome mapping O2-O13", () => {
       expect(has("playwright-process", "")).toEqual([]);
     },
   );
+
   it.each([1, 2])(
     "O11: child exit %i with a clean passing report → playwright-process, exit 1",
     (code) => {
@@ -383,6 +395,7 @@ describe("#2223 criteria 1, 3: outcome mapping O2-O13", () => {
       expect(s.failed).toHaveLength(1);
     },
   );
+
   it("O12: child exit 0 with an unexpected failure → fail (report wins)", () => {
     expectFail(
       wrapper({ report: json(UNEXPECTED()), exit: 0 }),
@@ -390,6 +403,7 @@ describe("#2223 criteria 1, 3: outcome mapping O2-O13", () => {
       "boom 1",
     );
   });
+
   it("O12: child exit 0 with a runner error and no tests → fail", () => {
     expectFail(
       wrapper({ report: json(RUNNER_ERROR()), exit: 0 }),
@@ -397,6 +411,7 @@ describe("#2223 criteria 1, 3: outcome mapping O2-O13", () => {
       "globalSetup failed",
     );
   });
+
   it("O13: child killed by a signal after a clean report → O11 with code 1", () => {
     const r = wrapper({ report: json(PASSING()), signal: "SIGTERM" });
     expectFail(
@@ -405,9 +420,11 @@ describe("#2223 criteria 1, 3: outcome mapping O2-O13", () => {
       "Playwright exited with code 1 but the report lists no failures",
     );
   });
+
   it("O13: child killed by a signal before writing a report → O7, exit 1", () => {
     expectFail(wrapper({ signal: "SIGKILL" }), "playwright-report", READ);
   });
+
   it("O13: bun cannot be spawned → O7, exit 1, no hang", () => {
     const r = run(WRAPPER, {}, { bun: false });
     expect(r.status).toBe(1);
@@ -440,6 +457,7 @@ describe("#2223 criterion 4: a stale results.json is never read as this run's re
 
     expect(s.artifacts.reportPath).toBe(reportPath(r, dir));
   });
+
   it("PLAYWRIGHT_REPORT_DIR: the report Playwright writes there is the one read", () => {
     const r = wrapper(
       { report: json(PASSING()), exit: 0 },
@@ -477,6 +495,7 @@ describe("#2223 criterion 5: CLI and project selection unchanged", () => {
     expectPass(r);
     expect(r.calls.e2e).toEqual([argv]);
   });
+
   it.each(["relative", "symlink"] as const)(
     "main runs when invoked by a %s path (realpath main guard)",
     (via) => {

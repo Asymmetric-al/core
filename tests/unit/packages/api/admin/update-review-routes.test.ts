@@ -682,6 +682,7 @@ describe("profile revision review", () => {
     import("../../../../../apps/admin/app/api/admin/profile-revisions/route");
 
   const path = "/api/admin/profile-revisions";
+
   it("reads the requested page on the reviewer's assignment and disables caching", async () => {
     const { GET } = await routes();
     h.auth.mockResolvedValue(makeAuth("staff"));
@@ -701,6 +702,7 @@ describe("profile revision review", () => {
       hasMore: false,
     });
   });
+
   it("attaches Mission Control worker identity from worker_records on the reviewer session without service-role reads (R3)", async () => {
     const { GET } = await routes();
     h.auth.mockResolvedValue(makeAuth("staff"));
@@ -766,6 +768,7 @@ describe("profile revision review", () => {
       hasMore: false,
     });
   });
+
   it.each(["approve", "reject", "withdraw"])(
     "reviews an immutable revision by id for %s",
     async (decision) => {
@@ -790,6 +793,7 @@ describe("profile revision review", () => {
       expect(h.serviceKeyUsed).not.toHaveBeenCalled();
     },
   );
+
   it("refuses a nonreviewer and distinguishes an unconfirmed decision", async () => {
     const { POST } = await routes();
     const payload = { revisionId: POST_ID, decision: "approve" };

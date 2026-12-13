@@ -62,6 +62,7 @@ describe("renderPublicCmsPageContent", () => {
     expect(upload(assetId)).toContain('alt=""');
     expect(upload(assetId, null, "documents")).toBe("<p>Next paragraph</p>");
   });
+
   it.each([
     null,
     "",

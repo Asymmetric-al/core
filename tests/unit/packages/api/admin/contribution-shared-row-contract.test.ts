@@ -284,6 +284,7 @@ describe("admin/contribution-shared/row-contract", () => {
     expect(formatSharedContributionAmount(25_000, "USD")).toBe("$250.00");
     expect(formatSharedContributionAmount(123_456, "USD")).toBe("$1,234.56");
   });
+
   it("keeps receipt suppression available without changing the status column", () => {
     const build = (receipt_status: string | null) =>
       buildSharedContributionRowFields({

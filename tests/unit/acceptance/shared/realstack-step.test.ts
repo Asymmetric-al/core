@@ -562,6 +562,7 @@ describe("required PostgREST suites run on the local Supabase stack (#2706)", ()
 
 describe("#2714's real-stack steps (AL-2671 stage 1)", () => {
   const MIGRATED = "${{ env.DATABASE_URL }}";
+
   it.each([
     ["2670-2674", /\/issue-267[0-4]\//],
     ["2675-2679", /\/issue-267[5-9]\//],
@@ -581,6 +582,7 @@ describe("#2714's real-stack steps (AL-2671 stage 1)", () => {
       expect(stepTestPaths(step).sort()).toEqual(files.sort());
     },
   );
+
   it("the release step runs the release database and CMS role suites", () => {
     expectRealstackStep(
       "Verify release job database steps, schema fingerprint and CMS roles (real stack)",

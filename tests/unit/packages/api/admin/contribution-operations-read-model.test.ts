@@ -133,6 +133,7 @@ describe("contribution operations detail read model", () => {
     expect(detail.effective.amountCents).toBe(12_000);
     expect(detail.original.amountCents).toBe(10_000);
   });
+
   it("does not mark an unchanged posted allocation as a correction", () => {
     const donation = donationInput({
       intakeFormat: "line_based",
@@ -213,6 +214,7 @@ describe("contribution operations detail read model", () => {
     expect(appliedDetail.shared.correctionState).toBe("applied");
     expect(appliedDetail.shared.amountNetOfRefunds).toBe(true);
   });
+
   it("builds canonical staff and donor-visible contribution truth", () => {
     const detail = buildContributionDetail({
       donation: {

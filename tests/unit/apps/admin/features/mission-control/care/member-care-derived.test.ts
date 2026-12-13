@@ -187,6 +187,7 @@ describe("member care derivations", () => {
       ),
     ).toBe("2026-02-01T00:00:00Z");
   });
+
   it("includes today's birthday after midnight and sorts the next occurrence", () => {
     const people = [
       { ...personnel[0]!, birthDate: "1990-04-12" },

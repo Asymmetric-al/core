@@ -53,6 +53,7 @@ describe("parked provider command routes", () => {
     });
     expect(resp.headers.get("cache-control")).toContain("no-store");
   });
+
   it("returns the public session refusal and never includes the database message", async () => {
     rpc.mockResolvedValue({
       data: null,
@@ -84,6 +85,7 @@ describe("parked provider command routes", () => {
       error: "Sign in again.",
     });
   });
+
   it("rejects an unpaired cursor and caller-supplied tenant before the database call", async () => {
     rpc.mockClear();
 

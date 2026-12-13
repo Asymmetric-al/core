@@ -76,10 +76,12 @@ describe("Core taste browser boundaries", () => {
   ])("refuses non-HTTP(S) input %s", (input) =>
     expect(() => requirePreviewUrl(input)).toThrow("HTTP(S)"),
   );
+
   it.each(["http://localhost:3000/page", "https://example.invalid/page"])(
     "preserves explicit URL input %s",
     (input) => expect(requirePreviewUrl(input)).toBe(input),
   );
+
   it("uses bounded, distinct filenames independent of scene IDs", () => {
     expect(sceneScreenshotName(0, "desktop")).toBe("scene-1-desktop.jpg");
     expect(sceneScreenshotName(1, "desktop")).toBe("scene-2-desktop.jpg");
@@ -94,6 +96,7 @@ describe("Core taste browser boundaries", () => {
       expect(() => sceneScreenshotName(index, label)).toThrow();
     }
   });
+
   it("renders contact-sheet labels as literal text", async () => {
     const dom = new JSDOM("<!doctype html><body></body>");
     vi.stubGlobal("document", dom.window.document);
@@ -125,6 +128,7 @@ describe("Core taste browser boundaries", () => {
     ).toHaveLength(0);
     expect(document.querySelectorAll("figure > img")).toHaveLength(3);
   });
+
   it.each(["inspect", "scenes"])(
     "rejects local paths before browser or output creation in %s",
     async (name) => {
@@ -160,6 +164,7 @@ describe("Core taste browser boundaries", () => {
       expect(url.stderr).toContain("BROWSER_STUB_STARTED");
     },
   );
+
   it.each([
     "http://localhost:3000/preview?view=mobile",
     "https://example.invalid/preview?view=mobile#details",
@@ -250,6 +255,7 @@ export const layout = () => null, app = () => null, colourShare = () => null;`,
       "browser-close",
     ]);
   });
+
   it("restores reviewed raw tools without execution and is idempotent", async () => {
     const root = await fixture();
     await applyTastePreviewCompatibility(root);
@@ -282,6 +288,7 @@ export const layout = () => null, app = () => null, colourShare = () => null;`,
     expect(scenes).toContain("renderSceneContactSheet");
     expect(scenes).not.toContain("createServer");
   });
+
   it("rejects source drift before publishing either tool or helper", async () => {
     const root = await fixture();
     const first = await readFile(path.join(root, "scripts/inspect.mjs"));
@@ -299,6 +306,7 @@ export const layout = () => null, app = () => null, colourShare = () => null;`,
       readFile(path.join(root, "scripts/lib/preview-boundary.mjs")),
     ).rejects.toMatchObject({ code: "ENOENT" });
   });
+
   it("rejects a linked helper destination without changing its target", async () => {
     const root = await fixture();
     const outside = path.join(root, "outside.mjs");

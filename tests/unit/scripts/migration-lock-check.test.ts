@@ -28,6 +28,7 @@ import {
 
 describe("the large-table list", () => {
   afterEach(removeTempDirs);
+
   it("gives every table a reason that says what makes it grow", () => {
     expect(Object.keys(LARGE_TABLES).length).toBeGreaterThanOrEqual(15);
 

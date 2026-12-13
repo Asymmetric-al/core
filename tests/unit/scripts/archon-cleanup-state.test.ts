@@ -41,6 +41,7 @@ describe("durable cleanup confirmation", () => {
       hasUnconfirmedCleanup({ cleanup, cleanupReconciliation: reconciliation }),
     ).toBe(false);
   });
+
   it.each([
     { ...evidence, receiptSha256: "b".repeat(64) },
     { ...evidence, receiptSha256: undefined },
@@ -58,6 +59,7 @@ describe("durable cleanup confirmation", () => {
       ).toBe(true);
     },
   );
+
   it("does not accept a bare confirmed marker or malformed artifact", () => {
     expect(confirmedCleanup(cleanup, { confirmed: true })).toBe(false);
     expect(

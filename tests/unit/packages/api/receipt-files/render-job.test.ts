@@ -236,6 +236,7 @@ describe("AL-2681 WP8b P4a: the receipt-file job", () => {
       expect(calls[0]!.html).toContain(expected);
     },
   );
+
   it("with no production renderer it holds the waiting files and claims nothing", async () => {
     const fake = fakeClient({ rows: [claimedRow()] });
 

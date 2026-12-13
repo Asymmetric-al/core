@@ -95,11 +95,13 @@ describe("#2233 C1: the e2e-smoke-gate bullet lists every need of the gate", () 
   it("lists every database job, smoke and browser smoke in gate order", () => {
     expect(coveredJobs("e2e-smoke-gate")).toEqual(SMOKE_GATE_NEEDS);
   });
+
   it("matches the e2e-smoke-gate `needs` in ci-integration.yml", () => {
     expect(coveredJobs("e2e-smoke-gate")).toEqual(
       W.needsList(jobs["e2e-smoke-gate"]!),
     );
   });
+
   it("keeps the `bun run test:e2e:smoke` command on the test-e2e-smoke item", () => {
     const item = subBullets("e2e-smoke-gate").find((l) =>
       l.startsWith("  - `test-e2e-smoke`"),
@@ -155,6 +157,7 @@ describe("#2233 C4: the inventory stays valid JSON with the same shape", () => {
   it("parses as JSON", () => {
     expect(() => parseInventory()).not.toThrow();
   });
+
   it("keeps the same top-level keys and 76 items", () => {
     const inv = parseInventory();
     expect([Object.keys(inv), inv.items.length]).toEqual([
@@ -176,6 +179,7 @@ describe("#2233 C5, amended by AL-2671 (ruling D-16): the four ci-integration.ym
   it("exactly four ci-integration.yml container-image items exist", () => {
     expect(parseInventory().items.filter(isCiPostgres)).toHaveLength(4);
   });
+
   it("each selector is the pinned mirrored image", () => {
     const selectors = parseInventory()
       .items.filter(isCiPostgres)
@@ -183,6 +187,7 @@ describe("#2233 C5, amended by AL-2671 (ruling D-16): the four ci-integration.ym
 
     expect(selectors).toEqual(Array(4).fill(CI_IMAGE));
   });
+
   it("each upstream is the ECR Public gallery page", () => {
     const upstreams = parseInventory()
       .items.filter(isCiPostgres)
@@ -190,6 +195,7 @@ describe("#2233 C5, amended by AL-2671 (ruling D-16): the four ci-integration.ym
 
     expect(upstreams).toEqual(Array(4).fill(ECR_UPSTREAM));
   });
+
   it("the selector is byte-identical to every postgres image in ci-integration.yml", () => {
     const workflowImages = Object.values(jobs).flatMap((job) =>
       Object.values((job.services ?? {}) as Record<string, Item>).map(
@@ -205,6 +211,7 @@ describe("#2233 C5, amended by AL-2671 (ruling D-16): the four ci-integration.ym
       new Set([CI_IMAGE]),
     );
   });
+
   it("no ci-integration.yml item mentions Docker Hub", () => {
     const ci = parseInventory().items.filter((i) => i.sourcePath === CII);
     expect(JSON.stringify(ci)).not.toMatch(/hub\.docker\.com|docker\.io/);
@@ -233,6 +240,7 @@ describe("#2233 C6: the restore transport smoke item keeps Docker Hub", () => {
 
     expect(item).toStrictEqual(RESTORE_ITEM);
   });
+
   it("its selector still matches the image backup-restore-proof.mjs pulls", () => {
     const script = readFileSync(RESTORE_SCRIPT, "utf-8");
 
@@ -242,6 +250,7 @@ describe("#2233 C6: the restore transport smoke item keeps Docker Hub", () => {
 
     expect(pulled).toBe(HUB_IMAGE);
   });
+
   it("is the only Docker Hub postgres reference left in the inventory", () => {
     const hub = parseInventory()
       .items.filter((i) => JSON.stringify(i).includes("hub.docker.com"))
@@ -268,6 +277,7 @@ describe("#2233 C7: the four CI postgres items stay consistent with their select
       expect(i.name, `${at}: name`).toBe("postgres");
     }
   });
+
   it("each `version` equals the tag version in its selector (17.11)", () => {
     for (const { at, i } of ciItems()) {
       const tag = /:(\d+\.\d+)-alpine@/.exec(String(i.selector))?.[1];
@@ -277,6 +287,7 @@ describe("#2233 C7: the four CI postgres items stay consistent with their select
       ]);
     }
   });
+
   it("each keeps a positive integer `line`", () => {
     for (const { at, i } of ciItems()) {
       expect(

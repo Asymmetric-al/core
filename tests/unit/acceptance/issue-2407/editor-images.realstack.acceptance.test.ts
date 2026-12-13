@@ -314,6 +314,7 @@ function criteria(hosted: boolean) {
         }
       });
     });
+
     it("#2407a mutant probes: M5 N2 WITH CHECK without folder; M7 N3 without owner / P1 kept", () => {
       H.migrated();
 
@@ -354,6 +355,7 @@ function criteria(hosted: boolean) {
         await expect(s.limits()).resolves.toEqual(NEW_LIMITS);
         expect(names(await s.policies())).toEqual(EXPECTED);
       });
+
       it("#2407a criterion 11: a run starting from NULL limits round-trips back to NULL (M18)", async () => {
         H.migrated();
         run(H.ROLLBACK);
@@ -368,6 +370,7 @@ function criteria(hosted: boolean) {
         await expect(s.policies()).resolves.toEqual(s.pre.policies);
         run(H.FORWARD);
       });
+
       it("#2407a criterion 11: rollback without the recorded row raises and changes nothing (M19)", async () => {
         H.migrated();
         await s.db.query(`delete from ${H.BACKUP}`);

@@ -877,6 +877,7 @@ describe("lint count records", () => {
     writeFileSync(join(directory, ".gitignore"), "node_modules\n");
   });
   afterEach(() => removeFixture(tmpdir(), directory));
+
   it.each(["eslint-parity", "parity-rules"])(
     "admits a one-time entry only when the %s record at the merge base lists its rule, whatever the record says at HEAD, in the working tree or at the base branch's tip (C7, C12)",
     { timeout },
@@ -1093,6 +1094,7 @@ describe("lint count records", () => {
       },
     ]);
   });
+
   it(
     "checks normalized rows, reports drift and preserves the record if the audit fails",
     { timeout },

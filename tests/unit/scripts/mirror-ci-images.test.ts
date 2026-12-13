@@ -325,6 +325,7 @@ describe("mirror-ci-images: the token", () => {
 
 describe("mirror-ci-images: the list is checked before anything is copied", () => {
   const entry = LIST.images[0]!;
+
   it.each([
     ["an empty list", { images: [] }, "lists no images"],
     [

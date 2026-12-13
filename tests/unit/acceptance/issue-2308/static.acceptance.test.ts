@@ -53,11 +53,13 @@ describe("#2308 static contracts (A)", () => {
       );
     },
   );
+
   it("C11: API package exports the shared handler", () => {
     expect(
       JSON.parse(read("packages/api/package.json")).exports["./upload/image"],
     ).toBe("./src/upload/image.ts");
   });
+
   it.each(["donor"])("C11: runtime map has the %s upload row", (app) => {
     const rows = read("docs/guides/architecture/runtime-map.md")
       .split("\n")
@@ -75,11 +77,13 @@ describe("#2308 static contracts (A)", () => {
       );
     }
   });
+
   it("C11: handler imports nothing from the service-role admin module", () => {
     expect(read("packages/api/src/upload/image.ts")).not.toContain(
       "@asym/database/supabase/admin",
     );
   });
+
   it("C12: bun run verify:service-role-clients passes", () => {
     const result = spawnSync("bun", ["run", "verify:service-role-clients"], {
       cwd: ROOT,
@@ -90,6 +94,7 @@ describe("#2308 static contracts (A)", () => {
     expect(result.error).toBeUndefined();
     expect(result.status, `${result.stdout}${result.stderr}`).toBe(0);
   });
+
   it("C12: the service-role allowlist stays within the reviewed ceilings and does not restore retired allowances", () => {
     const doc: unknown = JSON.parse(
       read("docs/security/service-role-client-allowlist.json"),

@@ -49,6 +49,7 @@ const {
 describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
   beforeAll(() => db.connect());
   afterAll(() => db.end());
+
   it("keeps incomplete charges terminal when settlement commits during the reducer's donation lock wait", () =>
     twoSessions(db, ADMIN_URL, async (worker, _other, { A }) => {
       await db.query("begin");
@@ -187,6 +188,7 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
         },
       ]);
     }));
+
   it("reports both changes when a charge reinstates and confirms equal refunds", () =>
     inTx(db, async () => {
       const { A } = await seedTwoTenants(db);
@@ -243,6 +245,7 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
         "Confirmed refunds of 4000 minor units and reinstated 4000 minor units after refund failure. Review the gift balance and posting status.",
       );
     }));
+
   it.each(["success", "failure"] as const)(
     "nets only the confirmed 7000 cents when the late %s recovers first",
     (first) =>
@@ -339,6 +342,7 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
         });
       }),
   );
+
   it.each(["refund", "dispute"] as const)(
     "releases a clean gift when the recovered first failure and win settle, %s first",
     (first) =>
@@ -390,6 +394,7 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
         });
       }),
   );
+
   it.each(["pending", "requires_action"])(
     "keeps %s refund evidence after a recovered failure and a win settle",
     (status) =>
@@ -427,6 +432,7 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
         expect((await amounts(A)).posted).toBeNull();
       }),
   );
+
   it.each(["pending", "requires_action"])(
     "retains a signed %s reservation while its recovery is still due",
     (status) =>
@@ -462,6 +468,7 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
         });
       }),
   );
+
   it.each(["invalid", "pending", "succeeded"])(
     "keeps %s evidence ahead of a competing recovered refund",
     (status) =>
@@ -495,6 +502,7 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
         });
       }),
   );
+
   it("keeps a failure after an actual pre-post confirmation in review", () =>
     inTx(db, async () => {
       const { A } = await seedTwoTenants(db);
@@ -529,6 +537,7 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
         waiting_on: "deferred_event",
       });
     }));
+
   it("updates a posted refund's task and keeps the manual posting description true after staff post", () =>
     inTx(db, async () => {
       const { A } = await seedTwoTenants(db),

@@ -101,6 +101,7 @@ describe("current official Stripe bundle adapters", () => {
       ).toBe(hash);
     }
   });
+
   it("restores approved version pins, quoted gift methods, tax classification and authorization through sync in all mirrors", async () => {
     const root = await fixture();
     const run = await withSync(root);
@@ -156,6 +157,7 @@ describe("current official Stripe bundle adapters", () => {
       ),
     ).resolves.toBe(before);
   });
+
   it("restores the credential and provisioning boundary when only upgrade-stripe is installed", async () => {
     const root = await fixture();
     await rm(path.join(root, ".agents/skills/stripe-best-practices"), {
@@ -183,6 +185,7 @@ describe("current official Stripe bundle adapters", () => {
       ).rejects.toMatchObject({ code: "ENOENT" });
     }
   });
+
   it("rejects source drift before writing any Stripe file", async () => {
     const root = await fixture();
 

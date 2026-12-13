@@ -7,6 +7,7 @@ import {
 
 describe("local Supabase SDK qualification checks", () => {
   afterEach(() => vi.useRealTimers());
+
   it("attempts later cleanup and census after earlier cleanup fails", async () => {
     const attempted: string[] = [];
 

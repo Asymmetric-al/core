@@ -84,6 +84,7 @@ describe("#2407a LegacyRichTextEditor image upload (B)", () => {
     );
     expect(JSON.stringify(onChange.mock.calls)).not.toContain("legacy.example");
   });
+
   it("shows the route's error and inserts nothing when it refuses the file", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
       Response.json(

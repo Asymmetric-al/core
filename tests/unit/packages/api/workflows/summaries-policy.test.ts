@@ -129,6 +129,7 @@ describe("workflow run summaries (#298)", () => {
       ).rejects.toThrow(`workflow_summaries_failed: ${errorTable}`);
     },
   );
+
   it("projects ledger and product state into staff-facing summary states", async () => {
     const mock = createSummariesClientMock({
       ledgerRows: [

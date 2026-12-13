@@ -185,6 +185,7 @@ describe("operator script target (the release job's one address check)", () => {
       /secret-value|pooler\.supabase\.com|\n\s+at /,
     );
   });
+
   it("refuses a hosted address with no project ref before it starts psql", () => {
     const r = spawnSync(
       process.execPath,

@@ -209,6 +209,7 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
         gift_count: 1,
       });
     }));
+
   it.each([4000, 10_000])(
     "applies a pre-post refund of %i at the original posting boundary",
     (amount) =>
@@ -232,6 +233,7 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
         );
       }),
   );
+
   it("uses the stored named allocation and leaves a remaining fee visible until full refund", () =>
     inTx(db, async () => {
       const f = await fixture([100, 3], true, true);
@@ -279,6 +281,7 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
         gift_count: 1,
       });
     }));
+
   it("rounds the fee with the designated cents, breaks ties consistently, and clamps a second refund to the remaining lines", () =>
     inTx(db, async () => {
       const f = await fixture([2, 2, 1], true, true);
@@ -294,6 +297,7 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
       await drain((await event(f.A, f.pi, 2)).event);
       expect((await lines()).rows.map((r) => r.cents)).toEqual([0, 0, 0]);
     }));
+
   it("fences old and foreign attempts and reuses a task only while staff can still act on it", () =>
     inTx(db, async () => {
       const f = await fixture([10_000], true);
@@ -444,6 +448,7 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
       }
     },
   );
+
   it("drains an aggregate refund by distinct refund IDs and records the full pre-post observation", () =>
     inTx(db, async () => {
       const f = await fixture([10_000], false);
@@ -500,6 +505,7 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
         rpc("select public.auto_post_staged_gift($1) r", [f.stage]),
       ).resolves.not.toMatchObject({ outcome: "posted" });
     }));
+
   it.each([true, false])(
     "preserves a legacy refund when its old account is known: %s",
     (known) =>
@@ -578,6 +584,7 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
         ).toBe(0);
       }),
   );
+
   it.each(["pending", "fresh partial", "fresh void"])(
     "withholds an initial receipt (%s) without submitting it",
     async (variant) => {
@@ -842,6 +849,7 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
         given_cents: 5500,
       });
     }));
+
   it("subtracts a later 1001-cent named refund once from the historical corrected allocations", () =>
     inTx(db, async () => {
       const f = await fixture([3000, 3000], true);
@@ -869,6 +877,7 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
 
       expect(balances.rows).toEqual([{ cents: 2499 }, { cents: 3500 }]);
     }));
+
   it("uses the remaining fee when correcting the gift and zeroes the fee after a full refund", () =>
     inTx(db, async () => {
       const f = await fixture([9900, 100], true, true);
@@ -914,6 +923,7 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
       expect(corrected.ok, corrected.message).toBe(true);
       await expect(lines()).resolves.toEqual([{ cents: 5 }, { cents: 90 }]);
     }));
+
   it("an earlier failed refund cannot authorize a new receipt after another refund voids the gift", () =>
     inTx(db, async () => {
       const f = await fixture([10_000], true);

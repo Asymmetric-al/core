@@ -176,6 +176,7 @@ describe("ReUI skill refresh staging", () => {
       readFile(path.join(f.canonical, "SKILL.md"), "utf-8"),
     ).resolves.toBe(originalSkill);
   });
+
   it("stages reviewed display-only OpenAI metadata without changing its bytes", async () => {
     const f = await fixture();
     const payload = bundle();

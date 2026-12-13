@@ -479,6 +479,7 @@ describe("missionary handler delegation", () => {
       );
     },
   );
+
   describe.each(["staff", "donor"])("%s class", (role) => {
     it.each(routes)(
       "%s does not dispatch missionary work",
@@ -508,6 +509,7 @@ describe("missionary handler delegation", () => {
         ).toEqual([]);
       },
     );
+
     it("saves common profile fields without a missionary write", async () => {
       fake.role = role;
       expect(
@@ -527,6 +529,7 @@ describe("missionary handler delegation", () => {
       });
     });
   });
+
   it.each(["donor_activities", "missionaries"])(
     "preserves staff read refusal on %s",
     async (table) => {
@@ -576,6 +579,7 @@ describe("missionary handler delegation", () => {
       expect(JSON.stringify(body)).not.toContain("Insufficient privilege");
     },
   );
+
   it.each(["missionary", "donor", "staff"])(
     "enforces CRM record read access for %s",
     async (role) => {
@@ -588,6 +592,7 @@ describe("missionary handler delegation", () => {
       );
     },
   );
+
   it.each(
     routes.filter(([name]) =>
       [
@@ -608,6 +613,7 @@ describe("missionary handler delegation", () => {
       expect(fake.from).not.toHaveBeenCalled();
     },
   );
+
   it.each([
     ["task create", () => tasks.POST(request("POST", {}))],
     [
@@ -645,6 +651,7 @@ describe("missionary handler delegation", () => {
       expect(fake.from).not.toHaveBeenCalled();
     },
   );
+
   it("returns the selected missionary portal snapshot", async () => {
     fake.from.mockImplementation((name: string) =>
       name === "field_policies"
@@ -665,12 +672,14 @@ describe("missionary handler delegation", () => {
       },
     });
   });
+
   it("preserves a database permission refusal", async () => {
     fake.rpc.mockReturnValue(
       query(null, { code: "42501", message: "permission denied" }),
     );
     expect((await tasks.GET(request("GET"))).status).toBe(403);
   });
+
   it.each(
     routes.filter(([, fn]) =>
       [
@@ -715,6 +724,7 @@ describe("missionary handler delegation", () => {
       expectProjectedProfile(payload, true);
     }
   });
+
   it.each([false, true])(
     "a profile save whose worker record the workspace refuses writes nothing, its profile fields included, missionary-only field %s (D-18, fix round C7: the entry answers a row or refuses, so the save's 404 for a missing record is gone)",
     async (missionaryField) => {
@@ -739,6 +749,7 @@ describe("missionary handler delegation", () => {
       expect(fake.update).not.toHaveBeenCalled();
     },
   );
+
   it.each(["POST", "PATCH"])(
     "%s keeps a fractional sort key, the midpoint between two cards (AL-2678, record line 594)",
     async (method) => {
@@ -757,6 +768,7 @@ describe("missionary handler delegation", () => {
       );
     },
   );
+
   it("passes an echoed null donor and the title to the scoped task update", async () => {
     const patch = { donor_id: null, title: "edited" };
     fake.rpc.mockReturnValue(query({ id, ...patch }));
@@ -775,6 +787,7 @@ describe("missionary handler delegation", () => {
       }),
     );
   });
+
   it("selects only the deleted task id", async () => {
     fake.rpc.mockReturnValue(query({ id }));
     expect((await task.DELETE(request("DELETE"), args)).status).toBe(200);
@@ -795,6 +808,7 @@ describe("missionary handler delegation", () => {
     expect(response.status).toBe(404);
     expect(fake.from).not.toHaveBeenCalled();
   });
+
   it("refuses a donor update without a selected missionary row", async () => {
     fake.assigned = false;
     expect(
@@ -806,6 +820,7 @@ describe("missionary handler delegation", () => {
     ).toBe(403);
     expect(fake.from).not.toHaveBeenCalled();
   });
+
   it.each([
     () => patchDonor(request("PATCH", { tags: [] }), invalid),
     () =>

@@ -203,6 +203,7 @@ describe.skipIf(!ADMIN_URL)("parked payment decisions on PostgreSQL", () => {
         },
       ]);
     }));
+
   it("selects the newest usable signed proof before limiting the operation candidates", () =>
     inTx(db, async () => {
       const f = await fixture(),
@@ -221,6 +222,7 @@ describe.skipIf(!ADMIN_URL)("parked payment decisions on PostgreSQL", () => {
       expect(item?.evidenceEventId).toBe(good.id);
       expect((await decide(f, "adopt", good.id, 7800)).ok).toBe(true);
     }));
+
   it("retains the parked operation and repair case until the original binding can retry", () =>
     inTx(db, async () => {
       const f = await fixture();
@@ -274,6 +276,7 @@ describe.skipIf(!ADMIN_URL)("parked payment decisions on PostgreSQL", () => {
         { status: "retry_wait", open: false },
       ]);
     }));
+
   it("identifies the parked create that owns a case decision and leaves an independent case actionable", () =>
     inTx(db, async () => {
       const f = await fixture(),
@@ -331,6 +334,7 @@ describe.skipIf(!ADMIN_URL)("parked payment decisions on PostgreSQL", () => {
         ).ok,
       ).toBe(true);
     }));
+
   it.each([false, true])(
     "counts signed captures after abandonment until the exact object transfers (second capture: %s)",
     (secondCapture) =>
@@ -391,6 +395,7 @@ describe.skipIf(!ADMIN_URL)("parked payment decisions on PostgreSQL", () => {
         });
       }),
   );
+
   it("offers only allocations eligible for this signed collection and rechecks the destination on adoption", () =>
     inTx(db, async () => {
       const f = await fixture(),
@@ -468,6 +473,7 @@ describe.skipIf(!ADMIN_URL)("parked payment decisions on PostgreSQL", () => {
         code: "22023",
       });
     }));
+
   it("identifies stale generations separately from unproved decisions", () =>
     inTx(db, async () => {
       const f = await fixture();

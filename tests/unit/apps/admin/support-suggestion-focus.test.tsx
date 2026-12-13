@@ -181,6 +181,7 @@ describe("Support real Tiptap suggestion focus", () => {
       editable,
     );
   });
+
   it.each(["reply", "note"] as const)(
     "names the actual %s composer editable host",
     async (tone) => {
@@ -194,6 +195,7 @@ describe("Support real Tiptap suggestion focus", () => {
       expect(editable.getAttribute("aria-multiline")).toBe("true");
     },
   );
+
   it("preserves the actual controlled editor textbox role across option updates", async () => {
     let editor: Editor | undefined;
 
@@ -229,6 +231,7 @@ describe("Support real Tiptap suggestion focus", () => {
     expect(editor.getJSON().content).toHaveLength(2);
     expect(editable.getAttribute("aria-multiline")).toBe("true");
   });
+
   it("keeps keyboard focus in the editor and connects its active option to a named popup", async () => {
     const { editor, editable, selected } = await mountEditor();
     const listbox = await openSuggestions(editor, editable);

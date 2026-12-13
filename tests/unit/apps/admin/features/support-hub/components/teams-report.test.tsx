@@ -83,6 +83,7 @@ describe("Teams report", () => {
     render(<TeamsReport />);
     expect(filterProps.request).toHaveBeenCalledWith({ slice: "team-mix" });
   });
+
   it("offers only the filters the team counts apply: scope, no Group by, no Business hours", () => {
     render(<TeamsReport />);
     expect(filterProps.last).toMatchObject({

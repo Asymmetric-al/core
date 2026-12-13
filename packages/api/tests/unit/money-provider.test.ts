@@ -17,6 +17,7 @@ describe("lossless canonical/provider money boundary", () => {
       expect(() => fromStripeMinorUnits(50_001, code, "charge")).toThrow();
     },
   );
+
   it.each(["HUF", "TWD"])(
     "keeps %s charge precision while validating payout whole units",
     (code) => {
@@ -25,6 +26,7 @@ describe("lossless canonical/provider money boundary", () => {
       expect(toStripeMinorUnits(1200, code, "payout")).toBe(1200);
     },
   );
+
   it("keeps BHD canonical precision separate from provider last-digit restrictions", () => {
     expect(parseMoneyToMinorUnits("1.234", "BHD")).toBe(1234);
     expect(formatMoney(1234, "BHD", "en-US")).toBe("BHD\u00a01.234");
@@ -32,12 +34,14 @@ describe("lossless canonical/provider money boundary", () => {
     expect(() => fromStripeMinorUnits(1234, "BHD", "charge")).toThrow();
     expect(toStripeMinorUnits(1230, "BHD", "charge")).toBe(1230);
   });
+
   it("represents MGA's ISO hundredths separately from provider whole units", () => {
     expect(minorUnitExponent("MGA")).toBe(2);
     expect(toStripeMinorUnits(50_000, "MGA", "charge")).toBe(500);
     expect(fromStripeMinorUnits(500, "MGA", "charge")).toBe(50_000);
     expect(() => toStripeMinorUnits(50_001, "MGA", "charge")).toThrow();
   });
+
   it("preserves exact formatted units at safe integer extremes", () => {
     expect(formatMoney(9_007_199_254_740_991, "USD", "en-US")).toBe(
       "$90,071,992,547,409.91",
@@ -49,6 +53,7 @@ describe("lossless canonical/provider money boundary", () => {
       toStripeMinorUnits(9_007_199_254_740_991, "ISK", "charge"),
     ).toThrow();
   });
+
   it.each(["constructor", "__proto__"])(
     "rejects inherited object keys %s",
     (code) => {

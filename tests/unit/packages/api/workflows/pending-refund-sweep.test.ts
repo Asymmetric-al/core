@@ -104,6 +104,7 @@ describe("dispatch recovery and retirement of legacy refunds", () => {
     expect(state.reconcileClaimed).not.toHaveBeenCalled();
     expect(state.clients).toBe(1);
   });
+
   it("propagates dispatch failure while preserving a completed refund handoff", async () => {
     state.scan.mockRejectedValue(new Error("ledger read failed"));
     state.page.mockResolvedValueOnce([{ id: "last" }]);
@@ -113,6 +114,7 @@ describe("dispatch recovery and retirement of legacy refunds", () => {
       "ledger read failed",
     );
   });
+
   it("returns the dispatch result when the refund ledger cannot be read", async () => {
     state.page.mockRejectedValueOnce(new Error("database unavailable"));
     const { result } = await oneTick();
@@ -122,6 +124,7 @@ describe("dispatch recovery and retirement of legacy refunds", () => {
     });
     expect(state.adopt).not.toHaveBeenCalled();
   });
+
   it("leaves a concurrent refund decision with its current holder", async () => {
     state.page.mockResolvedValueOnce([{ id: "changed" }]);
     state.adopt.mockResolvedValue(false);

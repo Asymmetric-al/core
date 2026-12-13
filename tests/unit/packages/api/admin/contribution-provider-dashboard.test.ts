@@ -21,6 +21,7 @@ describe("frozen gift dashboard links", () => {
       });
     },
   );
+
   it.each([
     { account: null },
     { account: "acct_A/../acct_B" },
@@ -31,6 +32,7 @@ describe("frozen gift dashboard links", () => {
       charge: null,
     });
   });
+
   it("rejects a malformed object ID without suppressing a valid sibling", () => {
     expect(
       stripeDashboardUrls({ ...gift, paymentIntentId: "pi_/../else" }),

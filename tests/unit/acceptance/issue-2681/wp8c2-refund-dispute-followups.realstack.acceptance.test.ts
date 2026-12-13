@@ -278,6 +278,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
       ).toBe(1);
       await expect(portal(f.A.tenant, next, nextLogin)).resolves.toEqual([]);
     }));
+
   it("includes a donorless counted intake only for its own actor and organization", () =>
     inTx(db, async () => {
       const f = await gift();
@@ -306,6 +307,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
       const { B } = await seedTwoTenants(db);
       await expect(ids(B.tenant, f.donor, login)).resolves.toEqual([]);
     }));
+
   it("shows a gift moved on donations or attributed on staged_gifts to the target donor and hides it from the original actor", () =>
     inTx(db, async () => {
       const f = await gift();
@@ -385,6 +387,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
       expect(beeIds).not.toContain(relinked.donationId);
       expect(beeIds).not.toContain(stagedOnly.donationId);
     }));
+
   it("names a restricted worker without an alias as Missionary support on donor portal", () =>
     inTx(db, async () => {
       const f = await gift(false, "worker");
@@ -448,6 +451,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
         ),
       ).resolves.toEqual(["Missionary support", "Missionary support"]);
     }));
+
   it("reads the posted net and refunded cents from the same gift version", () =>
     inTx(db, async () => {
       const f = await gift();
@@ -529,6 +533,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
         },
       ]);
     }));
+
   it("pages whole posted gifts across a dispute loss without splitting either allocation", () =>
     inTx(db, async () => {
       const f = await gift(false, "split");
@@ -600,6 +605,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
         portal(f.A.tenant, f.donor, login, next[0].gift_key, 1),
       ).resolves.toEqual([]);
     }));
+
   it.each([false, true])(
     "masks staged, posted and legacy worker-fund names with do_not_publish=%s",
     (hidden) =>
@@ -750,6 +756,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
         await check();
       }),
   );
+
   it("projects balances and lines only for posted gifts on the current page", () =>
     inTx(db, async () => {
       const { A } = await seedTwoTenants(db),
@@ -856,6 +863,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
         steps.find((n) => n["Subplan Name"] === "CTE page")?.["Actual Rows"],
       ).toBe(3);
     }));
+
   it("holds each verified open dispute in review once, until that dispute is reconciled", () =>
     inTx(db, async () => {
       const f = await gift(),
@@ -887,6 +895,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
       expect((await dispute(f, id, "prevented", 7000)).outcome).toBe("applied");
       await expect(available(f)).resolves.toBe(10_000);
     }));
+
   it("reserves a reviewed loss until a matching win, even after a warning closure", () =>
     inTx(db, async () => {
       const f = await gift();
@@ -943,6 +952,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
       await expect(state()).resolves.toBe("processed");
       await expect(available(f)).resolves.toBe(10_000);
     }));
+
   it("reserves only the excess of conflicting loss evidence over an already booked loss", () =>
     inTx(db, async () => {
       const f = await gift(),
@@ -952,6 +962,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
       expect((await dispute(f, id, "lost", 7000)).outcome).toBe("needs_review");
       await expect(available(f)).resolves.toBe(3000);
     }));
+
   it("restores only the refund worker grants when resuming after a pause", () =>
     inTx(db, async () => {
       const f = await gift();
@@ -1042,6 +1053,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
       await expect(due()).resolves.toEqual(["dispute_event", "refund_event"]);
       await expect(available(f)).resolves.toBe(7500);
     }));
+
   it.each(["matching", "different ID", "different amount"] as const)(
     "credits only a proven staff refund against an open dispute: %s",
     (mode) =>
@@ -1116,6 +1128,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
         ).toEqual([{ entries: 1, delta: -7500 }]);
       }),
   );
+
   it.each(["eligible", "disabled", "held", "fully refunded"] as const)(
     "rechecks persisted partial refunds when the last evidence finishes: %s",
     (mode) =>
@@ -1192,6 +1205,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
         });
       }),
   );
+
   it.each([false, true])(
     "posts a partial gift on clean dispute closure and preserves an independent hold: %s",
     (held) =>
@@ -1246,6 +1260,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
         ]);
       }),
   );
+
   it.each([
     "complete",
     "missing ID",

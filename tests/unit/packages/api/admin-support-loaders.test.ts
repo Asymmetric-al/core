@@ -115,6 +115,7 @@ describe("admin support server loaders", () => {
       "tenant-1",
     );
   });
+
   it("does not read contacts or intake for an unauthorized role", async () => {
     getAuthContextMock.mockResolvedValue({
       ...authContext,
@@ -126,6 +127,7 @@ describe("admin support server loaders", () => {
     expect(listSupportContactsMock).not.toHaveBeenCalled();
     expect(getSupportMetadataMock).not.toHaveBeenCalled();
   });
+
   it("loads the Support Hub read model through tenant-scoped package services", async () => {
     await expect(loadSupportHubReadModel()).resolves.toBe(summary);
 

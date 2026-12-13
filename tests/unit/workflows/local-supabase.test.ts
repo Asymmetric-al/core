@@ -62,6 +62,7 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
       "bun run test:e2e:auth-mail",
     );
   });
+
   it("runs the guest giving journeys with the switch on in the core stack job, and gives them no Stripe key (AL-2681)", () => {
     const command = "bun run test:e2e:guest-giving";
     const run = step(command);
@@ -91,6 +92,7 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
       readFileSync("playwright.guest-giving.config.ts", "utf-8"),
     ).toContain('testMatch: ["**/guest-giving.spec.ts"]');
   });
+
   it("renders the public pages and their frames from their releases with the switch on in the core stack job, after the replay's comparison (AL-2680)", () => {
     const command = "bun run test:e2e:public-release";
     const run = step(command);
@@ -153,6 +155,7 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
       ),
     ).toBe("crm");
   });
+
   it("runs the moved Wave 3 handlers' suspended-tenant suite on the tenant stack, where it signs staff in and stores an upload", () => {
     expect(
       suites.get(
@@ -160,6 +163,7 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
       ),
     ).toBe("tenant");
   });
+
   it("requires the governed projection round trip on the fingerprinted stack", () => {
     expect(
       suites.get(
@@ -167,6 +171,7 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
       ),
     ).toBe("field");
   });
+
   it("replays the chain on plain Postgres with the hosted defaults, as the release job does", () => {
     expect(workflow).toMatch(
       /services:\n\s+postgres:\n\s+image: ghcr\.io\/asymmetric-al\/core-ci-postgres:17\.11-alpine@sha256:[0-9a-f]{64}\n\s+credentials:\n\s+username: \$\{\{ github\.actor \}\}\n\s+password: \$\{\{ github\.token \}\}/,

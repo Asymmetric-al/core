@@ -280,6 +280,7 @@ describe("admin/crm/table-preferences/service", () => {
 
     expect(result).toMatchObject({ user: null, tenantDefault: null });
   });
+
   it("loads user and tenant preference records as the server source of truth", async () => {
     const { sessionClient } = createSupabaseStub({
       rowsByTable: {

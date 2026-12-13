@@ -334,6 +334,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
     ).rejects.toMatchObject({ status: 404 });
     expect(client.from.mock.calls).toEqual([["donors"]]);
   });
+
   it("builds donor care detail without making Twenty payment truth", async () => {
     const detail = await getAdminCrmDonorDetail({
       crmWritesEnabled: false,

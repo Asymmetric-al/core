@@ -196,6 +196,7 @@ describe("PATCH /api/donor/portal avatarUrl (#2406)", () => {
   });
 
   const X = "https://images.unsplash.com/photo-1?w=400";
+
   it.each([
     ["donors X, profiles NULL", { profile: null, donor: X }],
     ["profiles X, donors NULL", { profile: X, donor: null }],

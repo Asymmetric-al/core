@@ -334,6 +334,7 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
         ]);
       }),
   );
+
   it("keeps the prior processing observation on its source and carries an open dispute reservation to the active intake", () =>
     inTx(db, async () => {
       const { A } = await seedTwoTenants(db),
@@ -469,6 +470,7 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
         }
       }
     }));
+
   it("reconciles the adopted object while reporting a distinct paid case on its original intake", () =>
     inTx(db, async () => {
       const { A } = await seedTwoTenants(db),
@@ -530,6 +532,7 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
         ],
       });
     }));
+
   it.each([true, false])(
     "opens a fresh decision after another terminal claim at the same attempt (unknown=%s)",
     (unknown) =>
@@ -575,6 +578,7 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
         expect((await rowOf(db, op.id)).attempt_count).toBe(1);
       }),
   );
+
   it("adopts the signed success that the worker classified as request_dead_letter", () =>
     inTx(db, async () => {
       const { A } = await seedTwoTenants(db),
@@ -601,6 +605,7 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
         giftOf(db, result.rows[0].r.donationId),
       ).resolves.toBeDefined();
     }));
+
   it("retires the known-unsent request after the unpaid sweep without rewriting who closed its intake", () =>
     inTx(db, async () => {
       const { A } = await seedTwoTenants(db),
@@ -622,6 +627,7 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
         ).rows[0],
       ).toEqual({ status: "abandoned", abandoned_by: "sweep" });
     }));
+
   it("binds a comparison case by intake when signed metadata omits the operation, and closes it with the decision", () =>
     inTx(db, async () => {
       const { A } = await seedTwoTenants(db),
@@ -691,6 +697,7 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
         ).rows[0].resolution,
       ).toBe("adopted");
     }));
+
   it("records the worker and threshold holds on the adopted gift", () =>
     inTx(db, async () => {
       const { A } = await seedTwoTenants(db),
@@ -727,6 +734,7 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
         ["provider_adoption_review", "restricted_worker", "large_gift"].sort(),
       );
     }));
+
   it.each(["canceled", "succeeded"])(
     "closes an expired unknown cancel only with a terminal signed %s on its original PaymentIntent",
     (status) =>
@@ -777,6 +785,7 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
         await expect(giftOf(db, intake.donationId)).resolves.toBeUndefined();
       }),
   );
+
   it("seals staff decisions even in replica mode and rejects a replay with different allocations", () =>
     inTx(db, async () => {
       const { A } = await seedTwoTenants(db),
@@ -834,6 +843,7 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
           .code,
       ).toBe("23514");
     }));
+
   it("pages two organizations independently, projects provider references and fences a foreign or unauthorized decision", () =>
     inTx(db, async () => {
       const { A, B } = await seedTwoTenants(db),
@@ -936,6 +946,7 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
         tree.find((node) => node["Subplan Name"] === "CTE page"),
       ).toMatchObject({ "Node Type": "Limit", "Actual Rows": 1 });
     }));
+
   it("raises the allowance on each new dead letter, never resets attempts, and refuses a partly fitting lease", () =>
     inTx(db, async () => {
       const { A } = await seedTwoTenants(db),
@@ -973,6 +984,7 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
       expect(after.attempt_count).toBe(2);
       expect(after.max_attempts).toBe(3);
     }));
+
   it("adopts the signed success once through payment apply and rejects a different tenant's proof", () =>
     inTx(db, async () => {
       const { A, B } = await seedTwoTenants(db),
@@ -1008,6 +1020,7 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
         ).rows[0].n,
       ).toBe(1);
     }));
+
   it("requires proof to abandon, closes the unpaid intake, and holds repeated later successes on one open contradiction", () =>
     inTx(db, async () => {
       const { A } = await seedTwoTenants(db),
@@ -1054,6 +1067,7 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
       ).toBe(1);
       await expect(giftOf(db, op.gift.donationId)).resolves.toBeUndefined();
     }));
+
   it("holds an actual partial capture against the original signed evidence and the staff allocation, without a fee or posting", () =>
     inTx(db, async () => {
       const { A } = await seedTwoTenants(db),
@@ -1112,6 +1126,7 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
         ).rows[0].n,
       ).toBe(0);
     }));
+
   it("shows the proved collection separately from the request and closes its linked case", () =>
     inTx(db, async () => {
       const { A } = await seedTwoTenants(db),
@@ -1155,6 +1170,7 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
       expect(resolution.ok, resolution.message).toBe(true);
       expect((await read(db, f)).rows[0].r.items).toEqual([]);
     }));
+
   it("adopts an unmatched signed collection into staff review on the original binding", () =>
     inTx(db, async () => {
       const { A, B } = await seedTwoTenants(db),
@@ -1217,6 +1233,7 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
       ]);
       expect((await read(db, f)).rows[0].r.items).toEqual([]);
     }));
+
   it("requeues a dead-lettered inbound payment by generation without resetting attempts", () =>
     inTx(db, async () => {
       const { A, B } = await seedTwoTenants(db),
@@ -1277,6 +1294,7 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
         ).toBe(1);
       }
     }));
+
   it("keeps duplicate late evidence linked to the contradiction staff already adopted", () =>
     inTx(db, async () => {
       const { A } = await seedTwoTenants(db),
@@ -1305,6 +1323,7 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
       expect((await deliver()).case_id).toBe(original.case_id);
       expect((await read(db, f)).rows[0].r.items).toEqual([]);
     }));
+
   it("keeps a different recorded payment object in contradiction instead of adopting it through the amount exception", () =>
     inTx(db, async () => {
       const { A } = await seedTwoTenants(db),
@@ -1343,6 +1362,7 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
         ).rows[0].n,
       ).toBe(0);
     }));
+
   it("adopts an existing amount contradiction without replacing the original PaymentIntent or checkout lines", () =>
     inTx(db, async () => {
       const { A } = await seedTwoTenants(db),
@@ -1401,6 +1421,7 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
         },
       ]);
     }));
+
   it.each(["hidden", "closed"])(
     "refuses a %s fund for a held collection without resolving the operation",
     (state) =>
@@ -1447,6 +1468,7 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
         ).toBe(0);
       }),
   );
+
   it("serializes opposite resolutions on a real row lock", async () => {
     await db.query("begin");
     let f: Staff, competingStaff: Staff, id: string;

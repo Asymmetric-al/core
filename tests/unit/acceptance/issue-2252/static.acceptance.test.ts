@@ -78,12 +78,14 @@ const between = (s: string, re: RegExp) => {
 describe("#2252 C9 + 12.1: forward migration discipline", () => {
   it(`${MIGRATION} exists`, () =>
     expect(existsSync(MIGRATION), "spec §2 In 1 file name").toBe(true));
+
   it("BEGIN; is the first and COMMIT; the last statement, each exactly once; SET LOCAL lock_timeout = '5s' comes first", () => {
     const s = fwd().replaceAll(";", " ;");
     expect(() => body(MIGRATION)).not.toThrow();
     expect(s).toMatch(/^BEGIN ; SET LOCAL lock_timeout = '5s' ;/i);
     expect(s).toMatch(/\bCOMMIT ;$/i);
   });
+
   it("the preflight DO block comes before the first ALTER TABLE and raises 23503", () => {
     const s = fwd();
     const [d, a] = [at(s, /\bDO\s+\$/i), at(s, /\bALTER TABLE\b/i)];
@@ -92,6 +94,7 @@ describe("#2252 C9 + 12.1: forward migration discipline", () => {
     expect(s.slice(d, a)).toMatch(/ERRCODE\s*=\s*'23503'/i);
     expect(s.slice(d, a)).toContain(PREFLIGHT_PHRASE);
   });
+
   it("both ADD CONSTRAINTs are NOT VALID and guarded by pg_constraint scoped to conrelid", () => {
     const s = fwd();
 
@@ -107,6 +110,7 @@ describe("#2252 C9 + 12.1: forward migration discipline", () => {
     );
     expect((s.match(/ADD CONSTRAINT/gi) ?? []).length).toBe(2);
   });
+
   it("12.1: ADD, both VALIDATEs, then DROP CONSTRAINT IF EXISTS donations_donor_id_fkey, all inside the single BEGIN/COMMIT", () => {
     const s = fwd().replaceAll(";", " ;");
     const drop = at(s, DROP_OLD);
@@ -121,6 +125,7 @@ describe("#2252 C9 + 12.1: forward migration discipline", () => {
       expect(between(s, re), String(re)).toBe(true);
     }
   });
+
   it("12.1: no other forward migration adds or drops a donations -> donors FK (all forward, rollback_* excluded)", () => {
     const own = MIGRATION.split("/").pop();
     const bad: string[] = [];
@@ -153,6 +158,7 @@ describe("#2252 C9 + 12.1: rollback discipline", () => {
     expect(() => body(ROLLBACK)).not.toThrow();
     expect(back().replaceAll(";", " ;")).toMatch(/^BEGIN ;[\s\S]*\bCOMMIT ;$/i);
   });
+
   it("re-adds donations_donor_id_fkey NOT VALID (guarded), validates it, then drops the composite FK and the CHECK", () => {
     const s = back().replaceAll(";", " ;");
     const add = at(s, addRe(OLD_FK));
@@ -228,6 +234,7 @@ describe("#2252 C7: docs/security/tenant-guard.md `## Composite tenant FKs`", ()
       expect(s, n).toContain(n);
     }
   });
+
   it("states the composite + CHECK rule and the deploy step", () => {
     const s = ws(section());
     expect(s).toMatch(
@@ -237,6 +244,7 @@ describe("#2252 C7: docs/security/tenant-guard.md `## Composite tenant FKs`", ()
     expect(s).toMatch(/CHECK \(<?\w+>? IS NULL OR tenant_id IS NOT NULL\)/);
     expect(s).toMatch(/deploy/i);
   });
+
   it("the preflight query is byte-identical in a ```sql fence in the doc and in the migration header, and equals spec In 3", () => {
     const fence = /```sql\n([\s\S]*?)```/g;
 
@@ -321,6 +329,7 @@ describe("#2252 C5/C6/12: pure evaluator cases", () => {
 
   it("a well-formed catalog has no problems", () =>
     expect(evaluate(good())).toEqual([]));
+
   it.each(SPINE.map(([, n]) => n))(
     "%s: missing / single-column / NOT VALID / wrong target are each named",
     (n) => {
@@ -338,6 +347,7 @@ describe("#2252 C5/C6/12: pure evaluator cases", () => {
       ).toContain(`${n}: does not reference donors(tenant_id, id)`);
     },
   );
+
   it("donations FK without the CHECK and with a nullable tenant_id is not tenant-complete", () => {
     expect(
       evaluate(swap(NEW_FK, (r) => ({ ...r, checks: [] }))).join(),
@@ -348,6 +358,7 @@ describe("#2252 C5/C6/12: pure evaluator cases", () => {
       ),
     ).toEqual([]);
   });
+
   it("ratchet: new single-column reference; stale follow-up (composite or gone); new composite reference is allowed", () => {
     expect(
       evaluate([
@@ -375,6 +386,7 @@ describe("#2252 C5/C6/12: pure evaluator cases", () => {
       `${s}: stale entry: remove it from the follow-up list`,
     ]);
   });
+
   it("12.3: a second donations -> donors FK is an ambiguous embed naming both", () => {
     const p = evaluate([
       ...good(),

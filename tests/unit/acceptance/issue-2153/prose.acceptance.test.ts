@@ -51,6 +51,7 @@ describe("#2153 OQ-5: CODEOWNERS comments point to #2156", () => {
 
 describe("#2153 §8 docs/ci.md:16-18: bullet after the ci-gate bullet", () => {
   const bullets = () => md().split("\n");
+
   it("the bullet right after the ci-gate bullet is about acceptance-tests and the fold", () => {
     const lines = bullets();
     const gate = lines.findIndex((l) => l.startsWith("- `ci-gate`"));
@@ -67,6 +68,7 @@ describe("#2153 §8 docs/ci.md:16-18: bullet after the ci-gate bullet", () => {
 
 describe("#2153 §1.1 / criterion 3: docs list every fail-closed case", () => {
   const sub = () => section(md(), /^###\s+`?acceptance-tests`?\s*$/);
+
   it.each([
     ["Vitest missing", /Vitest[^.;]{0,20}\bmissing\b/i],
     ["spawn failure", /\bspawn/i],

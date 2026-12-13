@@ -69,6 +69,7 @@ describe("Eve approval and budget policy", () => {
       }),
     ).toMatchObject({ decision: "deny", reason: "governance_blocked" });
   });
+
   it("allows an engineering operational action under its persisted zone policy", () => {
     expect(
       evaluateEveApprovalBudgetPolicy({

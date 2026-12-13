@@ -174,6 +174,7 @@ describe("audited support conversation move (#296)", () => {
     expect(result).toMatchObject({ status: "failed", code: "move_failed" });
     expect(mock.writes).toEqual([]);
   });
+
   it("validates the reason lightly: trimmed, 5-500 chars, free text", () => {
     expect(validateMoveReason("   ok   ")).toBeNull();
     expect(validateMoveReason("x".repeat(501))).toBeNull();

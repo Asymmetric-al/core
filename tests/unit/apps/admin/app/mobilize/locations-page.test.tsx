@@ -190,6 +190,7 @@ describe("Locations page", () => {
       (within(editor).getByLabelText("Longitude") as HTMLInputElement).value,
     ).toBe("-169.876543");
   });
+
   it("opens the editor straight from Add location, with empty coordinate fields, so no map click is needed", async () => {
     render(<LocationsPage />);
 

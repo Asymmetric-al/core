@@ -50,6 +50,7 @@ for (const [label, Input, type] of [
     });
     expect(onChange).toHaveBeenCalledWith(null);
   });
+
   it(`distinguishes both ${type} range ends and preserves the opposite value`, () => {
     const onChange = vi.fn();
     render(

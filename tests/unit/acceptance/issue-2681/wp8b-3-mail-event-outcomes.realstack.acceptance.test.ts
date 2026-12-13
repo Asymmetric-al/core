@@ -270,6 +270,7 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
       receipt_send_log_id: successor!.id,
     });
   });
+
   it("keeps a failed successor current when its parent gets a late proof", async () => {
     const { s, message, id } = await receipt();
     await apply(event("email.failed", message, 1));
@@ -297,6 +298,7 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
     ).toBe("sent");
     await expect(giftReceipt(db, s.gift)).resolves.toEqual(before);
   });
+
   it("projects a delivery before a bounce in every arrival order", async () => {
     for (const order of [
       [0, 1, 2],
@@ -329,6 +331,7 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
         });
     }
   });
+
   it.each(["failure-first", "bounce-first"])(
     "retains the selected failure reason after a bounce in %s order",
     async (order) => {
@@ -353,6 +356,7 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
       expect((await recordsOf(db, s.tenant))[0]?.status).toBe("bounced");
     },
   );
+
   it("restores a displaced failure reason when a terminal bounce is reported out of provider order", async () => {
     const { s, message } = await receipt();
     await apply(event("email.failed", message, 1, { failure_reason: "quota" }));
@@ -364,6 +368,7 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
       last_error_message: "quota",
     });
   });
+
   it("does not borrow a failure reason from a different event at the same provider instant", async () => {
     const { s, message } = await receipt();
 
@@ -429,6 +434,7 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
     expect((await recordsOf(db, s.tenant))[0]?.error_message).toBeNull();
     expect((await giftReceipt(db, s.gift)).last_error_message).toBeNull();
   });
+
   it.each(["old-first", "new-first"])(
     "selects the latest provider failure reason in %s order",
     async (order) => {
@@ -477,6 +483,7 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
       ]);
     },
   );
+
   it.each(["open", "repair"])(
     "keeps a failed gift on a bounced receipt %s without a send",
     async (path) => {
@@ -506,6 +513,7 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
       await expect(giftReceipt(db, s.gift)).resolves.toEqual(before);
     },
   );
+
   it.each([true, false])(
     "delivery wins a timestamp tie (failure first: %s)",
     async (failureFirst) => {
@@ -529,6 +537,7 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
       });
     },
   );
+
   it("an owner replay keeps the conflict hold until that very event is repaired", async () => {
     const owner = await side(),
       other = await side();
@@ -591,6 +600,7 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
       );
     }
   });
+
   it("requires the same event type for a legacy ID in attached events and holds", async () => {
     const { s, message } = await receipt();
 
@@ -677,6 +687,7 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
       );
     }
   });
+
   it("keeps a different legacy event type through an inbound conflict and its repair", async () => {
     const owner = await side(),
       other = await side(),
@@ -733,6 +744,7 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
       );
     }
   });
+
   it("stores inbound mail after the earlier hold of the same signed event commits", async () => {
     const owner = await side(),
       message = randomUUID(),
@@ -833,6 +845,7 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
       );
     }
   });
+
   it("attaches a redelivery after an uncommitted hold for the same event", async () => {
     const s = await side(),
       ack = accepted(),
@@ -955,6 +968,7 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
       );
     }
   });
+
   it("the migration corrects historical failure evidence once and reports unattached failures", async () => {
     const deployedStore = async () =>
       (
@@ -1192,6 +1206,7 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
       await db.query("ROLLBACK");
     }
   });
+
   it("a slow clean event stage leaves time to clean a later delivery diagnostic", async () => {
     const { s, id, message } = await receipt();
     const clean = await receipt();
@@ -1233,6 +1248,7 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
       await db.query("ROLLBACK");
     }
   });
+
   it("the scrub leaves a diagnostic reclassified between discovery and lock", async () => {
     const { s, id } = await receipt();
     const locker = new pg.Client({ connectionString: ADMIN_URL });
@@ -1290,6 +1306,7 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
       await scrubber.end();
     }
   });
+
   it("repairs a partial historical bounce without restoring free text from an older event", async () => {
     const { s, id, message } = await receipt();
     await db.query("BEGIN");

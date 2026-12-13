@@ -43,6 +43,7 @@ describe("serialization of the validated supplied data graph", () => {
       });
     },
   );
+
   it.each(["object", "array"])(
     "refuses a hidden %s toJSON getter without invoking it",
     (container) => {
@@ -68,6 +69,7 @@ describe("serialization of the validated supplied data graph", () => {
       });
     },
   );
+
   it("refuses a hidden array-index accessor without reading it during validation or serialization", () => {
     let executions = 0;
     const value = ["benign"];
@@ -86,6 +88,7 @@ describe("serialization of the validated supplied data graph", () => {
       executions: 0,
     });
   });
+
   it("validates hidden descriptors recursively rather than just at the admitted whole field", () => {
     const nested = { city: "London" };
     Object.defineProperty(nested, "toJSON", {
@@ -94,6 +97,7 @@ describe("serialization of the validated supplied data graph", () => {
     });
     expect(project({ nested: [nested] })).toEqual({ kind: "refused" });
   });
+
   it.each(["hidden_fact", Symbol("hidden_fact")])(
     "refuses hidden executable/accessor descriptor %s outside named serializer hooks",
     (key) => {
@@ -115,6 +119,7 @@ describe("serialization of the validated supplied data graph", () => {
       ]);
     },
   );
+
   it("emits the validated graph even when the original container is later changed", () => {
     const value = { city: "London", names: ["Ada"] };
     const result = project(value);
@@ -127,6 +132,7 @@ describe("serialization of the validated supplied data graph", () => {
       '{"kind":"allowed","projection":{"address":{"city":"London","names":["Ada"]}}}',
     );
   });
+
   it("preserves hidden plain array indices and sparse length without fabricating supplied values", () => {
     const value: unknown[] = [null, false, 0];
     Object.defineProperty(value, "1", { value: false, enumerable: false });
@@ -147,6 +153,7 @@ describe("serialization of the validated supplied data graph", () => {
       hiddenIndex: Object.getOwnPropertyDescriptor(supplied, "1")?.enumerable,
     }).toEqual({ length: 5, hasHole: false, hiddenIndex: false });
   });
+
   it("preserves ordinary nested object/array/null/false/zero values and their serialization", () => {
     const value = {
       city: "London",

@@ -118,6 +118,7 @@ describe("Web Studio display conventions", () => {
       "Web Studio must keep native title cells",
     ).toBe(false);
   });
+
   it("shows dates in the short form the rest of Mission Control uses", () => {
     // "Nov 9, 2026, 3:45 PM", not Payload's "November 9th 2026, 3:45 PM",
     // which truncates on phone cards and widens list columns.

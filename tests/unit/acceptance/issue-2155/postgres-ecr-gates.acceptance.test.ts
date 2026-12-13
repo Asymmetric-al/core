@@ -101,12 +101,14 @@ describe("#2234 oracle self-check: rootCauses counts every Root cause line", () 
     const out = `Root cause: migrate (failure)\nRoot cause: ${OWN_SKIP}`;
     expect(rootCauses(out)).toHaveLength(2);
   });
+
   it("an indented Root cause line is counted", () => {
     const out =
       "  Root cause: smoke (cancelled)\n\tRoot cause: migrate (failure)";
 
     expect(rootCauses(out)).toHaveLength(2);
   });
+
   it("own-condition wording on a non-Root-cause line is not counted", () => {
     const out = `${OWN_SKIP}\nRoot cause: test-e2e-smoke (skipped)`;
     expect(rootCauses(out)).toEqual(["Root cause: test-e2e-smoke (skipped)"]);
@@ -118,6 +120,7 @@ describe("#2155 criterion 1, amended by AL-2671 (ruling D-16): every postgres im
     const images = Object.entries(containers()).map(([k, c]) => [k, c.image]);
     expect(images).toEqual(SERVICE_JOBS.map((id) => [`${id}/postgres`, IMAGE]));
   });
+
   it("every raw image: line is byte-identical (no anchors, expressions or Docker Hub)", () => {
     const lines = raw.split("\n").filter((l) => /^\s*image\s*:/.test(l));
     expect(lines.map((l) => l.trim())).toEqual(
@@ -139,6 +142,7 @@ describe("#2155 criterion 2, amended by AL-2671 (ruling D-16): only the workflow
       expect(JSON.stringify(c)).not.toMatch(/secrets/);
     },
   );
+
   it.each([...MIGRATION_JOBS, "smoke"])(
     "%s still passes the #2158 fork model",
     (id) => {
@@ -159,6 +163,7 @@ describe("#2155 criterion 3: docs/ci.md documents the image source", () => {
     expect(section).toContain(DIGEST);
     expect(docs).not.toContain("postgres:15");
   });
+
   it("says no secret/credential is required", () => {
     expect(section).toMatch(
       /\b(no|not|without)\b[^.\n]*\b(secrets?|credentials?)\b|\b(secrets?|credentials?)\b[^.\n]*\bnot (required|needed)\b/i,
@@ -168,6 +173,7 @@ describe("#2155 criterion 3: docs/ci.md documents the image source", () => {
 
 describe("#2155 criteria 4-5 (addendum 1 A1): e2e-smoke-gate pass/fail and root cause", () => {
   const gate = jobs["e2e-smoke-gate"]!;
+
   it("needs all five database jobs, smoke and browser smoke; stays always() on ubuntu-slim", () => {
     expect(W.needsList(gate)).toEqual(SMOKE_NEEDS);
     expect(W.isAlwaysExpression(W.ifExpression(gate))).toBe(true);
@@ -229,6 +235,7 @@ describe("#2155 criteria 4-5 (addendum 1 A1): e2e-smoke-gate pass/fail and root 
       "Root cause: test-e2e-smoke ()",
     ]);
   });
+
   it("logs every need result", () => {
     const r = {
       ...shardSuccess,
@@ -243,6 +250,7 @@ describe("#2155 criteria 4-5 (addendum 1 A1): e2e-smoke-gate pass/fail and root 
       expect(out).toMatch(new RegExp(`^\\W*${id}\\W[^\\n]*\\b${v}\\b`, "m"));
     }
   });
+
   it("fails closed on any non-success of any need (#2158/#2160 harness)", () => {
     expect(W.gateEnforcementProblems(gate, SMOKE_NEEDS)).toEqual([]);
     expect(

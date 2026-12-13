@@ -280,6 +280,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         );
       }
     });
+
     it("invites, lists without verifier_hash, revokes, refuses non-admin staff, and refuses revoked acceptance", async () => {
       const staffDenied = await api(
         "rest/v1/rpc/invite_member",

@@ -13,6 +13,7 @@ describe("admin sign-in guidance", () => {
     expect(html).toContain('href="/login"');
     expect(html).toContain("Back to sign in");
   });
+
   it("explains invitation-only accounts and links to password reset", () => {
     const source = readFileSync(
       new URL(

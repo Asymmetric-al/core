@@ -297,6 +297,7 @@ describe.skipIf(!ADMIN_URL)("#2258 current_user_assignments() (R)", () => {
         ]);
         expect(r.map((x) => x.is_tenant_admin)).toEqual([false, false]);
       }));
+
     it.each([
       ["U2", ["m4"]],
       ["U3", ["m5", "m6", "m7"]],
@@ -306,6 +307,7 @@ describe.skipIf(!ADMIN_URL)("#2258 current_user_assignments() (R)", () => {
         expect((await rows(u)).map((x) => keyOf(x.id)).sort()).toEqual(want),
       ),
     );
+
     it("7: no sub gives 0 rows", () =>
       tx(async () => await expect(rows(null)).resolves.toEqual([])));
   });
@@ -315,6 +317,7 @@ describe.skipIf(!ADMIN_URL)("#2258 current_user_assignments() (R)", () => {
       tx(async () =>
         expect((await proc()).grantees).toEqual(["authenticated"]),
       ));
+
     it.each([
       ["anon", null],
       ["anon", "U1"],
@@ -323,6 +326,7 @@ describe.skipIf(!ADMIN_URL)("#2258 current_user_assignments() (R)", () => {
     ] as const)("7: %s (sub %s) gets 42501", (role, sub) =>
       tx(async () => expect((await as(role, sub, CALL)).code).toBe("42501")),
     );
+
     it("7: prosecdef = false, provolatile = 's', pronargs = 0, proconfig has the empty search_path", () =>
       tx(async () => {
         const p = await proc();
@@ -337,6 +341,7 @@ describe.skipIf(!ADMIN_URL)("#2258 current_user_assignments() (R)", () => {
           ]),
         );
       }));
+
     it("7 (addendum 1 item 3): hosted defaults: EXECUTE granted to PUBLIC, anon and service_role, then the migration body re-run → exactly {authenticated}", () =>
       tx(async () => {
         await db.query(
@@ -384,6 +389,7 @@ describe.skipIf(!ADMIN_URL)("#2258 current_user_assignments() (R)", () => {
         expect(pick(r)).toEqual(["m1", "TA", "proposed"]);
         expect(Object.values(r).some(Array.isArray)).toBe(false);
       }));
+
     it("9: U1 proposing U2's row, or its own inactive row, gets not_owned_or_inactive", () =>
       tx(async () => {
         for (const m of ["m4", "m3"]) {
@@ -396,6 +402,7 @@ describe.skipIf(!ADMIN_URL)("#2258 current_user_assignments() (R)", () => {
           ).toEqual(["not_owned_or_inactive"]);
         }
       }));
+
     it.each([
       [
         "17: U3 on the staff surface → its staff+member_care row, sole",

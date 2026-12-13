@@ -49,6 +49,7 @@ const {
 describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
   beforeAll(() => db.connect());
   afterAll(() => db.end());
+
   it("refuses deferral if the event lease expires while waiting on the payment lock", () =>
     twoSessions(db, ADMIN_URL, async (worker, locker, { A }) => {
       await db.query("begin");
@@ -140,6 +141,7 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
         { status: "open", resolved_at: null },
       ]);
     }));
+
   it.each([
     { order: "old", exhaust: true },
     { order: "new", exhaust: true },
@@ -273,6 +275,7 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
         ).toEqual([{ status: "dismissed", dismissed_at: expect.any(Date) }]);
       }),
   );
+
   it("attaches a refund to the gift paid after the claim and before reduction", () =>
     twoSessions(db, ADMIN_URL, async (worker, _writer, { A }) => {
       await db.query("begin");
@@ -305,6 +308,7 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
         expect((await amounts(A)).entries).toEqual(["refund_reversal:-4000"]);
       });
     }));
+
   it("matches a gift to its own organization's task even when an older link names a task elsewhere", () =>
     inTx(db, async () => {
       const { A, B } = await seedTwoTenants(db);
@@ -339,6 +343,7 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
         ).rows,
       ).toEqual([{ tenant_id: A.tenant, task_id: local.task }]);
     }));
+
   it("keeps identical payment ids separate across organizations, then recovers only the staged dispute", () =>
     inTx(db, async () => {
       const { A, B } = await seedTwoTenants(db),
@@ -403,6 +408,7 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
       await expect(cases(B)).resolves.toEqual([two]);
       await expect(due([a.id, b.id])).resolves.toEqual([]);
     }));
+
   it.each([
     { first: "open", park: false },
     { first: "won", park: false },
@@ -514,6 +520,7 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
         ).resolves.toMatchObject({ waiting_on: "dispute_reserved" });
       }),
   );
+
   it.each([
     { initial: "needs_response", next: "won", final: "won" },
     { initial: "won", next: "under_review", final: "won" },
@@ -587,6 +594,7 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
         });
       }),
   );
+
   it("closes the unmatched task when a newer signed win is reduced before the parked loss", () =>
     inTx(db, async () => {
       const { A } = await seedTwoTenants(db);
@@ -637,6 +645,7 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
         deductible: [10_000],
       });
     }));
+
   it("folds pre-existing duplicate tasks into one case and recovers both stored refunds", () =>
     inTx(db, async () => {
       const { A } = await seedTwoTenants(db),
@@ -681,6 +690,7 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
       ]);
       await expect(due([first.id, second.id])).resolves.toEqual([]);
     }));
+
   it.each(["arrival", "case lock"])(
     "orders replacement after staff completion against a concurrent %s",
     (mode) =>
@@ -768,6 +778,7 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
         await expect(cases(A)).resolves.toHaveLength(2);
       }),
   );
+
   it("coalesces competing final reducers on distinct event rows", () =>
     twoSessions(db, ADMIN_URL, async (left, right, { A }) => {
       await db.query("begin");

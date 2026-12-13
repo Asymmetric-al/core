@@ -313,6 +313,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
         ).rowCount,
       ).toBe(0);
     }));
+
   it("keeps inquiry evidence finance-only, reserves on upgrade, and reuses only active tasks", () =>
     inTx(db, async () => {
       const f = await gift();
@@ -375,6 +376,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
         ).rows[0].n,
       ).toBe(0);
     }));
+
   it("reverses lost lines including the fee, reinstates once, and ignores later open or lost replays", () =>
     inTx(db, async () => {
       const f = await gift();
@@ -501,6 +503,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
       }
     },
   );
+
   it("reserves a du_ dispute, refuses an excess refund, and withholds the receipt after loss", async () => {
     const f = await committed(() => gift());
     const id = "du_" + randomUUID().replaceAll("-", "");
@@ -723,6 +726,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
         ).rowCount,
       ).toBe(0);
     }));
+
   it("credits only the already-recorded local refund before settling alongside a dispute", () =>
     inTx(db, async () => {
       const f = await gift(false, false),
@@ -792,6 +796,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
         ).rows,
       ).toEqual([{ cents: 4500 }]);
     }));
+
   it("escalates a closed inquiry when the chargeback has the same provider second", () =>
     inTx(db, async () => {
       const f = await gift(),
@@ -844,6 +849,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
       await expect(claim(3501)).rejects.toThrow("23514");
       await expect(claim(3500)).resolves.toMatchObject({ state: "claimed" });
     }));
+
   it.each([
     { enabled: true, held: false },
     { enabled: false, held: false },
@@ -917,6 +923,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
         );
       }),
   );
+
   it("keeps a pre-post loss and later win in staff review even when automatic posting is enabled", () =>
     inTx(db, async () => {
       const f = await gift(false),
@@ -946,6 +953,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
         ).rows[0].n,
       ).toBe(0);
     }));
+
   it.each(["sent", "accepted after loss", "response lost"])(
     "links one successor at dispute loss for a receipt %s",
     async (answer) => {
@@ -1017,6 +1025,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
       }
     },
   );
+
   it("shows only the net effect to the donor and masks the anonymous worker allocation", () =>
     inTx(db, async () => {
       const f = await gift(true, true, true),
@@ -1079,6 +1088,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
         expect(Object.keys(row).sort()).toEqual(donorColumns);
       }
     }));
+
   it("does not post on an inquiry close or release a chargeback on an older closure", () =>
     inTx(db, async () => {
       const f = await gift(false),
@@ -1111,6 +1121,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
         reserved_cents: 3500,
       });
     }));
+
   it("shows the current outcome on the finance task and keeps case identities out of donor and worker access", () =>
     inTx(db, async () => {
       const f = await gift(),
@@ -1145,6 +1156,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
         ).toBe(false);
       }
     }));
+
   it("a late event cannot spend an expired dispute attempt, including after success", () =>
     inTx(db, async () => {
       const f = await gift(),
@@ -1202,6 +1214,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
         outcome: "applied",
       });
     }));
+
   it("retains an open reservation and signed evidence while Down pauses the drain", () =>
     inTx(db, async () => {
       const f = await gift(false, false),
@@ -1249,6 +1262,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
         ),
       ).rejects.toThrow("23514");
     }));
+
   it.each(["pending", "fresh"])(
     "withholds a %s initial receipt after a signed partial dispute loss",
     async (variant) => {
@@ -1402,6 +1416,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
       expect(facts.rows.map((r) => r.cents)).toEqual([10_000, 6500, 10_000]);
       await expectDisputeLines(f.A.tenant, f.donation, [2100, 1365, 35]);
     }));
+
   it.each(["refund", "dispute"] as const)(
     "reuses the finance task for the same gift when the %s arrives first",
     (first) =>

@@ -922,6 +922,7 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
     ).resolves.toBeTruthy();
     expect(document.body.textContent).not.toContain("Half Kestrel");
   });
+
   it("with people.manage_members and safety.restrict_publication, a worker with no login offers Invite to sign in: the form validates on submit (address and reason marked, focus on the first), sends the address and reason to the worker's invite route, then says the invitation was emailed, with no link and no Copy, with the switch off as with it on; a worker with a login, or a caller without people.manage_members, has no Invite (WP5 rest 2b, worker invitations; red: no Invite)", async () => {
     state.mc = {
       capabilities: ["safety.restrict_publication", "people.manage_members"],
@@ -1003,6 +1004,7 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
       }),
     ).toBeNull();
   });
+
   it.each([
     ["on", "1"],
     ["off", ""],
@@ -1067,6 +1069,7 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
       }
     },
   );
+
   it.each([
     ["on", "1"],
     ["off", ""],
@@ -1152,6 +1155,7 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
       }
     },
   );
+
   it.each([
     [
       "suppressed",

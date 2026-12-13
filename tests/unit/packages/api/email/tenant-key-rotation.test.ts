@@ -577,6 +577,7 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
       unreadable: 0,
     });
   });
+
   it("a damaged row that names the current key counts as unreadable, fails the script and is not rewritten", async () => {
     const steps = documentedSteps();
     const table = new Table();

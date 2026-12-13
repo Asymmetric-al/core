@@ -44,6 +44,7 @@ describe("givingYear", () => {
       expect(givingMix(gifts, NOW).oneTimeCents).toBeNull();
     }
   });
+
   it("compares the last 12 months with the 12 before, completed gifts only", () => {
     const summary = givingYear(
       [

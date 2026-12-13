@@ -182,6 +182,7 @@ describe("summarizeContributions", () => {
     expect(summary.refundedCount).toBe(1);
     expect(summary.received).toEqual([{ currencyCode: "USD", cents: 0 }]);
   });
+
   it("keeps each currency separate instead of adding euros to dollars", () => {
     const eur = makeMobileContribution({
       id: "eur",

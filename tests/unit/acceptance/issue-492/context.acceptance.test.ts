@@ -132,6 +132,7 @@ describe("#492 criterion 8: errors disclose only the code", () => {
   SECRETS.push(
     ...H.words("asg- grt- ceo-x9 super_admin finance donor missionary"),
   );
+
   it.each(CASES)("criterion 8: %s", async (_label, c, code) => {
     const err = await H.thrown(c);
     expect(err.message).toBe(code);

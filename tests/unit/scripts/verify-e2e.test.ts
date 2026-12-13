@@ -351,6 +351,7 @@ describe("parseAttemptCount", () => {
   });
 
   const invalid = ["0", "-1", "+3", "2.5", "3abc", "1e3", " 3", "abc"];
+
   it.each([...invalid, "NaN", "Infinity", "9007199254740993"])(
     "rejects %j",
     (raw) => expect(parseAttemptCount(raw)).toBeNull(),

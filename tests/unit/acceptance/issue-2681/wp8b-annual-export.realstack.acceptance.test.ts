@@ -372,18 +372,21 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
       const gift = await postedLine();
       await gift.names("fund_name", "R1a fund");
     }));
+
   it("names the corrected fund from giving history", () =>
     inTx(db, async () => {
       const gift = await postedLine();
       await gift.move(gift.newFund);
       await gift.names("fund_name", "Field education");
     }));
+
   it("names the public worker after a transfer to a worker fund", () =>
     inTx(db, async () => {
       const gift = await postedLine();
       await gift.move(gift.workerFund);
       await gift.names("worker_public_name", "Field partner");
     }));
+
   it("exports Project when a transfer targets a do-not-publish worker whose alias history can show", () =>
     inTx(db, async () => {
       const gift = await postedLine();
@@ -393,6 +396,7 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
         gift.names("worker_public_name", "Field partner", "Project"),
       ).resolves.not.toContain("Field partner");
     }));
+
   it("names the new fund after a transfer away from a do-not-publish worker", () =>
     inTx(db, async () => {
       const gift = await postedLine("worker");
@@ -400,12 +404,14 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
       await gift.move(gift.newFund);
       await gift.names("fund_name", "Field education");
     }));
+
   it("names the current designation from giving history", () =>
     inTx(db, async () => {
       const gift = await postedLine();
       await gift.designate("Training places");
       await gift.names("fund_name", "Training places");
     }));
+
   it("drops a superseded designation when the next correction changes the fund", () =>
     inTx(db, async () => {
       const gift = await postedLine();
@@ -415,6 +421,7 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
         gift.names("fund_name", "Field education"),
       ).resolves.not.toContain("Former designation");
     }));
+
   it("withdraws a worker's corrected label from the whole export when publication stops", () =>
     inTx(db, async () => {
       const gift = await postedLine("worker");
@@ -431,6 +438,7 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
       expect(document).not.toContain("Field team placement");
       expect(document).not.toContain("Field partner");
     }));
+
   it("applies receipt designation safety when a worker with a corrected label becomes restricted", () =>
     inTx(db, async () => {
       const gift = await postedLine("worker");

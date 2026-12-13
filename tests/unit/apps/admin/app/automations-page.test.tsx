@@ -95,6 +95,7 @@ describe("apps/admin/app/(app)/automations/page-client", () => {
       summary.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
   });
+
   beforeEach(async () => {
     useMissionControlAutomationsMock.mockReset();
     process.env.NEXT_PUBLIC_SUPABASE_URL ??= "http://127.0.0.1:54321";

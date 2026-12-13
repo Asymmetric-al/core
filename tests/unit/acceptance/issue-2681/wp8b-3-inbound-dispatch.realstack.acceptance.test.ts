@@ -254,6 +254,7 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
       expect.objectContaining({ status: "dispatched", dispatch_attempts: 1 }),
     ]);
   });
+
   it("dispatches once when two scans both discover the same unlinked message", async () => {
     const mail = await store(owners[0]!);
     const finish = Promise.withResolvers<void>();
@@ -312,6 +313,7 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
       }),
     ]);
   });
+
   it("a webhook still running when its case ends is finished before the next case starts", async () => {
     const mail = await store(owners[0]!);
     const ended = caseEnded.promise;
@@ -340,6 +342,7 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
     await atStore.promise;
     expect(settled).toBe(false);
   });
+
   it("dispatches a stored message with no ledger request and a second scan sends nothing", async () => {
     const mail = await store(owners[0]!);
     expect(mail.stored).toBe(true);
@@ -357,6 +360,7 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
       },
     ]);
   });
+
   it("dispatches stored provider IDs at and beyond the ledger key length limit", async () => {
     const fits = await store(owners[0]!, "💌".repeat(242));
     const longer = await store(owners[0]!, "a".repeat(243));
@@ -383,6 +387,7 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
       }),
     );
   });
+
   it("takes each owner from its stored message and leaves a held envelope alone", async () => {
     const a = await store(owners[0]!),
       b = await store(owners[1]!),
@@ -409,6 +414,7 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
     ).toEqual([{ message_id: held.email }]);
     await expect(ledger()).resolves.toHaveLength(2);
   });
+
   it("dispatches equal-time messages in id order on separate runs at the chosen limit", async () => {
     const pair = [await store(owners[0]!), await store(owners[1]!)].sort(
       (a, b) => a.id.localeCompare(b.id),
@@ -438,6 +444,7 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
     expect((await one()).scanned).toBe(0);
     await expect(ledger()).resolves.toHaveLength(2);
   });
+
   it.each(["webhook", "scan"] as const)(
     "preserves the %s delivery when releasing its claim fails",
     async (path) => {
@@ -502,6 +509,7 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
       }
     },
   );
+
   it("keeps the ordinary due ledger batch and leaves excess inbox work for the next scan", async () => {
     const messages = [];
 
@@ -528,6 +536,7 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
     expect(sent()).toHaveLength(27);
     expect(sent()).toContainEqual([messages[25]!.tenant, messages[25]!.id]);
   });
+
   it.each(["scan", "webhook"] as const)(
     "dispatches once when a %s overlaps an in-flight handoff",
     async (path) => {

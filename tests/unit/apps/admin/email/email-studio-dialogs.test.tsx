@@ -58,6 +58,7 @@ describe("Email Studio dialogs", () => {
     fireEvent.submit(form!);
     expect(onSave).not.toHaveBeenCalled();
   });
+
   it("shows a retry instead of successful emptiness on a failed template read", () => {
     const retry = vi.fn();
     render(

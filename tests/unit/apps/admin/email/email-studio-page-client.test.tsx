@@ -1883,6 +1883,7 @@ describe("EmailStudio page", () => {
       (screen.getByLabelText(/recipient/i) as HTMLInputElement).value,
     ).toBe("");
   });
+
   it("keeps a failed test send in the dialog and clears the error on retry and reopen", async () => {
     let fail = true;
     stubStudioFetch((url, method) => {
@@ -1934,6 +1935,7 @@ describe("EmailStudio page", () => {
     fireEvent.click(screen.getByRole("button", { name: /send test email/i }));
     expect(screen.queryByText("Resend is not connected")).toBeNull();
   });
+
   describe("a write whose outcome is unknown is never offered again until what is stored has been read (rule A)", () => {
     const UNKNOWN_SAVE =
       "The template may have been saved, but its answer couldn’t be read. The saved templates are being read again: check them before you save again.";

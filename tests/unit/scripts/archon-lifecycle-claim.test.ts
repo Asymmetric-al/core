@@ -53,6 +53,7 @@ describe("roundStages", () => {
 
 describe("feedbackWait", () => {
   const NOW = Date.parse("2026-11-11T10:00:00.000Z");
+
   it("waits out the check interval after the last round", () => {
     expect(
       feedbackWait({

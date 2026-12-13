@@ -2097,6 +2097,7 @@ describe.skipIf(!required && !configured)(
         [midMasterKey, midVariantKey].sort(),
       );
     });
+
     it("registers an upload only after the person's own token reads it as ready in the organization Web Studio selected, and a retry writes no second object (WP6 rest, pull request 2, invariants 1, 3 and 4)", async () => {
       process.env.NEXT_PUBLIC_SUPABASE_URL = url!;
       process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = anonKey!;

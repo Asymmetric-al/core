@@ -409,6 +409,7 @@ describe.skipIf(!ADMIN_URL)(
       );
       expect(recorder.calls[0]!.options.attachments).toBeUndefined();
     });
+
     it("replays a corrected gift with the retired receipt boundary without claiming legacy snapshots or sending mail", async () => {
       for (const status of ["sent", "bounced"] as const) {
         const s = await side("TerminalReplay");
@@ -490,6 +491,7 @@ describe.skipIf(!ADMIN_URL)(
         }
       }
     });
+
     it("a failed correction and its bounced successor claim the successor regardless of their request clocks", async () => {
       const s = await side("RetryOrder");
       const { adjustment, snapshotId } = await correctWithReceipt(s, 2000);
@@ -1080,6 +1082,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(p.calls).toHaveLength(1);
       expect(p.calls[0]?.options.text).toContain("$17.00");
     });
+
     it("a later payment-only adjustment cannot hide a committed replacement before its snapshot", async () => {
       const gift = await side("MultipleAdjustments");
       const mail = provider();
@@ -1233,6 +1236,7 @@ describe.skipIf(!ADMIN_URL)(
         ]);
       },
     );
+
     it.each(["original", "corrected"] as const)(
       "a late accepted %s receipt keeps its provider ID while the gift points to the newer accepted correction",
       async (kind) => {
@@ -1335,6 +1339,7 @@ describe.skipIf(!ADMIN_URL)(
       ]);
       await expect(recordsOf(db, gift.tenant)).resolves.toEqual([]);
     });
+
     it("dates a new first receipt before a correction commits between its clock and adjustment query", async () => {
       const gift = await side("ReceiptCutoff");
       const sql = serviceClient(replay.url);
@@ -1445,6 +1450,7 @@ describe.skipIf(!ADMIN_URL)(
         await contender.end();
       }
     });
+
     it("the last applied correction wins when its transaction began first", async () => {
       const gift = await side("CommitOrder");
       const waiting = await serviceSession();
@@ -1484,6 +1490,7 @@ describe.skipIf(!ADMIN_URL)(
         await waiting.end();
       }
     });
+
     it.each(["accepted", "unanswered"] as const)(
       "a refund during the corrected provider call preserves its %s outcome on replay",
       async (outcome) => {
@@ -1532,6 +1539,7 @@ describe.skipIf(!ADMIN_URL)(
         );
       },
     );
+
     it("a correction that holds the gift while the first receipt is claimed: the claim waits for it and, with no corrected receipt made yet, sends the first receipt once", async () => {
       const s = await side("CorrectionFirst");
       const correction = await serviceSession();
@@ -2006,6 +2014,7 @@ describe.skipIf(!ADMIN_URL)(
           await Promise.all(clients.map((c) => c.end()));
         }
       });
+
       it("a first claim waits for a refund already updating the gift and withholds the receipt", async () => {
         const s = await side("FirstClaimRefund");
         const base = serviceClient(replay.url);

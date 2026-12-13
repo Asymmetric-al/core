@@ -143,6 +143,7 @@ describe("#2221 criterion 4: ci-gate is unchanged and does not depend on the new
     const gate = H.ciJobs()["ci-gate"]!;
     expect(W.needsList(gate)).toEqual(BASE_CI_GATE_NEEDS);
   });
+
   it("no job needs ci-gate-comment; the new job needs exactly [ci-gate]", () => {
     H.commentJob();
 
@@ -153,6 +154,7 @@ describe("#2221 criterion 4: ci-gate is unchanged and does not depend on the new
     expect(dependants).toEqual([]);
     expect(W.needsList(H.commentJob())).toEqual(["ci-gate"]);
   });
+
   it("the new job does not fail the workflow on its own: its step is continue-on-error", () => {
     const steps = H.runSteps(H.commentJob());
     expect(steps.length).toBeGreaterThan(0);
@@ -161,6 +163,7 @@ describe("#2221 criterion 4: ci-gate is unchanged and does not depend on the new
       expect(step["continue-on-error"]).toBe(true);
     }
   });
+
   it("ci-gate still passes and fails exactly as before for a same-repo PR", () => {
     H.commentJob();
     const gate = H.ciJobs()["ci-gate"]!;
@@ -184,11 +187,13 @@ describe("#2221 criterion 6: permissions", () => {
       "pull-requests": "read",
     });
   });
+
   it("the new job's permissions are exactly { pull-requests: write }", () => {
     expect(H.commentJob().permissions).toStrictEqual({
       "pull-requests": "write",
     });
   });
+
   it("only shadscan-report and ci-gate-comment have job-level permissions", () => {
     const withPermissions = allJobs()
       .filter(([, job]) => job.permissions !== undefined)
@@ -197,6 +202,7 @@ describe("#2221 criterion 6: permissions", () => {
 
     expect(withPermissions).toEqual([H.JOB_ID, "shadscan-report"]);
   });
+
   it("negative: ci-gate holds no permissions block (no write token in the required check)", () => {
     expect(H.ciJobs()["ci-gate"]!.permissions).toBeUndefined();
     expect(JSON.stringify(H.commentJob())).not.toMatch(
@@ -209,12 +215,14 @@ describe("#2221 criterion 7: no secrets; github.token through GH_TOKEN only", ()
   it("the job contains no `secrets` substring", () => {
     expect(JSON.stringify(H.commentJob())).not.toContain("secrets");
   });
+
   it("the run step sets GH_TOKEN: ${{ github.token }}", () => {
     const [step] = H.runSteps(H.commentJob());
     const value = String(step?.env?.GH_TOKEN ?? "");
     expect(W.stripExpressionWrapper(value)).toBe("github.token");
     expect(value.trim().startsWith("${{")).toBe(true);
   });
+
   it("github.token is referenced only by that GH_TOKEN entry", () => {
     const job = H.commentJob();
 
@@ -225,6 +233,7 @@ describe("#2221 criterion 7: no secrets; github.token through GH_TOKEN only", ()
     expect(tokenUses).toEqual(["github.token"]);
     expect(W.jobLevelReferencesSecrets(job)).toBe(false);
   });
+
   it("negative: no PAT, App token or private key anywhere in the job", () => {
     const json = JSON.stringify(H.commentJob());
     expect(json).not.toMatch(
@@ -240,6 +249,7 @@ describe("#2221 criterion 8: no untrusted interpolation", () => {
     expect(typeof steps[0]!.run).toBe("string");
     expect(steps[0]!.run).not.toContain("${{");
   });
+
   it("every expression outside the job if: reads only the allowlisted contexts", () => {
     const { if: _if, ...rest } = H.commentJob();
     const exprs = expressionsIn(rest);
@@ -253,6 +263,7 @@ describe("#2221 criterion 8: no untrusted interpolation", () => {
 
     expect(bad).toEqual([]);
   });
+
   it("the step env carries the PR number, head SHA, ci-gate result, run id/attempt, repository, server URL and token", () => {
     const [step] = H.runSteps(H.commentJob());
 
@@ -274,6 +285,7 @@ describe("#2221 criterion 8: no untrusted interpolation", () => {
       ).toBe(true);
     }
   });
+
   it("negative: github.sha (the merge commit) and other event fields are not read", () => {
     const { if: _if, ...rest } = H.commentJob();
 
@@ -295,6 +307,7 @@ describe("#2221 criterion 9: no repository or third-party code", () => {
     expect(timeout as number).toBeLessThanOrEqual(10);
     expect(Object.hasOwn(job, "name")).toBe(false);
   });
+
   it("no uses: steps, no checkout, no container/services/environment/reusable workflow", () => {
     const job = H.commentJob();
     expect(W.allSteps(job).filter((s) => s.uses !== undefined)).toEqual([]);
@@ -314,6 +327,7 @@ describe("#2221 criterion 9: no repository or third-party code", () => {
 
     expect(W.isSelfHostedJob(job)).toBe(false);
   });
+
   it("negative: the run body executes no repository code", () => {
     const run = String(H.runSteps(H.commentJob())[0]?.run ?? "");
     expect(run).not.toMatch(
@@ -337,12 +351,14 @@ describe("#2221 criterion 11: threat model intact", () => {
     expectPushBranches(push, ["develop", "production"]);
     expect([...W.MODELED_TRIGGER_EVENTS]).toEqual(TRIGGERS);
   });
+
   it("negative: ci.yml gains no pull_request_target, workflow_run or issue_comment", () => {
     H.commentJob();
     expect(H.text(H.CI)).not.toMatch(
       /pull_request_target|workflow_run|issue_comment/,
     );
   });
+
   it("release-source.yml stays the only pull_request_target user", () => {
     H.commentJob();
     const dir = ".github/workflows";
@@ -353,6 +369,7 @@ describe("#2221 criterion 11: threat model intact", () => {
 
     expect(users).toEqual(["release-source.yml"]);
   });
+
   it("the new job is hosted, so the self-hosted reachable set is unchanged", () => {
     const job = H.commentJob();
     expect(W.normalizeRunsOn(job["runs-on"] as string)).toEqual([
@@ -374,6 +391,7 @@ describe("#2221 criterion 13: shared workflow-yaml pins are not loosened", () =>
     expect(Object.hasOwn(W.MODELLED_KEYS_BY_JOB, H.JOB_ID)).toBe(false);
     expect(Object.hasOwn(W.MODELLED_ENV_KEYS_BY_JOB, H.JOB_ID)).toBe(false);
   });
+
   it("ci-gate's helper pins are a200250f's", () => {
     expect(W.PINNED_JOB_IFS["ci-gate"]).toStrictEqual({
       role: "gate",

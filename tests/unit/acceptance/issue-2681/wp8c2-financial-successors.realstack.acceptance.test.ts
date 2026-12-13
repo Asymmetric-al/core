@@ -186,6 +186,7 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
         ),
       ).resolves.toMatchObject({ ok: false, code: "42501" });
     }));
+
   it("returns one successor on identical replay and refuses a changed digest or stale revision", () =>
     inTx(db, async () => {
       const priorFacts = async () =>
@@ -269,6 +270,7 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
         ).rows,
       ).toEqual([{ n: 1 }]);
     }));
+
   it("moves the allocation and worker total together and balances its transfer entries", () =>
     inTx(db, async () => {
       const r = await write("fund_correction", {
@@ -319,6 +321,7 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
         ).rows[0].previous_id,
       ).toBe(r.rows[0].id);
     }));
+
   it("masks a newly anonymous donor on worker reads and retains the donor's scoped money", () =>
     inTx(db, async () => {
       const r = await write("anonymity_correction", { anonymous: true });
@@ -350,6 +353,7 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
       expect(Object.keys(own[0])).not.toContain("reason");
       expect(Object.keys(own[0])).not.toContain("provider_account_ref");
     }));
+
   it("withholds the donor identifier and donor filter on an anonymous worker-scoped read", () =>
     inTx(db, async () => {
       const transfer = await write("fund_correction", {
@@ -384,6 +388,7 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
         ).rows,
       ).toEqual([]);
     }));
+
   it("keeps a reissue on the existing money and prevents a restriction from reviving a void", () =>
     inTx(db, async () => {
       await expect(
@@ -396,6 +401,7 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
         attempt(db, factsCopy, [original.id, "worker_restricted", 1000]),
       ).resolves.toMatchObject({ ok: false, code: "23514" });
     }));
+
   it("withholds a pre-P1 worker fund snapshot without a missionary_id", () =>
     inTx(db, async () => {
       const legacy = factsCopy.replace(
@@ -424,6 +430,7 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
         ).rows[0].admitted,
       ).toBe(false);
     }));
+
   it("keeps anonymity-only changes out of receipt history", () =>
     inTx(db, async () => {
       const result = await write("anonymity_correction", { anonymous: true });
@@ -437,6 +444,7 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
         ).rows,
       ).toEqual([{ facts_version: 1 }]);
     }));
+
   it("rejects a malformed target fund as a proposal error", () =>
     inTx(db, async () => {
       expect(
@@ -448,6 +456,7 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
         ).code,
       ).toBe("22023");
     }));
+
   it("keeps a positive historic gift-level residual on its original designated line", () =>
     inTx(db, async () => {
       await db.query(
@@ -463,6 +472,7 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
         ).rows,
       ).toEqual([{ cents: 200 }]);
     }));
+
   it("distributes the final cent using the exact quotient", () =>
     inTx(db, async () => {
       const id = randomUUID();
@@ -497,6 +507,7 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
         ).rows.map((r) => r.cents),
       ).toEqual(["500000000000", "1", "0"]);
     }));
+
   it("voids an imported gift once without originating an intake or an official receipt", () =>
     inTx(db, async () => {
       await expect(
@@ -540,6 +551,7 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
         },
       ]);
     }));
+
   it("requires a numeric zero on every void receipt line, including the last one", () =>
     inTx(db, async () => {
       const insert = copyReceiptFacts("$4::jsonb");
@@ -568,6 +580,7 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
         ).rows,
       ).toEqual([{ lines_snapshot: lines }]);
     }));
+
   it("allows a zero receipt total only on void facts", () =>
     inTx(db, async () => {
       await expect(
@@ -580,6 +593,7 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
         attempt(db, factsCopy, [original.id, "void", 0]),
       ).resolves.toMatchObject({ ok: true });
     }));
+
   it("admits only the latest non-void facts and holds an unsafe worker label", () =>
     inTx(db, async () => {
       const current = async () =>
@@ -619,6 +633,7 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
       ).resolves.toMatchObject({ ok: true });
       expect((await current()).at(-1)?.admitted).toBe(false);
     }));
+
   it("projects a corrected designation for a publishable worker and normalizes its whitespace", () =>
     inTx(db, async () => {
       const transfer = await write("fund_correction", {
@@ -814,6 +829,7 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
         { adjustment_id: null, fresh: true, current: false },
       ]);
     }));
+
   it("admits a later correction after a label-only reissue and still withholds a financially superseded claim", () =>
     inTx(db, async () => {
       const { A, actor, beneficiary, intake, postedId } =
@@ -948,6 +964,7 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
       ).resolves.toMatchObject({ ok: true });
       await expect(summarize()).resolves.toEqual([{ posted_cents: "1000" }]);
     }));
+
   it("moves the worker's full net to the second worker and limits successor history to the selected finance tenant", () =>
     inTx(db, async () => {
       const first = await write("fund_correction", { fundId: newFund });
@@ -1019,6 +1036,7 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
         }
       }),
   );
+
   it("keeps a dual member inside the selected organization", () =>
     inTx(db, async () => {
       const tryForeign = await write(
@@ -1058,6 +1076,7 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
         ),
       ).resolves.toMatchObject({ ok: true });
     }));
+
   it("refuses a stale restriction blocked behind a financial write and reissues the new amount", async () => {
     const peer = new pg.Client({ connectionString: ADMIN_URL });
     await peer.connect();

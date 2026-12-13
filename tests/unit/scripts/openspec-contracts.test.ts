@@ -53,6 +53,7 @@ describe("OpenSpec binding contract views", () => {
       access(path.join(root, "openspec/contracts/tenants.md")),
     ).rejects.toMatchObject({ code: "ENOENT" });
   });
+
   it.each([false, true])(
     "leaves companions unchanged after rejected generation (existing: %s)",
     async (existing) => {
@@ -106,6 +107,7 @@ describe("OpenSpec binding contract views", () => {
       readFile(path.join(outside, "tenants.md"), "utf-8"),
     ).resolves.toBe("untouched");
   });
+
   it.each([
     ["omitted", (line: string) => ""],
     ["misspelled", (line: string) => line.replace("contracts/", "contractz/")],
@@ -163,6 +165,7 @@ describe("OpenSpec binding contract views", () => {
       digest("MUST emit:\n```\na b\n```"),
     );
   });
+
   it("preserves every clause and scenario, checks without writing, and is idempotent", async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), "openspec-contract-"));
     roots.push(root);

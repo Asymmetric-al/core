@@ -575,6 +575,7 @@ describe.skipIf(!ADMIN_URL)(
           "No recovery lock wait observed after cancellation",
         );
       }));
+
     it("keeps the staged gift private until its fixture lookup succeeds", async () => {
       const observer = new pg.Client({ connectionString: ADMIN_URL });
       await observer.connect();
@@ -667,6 +668,7 @@ describe.skipIf(!ADMIN_URL)(
           );
         }),
     );
+
     it("keeps a completed hold when its final write crosses the wait budget", () =>
       scenario(4810, async ({ id, w }) => {
         await db.query(`CREATE FUNCTION p1_pause.delay_audit() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -689,6 +691,7 @@ describe.skipIf(!ADMIN_URL)(
           "100ms",
         );
       }));
+
     it("(a) a first failure that is not transient takes approval's locks before it counts: a session that holds the donation and then asks for the gift, in approval's order, meets no deadlock, and the gift is held", () =>
       scenario(4200, async ({ id, donation, w, s }) => {
         const paused = await pausedRun(w, id);

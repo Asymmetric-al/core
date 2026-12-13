@@ -292,6 +292,7 @@ describe.skipIf(!ADMIN_URL)(
           [id.TA, id.TB],
         );
         await db.query("set constraints all immediate");
+
         await test();
       } finally {
         await db.query("rollback");

@@ -476,6 +476,7 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(column).toEqual({ attnotnull: true, correct_type: true });
     });
+
     it("requires a durable purpose-specific source for notices, tests and sign-in mail", async () => {
       async function id(sql: string, args: unknown[]) {
         return String((await db.query(sql + " RETURNING id", args)).rows[0].id);
@@ -960,6 +961,7 @@ describe.skipIf(!ADMIN_URL)(
         resend_message_id: "provider-message",
       });
     });
+
     it("requires the correction notice’s stored gift and correction to belong to the audited donation", async () => {
       const {
         rows: [other],
@@ -1036,6 +1038,7 @@ describe.skipIf(!ADMIN_URL)(
         status: "pending",
       });
     });
+
     it("pins the owners, execution modes and exact grants of both halves of every worker entry", async () => {
       const names = [
         "mail_delivery_claim_anchored",
@@ -1069,6 +1072,7 @@ describe.skipIf(!ADMIN_URL)(
         ),
       );
     });
+
     it("the database binds a profile to its own login and only the issuer's profile can anchor an invitation", async () => {
       const issuer = randomUUID(),
         other = randomUUID();
@@ -1128,6 +1132,7 @@ describe.skipIf(!ADMIN_URL)(
       await expect(ledger()).resolves.toEqual([]);
       await expect(invite(issuer)).resolves.toMatchObject({ created: true });
     });
+
     it("returns the legacy gift to its posting isolation after a receipt command", async () => {
       const scope = async () =>
         (
@@ -1172,6 +1177,7 @@ describe.skipIf(!ADMIN_URL)(
       ).toEqual([]);
       await db.query("RESET ROLE");
     });
+
     it("a correction notice waits for its donation before taking the gift or correction lock", async () => {
       const posting = new pg.Client({ connectionString: ADMIN_URL });
       const notice = new pg.Client({ connectionString: ADMIN_URL });
@@ -1287,6 +1293,7 @@ describe.skipIf(!ADMIN_URL)(
         ).rows,
       ).toEqual([]);
     });
+
     it("an original and its replacement can both record a refusal while a gift update is waiting", async () => {
       const blocker = new pg.Client({ connectionString: ADMIN_URL });
       const label = "w8t-receipt-" + randomUUID();
@@ -1390,6 +1397,7 @@ describe.skipIf(!ADMIN_URL)(
         await Promise.all([blocker, ...workers].map((c) => c.end()));
       }
     });
+
     it("an implicit follow-up cannot attach a prior delivery for a different donor", async () => {
       const original = await open(a);
       expect(
@@ -1428,6 +1436,7 @@ describe.skipIf(!ADMIN_URL)(
       ).rejects.toMatchObject(denied);
       await expect(ledger()).resolves.toEqual(before);
     });
+
     it("the private source check uses the organization already entered by its worker", async () => {
       await open(a);
       await db.query("SET LOCAL ROLE tenant_guard");
@@ -1446,6 +1455,7 @@ describe.skipIf(!ADMIN_URL)(
       await db.query("RESET ROLE");
       await expect(ledger()).resolves.toHaveLength(1);
     });
+
     it("a worker transaction already bound to one organization treats another complete source as absent", async () => {
       await open(a);
       const expected = await ledger();
@@ -1455,6 +1465,7 @@ describe.skipIf(!ADMIN_URL)(
       ).rejects.toMatchObject(denied);
       await expect(ledger()).resolves.toEqual(expected);
     });
+
     it("the gateway calls the recording provider once only after the stored source authorizes the claim", async () => {
       const recorder = provider();
 
@@ -1603,6 +1614,7 @@ describe.skipIf(!ADMIN_URL)(
       ).resolves.toEqual(legacy);
       await expect(ledger()).resolves.toEqual(expected);
     });
+
     it("preserves the no-send recovery answer after the stored gift changes donors", async () => {
       const { id } = await open(a);
       await reassignGiftDonor(a);
@@ -1634,6 +1646,7 @@ describe.skipIf(!ADMIN_URL)(
       ).resolves.toMatchObject({ claimed: false, status: "unknown" });
       await expect(ledger()).resolves.toEqual(expected);
     });
+
     it("records provider acceptance on the claimed delivery when the gift changes donors during submission", async () => {
       const { id } = await open(a);
       const lease = await claim(id, a.gift);
@@ -1676,6 +1689,7 @@ describe.skipIf(!ADMIN_URL)(
       await expect(ledger()).resolves.toEqual(expected);
       expect(recorder.calls).toHaveLength(1);
     });
+
     it("keeps an old invitation delivery and sends two later calls for the same invitation under separate keys", async () => {
       const login = sharedLogin;
 
@@ -1770,6 +1784,7 @@ describe.skipIf(!ADMIN_URL)(
         expected.map((r) => r.idempotency_key),
       );
     });
+
     it("sends account-claim mail only for the login's protected link in the requested organization", async () => {
       const link = async (tenant: string) => {
         const {
@@ -1857,6 +1872,7 @@ describe.skipIf(!ADMIN_URL)(
       ]);
       expect(recorder.calls).toHaveLength(1);
     });
+
     it("opens only for the stored gift, its donation and donor", async () => {
       for (const patch of [
         { recipient_id: b.donor },
@@ -1881,6 +1897,7 @@ describe.skipIf(!ADMIN_URL)(
         },
       ]);
     });
+
     it("claims and settles only the named delivery and its own source, then repairs only the same gift", async () => {
       const r = await open(a);
       const before = await ledger();

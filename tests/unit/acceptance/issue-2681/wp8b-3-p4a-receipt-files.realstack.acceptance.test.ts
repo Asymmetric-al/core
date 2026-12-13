@@ -2018,6 +2018,7 @@ describe.skipIf(!ADMIN_URL)(
         await rollbackDb?.end();
         await replay?.close();
       });
+
       it("the Down in the header ends where it says under Storage's delete guard: its SQL refuses while a file is stored, otherwise removes the trigger, the functions and the table and leaves the empty bucket, which a step of its own deletes through the Storage API", () =>
         inTx(rollbackDb, async () => {
           const { text, body } = headerDown();

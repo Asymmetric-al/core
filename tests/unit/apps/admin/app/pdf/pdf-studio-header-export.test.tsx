@@ -218,6 +218,7 @@ describe("PDF Studio export menu", () => {
       screen.queryByText(/Scroll left or right within the editor below/),
     ).toBeNull();
   });
+
   it("warns before export in free mode that no PDF can be made", async () => {
     renderHeader(true);
 

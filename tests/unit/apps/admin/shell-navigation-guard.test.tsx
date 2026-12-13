@@ -61,6 +61,7 @@ describe("shell editor navigation", () => {
       expect(push).toHaveBeenCalledExactlyOnceWith("/reports"),
     );
   });
+
   it("leaves modified links alone and stops prompting once saved", () => {
     const view = render(
       <ShellNavigationProvider>
@@ -78,6 +79,7 @@ describe("shell editor navigation", () => {
     fireEvent.click(view.getByRole("button", { name: "Search result" }));
     expect(push).toHaveBeenCalledWith("/reports");
   });
+
   it("restores a blocked history traversal before asking to discard", () => {
     const go = vi.spyOn(history, "go").mockImplementation(() => {});
 
@@ -99,6 +101,7 @@ describe("shell editor navigation", () => {
     fireEvent.click(view.getByRole("button", { name: "Discard changes" }));
     expect(go).toHaveBeenLastCalledWith(-1);
   });
+
   it("does not overwrite a later framework history wrapper during cleanup", () => {
     const originalPush = history.pushState;
 

@@ -111,6 +111,7 @@ describe("#2250 withTenant fail-closed (criteria 6, 16(ii))", () => {
     await expect(run(A, (g) => g.rpc(ACQ, {}))).rejects.toThrow();
     expect(rpc).toHaveBeenCalledTimes(1);
   });
+
   it("identity/index.ts re-exports withTenant and TenantGuardError", async () => {
     const index: unknown = await import(/* @vite-ignore */ `${GUARD}/../index`);
     expect(index).toMatchObject(await guard());

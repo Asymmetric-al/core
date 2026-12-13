@@ -422,6 +422,7 @@ describe.skipIf(!ADMIN_URL)(
           ).rows,
         ).toEqual([{ forced: true }, { forced: true }]);
       }));
+
     it("seeds five field_policies rows per column with security secrets hidden on every surface (D-18, AL-2678 WP5 rest part B: party_id adds five rows; AL-2676: revocation_reason adds five rows)", () =>
       tx(async () => {
         const policies = await db.query<{

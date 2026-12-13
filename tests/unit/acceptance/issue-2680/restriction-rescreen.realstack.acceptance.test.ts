@@ -131,6 +131,7 @@ describe.skipIf(!ADMIN_URL)(
         await db.end();
       }
     });
+
     it("screens a literal index link against the home head's worker in publication and restriction", async () => {
       const db = new pg.Client({ connectionString: ADMIN_URL });
       await db.connect();
@@ -187,6 +188,7 @@ describe.skipIf(!ADMIN_URL)(
         await db.end();
       }
     });
+
     it("scales from 27 to 108 heads within six times the smaller run and four seconds", async () => {
       const { small, large } = await restrictionTimings();
 

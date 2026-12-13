@@ -704,6 +704,7 @@ describe.skipIf(!ADMIN_URL)(
           ).rows,
         ).toEqual([{ n: 1 }]);
       }));
+
     it("keeps the producer dormant and atomically creates one unredeemable invitation and dispatch for a proved administrator", () =>
       tx(async (i) => {
         const key = randomUUID();
@@ -1055,6 +1056,7 @@ describe.skipIf(!ADMIN_URL)(
           "55000",
         );
       }));
+
     it("serializes simultaneous consumers without crossing organizations that share a Core host", async () => {
       const i = makeIds();
       const s2 = new pg.Client({ connectionString: ADMIN_URL });
@@ -1165,6 +1167,7 @@ describe.skipIf(!ADMIN_URL)(
         await cleanupCommittedFixture(db, i);
       }
     });
+
     it("a handoff admits only its verified invitee and remains bound to the mapped Core surface until acceptance", () =>
       tx(async (i) => {
         const hand = await opened(i, randomUUID(), "member_handoff");
@@ -1197,6 +1200,7 @@ describe.skipIf(!ADMIN_URL)(
           user_id: i.inviteeStaff,
         });
       }));
+
     it("item 2: invite_member issues staff and missionary invitations, audits without secrets, writes no mail dispatch, and refuses unauthorized or invalid calls", () =>
       tx(async (i) => {
         const staffEmail = `invitee-staff-${i.tenantA.slice(0, 8)}@example.org`;

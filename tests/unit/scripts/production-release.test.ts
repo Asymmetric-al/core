@@ -131,6 +131,7 @@ describe("production release summary", () => {
       '"ci:preflight",\n    "--",\n    "--full"',
     );
   });
+
   it("summarizes app-only and shared deployment impact", () => {
     expect(
       summarizeDeploymentImpact(["apps/admin/app/(app)/page.tsx"]),

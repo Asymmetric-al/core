@@ -46,6 +46,7 @@ describe("installDemoSessionInBrowser hermetic client identity", () => {
       );
     },
   );
+
   it.each([
     { answer: { ok: true, role: "donor", bypass: true }, synthetic: true },
     { answer: { ok: true }, synthetic: false },
@@ -59,6 +60,7 @@ describe("installDemoSessionInBrowser hermetic client identity", () => {
       ).resolves.toEqual({ ok: true, status: 200, synthetic });
     },
   );
+
   it("installs no cookie a page script could read as a session, and one route: Core's session read on the app's own origin, by path (D-18, AL-2671 N6 PR 1: no page script reads a session or the profiles table)", async () => {
     vi.stubEnv("ASYM_E2E_REQUIRE_HERMETIC_SUPABASE", "1");
     vi.stubEnv("E2E_AUTH_BYPASS", "true");

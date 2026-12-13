@@ -1840,6 +1840,7 @@ describe("split TypeScript public component review", () => {
       toolkitDirectories: 1,
     });
   });
+
   it.each(["entrypoint", "implementation", "support"] as const)(
     "rejects a missing mapped %s",
     async (kind) => {
@@ -1852,6 +1853,7 @@ describe("split TypeScript public component review", () => {
       );
     },
   );
+
   it.each(["entrypoint", "implementation", "support"] as const)(
     "rejects independently changed %s bytes",
     async (kind) => {
@@ -1863,6 +1865,7 @@ describe("split TypeScript public component review", () => {
       await expect(runUpstreamReview(input)).rejects.toThrow(/changed/);
     },
   );
+
   it.each(["missing", "duplicate", "unknown", "redirected"])(
     "rejects %s mapping coverage",
     async (kind) => {
@@ -1889,6 +1892,7 @@ describe("split TypeScript public component review", () => {
       );
     },
   );
+
   it("rejects package export redirection", async () => {
     const input = splitFixture();
     const manifest = path.join(input.root, "packages/ui/package.json");
@@ -1900,6 +1904,7 @@ describe("split TypeScript public component review", () => {
       /Public component export button/,
     );
   });
+
   it("rejects a competing canonical .tsx beside the public .ts entrypoint", async () => {
     const input = splitFixture();
     writeFileSync(
@@ -1914,6 +1919,7 @@ describe("split TypeScript public component review", () => {
       /Ambiguous canonical/,
     );
   });
+
   it.each(["ts", "tsx"])(
     "rejects an unreviewed extra direct .%s source",
     async (ext) => {
@@ -1927,6 +1933,7 @@ describe("split TypeScript public component review", () => {
       );
     },
   );
+
   it("rejects omitting a mapped component from canonical inventory", async () => {
     const input = splitFixture();
     input.baseline.components = input.baseline.components.filter(
@@ -1936,6 +1943,7 @@ describe("split TypeScript public component review", () => {
       /Mapped component omitted: button/,
     );
   });
+
   it("keeps projected canonical bytes exact and leaves source/index untouched", () => {
     const input = splitFixture();
     mkdirSync(path.join(input.root, ".git"));
@@ -1982,6 +1990,7 @@ describe("split TypeScript public component review", () => {
 
     expect(existsSync(view.root)).toBe(false);
   });
+
   it("cleans a failed source view only after both in-flight preview reads finish", async () => {
     const input = splitFixture(),
       original = input.runCli.getMockImplementation()!,
@@ -2009,6 +2018,7 @@ describe("split TypeScript public component review", () => {
     expect(active).toBe(0);
     expect(sourceViewNames()).toEqual(before);
   });
+
   it("does not permit legacy baselines to redirect source hashes", async () => {
     const input = fixture();
     Reflect.set(

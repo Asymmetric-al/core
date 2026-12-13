@@ -512,6 +512,7 @@ describe("stagingScope", () => {
 
 describe("reviewRouteProblem", () => {
   const head = "a".repeat(40);
+
   it.each([
     [{ status: [], head, recorded: head }, null],
     [

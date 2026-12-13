@@ -225,6 +225,7 @@ describe("rich-text-editor/toolbar", () => {
     fireEvent.click(undo);
     expect(calls).not.toContain("undo");
   });
+
   it("names each control plainly and announces its keyboard shortcut", () => {
     const { editor } = createEditorMock();
     render(

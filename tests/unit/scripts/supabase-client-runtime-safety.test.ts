@@ -62,6 +62,7 @@ describe("owned local SDK target", () => {
       endpoint: "unix:///var/run/docker.sock",
     });
   });
+
   it("requires independent local daemon and published gateway evidence", async () => {
     const inspect = vi.fn().mockResolvedValue({
       endpoint: "unix:///var/run/docker.sock",

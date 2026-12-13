@@ -61,6 +61,7 @@ describe("run-operator-mfa", () => {
       error.mockRestore();
     }
   });
+
   it("hands the suite the stack's values and requires them", () => {
     expect(operatorMfaEnvFromStatus(STATUS)).toEqual({
       OPERATOR_MFA_API_URL: "http://127.0.0.1:26321",

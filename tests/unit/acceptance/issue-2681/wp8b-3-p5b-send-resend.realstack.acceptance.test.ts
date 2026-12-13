@@ -285,6 +285,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
     expect(sink.calls).toHaveLength(2);
     expect(sink.calls[1]!.options).toEqual(sink.calls[0]!.options);
   });
+
   it.each(["staff", "schedule"])(
     "recovers an old unanswered receipt via %s without a PDF or a second acceptance",
     async (path) => {
@@ -1674,6 +1675,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
     expect((await bSend(refused[0].id)).status).toBe("suppressed");
     expect(sink.calls).toHaveLength(before);
   });
+
   it("opens one reconciled updated_receipt from its stored legacy snapshot only with live authorization", async () => {
     const { donorId } = await posted(world.A);
     const tenantId = world.A.tenant;

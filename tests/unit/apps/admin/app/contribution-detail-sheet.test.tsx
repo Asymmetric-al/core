@@ -807,6 +807,7 @@ describe("ContributionDetailSheet pending action focus", () => {
       "sent-1",
     );
   });
+
   it("shows why a re-completed gift with an outstanding corrected receipt is waiting for its current file", () => {
     const contribution = {
       ...boneyardContributionsFixture[0]!,
@@ -995,6 +996,7 @@ describe("ContributionDetailSheet pending action focus", () => {
       globalThis.fetch = prior;
     }
   });
+
   it("shows a posted corrected delivery's hold without the evidence action", () => {
     const view = render(
       <ContributionDetailSheet
@@ -1124,6 +1126,7 @@ describe("ContributionDetailSheet pending action focus", () => {
       true,
     );
   });
+
   it("does not retain a stale staged-gift action on the current contribution", () => {
     const contribution = {
       ...boneyardContributionsFixture[0]!,

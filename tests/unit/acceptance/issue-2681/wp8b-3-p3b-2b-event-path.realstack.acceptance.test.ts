@@ -249,6 +249,7 @@ describe.skipIf(!ADMIN_URL)("inbound mail settings on PostgreSQL", () => {
       { installed: true },
     ]);
   });
+
   it("AL-2681 E2: an administrator reads only the inbound proof for their own connection (D-18, AL-2677 WP4b Wave 3: the connection route runs on the administrator's own session, so the fixture signs in a real tenant administrator with an active assignment)", async () => {
     const read = async () => {
       await signInAdministrator(owner);
@@ -289,6 +290,7 @@ describe.skipIf(!ADMIN_URL)("inbound mail settings on PostgreSQL", () => {
       domain: "replacement.example.test",
     });
   });
+
   it("AL-2681 E3: proof recovers recent replies only for this tenant and its provider account, once (D-18, AL-2677 WP4b Wave 3: the connection route runs on the administrator's own session, so the fixture signs in a real tenant administrator of each organization; the route can neither read the stored key nor call the service-role store, so it answers that recovery is pending and the dispatch recovery scan recovers the replies, which the fixture runs after each connect, and the incomplete notice is read from the connection's next read; since fix W7 the scan runs at the current time, with no grace period to step past)", async () => {
     const mine = randomUUID(),
       theirs = randomUUID(),
@@ -2172,6 +2174,7 @@ describe.skipIf(!ADMIN_URL)(
         ]);
       }
     });
+
     it("holds all three null recipient lists without assigning an organization", async () => {
       const id = message(),
         signed = eventId();
@@ -2201,6 +2204,7 @@ describe.skipIf(!ADMIN_URL)(
         }),
       ]);
     });
+
     it("AL-2681 E1: the store resolves the envelope in one database decision", async () => {
       const owner = await side("DomainOwner");
       const domain = domainOf();
@@ -2271,6 +2275,7 @@ describe.skipIf(!ADMIN_URL)(
         }),
       ]);
     });
+
     it("AL-2681 E1: a disconnected owner receives its stored message after the ledger recovers", async () => {
       const owner = await side("LedgerRetry");
       const domain = domainOf();
@@ -2584,6 +2589,7 @@ describe.skipIf(!ADMIN_URL)(
         })),
       );
     });
+
     it("AL-2681 P3b-2b fix 5: the database refuses to move a stored inbound message to another organization for every role but the owner", async () => {
       const domain = domainOf();
       const owner = await side("InboundOwner");

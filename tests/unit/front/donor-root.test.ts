@@ -209,6 +209,7 @@ describe.each(["off", "on"] as const)("routing mode %s", (mode) => {
     expect(response.headers.get("x-middleware-next")).toBeNull();
     expect(state.sessionReads).toBe(0);
   });
+
   it("reads the hermetic E2E bypass session at the root as it does on a protected page: a bypass donor goes to /donor-dashboard, no cookie to /login", async () => {
     vi.stubEnv("E2E_AUTH_BYPASS", "true");
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");

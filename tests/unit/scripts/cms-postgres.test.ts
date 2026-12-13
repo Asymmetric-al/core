@@ -54,6 +54,7 @@ describe("CMS PostgreSQL command connection", () => {
       Array(4).fill("fixture-dir"),
     );
   });
+
   it("honours the query password over the login part without passing either in argv", () => {
     answer({ status: 0, stdout: "1", stderr: "" });
     runPsql("SELECT 1", {
@@ -64,6 +65,7 @@ describe("CMS PostgreSQL command connection", () => {
     expect(options.env.PGPASSWORD).toBe("query-fixture");
     expect(args.join(" ")).not.toMatch(/login-fixture|query-fixture/);
   });
+
   it.each(["", "?sslmode=require", "?sslmode=disable"])(
     "requires verified hosted TLS for query %j before starting psql",
     (query) => {
@@ -76,6 +78,7 @@ describe("CMS PostgreSQL command connection", () => {
       expect(spawnSync).not.toHaveBeenCalled();
     },
   );
+
   it("uses encrypted libpq-compatible settings without putting credentials in argv", () => {
     answer({ status: 0, stdout: "1\n", stderr: "" });
 

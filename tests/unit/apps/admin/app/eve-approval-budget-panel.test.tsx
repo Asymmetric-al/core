@@ -162,6 +162,7 @@ describe("Eve approval budget overrides", () => {
     await screen.findByText(/lists below may be out of date/i);
     expect(screen.queryByText("No approval requests.")).toBeNull();
   });
+
   it("keeps the initiating allowance button focusable while its disabled peer cannot activate", async () => {
     const firstBudget = view.budgets[0];
 
@@ -221,6 +222,7 @@ describe("Eve approval budget overrides", () => {
       expect(initiator.hasAttribute("aria-disabled")).toBe(false),
     );
   });
+
   it("submits the rendered budget's scope type and ID", async () => {
     const fetchMock = vi.fn(
       async (_input: RequestInfo | URL, _init?: RequestInit) => response(view),

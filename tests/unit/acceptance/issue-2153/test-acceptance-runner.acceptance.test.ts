@@ -128,6 +128,7 @@ describe("#2153 criterion 3: test:acceptance fails closed", () => {
     const [, files, passed, , failed] = LINE.exec(r.out) ?? [];
     expect([files, passed, failed], r.out).toEqual(["2", "1", "0"]);
   });
+
   it("fails when any acceptance test fails, in any issue directory", () => {
     const r = fixture(
       { [P1]: PASS, [`${ACC}/issue-2/f.test.ts`]: FAIL },
@@ -137,10 +138,12 @@ describe("#2153 criterion 3: test:acceptance fails closed", () => {
     expect(r.status, r.out).not.toBe(0);
     expect(LINE.exec(r.out)?.[4], r.out).toBe("1");
   });
+
   it("fails with zero acceptance test files, even if other tests pass", () => {
     const r = fixture({ [OTHER]: PASS }, "real");
     expect(r.status, r.out).not.toBe(0);
   });
+
   it("fails when zero tests execute (all skipped/todo), even if others pass", () => {
     const r = fixture(
       { [`${ACC}/issue-1/s.test.ts`]: SKIP, [OTHER]: PASS },
@@ -149,11 +152,13 @@ describe("#2153 criterion 3: test:acceptance fails closed", () => {
 
     expect(r.status, r.out).not.toBe(0);
   });
+
   it("fails, without hanging, when Vitest is missing (spawn/resolve error)", () => {
     const r = fixture({ [P1]: PASS }, "none");
     expect(r.status, r.out).not.toBe(0);
     expect(r.status, "killed or timed out").not.toBeNull();
   });
+
   it("A2: runs the node_modules Vitest CLI as a child (JSON reporter), not the API", () => {
     const r = fixture({ [P1]: PASS }, { exit: 0, summary: "valid" });
     expect(r.status, r.out).toBe(0);
@@ -165,6 +170,7 @@ describe("#2153 criterion 3: test:acceptance fails closed", () => {
     const api = /["']vitest(\/node)?["']|\b(startVitest|createVitest)\b/;
     expect(src, "Vitest programmatic API").not.toMatch(api);
   });
+
   it.each([
     ["Vitest exits 0 but writes no summary", 0, "none"],
     ["Vitest exits 0 with a corrupt summary", 0, "corrupt"],

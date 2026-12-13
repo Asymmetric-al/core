@@ -42,6 +42,7 @@ const lines = (text: string, file = "packages/api/src/admin/x.ts") =>
 
 describe("AL-2671 N4 2a (ruling D-266-Q2): the provider's secret key is a counted key site", () => {
   const key = ["SUPABASE", "SECRET", "KEY"].join("_");
+
   it("counts the secret key's name as a service_role_key site, and nothing else that ends in SECRET_KEY", () => {
     expect(lines(`const k = process.env.${key};`)).toEqual([
       "service_role_key:1",
@@ -223,6 +224,7 @@ describe("frozen ceiling", () => {
       rmSync(root, { recursive: true, force: true });
     }
   });
+
   it.each([
     [
       "a named re-export",
@@ -279,6 +281,7 @@ describe("frozen ceiling", () => {
       }
     },
   );
+
   it("allows a withOperation file to import packages/api/src/storage/media-store (W6-R3 amended)", () => {
     const root = mkdtempSync(path.join(tmpdir(), "caller-media-ok-"));
 
@@ -716,6 +719,7 @@ describe("scanSource binding forms beyond the acceptance fixtures", () => {
       expect.stringContaining(`NEW_SITE admin_client ${file}`),
     );
   });
+
   it.each<[string, string, string[]]>([
     [
       "a property call on an awaited dynamic import",

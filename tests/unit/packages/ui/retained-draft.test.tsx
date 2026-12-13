@@ -141,6 +141,7 @@ describe("provider-owned retained drafts", () => {
     act(() => draft.update({ text: "Unscoped" }));
     expect(beforeUnload()).toBe(false);
   });
+
   it("preserves the editor, focus and effects when the initial owner resolves", () => {
     const mounted = vi.fn();
     const effect = vi.fn();
@@ -261,6 +262,7 @@ describe("provider-owned retained drafts", () => {
     view.rerender(<View />);
     expect(screen.getByLabelText("Draft")).toHaveProperty("value", "Keep this");
   });
+
   it("protects hidden Activity drafts and saving after explicit discard", () => {
     const view = render(<View />);
     expect(beforeUnload()).toBe(false);
@@ -275,6 +277,7 @@ describe("provider-owned retained drafts", () => {
     act(() => draft.finishSave(save!, false));
     expect(beforeUnload()).toBe(false);
   });
+
   it.each(["userId", "tenantId", "contextId"] as const)(
     "purges on %s changes and rejects late owner writes",
     (field) => {
@@ -299,6 +302,7 @@ describe("provider-owned retained drafts", () => {
       expect(screen.getByLabelText("Draft")).toHaveProperty("value", "");
     },
   );
+
   it("purges when read context disappears while unmounted", () => {
     const view = render(<View />);
     act(() => draft.update({ text: "Private" }));
@@ -307,6 +311,7 @@ describe("provider-owned retained drafts", () => {
     view.rerender(<View />);
     expect(screen.getByLabelText("Draft")).toHaveProperty("value", "");
   });
+
   it("keeps clean composer context without prompting and fences automatic saves after rights loss", () => {
     const view = render(<View />);
     act(() => draft.update({ text: "Saved context" }, { dirty: false }));
@@ -327,6 +332,7 @@ describe("provider-owned retained drafts", () => {
     expect(draft.dirty).toBe(false);
     expect(beforeUnload()).toBe(false);
   });
+
   it("clears read-revoked content and refuses late responses", () => {
     render(<View />);
     act(() => draft.update({ text: "Private" }));
@@ -341,6 +347,7 @@ describe("provider-owned retained drafts", () => {
     act(() => draft.finishSave(save!, true));
     expect(beforeUnload()).toBe(false);
   });
+
   it("says whether a session owns the store, apart from one resource's read access", async () => {
     // No owner while auth loads.
     const view = render(<View user={null} />);
@@ -368,6 +375,7 @@ describe("provider-owned retained drafts", () => {
     });
     expect(draft.active).toBe(false);
   });
+
   it("allows manual publish behind autosave but not duplicate manual saves after eviction", () => {
     const view = render(<View />);
     act(() => draft.update({ text: "Writing" }));
@@ -386,6 +394,7 @@ describe("provider-owned retained drafts", () => {
       draft.finishSave(manual!, false);
     });
   });
+
   it("keeps failed or conflicted saves", () => {
     render(<View />);
     act(() => draft.update({ text: "Conflict" }));
@@ -397,6 +406,7 @@ describe("provider-owned retained drafts", () => {
     expect(screen.getByLabelText("Draft")).toHaveProperty("value", "Conflict");
     expect(beforeUnload()).toBe(true);
   });
+
   it("acknowledges only the saved revision, never newer edits", () => {
     render(<View />);
     act(() => draft.update({ text: "One" }));
@@ -413,6 +423,7 @@ describe("provider-owned retained drafts", () => {
     });
     expect(beforeUnload()).toBe(false);
   });
+
   it("protects newer edits reverted to an older baseline while saving", () => {
     render(<View />);
     act(() => draft.update({ text: "Saving" }));
@@ -426,6 +437,7 @@ describe("provider-owned retained drafts", () => {
     expect(draft.dirty).toBe(true);
     expect(beforeUnload()).toBe(true);
   });
+
   it("fences explicit discard and replacement from late save completion", () => {
     render(<View />);
     act(() => draft.update({ text: "Discarded" }));
@@ -442,6 +454,7 @@ describe("provider-owned retained drafts", () => {
       "Replacement",
     );
   });
+
   it("disables submission on lost rights without submitting on regain", () => {
     const view = render(<View />);
     act(() => draft.update({ text: "Readable" }));
@@ -460,6 +473,7 @@ describe("provider-owned retained drafts", () => {
     expect(draft.isSaving).toBe(false);
     expect(screen.getByLabelText("Draft")).toHaveProperty("value", "Readable");
   });
+
   it("purges synchronously before the sign-out redirect (D-18, AL-2671 N6 PR 1: the server clears the HttpOnly cookie, so no browser clean-up follows)", async () => {
     render(<View />);
     act(() => draft.update({ text: "Private" }));
@@ -480,6 +494,7 @@ describe("provider-owned retained drafts", () => {
     act(() => draft.update({ text: "Late" }));
     expect(draft.value).toBeNull();
   });
+
   it("does not let a previous owner logout purge the new owner", async () => {
     const view = render(<View />);
     let resolveSignOut!: (result: { ok: true }) => void;
@@ -503,6 +518,7 @@ describe("provider-owned retained drafts", () => {
     expect(screen.getByLabelText("Draft")).toHaveProperty("value", "New owner");
     expect(redirect).not.toHaveBeenCalled();
   });
+
   it("lets a cleanup that owns nothing run without overruling an owner that changed during sign-out (WP6 rest, pull request 2, fix round F1)", async () => {
     const ownsNothing = vi.fn();
     const unregister = registerClientSessionCleanup(() => ownsNothing);
@@ -532,6 +548,7 @@ describe("provider-owned retained drafts", () => {
       unregister();
     }
   });
+
   it("keeps failed server logout drafts and survives StrictMode", async () => {
     render(
       <StrictMode>

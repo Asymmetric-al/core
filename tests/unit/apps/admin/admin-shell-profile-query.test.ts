@@ -92,6 +92,7 @@ describe("admin shell identity", () => {
       revision: "1",
     };
   });
+
   it("reads on a session client that sends the resolved tenant and assignment without calling getAdminClient", async () => {
     profileQuery.mockResolvedValue({ data: null, error: null });
     rpcMock.mockResolvedValue({
@@ -114,6 +115,7 @@ describe("admin shell identity", () => {
     expect(getAdminClientMock).not.toHaveBeenCalled();
     expect(rpcMock).toHaveBeenCalledWith("current_tenant_shell");
   });
+
   it("reads the tenant via current_tenant_shell() and display fields from the profile", async () => {
     profileQuery.mockResolvedValue({
       data: { email: "staff@example.org" },
@@ -147,6 +149,7 @@ describe("admin shell identity", () => {
       },
     });
   });
+
   it("fails closed to /no-access on authoritative denial, empty tenant, or mismatched tenant", async () => {
     profileQuery.mockResolvedValue({ data: null, error: null });
     rpcMock.mockResolvedValue({ data: [], error: null });

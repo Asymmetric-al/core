@@ -86,6 +86,7 @@ describe("Inbox refinements", () => {
     });
     expect(mocks.setState).toHaveBeenCalledTimes(1);
   });
+
   it("hands focus to the search box when Reset filters or Clear search removes itself", () => {
     render(<InboxToolbar />);
 
@@ -105,6 +106,7 @@ describe("Inbox refinements", () => {
     expect(screen.queryByRole("button", { name: "Clear search" })).toBeNull();
     expect(document.activeElement).toBe(search);
   });
+
   it("keeps native time semantics, an exact date tooltip and directional context", () => {
     const { container, rerender } = render(
       <RelativeTime value="2026-11-11T09:00:00.000Z" />,

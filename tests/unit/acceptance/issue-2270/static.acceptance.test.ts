@@ -31,8 +31,10 @@ const sql = () => read(MIGRATION);
 describe("#2270 C9: the new migration is exactly spec §1.4", () => {
   it(`${MIGRATION} exists`, () =>
     expect(existsSync(MIGRATION), "spec §6 file name").toBe(true));
+
   it("contains exactly the §1.4 statements, in order (comments/whitespace ignored)", () =>
     expect(statements(sql())).toEqual(statements(SPEC_STATEMENTS)));
+
   it("has no DROP, CREATE, SECURITY change or ALTER DEFAULT PRIVILEGES", () => {
     const body = statements(sql()).join(";\n");
     expect(body).not.toBe("");
@@ -88,6 +90,7 @@ describe("#2270 C6/C7: authz grant-list guard across every forward migration", (
       ].sort(),
     );
   });
+
   it("C7: no migration grants authz functions or current_user_memberships to PUBLIC/anon, or authz USAGE to anon", () => {
     const bad: string[] = [];
 
@@ -150,6 +153,7 @@ describe("#2270 C12 and §7 pins", () => {
       expect([...new Set(roles)].sort(), `${fn} grantees`).toEqual(want);
     }
   });
+
   it.each([
     [
       "20260226113000_authz_memberships_foundation.sql",

@@ -592,6 +592,7 @@ describe("the donor gift detail snapshot", () => {
       refundedAmountCents: 3000,
     });
   });
+
   it("drops a formerly owned staged header when the current donor read no longer returns it", async () => {
     const snapshot = await changingRead([header], []);
     expect(snapshot.donations).toEqual([]);

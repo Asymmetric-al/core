@@ -94,6 +94,7 @@ describe("migration health route", () => {
       }
     },
   );
+
   it("calls the release health function with the service key and passes an equal database", async () => {
     const { rpc, deps: d } = deps({
       data: { environment: "shared", expected_heads: build },

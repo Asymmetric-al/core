@@ -248,6 +248,7 @@ describe("#2312 forward guard (criterion 5)", () => {
     "5: the guard catches the poison fixture '%s'",
     (_n, poison) => expect(forwardViolations(poison)).not.toEqual([]),
   );
+
   it("5: the guard passes the spec's own statements (no false positive)", () => {
     const clean = H.TABLES.map(
       (t) =>
@@ -257,6 +258,7 @@ describe("#2312 forward guard (criterion 5)", () => {
 
     expect(forwardViolations(clean)).toEqual([]);
   });
+
   it(`5: no forward migration above ${ver(H.MIGRATION_NAME)} re-opens anon, public or USING (true) on the five tables`, () => {
     const later = forward(readdirSync(H.MIG)).filter(
       (f) => ver(f) > ver(H.MIGRATION_NAME),
@@ -313,8 +315,10 @@ describe("#2312 unchanged (criterion 8)", () => {
     "8: legacy migration %s is byte-unchanged",
     (f, hash) => expect(sha256(readFileSync(`${H.MIG}/${f}`))).toBe(hash),
   );
+
   it("8: no missionaries.person_id read or write in the migration", () =>
     expect(sql()).not.toMatch(/person_id/i));
+
   it("8: #2253's service-role allowlist does not grow in either reviewed pool", () => {
     const a = (
       JSON.parse(H.read(H.ALLOWLIST)) as {
@@ -339,13 +343,16 @@ describe("#2312 unchanged (criterion 8)", () => {
       a.filter((entry) => entry.follow_up === "WP4b").length,
     ).toBeLessThanOrEqual(6);
   });
+
   it(`8 (addendum 1 item 4): '${STEP}' runs ${H.REALSTACK}`, () => {
     // The path must be a vitest argument, not just a word on the line.
     expectRealstackStep(STEP, [H.REALSTACK]);
   });
+
   it.todo(
     "8: the PR body contains `Closes #2312` (review check; not visible in the tree)",
   );
+
   it.todo(
     "9 (Handback): read-only development-project catalog check (pg_policies, has_table_privilege, schema_migrations); reviewed in the handback, not testable here",
   );

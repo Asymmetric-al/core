@@ -147,6 +147,7 @@ describe("React Doctor disposable source snapshots", () => {
       }),
     ).toThrow(/changed/i);
   });
+
   it("physically copies source and excludes secret inputs while isolating scanner rewrites", () => {
     const { root, snapshot, sourcePaths } = fixture();
     createAuditSnapshot({
@@ -167,6 +168,7 @@ describe("React Doctor disposable source snapshots", () => {
       realpathSync(path.join(snapshot, "apps/admin/component.tsx")),
     ).not.toBe(realpathSync(path.join(root, "apps/admin/component.tsx")));
   });
+
   it("refuses to reuse an output directory before touching any previous evidence", () => {
     const { root } = fixture();
     const output = path.join(root, "existing-audit");
@@ -179,6 +181,7 @@ describe("React Doctor disposable source snapshots", () => {
       "previous evidence",
     );
   });
+
   it("enables the classic JSX rule only in the raw snapshot, preserving the modern profile in the repository", () => {
     const { root, snapshot, sourcePaths } = fixture();
     createAuditSnapshot({
@@ -198,6 +201,7 @@ describe("React Doctor disposable source snapshots", () => {
         .rules["react-doctor/react-in-jsx-scope"],
     ).toBe("off");
   });
+
   it.skipIf(process.platform === "win32")(
     "rejects source symlinks and traversal rather than copying opaque inputs",
     () => {

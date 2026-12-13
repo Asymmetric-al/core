@@ -127,6 +127,7 @@ describe.skipIf(!ADMIN_URL)("reviewed posted gift revisions", () => {
         ).rows,
       ).toEqual([{ revision: 1, is_anonymous: true }]);
     }));
+
   it.each(["request", "batch"] as const)(
     "refuses stale Named %s after waiting for the intervening Anonymous change",
     async (kind) => {

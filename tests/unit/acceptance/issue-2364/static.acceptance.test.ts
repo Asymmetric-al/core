@@ -31,6 +31,7 @@ describe("#2364 static [A][S]", () => {
     expect(H.read(`${H.MIG}/rollback_${H.NAME}`)).toBe("");
     expect(H.read(H.FORWARD)).toMatch(/^--\s*Down:.*forward[- ]fix.*only/im);
   });
+
   it("#2364 criterion 8: all four named policy drops use IF EXISTS and authenticated gets exactly id/profile_id SELECT", () => {
     const text = sql();
 
@@ -76,6 +77,7 @@ describe("#2364 static [A][S]", () => {
         .sort(),
     ).toEqual([...H.KEYS].sort());
   });
+
   it("#2364 criterion 8: one transaction, pre/post asserts, own policy and enabled RLS; no forbidden statements", () => {
     const text = sql();
     const top = text.replaceAll(/\$(\w*)\$[\s\S]*?\$\1\$/g, " ").trim();
@@ -118,11 +120,13 @@ describe("#2364 static [A][S]", () => {
     // force it; reject forcing, while preserving the approved target state.
     expect(text.replaceAll(/\bNO\s+FORCE\b/gi, "")).not.toMatch(/\bFORCE\b/i);
   });
+
   it("#2364 criterion 9 (D-18, AL-2681 PR 2b: the legacy GET config of /api/donate retires with its route, and its suite with it; checkout reads /api/checkout/config): the donate route mounts only the guest intake's POST", () => {
     expect(H.read("apps/donor/app/api/donate/route.ts").trim()).toBe(
       'export { POST } from "@asym/api/donate/guest/intake-route";',
     );
   });
+
   it("#2364 criterion 10 (AL-2671 N6 part 3a: the browser table collections are gone, the missionaries one with them): no registry entry syncs missionaries to the browser, and docs explain service-role missionaries reads/config-only GET (D-18, AL-2677 WP4b PR 9: D-07 retires the donor GraphQL endpoint, so the doc names no GraphQL missionaries read)", () => {
     const registry = H.read(REGISTRY);
     expect(registry).not.toContain("missionariesCollection");
@@ -135,6 +139,7 @@ describe("#2364 static [A][S]", () => {
     expect(doc).not.toMatch(/GraphQL/i);
     expect(doc).toMatch(/\/api\/donate[\s\S]*(?:config|publishableKey)/);
   });
+
   // #2706: the real-stack file skips cleanly without an admin URL, so CI must
   // run it with one. This replaces the retired exact run string in #2250.
   it("#2364 [A][R] criteria 1-4, 11-14 run in CI: a blocking migrate step runs the real-stack file against the migrated database", () => {

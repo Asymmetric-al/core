@@ -132,11 +132,13 @@ describe.each(["GET", "POST"] as const)("donor billing %s", (method) => {
       expect(state.provider).not.toHaveBeenCalled();
     },
   );
+
   it("refuses another login's donor and a link in another tenant", async () => {
     seed(null, "someone-else");
     expect((await call()).status).toBe(404);
     expect(state.provider).not.toHaveBeenCalled();
   });
+
   it("refuses an unauthenticated caller before looking up a donor", async () => {
     state.getAuthContext.mockResolvedValue({ isAuthenticated: false });
     expect((await call()).status).toBe(401);

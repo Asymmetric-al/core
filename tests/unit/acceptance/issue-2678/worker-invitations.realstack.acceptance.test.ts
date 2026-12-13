@@ -762,6 +762,7 @@ describe.skipIf(!ADMIN_URL)(
         },
       ]);
     });
+
     it("W5 (fix round of 2869): an assignment crafted to hold Manage members without Restrict publication (no role grants that today; the capability function is replaced inside a transaction that is rolled back) passes invite_worker's preamble and is refused 42501 by its second check, writing nothing (guard: it shows the SQL check the route's sentence stands on)", async () => {
       const by = await staff();
       const { mail } = await login();
@@ -822,6 +823,7 @@ describe.skipIf(!ADMIN_URL)(
       ).toBe(true);
       await expect(counts()).resolves.toEqual(before);
     });
+
     it("after the merge of #2863: a login that already has a post accepts an invitation to a restricted worker; the acceptance commits, the post takes the worker's key and leaves the feed (worker_withheld), and its approved review and content are kept, the review trigger firing inside the acceptance's lock on the Party (guard) (D-18, AL-2678 WP5-Expand: the worker's login is the account link the acceptance writes, and the account-link trigger re-keys the post)", async () => {
       const { user, mail } = await login();
       const w = await worker();

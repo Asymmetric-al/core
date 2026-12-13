@@ -55,6 +55,7 @@ describe("safe rich HTML boundary", () => {
       dom.window.close();
     }
   });
+
   it("strips inline styles, forms, controls, embeds and unsafe URLs while keeping safe formatting", () => {
     const markup = renderToStaticMarkup(
       <SafeHtml html='<p StYlE="color: red"><strong>Giving</strong> &amp; <em>care</em> <a href="https://example.test/details" target="_blank" rel="noopener noreferrer">details</a><a href="jav&#x61;script:alert(1)" onclick="alert(1)">unsafe link</a><a href="data:text/html,<script>alert(1)</script>">data link</a><a href="//evil.test/phish">proto-rel</a></p><ul><li>One</li></ul><blockquote>Quote</blockquote><form action="https://evil.test"><input name="pw" type="password"><textarea>secret</textarea><select><option>a</option></select><button type="submit">Sign in</button></form><iframe srcdoc="bad"></iframe><object data="https://evil.test"></object><embed src="https://evil.test"><math><mi>x</mi></math>' />,

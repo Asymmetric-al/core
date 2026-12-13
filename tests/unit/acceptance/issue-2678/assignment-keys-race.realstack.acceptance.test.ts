@@ -629,6 +629,7 @@ describe.skipIf(!ADMIN_URL)(
         );
       }
     });
+
     it("W7 (fix round of 2869), the reverse order: the re-link of the worker of the child's login to the new login holds the keys first; a writer that follows the rule waits on a key, not on the child's row, then moves the child once the re-link commits, both commit with no 40P01, and the child ends with that worker's key at its new login (guard)", async () => {
       const m = await movable();
       await c2.query("begin");

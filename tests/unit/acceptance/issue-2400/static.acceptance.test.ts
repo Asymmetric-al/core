@@ -165,6 +165,7 @@ describe("#2400 criteria 3-4: migration and rollback text", () => {
     ));
 
   const lock = "SET LOCAL lock_timeout = '5s';";
+
   // prettier-ignore
   it.each([
     ["compliant fixture", (s: string) => s, false],

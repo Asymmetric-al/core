@@ -649,6 +649,7 @@ describe.each([
       vi.stubEnv("CORE_SERVE_UNDER_PATHS", value);
     });
     afterEach(() => vi.unstubAllEnvs());
+
     it("queues only IDs and never returns a credential for an emailed invitation", async () => {
       rpc.mockResolvedValue({
         data: { ...summary, outcome: "queued", dispatch_id: TARGET_ROW },
@@ -672,6 +673,7 @@ describe.each([
         }),
       );
     });
+
     it("shows the mapped issuer handoff once and never dispatches it", async () => {
       const selector = "s".repeat(32),
         verifier = "v".repeat(43);
@@ -702,6 +704,7 @@ describe.each([
       });
       expect(h.dispatch).not.toHaveBeenCalled();
     });
+
     it.each(["42501", "55000", "XX000"])(
       "returns no handoff or database detail on refusal %s",
       async (code) => {

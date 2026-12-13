@@ -104,6 +104,7 @@ describe("Workflow runs page", () => {
     expect(screen.queryByText("No workflow runs to compare yet.")).toBeNull();
     expect(screen.queryByText(/0 in progress;/)).toBeNull();
   });
+
   it("scopes summary figures to the returned runs without repeating them in a chart", async () => {
     respond(
       [run("a", "failed", "urgent"), run("b", "completed", "visible")],

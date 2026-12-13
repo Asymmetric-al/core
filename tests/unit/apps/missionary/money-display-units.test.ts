@@ -18,6 +18,7 @@ describe("missionary currency displays", () => {
       percent: 50,
     });
   });
+
   it("contains unlike, unknown and unsafe aggregates", () => {
     expect(
       summarizeMoney([
@@ -35,6 +36,7 @@ describe("missionary currency displays", () => {
       ]).total,
     ).toBeNull();
   });
+
   it.each([
     [70_667, "USD", "$706.67"],
     [1000, "JPY", "¥1,000"],

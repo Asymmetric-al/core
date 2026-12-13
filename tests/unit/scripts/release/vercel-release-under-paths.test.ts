@@ -467,6 +467,7 @@ describe("production release selection and registration under paths", () => {
       expect(request).not.toHaveBeenCalled();
     },
   );
+
   it("registers on the admin project under its prefix", async () => {
     const url = "https://admin.asymmetric.al/admin/api/inngest";
     const request = answersAt({ [url]: { status: 200, body: {} } });
@@ -479,6 +480,7 @@ describe("production release selection and registration under paths", () => {
     expect(urlsOf(request)).toEqual([url]);
     expect(request.mock.calls[0][1]?.method).toBe("PUT");
   });
+
   it.each(["preflight", "deploy"])(
     "%s without a token still stops on the token when the switch is unset",
     async (step) => {

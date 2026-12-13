@@ -119,6 +119,7 @@ describe("targeted installed skill audit hashes", () => {
     expect(update(root, "example").status).toBe(0);
     await expect(readFile(auditPath, "utf-8")).resolves.toBe(first);
   });
+
   it.each(["changed", "missing", "extra"])(
     "refuses to stamp a canonical record when the source payload is %s",
     async (difference) => {
@@ -152,6 +153,7 @@ describe("targeted installed skill audit hashes", () => {
       await expect(readFile(auditPath, "utf-8")).resolves.toBe(original);
     },
   );
+
   it("rejects canonical symlinks before changing the audit", async () => {
     const { root, auditPath } = await fixture();
     const original = await readFile(auditPath, "utf-8");
@@ -164,6 +166,7 @@ describe("targeted installed skill audit hashes", () => {
     expect(result.stderr).toContain("symlink");
     await expect(readFile(auditPath, "utf-8")).resolves.toBe(original);
   });
+
   it("validates every selection before writing and rejects symlink payloads", async () => {
     const { root, auditPath } = await fixture();
     const first = await readFile(auditPath, "utf-8");

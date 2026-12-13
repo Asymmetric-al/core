@@ -400,6 +400,7 @@ describe("reviewed raw managed-skill restoration", () => {
     expect(definitions).toContain("### Classification Decision Flow");
     expect(definitions).toContain("### Key Vocabulary");
   });
+
   it("rejects a drifted definitions state recipe before writing any document", async () => {
     const root = await componentsFixture();
     const file = path.join(root, "rules/definitions.md");
@@ -426,6 +427,7 @@ describe("reviewed raw managed-skill restoration", () => {
       );
     }
   });
+
   it.each([false, true])(
     "rejects an extra definitions state recipe (adapted=%s) before writes",
     async (adapted) => {
@@ -615,6 +617,7 @@ describe("reviewed raw managed-skill restoration", () => {
       );
     }
   });
+
   it("accepts the actual formatted canonical components documents byte-for-byte", async () => {
     const root = await componentsFixture();
     await cp(path.join(repo, "docs/ai/skills/components-build"), root, {
@@ -638,6 +641,7 @@ describe("reviewed raw managed-skill restoration", () => {
       );
     }
   });
+
   it("preserves unrelated compiled chapters from the reviewed baseline byte-for-byte", async () => {
     const compiled = await readFile(
       path.join(repo, "docs/ai/skills/components-build/AGENTS.md"),
@@ -662,6 +666,7 @@ describe("reviewed raw managed-skill restoration", () => {
       );
     }
   });
+
   it("preserves every unrelated compilation metadata section byte-for-byte", async () => {
     const metadata = await readFile(
       path.join(repo, "docs/ai/skills/components-build/rules/_sections.md"),
@@ -686,6 +691,7 @@ describe("reviewed raw managed-skill restoration", () => {
       );
     }
   });
+
   it("rejects drifted compiled composition prose before writing any reviewed document", async () => {
     const root = await componentsFixture();
     const file = path.join(root, "AGENTS.md");
@@ -712,6 +718,7 @@ describe("reviewed raw managed-skill restoration", () => {
       );
     }
   });
+
   it("rejects a drifted components helper before writing any of the reviewed documents", async () => {
     const root = await componentsFixture();
     const file = path.join(root, "rules/styling.md");
@@ -738,6 +745,7 @@ describe("reviewed raw managed-skill restoration", () => {
       );
     }
   });
+
   it.each([
     "rules/as-child.md",
     "rules/state.md",
@@ -774,6 +782,7 @@ describe("reviewed raw managed-skill restoration", () => {
       }
     },
   );
+
   it.each(["SKILL.md", "README.md"])(
     "rejects a drifted %s composition index before any document writes",
     async (relative) => {
@@ -803,6 +812,7 @@ describe("reviewed raw managed-skill restoration", () => {
       }
     },
   );
+
   it.each(
     (
       [
@@ -899,6 +909,7 @@ describe("reviewed raw managed-skill restoration", () => {
       }
     },
   );
+
   it.each([
     [String.fromCharCode(96).repeat(3), 'tsx title="Trigger"'],
     [String.fromCharCode(96).repeat(4), 'jsx title="Trigger"'],
@@ -936,6 +947,7 @@ describe("reviewed raw managed-skill restoration", () => {
       }
     },
   );
+
   it("rejects an extra active legacy host recipe before adapting other documents", async () => {
     const root = await componentsFixture();
     const file = path.join(root, "rules/composition.md");
@@ -965,6 +977,7 @@ describe("reviewed raw managed-skill restoration", () => {
       );
     }
   });
+
   it.each(["semantic drift", "duplicate marker"])(
     "rejects components notice %s without publishing any document",
     async (drift) => {
@@ -1001,6 +1014,7 @@ describe("reviewed raw managed-skill restoration", () => {
       }
     },
   );
+
   it("keeps canonical and all three mirrors identical after raw components restoration and sync", async () => {
     const root = await componentsSyncFixture();
     const first = syncComponents(root);
@@ -1056,6 +1070,7 @@ describe("reviewed raw managed-skill restoration", () => {
       await expect(readFile(file, "utf-8")).resolves.toBe(expected);
     }
   });
+
   it("rejects raw components drift before canonical edits, mirror copies or manifests", async () => {
     const root = await componentsSyncFixture();
 
@@ -1101,6 +1116,7 @@ describe("reviewed raw managed-skill restoration", () => {
       ).toBe(entry.rawSkillHash);
     }
   });
+
   it("refreshes all twelve raw Emil trees, preserves complete animate guidance and one existing Sonner host", async () => {
     const root = await fixture(emil);
     const result = refresh(root, "emilkowalski/skills");
@@ -1170,6 +1186,7 @@ describe("reviewed raw managed-skill restoration", () => {
     expect(again.status, again.stdout + again.stderr).toBe(0);
     await expect(read("animate")).resolves.toBe(before);
   });
+
   it("refreshes the raw current router without routes to uninstalled successors or a damaged prototype detour", async () => {
     const root = await fixture(["ask-matt"]);
     const result = refresh(root, "mattpocock/skills");
@@ -1216,6 +1233,7 @@ describe("reviewed raw managed-skill restoration", () => {
     );
     expect(text).toContain("CONTEXT.md");
   });
+
   it("accepts the folded taste v2 metadata under its stable explicit-only name and leaves the removed snapshot alone", async () => {
     const root = await fixture(["design-taste-frontend"]);
     await mkdir(path.join(root, "docs/ai/skills/redesign-existing-projects"), {
@@ -1242,6 +1260,7 @@ describe("reviewed raw managed-skill restoration", () => {
       ),
     ).resolves.toBe("snapshot untouched");
   });
+
   it("restores Core TDD policy, project CONTEXT filenames, current icon tokens and authorized implementation steps", async () => {
     const root = await mkdtemp(path.join(repo, ".tmp/managed-helpers-test-"));
     roots.push(root);
@@ -1288,6 +1307,7 @@ describe("reviewed raw managed-skill restoration", () => {
       "allow_implicit_invocation: false",
     );
   });
+
   it("keeps the native wizard policy explicit-only when raw source is restored and synced", async () => {
     const root = await mkdtemp(path.join(repo, ".tmp/managed-wizard-test-"));
     roots.push(root);
@@ -1328,6 +1348,7 @@ describe("reviewed raw managed-skill restoration", () => {
       expect(metadata).toContain("allow_implicit_invocation: false");
     }
   });
+
   it("restores the current shareable prototype tree and explicit native invocation policy", async () => {
     const root = await mkdtemp(path.join(repo, ".tmp/managed-prototype-test-"));
     roots.push(root);
@@ -1352,6 +1373,7 @@ describe("reviewed raw managed-skill restoration", () => {
       readFile(path.join(root, "agents/openai.yaml"), "utf-8"),
     ).resolves.toContain("allow_implicit_invocation: false");
   });
+
   it("does not execute a vendor-provided formatter configuration", async () => {
     const root = await mkdtemp(path.join(repo, ".tmp/managed-formatter-test-"));
     roots.push(root);
@@ -1388,6 +1410,7 @@ describe("reviewed raw managed-skill restoration", () => {
     );
     await expect(readFile(marker)).rejects.toMatchObject({ code: "ENOENT" });
   });
+
   it("rejects mixed raw and Core copies of a reviewed instruction", async () => {
     const root = await mkdtemp(path.join(repo, ".tmp/managed-mixed-test-"));
     roots.push(root);
@@ -1406,6 +1429,7 @@ describe("reviewed raw managed-skill restoration", () => {
       applyManagedSkillCompatibility("implement", root),
     ).rejects.toThrow("Mixed upstream/Core managed guidance");
   });
+
   it("rejects current-source contract drift before a canonical group publication", async () => {
     const root = await fixture(["ask-matt"]);
     const canonical = path.join(root, "docs/ai/skills/ask-matt/SKILL.md");

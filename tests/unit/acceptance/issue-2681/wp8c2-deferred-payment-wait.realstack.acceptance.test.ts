@@ -49,6 +49,7 @@ const {
 describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
   beforeAll(() => db.connect());
   afterAll(() => db.end());
+
   it.each(["refund", "dispute"] as const)(
     "permits one recovery for an old %s claim when stage processing precedes the claim but commit order is unknown",
     (kind) =>
@@ -161,6 +162,7 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
         await expect(due([first.id, second.id, third.id])).resolves.toEqual([]);
       }),
   );
+
   it("retires overdue attempt 41 rows on their next pass without consuming the next pass's refund slots", () =>
     inTx(db, async () => {
       const { A } = await seedTwoTenants(db);
@@ -187,6 +189,7 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
       await expect(due([...ids, real.id])).resolves.toEqual([real.id]);
       expect((await drain(real)).outcome).toBe("applied");
     }));
+
   it.each(["dispute", "refund"] as const)(
     "checks the stage after a blocked final %s claim acquires the intake",
     (kind) =>
@@ -221,6 +224,7 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
         });
       }),
   );
+
   it("respects a live final lease, then parks it on expiry and refuses the stale reducer", () =>
     inTx(db, async () => {
       const { A } = await seedTwoTenants(db),
@@ -243,6 +247,7 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
       await expect(reduce(e, 8)).rejects.toThrow(/55000/);
       await expect(due([e.id])).resolves.toEqual([]);
     }));
+
   it("keeps verified live evidence outside the test tenant and every work queue", () =>
     inTx(db, async () => {
       const { A } = await seedTwoTenants(db);
@@ -276,6 +281,7 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
       await expect(openTasks(A)).resolves.toEqual([]);
       await expect(cases(A)).resolves.toEqual([]);
     }));
+
   it("recovers a payment staged between an old exhausted wait and its first upgrade pass", () =>
     inTx(db, async () => {
       const { A } = await seedTwoTenants(db);
@@ -303,6 +309,7 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
       expect((await amounts(A)).facts).toEqual([10_000, 6000]);
       await expect(cases(A)).resolves.toEqual([]);
     }));
+
   it.each(["refund", "dispute"] as const)(
     "recovers a linked %s staged during a lost final ordinary lease just once",
     (kind) =>
@@ -389,6 +396,7 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
         }
       }),
   );
+
   it.each(["refund", "dispute"] as const)(
     "does not invent new evidence after losing a final %s claim with a stage already present",
     (kind) =>
@@ -411,6 +419,7 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
         });
       }),
   );
+
   it.each([
     { kind: "refund", earlyStart: false },
     { kind: "dispute", earlyStart: false },
@@ -479,6 +488,7 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
         });
       }),
   );
+
   it.each([
     "before",
     "equal",
@@ -570,6 +580,7 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
         });
       }),
   );
+
   it("fences the old attempt and never renews a lost recovery lease indefinitely", () =>
     inTx(db, async () => {
       const { A } = await seedTwoTenants(db),
@@ -595,6 +606,7 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
       });
       expect((await amounts(A)).entries).toEqual([]);
     }));
+
   it.each(["inside", "after", "bound before success"] as const)(
     "books a refund once with payment timing %s, blocks early posting and preserves the receipt history",
     (when) =>

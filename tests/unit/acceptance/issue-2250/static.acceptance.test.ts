@@ -70,6 +70,7 @@ describe("#2250 migration text (static)", () => {
       /ALTER\s+DEFAULT\s+PRIVILEGES\s+IN\s+SCHEMA\s+tenant_guard\s+REVOKE\s+EXECUTE\s+ON\s+FUNCTIONS\s+FROM\s+PUBLIC/i,
     );
   });
+
   it(`9: authz.current_tenant_id() is still defined only by ${AUTHZ_FOUNDATION}`, () => {
     const def = /FUNCTION\s+authz\.current_tenant_id\s*\(/i;
     migration(OWN_MIGRATION);

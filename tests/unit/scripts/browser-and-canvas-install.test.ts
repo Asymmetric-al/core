@@ -503,6 +503,7 @@ cp fixture.tgz "$2"`,
       "canvas-prebuild.sh",
     );
   });
+
   it("requires the pinned installed binary before a job uses canvas", () => {
     const { root, run } = fixture();
     mkdirSync(join(root, "node_modules/canvas/build/Release"), {

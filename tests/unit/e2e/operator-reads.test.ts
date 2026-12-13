@@ -193,6 +193,7 @@ describe("operator document coverage", () => {
       operatorDocumentProblems([...replies, canceled, canceled]),
     ).toHaveLength(1);
   });
+
   it("requires a delivered document for each navigation even if another navigation delivered twice", () => {
     const routeData = {
       ...replies[1]!,

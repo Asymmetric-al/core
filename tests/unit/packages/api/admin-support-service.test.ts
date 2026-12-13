@@ -85,6 +85,7 @@ describe("admin support service tenant isolation", () => {
       }),
     );
   });
+
   it("keeps database wording out of ticket creation errors and logs safe context only", async () => {
     const rpc = vi.fn().mockResolvedValue({
       data: null,
@@ -109,6 +110,7 @@ describe("admin support service tenant isolation", () => {
     });
     expect(JSON.stringify(log.mock.calls)).not.toContain("private");
   });
+
   it("does not return a sample macro or knowledge library", async () => {
     const query = createQuery({ data: [], error: null });
 
@@ -120,6 +122,7 @@ describe("admin support service tenant isolation", () => {
     expect(model.macros).toEqual([]);
     expect(model.knowledge).toEqual([]);
   });
+
   it.each([
     [
       "PostgREST schema cache misses",
@@ -386,6 +389,7 @@ describe("admin support service tenant isolation", () => {
 
     expect(outsider?.assignedToName).toBeUndefined();
   });
+
   it("returns null when a ticket id belongs to another tenant", async () => {
     const query = createQuery({ data: null, error: null });
     const from = vi.fn(() => query);

@@ -45,6 +45,7 @@ describe("#2257 criterion 10: ADR-0001 Phase 9 re-confirm", () => {
       "9c22b96bc08b73bdc51c9c3392c78a447be08f1d651be679bef5e277cd509174",
     );
   });
+
   // #2706 retired the whole-PRD hash. #2257 left the Phase 9 PRD unchanged
   // (a scope check of that PR); the AL-2645 reconciliation then amended the
   // PRD and re-pinned the hash three times so a revert of its corrections
@@ -65,6 +66,7 @@ describe("#2257 criterion 10: ADR-0001 Phase 9 re-confirm", () => {
       expect(prd).toContain(correction);
     }
   });
+
   it("records the ruling, kept values + consumer, lockstep rule and parity test", () => {
     const a = amendment();
 
@@ -89,6 +91,7 @@ describe("#2257 criterion 10: ADR-0001 Phase 9 re-confirm", () => {
     ).toEqual([]);
     expect(a).toMatch(/lockstep/i);
   });
+
   it.each([
     ["`daf_sponsor`", /org_type/],
     ["`person`", /`crm_person`/],

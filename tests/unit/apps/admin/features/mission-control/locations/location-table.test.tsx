@@ -87,6 +87,7 @@ describe("Locations list", () => {
     expect(within(table).getByText("Partner")).toBeTruthy();
     expect(within(table).getByText("future-kind")).toBeTruthy();
   });
+
   it("is built on the shared ReUI record grid, not the older DataTable", () => {
     const source = readFileSync(SOURCE, "utf-8");
     expect(source).toContain("@asym/ui/components/data-grid-panel");

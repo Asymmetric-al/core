@@ -130,6 +130,7 @@ describe("anonymous host projection", () => {
     });
     expect(census.manifestProblems(manifest)).toEqual([]);
   });
+
   it("rejects an obsolete donor_portal_hosts.primary_domain exception", () => {
     const copy = structuredClone(manifest);
     copy.record_types.donor_portal_hosts.primary_domain.category = "internal";
@@ -137,6 +138,7 @@ describe("anonymous host projection", () => {
       /FLOOR .*donor_portal_hosts\.primary_domain.*stale/,
     );
   });
+
   it("rejects a public sites.primary_domain: the floor would become public", () => {
     const copy = structuredClone(manifest);
     copy.record_types.sites.primary_domain.category = "public";
@@ -144,6 +146,7 @@ describe("anonymous host projection", () => {
       /FLOOR .*donor_portal_hosts\.primary_domain.*stale/,
     );
   });
+
   it("rejects an obsolete organization_website_hosts.host exception: a derived field's entry is checked as a physical one is", () => {
     const copy = {
       ...manifest,
@@ -159,6 +162,7 @@ describe("anonymous host projection", () => {
       "FLOOR organization_website_hosts.host override is stale or no longer matches its reviewed categories",
     );
   });
+
   it("rejects a public site_domains.host: the floor of the derived host would become public", () => {
     const copy = structuredClone(manifest);
     copy.record_types.site_domains.host.category = "public";
@@ -166,6 +170,7 @@ describe("anonymous host projection", () => {
       /FLOOR .*organization_website_hosts\.host.*stale/,
     );
   });
+
   it("rejects a public derived host with no reviewed entry", () => {
     const copy = {
       ...manifest,
@@ -179,6 +184,7 @@ describe("anonymous host projection", () => {
       "FLOOR other_hosts.host is public but site_domains.host is internal; one column name has one category",
     );
   });
+
   it("rejects an adjacent public tenant ID", () => {
     const copy = structuredClone(manifest);
     copy.record_types.sites.tenant_id.category = "public";
@@ -186,6 +192,7 @@ describe("anonymous host projection", () => {
       /FLOOR .*sites\.tenant_id/,
     );
   });
+
   it("rejects an obsolete currency_metadata.code exception", () => {
     const copy = structuredClone(manifest);
     copy.record_types.currency_metadata.code.category = "internal";
@@ -193,6 +200,7 @@ describe("anonymous host projection", () => {
       /FLOOR .*currency_metadata\.code.*stale/,
     );
   });
+
   it.each([
     ["site_releases", "id"],
     ["site_release_heads", "release_id"],
@@ -208,6 +216,7 @@ describe("anonymous host projection", () => {
       new RegExp(`FLOOR .*${record}\\.${column}.*stale`),
     );
   });
+
   it("rejects an adjacent public release ID", () => {
     const copy = structuredClone(manifest);
     copy.record_types.media_uses.release_id.category = "public";
@@ -215,11 +224,13 @@ describe("anonymous host projection", () => {
       /FLOOR .*site_release_heads\.release_id.*stale/,
     );
   });
+
   it("rejects any other public ID: only the reviewed IDs pass the floor", () => {
     const copy = structuredClone(manifest);
     copy.record_types.parties.id.category = "public";
     expect(census.manifestProblems(copy).join("\n")).toMatch(/FLOOR \w+\.id /);
   });
+
   it("rejects an obsolete exception", () => {
     const copy = structuredClone(manifest);
     copy.record_types.site_domains.tenant_id.category = "internal";
@@ -227,6 +238,7 @@ describe("anonymous host projection", () => {
       /FLOOR .*site_domains\.tenant_id.*stale/,
     );
   });
+
   it("rejects the override once its column leaves a manifest that keeps the table", () => {
     const copy = structuredClone(manifest);
     delete (copy.record_types.site_domains as Record<string, unknown>)
@@ -235,6 +247,7 @@ describe("anonymous host projection", () => {
       /FLOOR .*site_domains\.tenant_id.*stale/,
     );
   });
+
   it("holds the repository's manifest to the reviewed column, and leaves a manifest without Sites alone", () => {
     expect(manifest.record_types.site_domains.tenant_id.category).toBe(
       "public",

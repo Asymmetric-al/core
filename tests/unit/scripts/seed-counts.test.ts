@@ -217,6 +217,7 @@ describe("countSql", () => {
       'SELECT count(*) FROM "public"."profiles";',
     );
   });
+
   it("refuses an unvalidated name", () => {
     expect(() => countSql("public.profiles;--")).toThrow(/not a table name/);
   });

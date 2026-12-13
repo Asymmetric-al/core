@@ -266,6 +266,7 @@ describe.each(MOUNTS)("#2407a criterion 12 [A] %s mount", (mount) => {
     expect(h.auth).not.toHaveBeenCalled();
     expect(h.from).not.toHaveBeenCalled();
   });
+
   it("#2407a criterion 12: an unresolved bearer returns 401 without storage", async () => {
     h.auth.mockImplementation(async () => ({
       ...ctxFor("missionary"),
@@ -275,6 +276,7 @@ describe.each(MOUNTS)("#2407a criterion 12 [A] %s mount", (mount) => {
     await rejected(mount, request({ token: "unresolvable" }), 401);
     expect(h.from).not.toHaveBeenCalled();
   });
+
   it("#2407a criterion 12: missing public config returns 503", async () => {
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "");
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "");
@@ -282,20 +284,24 @@ describe.each(MOUNTS)("#2407a criterion 12 [A] %s mount", (mount) => {
     h.client.mockResolvedValue(null);
     await rejected(mount, request(), 503);
   });
+
   it.each([null, "avatars", "editor", "../feed", "FEED", "feed"])(
     "#2407a criterion 12: purpose %s returns 400",
     async (purpose) => {
       await rejected(mount, request({ purpose }), 400);
     },
   );
+
   it("#2407a criterion 12: care-thread from a donor returns 403 without storage", async () => {
     h.auth.mockImplementation(async () => ctxFor("donor"));
     await rejected(mount, request(), 403);
     expect(h.from).not.toHaveBeenCalled();
   });
+
   it("#2407a criterion 12: missing file returns 400", async () => {
     await rejected(mount, request({ file: null }), 400);
   });
+
   it.each([
     ["text/plain", new File(["text"], "t.txt", { type: "text/plain" })],
     ["image/svg+xml", new File(["<svg/>"], "t.svg", { type: "image/svg+xml" })],
@@ -306,6 +312,7 @@ describe.each(MOUNTS)("#2407a criterion 12 [A] %s mount", (mount) => {
   ])("#2407a criterion 12: %s returns 415 (M14)", async (_label, file) => {
     await rejected(mount, request({ file }), 415);
   });
+
   it("#2407a criterion 12: 4,000,000 bytes succeed; one more byte, or an oversize declared Content-Length, returns 413 before storage (M14)", async () => {
     const atLimit = request({ file: image("image/webp", 4_000_000) });
     expect((await atLimit.clone().arrayBuffer()).byteLength).toBeLessThan(
@@ -327,6 +334,7 @@ describe.each(MOUNTS)("#2407a criterion 12 [A] %s mount", (mount) => {
     await rejected(mount, request({ length: String(6 * 1024 * 1024) }), 413);
     expect(h.from).not.toHaveBeenCalled();
   });
+
   it("#2407a criterion 12: a streamed body past the cap with an understated Content-Length returns 413 (M14)", async () => {
     const form = await request({
       file: image("image/webp", 4_000_000),
@@ -363,6 +371,7 @@ describe.each(MOUNTS)("#2407a criterion 12 [A] %s mount", (mount) => {
     await rejected(mount, req, 413);
     expect(h.from).not.toHaveBeenCalled();
   });
+
   it.each([
     ["image/jpeg", "jpg"],
     ["image/png", "png"],
@@ -380,9 +389,11 @@ describe.each(MOUNTS)("#2407a criterion 12 [A] %s mount", (mount) => {
       );
     },
   );
+
   it("refuses a GIF before staging bytes", async () => {
     await rejected(mount, request({ file: image("image/gif") }), 415);
   });
+
   it("#2407a criterion 12: storage failure returns a generic 502 that never echoes storage detail", async () => {
     h.upload.mockResolvedValue({
       data: null,
@@ -404,6 +415,7 @@ describe("#2407a criterion 12 [A] admin mount, care purposes (interim r1.1)", ()
       await stored("admin", request({ purpose }));
     },
   );
+
   it.each(STAFFISH.filter((actor) => actor !== "staff"))(
     "rejects %s before calling start_care_media_upload or storage when the selected assignment lacks care.access (D-18, W4b-R16)",
     async (actor) => {
@@ -413,6 +425,7 @@ describe("#2407a criterion 12 [A] admin mount, care purposes (interim r1.1)", ()
       expect(h.from).not.toHaveBeenCalled();
     },
   );
+
   it.each([
     ["care-thread", "missionary"],
     ["care-thread", "donor"],

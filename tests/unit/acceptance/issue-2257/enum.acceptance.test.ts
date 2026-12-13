@@ -75,13 +75,16 @@ describe("#2257 criteria 2, 6: lockstep 15 -> 17", () => {
   it("migration-chain enum is the 15 originals then household, organization", () => {
     expect(enumFromChain()).toEqual({ labels: EXPECTED, other: [] });
   });
+
   it("CRM_IDENTITY_CONCEPTS ids are that same ordered list of 17", () => {
     expect(ids()).toEqual(EXPECTED);
   });
+
   it("no synonym or dropped value on either side", () => {
     const both = [...ids(), ...enumFromChain().labels];
     expect(FORBIDDEN.filter((v) => both.includes(v))).toEqual([]);
   });
+
   it.each([
     [
       "household",

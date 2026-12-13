@@ -366,6 +366,7 @@ describe("CorrectionApprovalPanel", () => {
     expect(posted[1]).toEqual(posted[0]);
     expect(posted[0]).toMatchObject({ execute: true, revision: 0 });
   });
+
   const postedGiftId = "10000000-0000-4000-8000-000000000021";
 
   const postedView = {
@@ -480,6 +481,7 @@ describe("CorrectionApprovalPanel", () => {
       }
     },
   );
+
   it("refreshes the CRM contribution list after applying a posted correction", async () => {
     const client = getQueryClient();
     const list = ["admin", "crm", "records", "donations"];
@@ -509,6 +511,7 @@ describe("CorrectionApprovalPanel", () => {
     await view.findByText("Correction applied.");
     expect(client.getQueryState(list)?.isInvalidated).toBe(true);
   });
+
   it("starts on the permitted refund and switches away when the refreshed choices remove it", async () => {
     const fetchMock = vi
       .fn()
@@ -545,6 +548,7 @@ describe("CorrectionApprovalPanel", () => {
       execute: true,
     });
   });
+
   it("keeps a posted conflict message, reloads the gift revision and requires a new confirmation", async () => {
     const view = { ...postedView, directActions: ["amount_correction"] };
 
@@ -589,6 +593,7 @@ describe("CorrectionApprovalPanel", () => {
         .map((c) => JSON.parse(c[1].body).revision),
     ).toEqual([1, 2]);
   });
+
   it("renders nothing when no pending request is decidable by the viewer", () => {
     const view = renderPanel({
       correctionRequests: [

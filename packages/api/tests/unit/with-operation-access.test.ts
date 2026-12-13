@@ -98,6 +98,7 @@ describe("withOperation access options (AL-2675)", () => {
     await expect(status({}, context(null))).resolves.toBe(403);
     expect(ok).not.toHaveBeenCalled();
   });
+
   it("capability: admits a holder and refuses a row whose bundle lacks it", async () => {
     const gate = { capability: "contributions.apply_corrections" } as const;
     await expect(status(gate, context({ staffRole: "finance" }))).resolves.toBe(

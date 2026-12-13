@@ -201,6 +201,7 @@ describe("the donor portal layout", () => {
     );
     expect(h.unassignedRedirect).toHaveBeenCalledOnce();
   });
+
   it.each([
     [
       "a signed-out visitor goes to sign in",

@@ -52,6 +52,7 @@ describe("general ceiling belongs to this exact purpose and operation", () => {
       projection: { display_name: "Ada" },
     });
   });
+
   it("preserves exact values under a correctly bound bulk export ceiling", () => {
     expect(
       resolveProjection(
@@ -67,6 +68,7 @@ describe("general ceiling belongs to this exact purpose and operation", () => {
       projection: { display_name: "Ada", amount: 1250 },
     });
   });
+
   it("does not use export-only fields on a correctly bound read", () => {
     expect(
       resolveProjection(
@@ -74,6 +76,7 @@ describe("general ceiling belongs to this exact purpose and operation", () => {
       ),
     ).toEqual({ kind: "allowed", projection: { display_name: "Ada" } });
   });
+
   it.each(["read", "bulk_export"] as const)(
     "preserves correctly bound empty %s authority as allowed-empty",
     (operation) => {
@@ -82,6 +85,7 @@ describe("general ceiling belongs to this exact purpose and operation", () => {
       ).toEqual({ kind: "allowed", projection: {} });
     },
   );
+
   it.each([
     ["foreign purpose only", "finance_dashboard", "read"],
     ["foreign operation only", "support_history", "bulk_export"],
@@ -106,6 +110,7 @@ describe("general ceiling belongs to this exact purpose and operation", () => {
       ).toEqual({ kind: "refused" });
     },
   );
+
   it.each(["purpose", "operation"])(
     "refuses missing ceiling %s rather than inferring it from auth/scope",
     (key) => {
@@ -114,6 +119,7 @@ describe("general ceiling belongs to this exact purpose and operation", () => {
       });
     },
   );
+
   it.each([undefined, null, "", " ", false, 1, {}, ["support_history"]])(
     "refuses malformed ceiling purpose %j",
     (purpose) => {
@@ -122,6 +128,7 @@ describe("general ceiling belongs to this exact purpose and operation", () => {
       });
     },
   );
+
   it.each([
     undefined,
     null,
@@ -138,6 +145,7 @@ describe("general ceiling belongs to this exact purpose and operation", () => {
       kind: "refused",
     });
   });
+
   it("refuses a foreign binding even when its field lists are empty", () => {
     expect(
       resolveProjection(

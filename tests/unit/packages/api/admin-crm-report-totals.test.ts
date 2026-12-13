@@ -322,6 +322,7 @@ describe("CRM giving report totals", () => {
       });
     },
   );
+
   it.each(["donors", "funds", "missionaries"] as const)(
     "resolves all %s dimensions across a lookup boundary and discloses a missing label",
     async (slice) => {
@@ -351,6 +352,7 @@ describe("CRM giving report totals", () => {
       expect(partial.totals.giftCount).toBe(151);
     },
   );
+
   it("reads every gift past the server's 1,000-row page and says the total is complete", async () => {
     const donations = Array.from({ length: 2500 }, () => donation({}));
 

@@ -79,6 +79,7 @@ describe("shared heavy executor capacity", () => {
     await runHeavyCheck(options, async (attempt: string) => receipt(attempt));
     expect(readdirSync(options.locks)).toEqual([]);
   });
+
   it("retains uncertain ownership when executor transport throws without a receipt", async () => {
     const options = setup();
     const original = new Error("transport interrupted");
@@ -111,6 +112,7 @@ describe("shared heavy executor capacity", () => {
     });
     expect(readdirSync(options.locks)).toEqual([]);
   });
+
   it.each([
     { cleanupConfirmed: false },
     { reusable: false },
@@ -133,6 +135,7 @@ describe("shared heavy executor capacity", () => {
         .state,
     ).toBe("unconfirmed");
   });
+
   it("does not execute or reclaim another check without positive empty-workload proof", async () => {
     const options = setup();
     await runHeavyCheck(options, async (attempt: string) =>
@@ -162,6 +165,7 @@ describe("shared heavy executor capacity", () => {
     expect(reconcile).toHaveBeenCalled();
     expect(existsSync(`${options.locks}/check-slot-0/owner`)).toBe(true);
   });
+
   it("reconciles an uncertain prior attempt before reuse", async () => {
     const options = setup();
     let original = "";
@@ -185,6 +189,7 @@ describe("shared heavy executor capacity", () => {
     );
     expect(readdirSync(options.locks)).toEqual([]);
   });
+
   it("cancels before acquiring any capacity or running candidate code", async () => {
     const options = setup();
     const controller = new AbortController();

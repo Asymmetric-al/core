@@ -1611,6 +1611,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
         ]);
       }
     });
+
     it("reads the selected tenant's notes and enforces restricted visibility in PostgREST", async () => {
       const path = "/api/admin/crm/notes";
       const refused = await notes(request(path, sole, tenantB));

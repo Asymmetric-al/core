@@ -32,6 +32,7 @@ describe("shared UI readiness", () => {
     expect(item.tagName).toBe("A");
     expect(item.getAttribute("href")).toBe("/profile");
   });
+
   it("names search independently of its placeholder and passes edits to the caller", () => {
     const onChange = vi.fn();
     render(

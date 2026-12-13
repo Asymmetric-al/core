@@ -912,6 +912,7 @@ describe("applyContributionCorrection", () => {
       expect(state.snapshots ?? []).toHaveLength(0);
       expect(sendEmailMock).not.toHaveBeenCalled();
     });
+
     it("the same payment-state correction, applied as an approved correction request, asks for no receipt choice and makes no corrected receipt", async () => {
       connected();
 
@@ -1085,6 +1086,7 @@ describe("applyContributionCorrection", () => {
       expect(state.insertCount).toBe(0);
       expect(sendEmailMock).not.toHaveBeenCalled();
     });
+
     it.each([
       {
         label: "replace_first without choice",

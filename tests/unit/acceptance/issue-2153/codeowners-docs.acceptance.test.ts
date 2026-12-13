@@ -74,6 +74,7 @@ describe("#2153 criterion 7: .github/CODEOWNERS effective owners", () => {
   it("the * default stays the first rule, owned by Blake and Conrad", () => {
     expect(rules()[0]).toStrictEqual({ pattern: "*", owners: [BLAKE, CONRAD] });
   });
+
   it.each(PROTECTED)(
     "%s: explicit (non-*) entry, effective owners Blake + Conrad",
     (f) => {
@@ -82,9 +83,11 @@ describe("#2153 criterion 7: .github/CODEOWNERS effective owners", () => {
       expect([...(effectiveOwners(rules(), f) ?? [])].sort()).toEqual(BOTH);
     },
   );
+
   it.each(GITHUB_2067)("#2067 owners for %s are unchanged", (f, owners) => {
     expect([...(effectiveOwners(rules(), f) ?? [])].sort()).toEqual(owners);
   });
+
   it("every new protected-path entry sits after * and before the #2067 entries", () => {
     const all = rules();
     const first2067 = all.findIndex((r) => /document-cutover/.test(r.pattern));
@@ -100,6 +103,7 @@ describe("#2153 criterion 7: .github/CODEOWNERS effective owners", () => {
       }
     }
   });
+
   it("only Blake and Conrad own anything (no teams, Apps, bots or typos)", () => {
     const owners = new Set(rules().flatMap((r) => r.owners));
     expect([...owners].sort()).toEqual(BOTH);
@@ -109,6 +113,7 @@ describe("#2153 criterion 7: .github/CODEOWNERS effective owners", () => {
       expect(r.pattern, "GitHub rejects !, [ ] and \\").toMatch(/^[^![\]\\]+$/);
     }
   });
+
   it("comments map Blake and Conrad to their handles and say Apps cannot own", () => {
     const lines = text(FILE).split("\n");
     const notes = flat(lines.filter((l) => /^\s*#/.test(l)).join(" "));
@@ -128,6 +133,7 @@ describe("#2153 criterion 8: root CODEOWNERS is gone and no live doc calls it a 
     expect(existsSync("docs/CODEOWNERS")).toBe(false);
     expect(existsSync(FILE)).toBe(true);
   });
+
   it.each([
     "CONTRIBUTING.md",
     "docs/guides/development/code-review-and-ownership.md",
@@ -144,6 +150,7 @@ describe("#2153 criterion 8: root CODEOWNERS is gone and no live doc calls it a 
 
 describe("#2153 criterion 9: docs/ci.md documents the check, the fold and ownership", () => {
   const md = () => text("docs/ci.md");
+
   it("the ci.yml overview row lists acceptance-tests among the jobs", () => {
     const rows = md()
       .split("\n")
@@ -152,6 +159,7 @@ describe("#2153 criterion 9: docs/ci.md documents the check, the fold and owners
     const row = rows.find((l) => l.includes("`.github/workflows/ci.yml`"));
     expect(row).toContain("`acceptance-tests`");
   });
+
   it("an acceptance-tests subsection covers command, fail-closed rules, runner, never-skip and the fold", () => {
     const s = section(md(), /^###\s+`?acceptance-tests`?\s*$/);
     expect(s).toContain("test:acceptance");
@@ -160,12 +168,14 @@ describe("#2153 criterion 9: docs/ci.md documents the check, the fold and owners
     expect(s).toMatch(/skip/i);
     expect(s).toContain("ci-gate");
   });
+
   it("branch protection says acceptance-tests is not itself a required context", () => {
     const s = section(md(), /^## Branch protection/);
     expect(s).toMatch(
       /acceptance-tests`?[^.]{0,160}\bnot\b[^.]{0,80}required/i,
     );
   });
+
   it("A3: no sentence about acceptance-tests promises it will become required", () => {
     const sentences = flat(md()).split(/(?<=[.;])\s/);
 
@@ -176,6 +186,7 @@ describe("#2153 criterion 9: docs/ci.md documents the check, the fold and owners
       expect(s).not.toMatch(future);
     }
   });
+
   it("a Code ownership subsection states the single source and the owners", () => {
     const s = section(md(), /^###\s+Code ownership/i);
     expect(s).toContain(".github/CODEOWNERS");

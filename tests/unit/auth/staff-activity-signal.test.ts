@@ -271,6 +271,7 @@ describe.each([false, true])(
   "only a person's activity signal renews the idle limit, paths=%s",
   (on) => {
     const host = "admin.localhost";
+
     it.each(kinds(host))("%s", async (label, kind, renews) => {
       vi.stubEnv("CORE_SERVE_UNDER_PATHS", on ? "1" : undefined);
 

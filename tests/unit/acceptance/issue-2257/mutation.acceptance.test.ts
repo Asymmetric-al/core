@@ -111,6 +111,7 @@ describe("#2257 criteria 2, 4: compile-time exhaustiveness (criterion 8 unit-tes
       ),
     ).toBe(0);
   });
+
   it.each(["household", "organization", "crm_person", "reconciliation_record"])(
     "removing the %s entry fails the type check (criterion 4)",
     (id) => expect(tscErrors(drop(read(CONCEPTS), id))).toBeGreaterThan(0),
@@ -122,6 +123,7 @@ describe(
   { timeout: 120_000 },
   () => {
     it("passes on the unmutated tree", () => expect(parity()).toBe(0));
+
     it.each<[string, (root: string) => void]>([
       [
         "an extra TS id",

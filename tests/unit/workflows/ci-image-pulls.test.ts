@@ -427,6 +427,7 @@ describe("API contract: the registry token is gone before any code of the pull r
 
 describe("the image pins fail when an image comes from anywhere else", () => {
   const ci = workflowTexts["ci-integration.yml"]!;
+
   it.each([
     [
       "a service line put back to the public registry",

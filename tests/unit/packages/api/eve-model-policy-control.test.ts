@@ -160,6 +160,7 @@ describe("Eve model-policy control", () => {
       );
     },
   );
+
   describe("an emergency allowance is applied once per identity (R1)", () => {
     const overrideId = "00000000-0000-4000-8000-000000000010";
 

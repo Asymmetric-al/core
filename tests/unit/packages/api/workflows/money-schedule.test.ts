@@ -3753,6 +3753,7 @@ describe("ended account payment reads", () => {
   ];
 
   const FUTURE_EXPIRES = "2099-01-01T00:00:00.000Z";
+
   it.each(["intent", "page"] as const)(
     "performs one %s read on the account returned for this binding",
     async (kind) => {
@@ -3829,6 +3830,7 @@ describe("ended account payment reads", () => {
       }
     },
   );
+
   it("skips provider I/O when the binding cutoff expires_at has already passed", async () => {
     const nowSpy = vi.spyOn(Date, "now").mockReturnValue(1_800_000_000_000);
 
@@ -3868,6 +3870,7 @@ describe("ended account payment reads", () => {
       nowSpy.mockRestore();
     }
   });
+
   it("records permanent loss once and makes no read for an expired or already stopped binding", async () => {
     const { rpc, calls } = fakeRpc(due, {
       ended_payment_comparison: (args: Record<string, unknown>) => ({
@@ -3906,6 +3909,7 @@ describe("ended account payment reads", () => {
     );
     expect(list).toHaveBeenCalledTimes(1);
   });
+
   it("retrieves the exact older intent on the frozen connected account with the reader deadline", async () => {
     const retrieve = vi.fn(async () => ({
       id: "pi_old",
@@ -3939,6 +3943,7 @@ describe("ended account payment reads", () => {
       livemode: false,
     });
   });
+
   it("does not list an active account whose prior binding makes the payment scope ambiguous", async () => {
     const { rpc } = fakeRpc(
       [
@@ -3966,6 +3971,7 @@ describe("ended account payment reads", () => {
     await runMoneySchedule(deps({ paymentReader: () => ({ list }) }, rpc));
     expect(list).not.toHaveBeenCalled();
   });
+
   it("records a missing targeted intent without inventing a payment or treating temporary provider failures as access loss", async () => {
     for (const [statusCode, code] of [
       [404, "resource_missing"],
@@ -4013,6 +4019,7 @@ describe("ended account payment reads", () => {
       }
     }
   });
+
   it("T1: makes progress on an ended binding across repeated ticks when two active accounts consume 28s of a 45s budget", async () => {
     const account1: Due = {
       kind: "account",
@@ -4118,6 +4125,7 @@ describe("ended account payment reads", () => {
       failures: 0,
     });
   });
+
   it("records a missing targeted intent when the provider nests the 404 under its raw error", async () => {
     const { rpc, calls } = fakeRpc(due, {
       ended_payment_comparison: (args: Record<string, unknown>) => ({
@@ -4152,6 +4160,7 @@ describe("ended account payment reads", () => {
     ]);
     expect(result.parts.at(-1)).toMatchObject({ handled: 1, failures: 0 });
   });
+
   it.each([
     [
       "the plan read fails",
@@ -4198,6 +4207,7 @@ describe("ended account payment reads", () => {
       expect(result.parts.at(-1)?.error).toMatch(expected);
     },
   );
+
   it("reports a database error while recording a valid provider reply as its own outcome", async () => {
     const { rpc } = fakeRpc(due, {
       ended_payment_comparison: (args: Record<string, unknown>) =>
@@ -4230,6 +4240,7 @@ describe("ended account payment reads", () => {
     );
     expect(result.parts.at(-1)?.error).not.toMatch(/comparison_refused/);
   });
+
   it("fails the run when a valid provider reply could not be recorded", async () => {
     const result = {
       parts: [

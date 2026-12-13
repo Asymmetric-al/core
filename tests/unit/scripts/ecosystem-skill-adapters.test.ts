@@ -304,6 +304,7 @@ describe("ecosystem Core adapters through skills:sync", () => {
       }
     }
   });
+
   it("restores all reviewed overlays, aliases, policies, and helper repairs after reinstall without executing vendor code", async () => {
     const { root, skills } = await fixture();
     const result = run(root);

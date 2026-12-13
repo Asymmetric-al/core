@@ -79,6 +79,7 @@ describe("#2201 criteria 1-3, 13: on: triggers", () => {
       expect(Object.keys(on).sort()).toEqual(TRIGGERS);
       expect(on.merge_group).toStrictEqual({ types: ["checks_requested"] });
     });
+
     it(`${file}: other triggers unfiltered; push runs on develop and production only`, () => {
       const on = triggerMap(doc(file).on);
       expect(on.workflow_dispatch).toBeNull();
@@ -93,6 +94,7 @@ describe("#2201 criteria 4-6: required checks run and fail closed", () => {
     const plan = resolveCompilation({ event: "merge_group", branch: QUEUE });
     expect(plan).toEqual(["admin", "donor", "missionary"]);
   });
+
   it.each([
     [CI, "ci-gate", "*"],
     [CII, "e2e-smoke-gate", "test-e2e-smoke"],
@@ -103,6 +105,7 @@ describe("#2201 criteria 4-6: required checks run and fail closed", () => {
     const gate = W.gateEnforcementProblems(job, heavyOf(job, heavy), [MG], out);
     expect(gate).toEqual([]);
   });
+
   it.each("build test-unit migrate smoke test-e2e-smoke".split(" "))(
     "%s runs on hosted Ubuntu without executing fork rejection",
     (id) => {
@@ -114,6 +117,7 @@ describe("#2201 criteria 4-6: required checks run and fail closed", () => {
       expect(evalIf(W.FORK_REJECT_IF, ctx)).toBe(false);
     },
   );
+
   it("smoke does not run unless migrate succeeded", () => {
     expect(runs(jobs(CII).smoke!, { migrate: "failure" })).toBe(false);
   });
@@ -121,13 +125,16 @@ describe("#2201 criteria 4-6: required checks run and fail closed", () => {
 
 describe("#2201 criteria 7-9, 16: test-e2e skipped by its job-level if:", () => {
   const ci = jobs(CII);
+
   it("test-e2e (and e2e-gate) job-level if: is false under merge_group", () => {
     expect(runs(ci["test-e2e"]!)).toBe(false);
     expect(runs(ci["e2e-gate"]!)).toBe(false);
   });
+
   it("secret users that run under merge_group exclude test-e2e", () => {
     expect(ids((j) => usesSecrets(j) && runs(j))).toBe(MG_SECRET_JOBS);
   });
+
   it("test-e2e if: matches b17ce79e for every other scenario", () => {
     const job = ci["test-e2e"]!;
 
@@ -157,6 +164,7 @@ describe("#2201 criteria 9-12: threat-model invariants pinned at b17ce79e", () =
     // references secrets.
     expect(ids(usesSecrets)).toBe(MG_SECRET_JOBS);
   });
+
   it("concurrency unchanged; merge_group group is unique and never cancels", () => {
     for (const prefix of ["ci-", "ci-integration-"]) {
       const cancel = "${{ github.event_name == 'pull_request' }}";
@@ -181,6 +189,7 @@ describe("#2201 criteria 9-12: threat-model invariants pinned at b17ce79e", () =
       expect(evalIf(cancel, W.scenarioContext(MG, {}))).toBe(false);
     }
   });
+
   it("no pull_request_target; release-source.yml stays its only user", () => {
     const dir = ".github/workflows";
 
@@ -201,6 +210,7 @@ describe("#2201 criteria 14-15: #2160 pin and fork model include merge_group", (
     const pin = /const PINNED_TRIGGERS = \[([^\]]*)\];/.exec(src)?.[1] ?? "";
     expect([...pin.matchAll(/"([^"]+)"/g)].map((m) => m[1])).toEqual(TRIGGERS);
   });
+
   it("EVENT_SCENARIOS has a non-fork merge_group scenario", () => {
     const mg = W.EVENT_SCENARIOS.filter((s) => eventOf(s) === "merge_group");
     expect(mg.length).toBeGreaterThan(0);

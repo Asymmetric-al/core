@@ -219,6 +219,7 @@ describe("buildContributionCorrectionNotificationMergeValues", () => {
     vi.stubEnv("DONOR_APP_URL", undefined);
   });
   afterEach(() => vi.unstubAllEnvs());
+
   it.each([
     undefined,
     "https://admin.asymmetric.al",

@@ -302,6 +302,7 @@ describe.skipIf(!configured)(
         await db.end();
       }
     });
+
     it.each([false, true])(
       "PATCH preserves the masked donor link (other tenant: %s)",
       async (elsewhere) => {
@@ -346,6 +347,7 @@ describe.skipIf(!configured)(
         }
       },
     );
+
     it("keeps the task but not its former donor after reassignment within the tenant (D-18, AL-2678 WP5-Expand: the new owner reaches its worker through its account link, not missionaries.profile_id)", async () => {
       const org = orgs[0]!;
       selected = org;
@@ -408,6 +410,7 @@ describe.skipIf(!configured)(
         await db.query("delete from auth.users where id=$1", [newOwner]);
       }
     });
+
     it.each(orgs)(
       "returns only the selected organization's rows ($tenant)",
       async (org) => {

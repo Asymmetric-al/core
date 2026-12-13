@@ -2176,6 +2176,7 @@ describe("legacy charge refund evidence", () => {
     expect(stripe.refunds.list).toHaveBeenCalledTimes(2);
     expect(donation.stripe_refund_ids).toEqual([a.id]);
   });
+
   it("reconciles a changed charge on the second read, discarding the first candidate set", async () => {
     const { apply, donation, stripe } = setup();
     stripe.refunds.list

@@ -20,6 +20,7 @@ describe("support snooze wake times", () => {
       /^Tomorrow,/,
     );
   });
+
   it.each([
     ["in-1-hour", 1],
     ["in-4-hours", 4],

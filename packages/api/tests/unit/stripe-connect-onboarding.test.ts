@@ -476,6 +476,7 @@ describe("Stripe Connect helper (W8-R2, R38: Accounts v2)", () => {
       );
     }
   });
+
   it("refuses a loopback callback when only a Vercel custom target is set", () => {
     expect(() =>
       resolveAdminConfiguredOrigin({

@@ -93,6 +93,7 @@ describe("connected refund dispatch", () => {
       p_result: { result: "succeeded", provider_object_id: refund },
     });
   });
+
   it.each([
     { livemode: true },
     { provider_account: "" },
@@ -106,6 +107,7 @@ describe("connected refund dispatch", () => {
   ])("refuses an invalid frozen claim before sending", async (over) => {
     expect((await run(over)).requests).toEqual([]);
   });
+
   it("holds an ambiguous answer for the original operation", async () => {
     const { rpc } = await run({}, { payment_intent: "pi_other" });
     expect(rpc).toHaveBeenLastCalledWith(
@@ -159,6 +161,7 @@ describe("reading a connected payment's refunds", () => {
     ).rejects.toThrow();
     expect(fake.requests()).toHaveLength(1);
   });
+
   it("accepts an untagged refund row with null metadata and normalizes it to an empty object", async () => {
     const untagged = {
       ...record,
@@ -188,6 +191,7 @@ describe("reading a connected payment's refunds", () => {
     expect(rows).toEqual([{ ...untagged, metadata: {} }, record]);
     expect(fake.requests()).toHaveLength(1);
   });
+
   it("refuses a conflicting response account even for an empty page", async () => {
     const fake = createStripeProviderFake();
     fake.script(
@@ -207,6 +211,7 @@ describe("reading a connected payment's refunds", () => {
       adapter.listRefunds!({ account, paymentIntent: pi, timeoutMs: 1000 }),
     ).rejects.toThrow();
   });
+
   it("times out a stalled second page without returning a partial answer", async () => {
     vi.useFakeTimers();
 
@@ -247,6 +252,7 @@ describe("reading a connected payment's refunds", () => {
       vi.useRealTimers();
     }
   });
+
   it("validates fake refund metadata in act() by rejecting scalars and defaulting omitted metadata to an empty object", async () => {
     const fake = createStripeProviderFake();
     fake.script(succeed(), succeed());

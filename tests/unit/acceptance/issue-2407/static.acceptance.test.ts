@@ -167,6 +167,7 @@ describe("#2407a static contract [A]", () => {
       ),
     ).toEqual([H.NAME]);
   });
+
   it("#2407a criterion 10: migration text has no GRANT and exactly one REVOKE, on the backup table (M19)", () => {
     expect(fwd(), H.FORWARD).not.toBe("");
     expect(statements(fwd(), /\bGRANT\b/i)).toEqual([]);
@@ -182,6 +183,7 @@ describe("#2407a static contract [A]", () => {
       ),
     ).toBe(true);
   });
+
   it("#2407a criterion 2 / 10: backup table shape, prior limits recorded first-wins before the bucket update, private schema created if missing (M19)", () => {
     const sql = fwd();
     const [table] = statements(sql, re(`^CREATE TABLE (IF NOT EXISTS )?${BK}`));
@@ -209,6 +211,7 @@ describe("#2407a static contract [A]", () => {
     );
     expect(sql).toMatch(/CREATE SCHEMA IF NOT EXISTS private\b/i);
   });
+
   it("#2407a criterion 2 text: limits are exactly 5242880 and the four image types, public untouched, no bucket inserted (M6)", () => {
     expect(setsLimits(fwd())).toBe(true);
     expect(statements(fwd(), /^INSERT\s+INTO\s+storage\.buckets\b/i)).toEqual(
@@ -221,6 +224,7 @@ describe("#2407a static contract [A]", () => {
       setsLimits(ok.replace("'image/gif'", "'image/gif','image/svg+xml'")),
     ).toBe(false);
   });
+
   it("#2407a criterion 10 + Chief (a): drops P1-P3 and creates N1-N3 TO authenticated in the same migration (P2->N1 with P1->N3); N3 checks owner; P4 untouched (M7)", () => {
     const sql = fwd();
     expect(swapsTogether(sql)).toBe(true);
@@ -258,6 +262,7 @@ describe("#2407a static contract [A]", () => {
     );
     expect(sql).not.toContain(H.DELETE_POLICY);
   });
+
   it("#2407a criterion 10: folder checks use split_part/string_to_array, auth.uid() only as (SELECT auth.uid()), no ::uuid cast of a name segment, no storage.foldername", () => {
     const sql = fwd();
     expect(sql).toMatch(
@@ -272,6 +277,7 @@ describe("#2407a static contract [A]", () => {
       /(split_part\([^)]*\)|string_to_array\([^)]*\)(\s*\)\s*\[\s*\d+\s*\])?|\bname\b)\s*(::\s*uuid|\)\s*::\s*uuid)/i,
     );
   });
+
   it("#2407a criterion 11 text: rollback drops N1-N3, recreates P1-P3 verbatim from init_schema.sql, restores recorded limits or raises, drops the backup, no GRANT, P4 untouched (M18)", () => {
     const sql = back();
     expect(sql, H.ROLLBACK).not.toBe("");
@@ -295,6 +301,7 @@ describe("#2407a static contract [A]", () => {
     ).toBe(false);
     expect(statements(sql, /\bGRANT\b/i)).toEqual([]);
   });
+
   it("#2407a OQ17: compat bootstrap storage.buckets has file_size_limit BIGINT and allowed_mime_types TEXT[] (CREATE or ADD COLUMN IF NOT EXISTS)", () => {
     const sql = H.code(H.read(H.BOOTSTRAP));
 
@@ -316,6 +323,7 @@ describe("#2407a static contract [A]", () => {
       ).toBe(true);
     }
   });
+
   it("#2407a criterion 16: contract doc has N1-N3 and P4, the limits, the recorded-limits table, key layout, pre-deploy listing, deploy and rollback sections; runtime map has both upload-route rows", () => {
     const doc = H.read(H.DOC);
     expect(doc, H.DOC).not.toBe("");
@@ -356,6 +364,7 @@ describe("#2407a static contract [A]", () => {
       ).toHaveLength(1);
     }
   });
+
   it("#2407a criteria 17/18 [B]: Builder's key and upload-handler modules, tests and package export exist; handler imports no service-role module", () => {
     for (const f of [
       "packages/api/src/editor-images/key.ts",
@@ -375,12 +384,14 @@ describe("#2407a static contract [A]", () => {
       "@asym/database/supabase/admin",
     );
   });
+
   it("#2407a criterion 19: the tenant isolation migrate step runs the #2407a real-stack file", () => {
     // The shared check also fails, naming the step, when the file is missing.
     expectRealstackStep(STEP, [H.REALSTACK], {
       TENANT_GUARD_IT_ADMIN_DATABASE_URL: "${{ env.DATABASE_URL }}",
     });
   });
+
   it("#2407a criterion 20: init_schema.sql stays byte-identical to develop 629cb71d; verify:service-role-clients passes", () => {
     const sha = (f: string) =>
       createHash("sha256").update(readFileSync(f)).digest("hex");
@@ -397,6 +408,7 @@ describe("#2407a static contract [A]", () => {
 
     expect(r.status, `${r.stdout}\n${r.stderr}`.slice(-2000)).toBe(0);
   });
+
   it("#2407a criterion 22 (Chief b, M21): N1's tenant expression is byte-identical to #2406's migration text", (ctx) => {
     const expected = MIG_2406
       ? tenantExpr(H.code(H.read(`${H.MIG}/${MIG_2406}`)))
@@ -412,6 +424,7 @@ describe("#2407a static contract [A]", () => {
     expect(n1, "N1").not.toBe("");
     expect(n1).toContain(H.squash(expected!));
   });
+
   describe("#2407a realstack harness: case rows expand to concrete names (PR #2427 review; no database)", () => {
     // Stack's constructor only builds pg clients; nothing connects.
     const s = new H.Stack(
@@ -435,6 +448,7 @@ describe("#2407a static contract [A]", () => {
       expect(allow).toHaveLength(5);
       expect(deny).toHaveLength(13);
     });
+
     it("the five RS allow cases resolve to editor/<tenant uuid>/<uid>/f.webp; S's tenant is DEMO", () => {
       expect(Object.fromEntries(allow.map((c) => [c[0], c[3]]))).toEqual({
         "M own folder": `editor/${id.T}/${id.M}/f.webp`,
@@ -445,6 +459,7 @@ describe("#2407a static contract [A]", () => {
       });
       expect(id.T).toMatch(/^[0-9a-f-]{36}$/);
     });
+
     it("the M2 probe cases are on-layout (only the tenant segment is off): S2 into demo, S into T, purpose care-note", () => {
       expect(name(deny, "S2 into demo")).toBe(
         `editor/${H.DEMO}/${id.S2}/f.webp`,
@@ -461,6 +476,7 @@ describe("#2407a static contract [A]", () => {
       expect(name(deny, "three segments")).toBe(`editor/${id.T}/${id.A}`);
       expect(name(deny, "role anon")).toBe(`editor/${id.T}/${id.A}/f.webp`);
     });
+
     it("self-check: the pre-fix order (compound before {demo}) is what the brace assertion rejects", () => {
       const old = "{editor:{demo}:S}/{file}"
         .replaceAll(/\{(\w+):(\w+):(\w+)\}/g, (_, p, t, u) => s.path(p, t, u))
@@ -471,6 +487,7 @@ describe("#2407a static contract [A]", () => {
       expect(old).toMatch(/[{}]/);
     });
   });
+
   it("#2407a harness: DEMO matches packages/auth/constants DEMO_TENANT_ID", () => {
     expect(H.DEMO).toBe(DEMO_TENANT_ID);
   });

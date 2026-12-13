@@ -47,6 +47,7 @@ describe("CI pull_request branch filter", () => {
     const ci = readFileSync(".github/workflows/ci.yml", "utf-8");
     expect(ci).toContain("uses: ./.github/workflows/shadscan.yml");
   });
+
   it("runs PRs against every base branch, including automation stacks", () => {
     for (const workflowPath of WORKFLOW_PATHS) {
       const workflow = readFileSync(workflowPath, "utf-8");

@@ -318,6 +318,7 @@ describe("#2221 ruling 2: cancelled runs post nothing", () => {
       expect(out.comments).toEqual(earlier());
     },
   );
+
   it.each(["cancelled", "skipped"])(
     "ci-gate %s on an uncancelled run: zero API calls",
     (result) => {
@@ -440,11 +441,13 @@ describe("#2221 criterion 5: posting errors warn and never fail", () => {
       expect(out.jobFailed).toBe(false);
     },
   );
+
   it("the run step is continue-on-error: true", () => {
     const steps = H.runSteps(H.commentJob());
     expect(steps).toHaveLength(1);
     expect(steps[0]!["continue-on-error"]).toBe(true);
   });
+
   it("negative: a clean run emits no warning", () => {
     const out = H.simulate({ values: PR_A });
     expectModelled(out);
@@ -476,6 +479,7 @@ describe("#2221 criterion 10: no write when the PR head moved", () => {
     ).toBeGreaterThanOrEqual(0);
     expect(firstWrite).toBeGreaterThan(read);
   });
+
   it.each([
     ["no earlier comment", []],
     [

@@ -31,6 +31,7 @@ describe("collectReads", () => {
       expect(json).not.toHaveBeenCalled();
     },
   );
+
   it("keeps the response body for readers that check the returned data", async () => {
     const page = new EventEmitter();
 

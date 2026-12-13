@@ -1011,6 +1011,7 @@ describe("runCheck check slots", () => {
     ).toBe("unconfirmed");
     expect(result.text).toContain("cleanup unconfirmed");
   });
+
   it("durably retains every uncertain attempt with its full original receipt", async () => {
     const { root, config } = factory({ limits: { heavyCheckSlots: 2 } });
     const artifacts = path.join(root, "artifacts");

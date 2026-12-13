@@ -37,6 +37,7 @@ describe("shared Base UI Input", () => {
       screen.getByRole("button", { name: "Submit name" }).className,
     ).toContain("group-button-disabled");
   });
+
   it("preserves native onChange and controlled Base UI onValueChange", () => {
     const changed = vi.fn();
 

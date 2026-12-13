@@ -299,6 +299,7 @@ describe("AL-2678 r2b1: the workers' directory", () => {
     });
     await waitFor(() => expect(names()).toEqual(["Worker 0007"]));
   });
+
   it("with the capability, Add worker opens a form that validates on submit (display name, legal name and reason marked, focus on the first), keeps the legal name out of Session Replay, sends the names and reason, closes and reads the list again; without the capability there is no Add worker (WP5 rest 2b, create_worker's form; red: no Add worker)", async () => {
     state.caps = ["safety.restrict_publication"];
     let posted: unknown = null;

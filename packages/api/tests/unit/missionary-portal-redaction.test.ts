@@ -28,6 +28,7 @@ describe("isAnonymousToRecipient — signal resolution (D-18, AL-2678 WP5 part 2
       }),
     ).toBe(true);
   });
+
   it("a per-gift flag overrides the donor default", () => {
     expect(
       isAnonymousToRecipient({
@@ -44,6 +45,7 @@ describe("isAnonymousToRecipient — signal resolution (D-18, AL-2678 WP5 part 2
       }),
     ).toBe(false);
   });
+
   it("falls back to the donor-level default", () => {
     expect(
       isAnonymousToRecipient({
@@ -52,6 +54,7 @@ describe("isAnonymousToRecipient — signal resolution (D-18, AL-2678 WP5 part 2
       }),
     ).toBe(true);
   });
+
   it("fails closed to anonymous when the recipient default is absent", () => {
     expect(isAnonymousToRecipient({ restrictedParty: false })).toBe(true);
     expect(
@@ -70,6 +73,7 @@ describe("isAnonymousToRecipient — signal resolution (D-18, AL-2678 WP5 part 2
       }),
     ).toBe(true);
   });
+
   it("shows a named donor only with explicit recipient consent", () => {
     expect(
       isAnonymousToRecipient({
@@ -100,6 +104,7 @@ describe("AL-2678 WP5 part 2-r2s: a donor whose Party, or a Party of the same lo
       ).toBe(true);
     },
   );
+
   it.each(notFalse)(
     "restrictedParty %s hides a gift whose own flag says named",
     (_label, restrictedParty) => {
@@ -112,6 +117,7 @@ describe("AL-2678 WP5 part 2-r2s: a donor whose Party, or a Party of the same lo
       ).toBe(true);
     },
   );
+
   it("a signal without the key hides", () => {
     const signal = {
       givingPreferences: { defaultAnonymousToRecipient: false },
@@ -119,6 +125,7 @@ describe("AL-2678 WP5 part 2-r2s: a donor whose Party, or a Party of the same lo
 
     expect(isAnonymousToRecipient(signal)).toBe(true);
   });
+
   it("only false with an explicit false preference shows", () => {
     expect(
       isAnonymousToRecipient({
@@ -136,6 +143,7 @@ describe("AL-2678 WP5 part 2-r2s: a donor whose Party, or a Party of the same lo
       isAnonymousToRecipient({ givingPreferences: {}, restrictedParty: false }),
     ).toBe(true);
   });
+
   it("the public signal is unchanged: it takes no restrictedParty", () => {
     expect(
       isAnonymousToPublic({
@@ -161,11 +169,13 @@ describe("isAnonymousToPublic — keyed on the public preference", () => {
       }),
     ).toBe(false);
   });
+
   it("unknown_offline always anonymous to public too", () => {
     expect(
       isAnonymousToPublic({ donorIdentityStatus: "unknown_offline" }),
     ).toBe(true);
   });
+
   it("a per-gift public flag overrides the donor default", () => {
     expect(
       isAnonymousToPublic({
@@ -180,6 +190,7 @@ describe("isAnonymousToPublic — keyed on the public preference", () => {
       }),
     ).toBe(false);
   });
+
   it("fails closed to anonymous when the public default is absent", () => {
     expect(isAnonymousToPublic({})).toBe(true);
     expect(isAnonymousToPublic({ givingPreferences: null })).toBe(true);
@@ -190,6 +201,7 @@ describe("isAnonymousToPublic — keyed on the public preference", () => {
       }),
     ).toBe(true);
   });
+
   it("shows a named public donor only with explicit public consent", () => {
     expect(
       isAnonymousToPublic({
@@ -252,6 +264,7 @@ describe("redactGiftForMissionary", () => {
       redactGiftForMissionary({ donorId: "donor-1", amount: 10 }, true),
     ).toEqual({ donorId: null, amount: 10 });
   });
+
   it("keeps donorId when named", () => {
     expect(
       redactGiftForMissionary({ donorId: "donor-1", amount: 10 }, false),
@@ -274,6 +287,7 @@ describe("redactTaskDonorForMissionary", () => {
     expect(out?.avatar_url).toBeNull();
     expect(JSON.stringify(out)).not.toContain("ada@example.com");
   });
+
   it("named → unchanged; null donor → null", () => {
     expect(redactTaskDonorForMissionary(donor, false)).toEqual(donor);
     expect(redactTaskDonorForMissionary(null, true)).toBeNull();

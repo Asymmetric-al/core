@@ -126,6 +126,7 @@ describe("Email Studio header pending focus", () => {
     expect(props.onUndo).not.toHaveBeenCalled();
     expect(props.onRedo).not.toHaveBeenCalled();
   });
+
   it("names the document template metadata without treating it as personal email", () => {
     render(<Header {...headerProps()} />);
     const title = screen.getByRole("textbox", { name: "Template name" });

@@ -83,6 +83,7 @@ describe("governed CRM report export", () => {
       expect(call).not.toHaveBeenCalled();
     }
   });
+
   it.each([
     {},
     { "sec-fetch-site": "cross-site", referer: "http://localhost/reports" },
@@ -99,6 +100,7 @@ describe("governed CRM report export", () => {
       }
     },
   );
+
   it("audits only session identity and safe metadata; withholds the CSV if audit fails (D-18: AL-2677 WP4b Wave 3: export audit goes through record_export_audit)", async () => {
     read.mockResolvedValue({ slice: "donors", rows: [], revision: "1" });
 
@@ -139,6 +141,7 @@ describe("governed CRM report export", () => {
     expect(refused.headers.get("content-type")).not.toContain("csv");
     await expect(refused.text()).resolves.not.toContain("private detail");
   });
+
   // Fix check G2: a donor whose name the audience may not see is counted in
   // the audit row, never named by a reference that resolves to them. Re-check
   // H1: the audit row is readable by every staff member of the tenant, so a
@@ -227,6 +230,7 @@ describe("governed CRM report export", () => {
       expect(stored.p_details).not.toHaveProperty("withheldGroups");
     },
   );
+
   // Fix check G3: a group that fails its binding fails the export: no file,
   // no success audit row, a logged 500.
   it("fails the whole export when a group fails its binding", async () => {
@@ -272,6 +276,7 @@ describe("governed CRM report export", () => {
     expect(auditRpc).not.toHaveBeenCalled();
     expect(captureError).toHaveBeenCalled();
   });
+
   it("does not audit or download without exportable policy rows", async () => {
     vi.clearAllMocks();
     policy.mockResolvedValue(

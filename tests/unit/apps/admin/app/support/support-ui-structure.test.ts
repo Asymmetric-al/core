@@ -19,6 +19,7 @@ describe("support hub UI structure", () => {
       readRepoFile("apps/admin/app/(app)/support/settings/inbox/page.tsx"),
     ).not.toThrow();
   });
+
   it("renders the phone conversation sheet only below lg, never over the desktop pane", () => {
     const inbox = readRepoFile(
       "apps/admin/features/support-hub/components/SupportInbox.tsx",

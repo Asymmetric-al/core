@@ -725,6 +725,7 @@ describe("Members screen", () => {
       }
     },
   );
+
   it("lists pending invitations for admins, revokes one with a reason, and sends expectedUpdatedAt on role changes", async () => {
     const calls: { url: string; method: string; body: unknown }[] = [];
     fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {

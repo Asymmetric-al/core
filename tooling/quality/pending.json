@@ -3606,24 +3606,6 @@
     "count": 64
   },
   {
-    "rule": "vitest/padding-around-test-blocks",
-    "workspace": "apps/factory-console",
-    "task": "RS-apps-factory-console",
-    "count": 5
-  },
-  {
-    "rule": "vitest/padding-around-test-blocks",
-    "workspace": "packages/api",
-    "task": "RS-packages-api",
-    "count": 27
-  },
-  {
-    "rule": "vitest/padding-around-test-blocks",
-    "workspace": "tests",
-    "task": "RS-tests",
-    "count": 924
-  },
-  {
     "rule": "vitest/prefer-called-exactly-once-with",
     "workspace": "tests",
     "task": "RS-tests",

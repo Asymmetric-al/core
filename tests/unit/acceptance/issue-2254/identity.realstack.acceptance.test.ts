@@ -115,6 +115,7 @@ describe.skipIf(!local)("#2254 real stack (DATABASE_URL)", () => {
       expect(out).toBe(expected ?? "<NULL>");
     },
   );
+
   it.each(FIXTURE)(
     "Q1: the pre-check's inline expression agrees with normalize_email on %s",
     (input) => {
@@ -125,6 +126,7 @@ describe.skipIf(!local)("#2254 real stack (DATABASE_URL)", () => {
       ).toBe("t");
     },
   );
+
   it('criterion 1: one normalize_email, IMMUTABLE STRICT PARALLEL SAFE, search_path=""', () => {
     const fn = JSON.parse(
       q(`SELECT coalesce(json_agg(json_build_object('sig', p.oid::regprocedure::text, 'ret', p.prorettype::regtype::text,
@@ -144,6 +146,7 @@ describe.skipIf(!local)("#2254 real stack (DATABASE_URL)", () => {
       },
     ]);
   });
+
   it("criterion 2: the database is UTF8", () => {
     expect(
       q(
@@ -151,6 +154,7 @@ describe.skipIf(!local)("#2254 real stack (DATABASE_URL)", () => {
       ),
     ).toBe("utf-8");
   });
+
   it("criterion 3: email_normalized is generated, follows UPDATE and rejects direct writes", () => {
     expect(
       q(
@@ -183,6 +187,7 @@ describe.skipIf(!local)("#2254 real stack (DATABASE_URL)", () => {
       ).sqlstate,
     ).toBe("428C9");
   });
+
   it("criterion 4: email_verified_at is NULL everywhere, nullable timestamptz, no default, no trigger", () => {
     expect(
       q(
@@ -199,6 +204,7 @@ describe.skipIf(!local)("#2254 real stack (DATABASE_URL)", () => {
       ),
     ).toBe("0");
   });
+
   it("criterion 5: one donor per (tenant_id, profile_id); same profile allowed across tenants; no UNIQUE(profile_id)", () => {
     expect(tx(`${donor(TA, null, P)} ${donor(TB, null, P)}`).status).toBe(0);
     expect(tx(`${donor(TA, null, P)} ${donor(TA, null, P)}`).sqlstate).toBe(
@@ -214,6 +220,7 @@ describe.skipIf(!local)("#2254 real stack (DATABASE_URL)", () => {
     expect(defs.some((d) => / \(tenant_id, profile_id\)$/.test(d))).toBe(true);
     expect(defs.filter((d) => / \(profile_id\)/.test(d))).toEqual([]);
   });
+
   it("criterion 6: partial unique (tenant_id, email_normalized) index, exactly as specified", () => {
     expect(
       q(
@@ -223,6 +230,7 @@ describe.skipIf(!local)("#2254 real stack (DATABASE_URL)", () => {
       "CREATE UNIQUE INDEX donors_tenant_email_normalized_uidx ON public.donors USING btree (tenant_id, email_normalized) WHERE (email_normalized IS NOT NULL)",
     );
   });
+
   it.each([
     [" A@X.com", "a@x.com"],
     ["ＦＯＯ@ＢＡＲ.ＣＯＭ", "foo@bar.com"],
@@ -231,6 +239,7 @@ describe.skipIf(!local)("#2254 real stack (DATABASE_URL)", () => {
     expect(r.sqlstate).toBe("23505");
     expect(r.stderr).toContain("donors_tenant_email_normalized_uidx");
   });
+
   it("criterion 6: allowed in another tenant; two NULL and two blank emails allowed", () => {
     const r = tx(
       [
@@ -245,6 +254,7 @@ describe.skipIf(!local)("#2254 real stack (DATABASE_URL)", () => {
 
     expect(r.status, r.stderr).toBe(0);
   });
+
   it("criterion 8: the demo seed has no duplicate under either key", () => {
     expect(
       q(`SELECT count(*) FROM (SELECT 1 FROM public.donors WHERE public.normalize_email(email) IS NOT NULL
@@ -252,6 +262,7 @@ describe.skipIf(!local)("#2254 real stack (DATABASE_URL)", () => {
       UNION ALL SELECT 1 FROM public.donors WHERE profile_id IS NOT NULL GROUP BY tenant_id, profile_id HAVING count(*) > 1) d;`),
     ).toBe("0");
   });
+
   it("criterion 9: the 10 new field_policies rows match In 4 exactly; five rows per classified column in total", () => {
     const rows = JSON.parse(
       q(`SELECT coalesce(json_agg(to_jsonb(p)), '[]') FROM public.field_policies p
@@ -270,6 +281,7 @@ describe.skipIf(!local)("#2254 real stack (DATABASE_URL)", () => {
       String(POLICY_ROWS),
     );
   });
+
   it("criterion 9: the census and supabase/tests/field_policies*.sql pass on this database", () => {
     const census = spawnSync(
       process.execPath,
@@ -357,6 +369,7 @@ describe.skipIf(!local)(
         psql(URL_, `DROP DATABASE IF EXISTS ${DB} WITH (FORCE);`);
       }
     });
+
     it.each([
       [
         "case/whitespace email duplicate",
@@ -406,6 +419,7 @@ describe.skipIf(!local)(
         expect(rows(url, TA)).toBe(before.rows);
       },
     );
+
     it("criteria 10 + 11: without duplicates it applies; RLS, triggers and tables unchanged, only the two columns added", () => {
       const url = prior();
       q(CLEAN, url); // drop the duplicate fixtures the Q10 cases left behind
@@ -474,6 +488,7 @@ describe.skipIf(!local)(
     afterAll(() => {
       q(CLEAN_C);
     });
+
     it(`criterion 15: a first gift for a profile through begin_donation_saga, the RPC POST /api/donate called, is 42883 and writes no donor, gift or outbox row (x${ROUNDS}) (D-18, AL-2681 WP8b: the saga is dropped; at the base two overlapping first gifts with different keys both succeeded on one donor)`, async () => {
       q(
         `${CLEAN_C} INSERT INTO public.tenants(id,name,slug) VALUES ('${TC}','acc2254 c','acc2254-c');
@@ -508,6 +523,7 @@ describe.skipIf(!local)(
         ),
       ).toBe("0|0|0");
     }, 60_000);
+
     it("criterion 15: the saga that held the normalized-email key's race is gone, and no gift writes donors.email (D-18, AL-2681 WP8b)", () => {
       expect(
         q(

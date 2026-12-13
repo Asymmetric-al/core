@@ -584,6 +584,7 @@ describe("AL-2671 N4 2a fix round 2 (R1): a recovery session never outlives a re
     ).toContain(`Bearer ${verified.accessToken}`);
     expect(calls.some((c) => c.method === "PUT")).toBe(true);
   });
+
   it("once the provider has taken the new password, a landing the records refuse at confirmation (link replaced or landing expired meanwhile) still advances the login's epoch, so every earlier link ends, and the person reads 410 (confirmation N1)", async () => {
     provider();
     const landing = newLandingId();
@@ -634,6 +635,7 @@ describe("AL-2671 N4 2a fix round 2 (R1): a recovery session never outlives a re
     expect(h.advance).toHaveBeenCalledWith(USER.id);
     expect(calls.filter((c) => c.method === "PUT")).toHaveLength(1);
   });
+
   it("never lets a session that is not a recovery session stand in for the link's token (guard)", async () => {
     provider();
     holdSession("password");

@@ -631,6 +631,7 @@ describe("reviewed staff session claim reader", () => {
       "SESSION_CLAIM_READER_CHANGED " + signature,
     );
   });
+
   it.each(["app_metadata", "role", "tenant_id", "assignment_id", "sub"])(
     "still judges a second claims read of %s",
     (key) => {
@@ -645,6 +646,7 @@ describe("reviewed staff session claim reader", () => {
       );
     },
   );
+
   it("refuses the session key in another function or an overload", () => {
     for (const fn of [
       "private.other_reader()",
@@ -655,9 +657,11 @@ describe("reviewed staff session claim reader", () => {
       ]);
     }
   });
+
   it("requires the listed reader to remain reachable", () => {
     expect(evaluate([])).toContain("SESSION_CLAIM_READER_STALE " + signature);
   });
+
   it("rejects a malformed review or a second exception", () => {
     for (const entries of [
       [{ ...entry, reason: "" }],

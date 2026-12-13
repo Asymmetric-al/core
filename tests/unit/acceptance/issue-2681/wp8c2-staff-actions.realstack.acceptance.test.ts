@@ -195,6 +195,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
         },
       ]);
     }));
+
   it("refuses disabled enqueue, exhausted named lines, disconnection and an unpaid header", () =>
     inTx(db, async () => {
       const f = await fixture();
@@ -224,6 +225,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       ).toBe(1);
       expect((await refund(f.admin, f.gift, 500)).code).toBe("55000");
     }));
+
   it("applies direct corrections only when policy permits and commits the final approval with its ledger effect", () =>
     inTx(db, async () => {
       const f = await fixture();
@@ -752,6 +754,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
         expect((await refund(f.other, f.gift, net)).ok).toBe(true);
       }),
   );
+
   it.each(["broken", 1.5, "12", 1e15])(
     "rejects malformed named refund amount %s with the proposal error",
     (value) =>
@@ -777,6 +780,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
         expect(result.code).toBe("22023");
       }),
   );
+
   it.each(["matching", "different first"] as const)(
     "preserves the converged staff refund balance when signed evidence arrives: %s",
     (order) =>
@@ -1246,6 +1250,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
         reused: false,
       });
     }));
+
   it("matches a signed refund that arrives before staff finish recording its provider ID", () =>
     inTx(db, async () => {
       const { A } = await seedTwoTenants(db),
@@ -1311,6 +1316,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
         ).rows,
       ).toEqual([{ refunded: 6000, available: 4000 }]);
     }));
+
   it("schedules an unposted gift only once signed refund evidence matches a finalized local-update failure", () =>
     inTx(db, async () => {
       const { A } = await seedTwoTenants(db),
@@ -1375,6 +1381,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       ).resolves.toMatchObject({ outcome: "posted" });
       await expect(due()).resolves.toBe(false);
     }));
+
   it("lists a due staff refund for the deployed worker under its existing role", () =>
     inTx(db, async () => {
       const f = await fixture();
@@ -1398,6 +1405,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
         ).rows,
       ).toEqual([{ kind: "refund_operation", detail: "refund" }]);
     }));
+
   it("keeps a linked refund reserved until signed settlement even if the webhook beats the worker report", () =>
     inTx(db, async () => {
       const f = await fixture();
@@ -1438,6 +1446,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       await signed(f, "refund", id, "failed", 7000, op);
       expect((await refund(f.other, f.gift, 10_000)).ok).toBe(true);
     }));
+
   it("defers an abbreviated signed refund until its worker report identifies the reserved allocation", () =>
     inTx(db, async () => {
       const f = await fixture();
@@ -1491,6 +1500,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
         ).rows,
       ).toEqual([{ posted_gift_line_id: f.ids[1], cents: -4000 }]);
     }));
+
   it("keeps corrected effective, receipt and refundable line cents equal after a refund", () =>
     inTx(db, async () => {
       const f = await fixture();
@@ -1522,6 +1532,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
         { cents: 2000, receipt: 2000 },
       ]);
     }));
+
   describe("refund after an amount correction", () => {
     type Gift = Awaited<ReturnType<typeof fixture>>;
 
@@ -1924,6 +1935,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
         (await item(f.admin, f.gift, key2, "refund", { amountCents: 200 })).ok,
       ).toBe(false);
     }));
+
   it.each([
     ["restricted", "parked", "held"],
     ["restricted", "dead_letter", "held"],
@@ -2031,6 +2043,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
         ]);
       }),
   );
+
   it("checks a parked refund after the window and releases it only with provider proof and authority", () =>
     inTx(db, async () => {
       const f = await fixture();
@@ -2345,6 +2358,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
         ]);
       }),
   );
+
   it("recovers the actual lost fake POST after the provider has forgotten its key", () =>
     inTx(db, async () => {
       const f = await fixture();
@@ -2570,6 +2584,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       await checkLimit(f, 3000, 4000);
     },
   );
+
   it.each(["pending", "succeeded"])(
     "books an earlier %s dashboard ID independently of an equal later send",
     async (status) => {
@@ -2710,6 +2725,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       await checkLimit(f, 3000, 3001);
     },
   );
+
   it.each(["truncated", "missing list", "complete", "corrected total"])(
     "reconciles a signed dashboard charge without booking its total: %s",
     async (mode) => {
@@ -2963,6 +2979,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       });
     },
   );
+
   it.each(["outside refund", "pending send", "successful send"])(
     "keeps a failed member out of a short charge behind an equal reservation: %s",
     async (outcome) => {
@@ -3060,6 +3077,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       }
     },
   );
+
   it.each([
     ["missing list after refund.failed", "refund.failed", "failed", true],
     [
@@ -3141,6 +3159,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       await checkLimit(f, 4000, 4001);
     },
   );
+
   it("excludes a refund marked failed on an older page when a newer short charge omits it", async () => {
     const f = await committed(() => fixture()),
       op = await committed(() => parkRefund(f, 4000));
@@ -3189,6 +3208,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
     });
     await checkLimit(f, 4000, 4001);
   });
+
   it("keeps signed failure exclusions above the base floor, out of reducers, and free of double deduction", async () => {
     const f = await committed(() => fixture());
     await committed(async () => {
@@ -3392,6 +3412,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       await checkThroughLastAttempt(f, event, 3000);
     },
   );
+
   it.each(["failure first", "success first"])(
     "retains signed evidence for an omitted success restored later: %s",
     async (order) => {
@@ -3450,6 +3471,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       await checkThroughLastAttempt(f, event, 7000);
     },
   );
+
   it("explains a short charge only with valid success evidence in its payment scope", async () => {
     const f = await committed(() => fixture());
     await committed(async () => {
@@ -3529,6 +3551,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
     });
     await checkLimit(f, 7000, 7001);
   });
+
   it("keeps a processed pending ID independent of a later equal reservation", async () => {
     const f = await committed(() => fixture());
     await committed(async () => {
@@ -3564,6 +3587,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       provider_object_id: null,
     });
   });
+
   it("excludes unrelated, malformed and ignored dashboard evidence", () =>
     inTx(db, async () => {
       const f = await fixture();
@@ -3639,6 +3663,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       await save(ref);
       await expect(refundRoom(f)).resolves.toBe(7000);
     }));
+
   it("keeps a waiting dashboard refund out of the available balance across abandonment and posting", () =>
     inTx(db, async () => {
       const f = await fixture(),
@@ -3692,6 +3717,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
         provider_object_id: null,
       });
     }));
+
   it("AL-2681: retains dead-lettered signed refund events in dispute_cash_margin and failed-refund exclusions", () =>
     inTx(db, async () => {
       const f = await fixture();
@@ -3779,6 +3805,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       });
       await expect(refundRoom(g)).resolves.toBe(6000);
     }));
+
   it("AL-2681: retains provider-confirmed succeeded refunds from a parked read after abandonment without double subtraction once booked", async () => {
     const f = await committed(() => fixture());
     const id = await committed(() => parkRefund(f, 7000));
@@ -3813,6 +3840,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
     expect(remaining.rows[0]?.r.status).toBe("queued");
     await expect(refundRoom(f)).resolves.toBe(0);
   });
+
   it("AL-2681: keeps a provider-read succeeded refund in refundRoom when signed evidence is only pending", () =>
     inTx(db, async () => {
       const f = await fixture();
@@ -3837,6 +3865,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
         message: "Refund exceeds available balance",
       });
     }));
+
   it("AL-2681: does not let a delayed older charge snapshot supersede a newer provider-read succeeded refund", () =>
     inTx(db, async () => {
       const f = await fixture();
@@ -3881,6 +3910,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
         message: "Refund exceeds available balance",
       });
     }));
+
   it("counts distinct equal dashboard refunds once each when the read precedes their events", () =>
     inTx(db, async () => {
       const f = await fixture(),
@@ -3920,6 +3950,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       await expect(refundRoom(f)).resolves.toBe(4000);
       expect(fake.requests()).toHaveLength(1);
     }));
+
   it("refuses evidence from the wrong account, a lost lease and a binding that changed during the read", () =>
     inTx(db, async () => {
       const f = await fixture(),
@@ -3974,6 +4005,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       });
       expect((await booked(f)).confirmed).toBe(0);
     }));
+
   it("keeps an incomplete, ambiguous or failed read parked and stops after eight consecutive failures", () =>
     inTx(db, async () => {
       const f = await fixture(),
@@ -4024,6 +4056,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       ).toBe(0);
       expect((await booked(f)).confirmed).toBe(0);
     }));
+
   it("never reads an inactive original binding or substitutes a new binding", () =>
     inTx(db, async () => {
       const f = await fixture(),
@@ -4043,6 +4076,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
         expect(fake.calls()).toBe(0);
       }
     }));
+
   it("fences concurrent reads and a stale absence after another worker adopts", async () => {
     const right = new pg.Client({ connectionString: ADMIN_URL });
     await right.connect();
@@ -4100,6 +4134,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       await right.end();
     }
   });
+
   it("admits a dispute before a waiting refund but keeps that refund out of new promises", async () => {
     const f = await committed(() => fixture());
     await committed(async () => {
@@ -4151,6 +4186,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
     await checkLimit(f, 6000, 6001);
     await expect(refundWrites(f)).resolves.toEqual({ reserved: 1, queued: 1 });
   });
+
   it.each(["reservation", "pending refund", "competing dispute"])(
     "admits a signed loss before a waiting refund only within the room left by a %s",
     async (hold) => {
@@ -4199,6 +4235,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       expect((await booked(f)).facts).toEqual([10_000, 3500]);
     },
   );
+
   it.each(["pending evidence", "claimed attempt"])(
     "covers a dispute and a concurrent %s before reducing the gift",
     (kind) =>
@@ -4264,6 +4301,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
         ).toBe("applied");
       }),
   );
+
   it("includes deferred open-dispute evidence in the proposed posted balance when installed", async (ctx) => {
     const installed = await db.query(
       "select to_regprocedure('private.reviewed_open_dispute_events(uuid,uuid)') is not null as present",
@@ -4307,6 +4345,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       ).toBe("22023");
     });
   });
+
   it("releases the posted local-update-failed attempt after its signed failure", () =>
     inTx(db, async () => {
       const f = await fixture();
@@ -4352,6 +4391,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
         available: 10_000,
       });
     }));
+
   it("keeps the open dispute reservation covered by an amount correction", () =>
     inTx(db, async () => {
       const f = await fixture();
@@ -4375,6 +4415,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       expect((await change(5000)).code).toBe("22023");
       expect((await change(6000)).rows[0]?.r.status).toBe("applied");
     }));
+
   it("refuses a new live refund before any reservation or queued operation", () =>
     inTx(db, async () => {
       const f = await fixture();
@@ -4396,6 +4437,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
         queued: 0,
       });
     }));
+
   it("refuses an unpaid intake and an open dispute before reserving anything", () =>
     inTx(db, async () => {
       const f = await fixture();
@@ -4428,6 +4470,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
         ).rows[0].n,
       ).toBe(0);
     }));
+
   it.each([5000, 7000])(
     "serializes independent sessions reserving 7000 and %i cents",
     async (competing) => {

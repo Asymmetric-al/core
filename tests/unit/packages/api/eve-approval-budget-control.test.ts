@@ -128,6 +128,7 @@ describe("Eve approval and budget controls", () => {
     expect(params).not.toHaveProperty("p_governance_domain");
     expect(params).not.toHaveProperty("p_request_cost");
   });
+
   it("submits only a fixed action id and target, never caller-selected policy fields", async () => {
     const result = {
       actionId: "engineering.review_artifact.write",

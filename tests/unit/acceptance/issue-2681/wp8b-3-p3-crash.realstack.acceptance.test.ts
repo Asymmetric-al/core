@@ -200,6 +200,7 @@ describe.skipIf(!ADMIN_URL)(
         }
       },
     );
+
     it("point B, ended before open: a gift whose receipt reads pending and has no record is not sent by the mail part; the staff send opens its record and sends it", async () => {
       const s = await side("BeforeOpen");
       await expect(recordsOf(db, s.tenant)).resolves.toHaveLength(0);

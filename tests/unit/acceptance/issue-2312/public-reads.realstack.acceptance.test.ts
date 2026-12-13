@@ -541,6 +541,7 @@ describe.skipIf(!ADMIN_URL)(
 
     describe("criterion 2: floor behavior on the four tenant-floor tables", () => {
       const keys = (t: string) => ROWS[t]!.filter(Boolean) as string[];
+
       it.each(H.FLOOR_TABLES)("2: anon SELECT on public.%s raises 42501", (t) =>
         tx(async () =>
           expect(
@@ -548,6 +549,7 @@ describe.skipIf(!ADMIN_URL)(
           ).toBe("42501"),
         ),
       );
+
       it.each(H.FLOOR_TABLES)(
         "2: public.%s tenant-floor rows; #2364 missionaries join keys show only the caller's own record",
         (t) =>
@@ -594,6 +596,7 @@ describe.skipIf(!ADMIN_URL)(
             }
           }),
       );
+
       it.each(H.FLOOR_TABLES)(
         "2: on public.%s no tenant, or a malformed tenant, sees 0 rows",
         (t) =>
@@ -611,6 +614,7 @@ describe.skipIf(!ADMIN_URL)(
             expect(malformed.code).toBe("22P02");
           }),
       );
+
       it.each(H.FLOOR_TABLES)(
         "2: INSERT, UPDATE and DELETE on public.%s as authenticated raise 42501",
         (t) =>
@@ -627,6 +631,7 @@ describe.skipIf(!ADMIN_URL)(
             }
           }),
       );
+
       it.each(H.FLOOR_TABLES)(
         "2: service_role sees every fixture row of public.%s",
         (t) =>
@@ -643,6 +648,7 @@ describe.skipIf(!ADMIN_URL)(
 
     describe("criterion 2b: follows own-or-staff", () => {
       const sorted = (ks: string[]) => [...ks].sort();
+
       it.each([
         [
           "D1 at tenant A sees exactly D1's follow (not D2's, not the cross-tenant-donor row)",
@@ -670,6 +676,7 @@ describe.skipIf(!ADMIN_URL)(
             ),
         ),
       );
+
       it("2b: anon SELECT on public.follows raises 42501", () =>
         tx(async () =>
           expect(
@@ -698,12 +705,14 @@ describe.skipIf(!ADMIN_URL)(
             expect((await acl(t)).anon ?? []).toEqual([]);
           }
         }));
+
       it("3 (ii): develop's post-backlog state succeeds", () =>
         tx(async () => {
           await prepare(DEVELOP());
           await expect(rerun()).resolves.toBeNull();
           await postState();
         }));
+
       it("3 (iii): both legacy names on one table succeeds", () =>
         tx(async () => {
           await prepare({
@@ -713,6 +722,7 @@ describe.skipIf(!ADMIN_URL)(
           await expect(rerun()).resolves.toBeNull();
           await postState();
         }));
+
       it('3 (iv): an extra policy "x" raises, naming the table and x', () =>
         tx(async () => {
           await prepare({
@@ -724,6 +734,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(err).toMatch(/funds/);
           expect(err).toMatch(/\bx\b/);
         }));
+
       it("3 (v): one table with no policy raises", () =>
         tx(async () => {
           await prepare({ ...DEVELOP(), assets: [] });
@@ -731,6 +742,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(err).not.toBeNull();
           expect(err).toMatch(/assets/);
         }));
+
       it("1/In 1.5 (addendum 1 item 2): the post-assert raises when a table is not FORCED", () =>
         tx(async () => {
           await prepare(DEVELOP());

@@ -141,6 +141,7 @@ describe("#2370 allow-list", () => {
     expect(Object.keys(DONORS_EMBED_ALLOW_LIST).sort()).toEqual(
       [T2269, T2678].sort(),
     ));
+
   it("C2: each allow-list entry has a one-line reason", () =>
     expect(
       Object.values(DONORS_EMBED_ALLOW_LIST).filter(

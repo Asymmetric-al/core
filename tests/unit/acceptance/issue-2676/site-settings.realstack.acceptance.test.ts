@@ -122,6 +122,7 @@ describe.skipIf(!ADMIN_URL)(
           "insert into public.donor_account_brands(tenant_id,display_name) values ($1,'Brand A'),($2,'Brand B secret')",
           [id.TA, id.TB],
         );
+
         await test();
       } finally {
         await db.query("rollback");

@@ -526,6 +526,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         feed: "stored",
       });
     });
+
     it("a settlement and two refunds committed after the first financial read cannot change the rest of the annual download", async () => {
       const year = 2007;
       const who = "linked";

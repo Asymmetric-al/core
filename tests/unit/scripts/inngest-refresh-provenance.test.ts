@@ -201,6 +201,7 @@ describe("Inngest generated provenance", () => {
       readFile(path.join(root, "docs/ai/skills/inngest/SKILL.md"), "utf-8"),
     ).resolves.toBe(router);
   });
+
   it("retains the reviewed refresh note and documents every installed adapter after repeated offline refresh", async () => {
     const { root, reference } = await fixture();
     refresh(root);

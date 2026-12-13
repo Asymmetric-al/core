@@ -34,6 +34,7 @@ describe("production readiness for serving under paths", () => {
       inspect("admin", { CORE_SERVE_UNDER_PATHS: "private-invalid" }),
     ).toThrow(/^Invalid CORE_SERVE_UNDER_PATHS$/);
   });
+
   it.each(["admin", "missionary"])("%s needs its own stamp key", (app) => {
     expect(inspect(app, { CORE_SERVE_UNDER_PATHS: "1" }).missingEnv).toContain(
       "FRONT_STAMP_KEY",
@@ -53,6 +54,7 @@ describe("production readiness for serving under paths", () => {
       "FRONT_STAMP_KEY",
     );
   });
+
   it.each(["admin", "missionary", "donor"])(
     "%s needs the provider's secret key by name in both routing modes, because recovery, registration and invitations issue their links with it either way (AL-2671 N5 part 2 PR 1b)",
     (app) => {
@@ -82,6 +84,7 @@ describe("production readiness for serving under paths", () => {
       }
     },
   );
+
   it("checks both donor origins and counts UTF-8 bytes for keys", () => {
     const values = {
       CORE_SERVE_UNDER_PATHS: "1",
@@ -107,6 +110,7 @@ describe("production readiness for serving under paths", () => {
       ]),
     );
   });
+
   it("probes the dashboard migration route on its own origin with its own bypass", async () => {
     const request = vi.fn(async (_url: string, _init?: RequestInit) =>
       Response.json({ status: "ok", release: { commit: "built" } }),

@@ -42,6 +42,7 @@ describe("rich-text-editor/rich-text-viewer", () => {
       }
     },
   );
+
   it("renders nothing for empty values", () => {
     const { container } = render(<RichTextViewer value="" />);
     expect(container.firstChild).toBeNull();

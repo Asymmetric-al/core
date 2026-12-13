@@ -385,6 +385,7 @@ describe("skill refresh transaction", () => {
       ).resolves.toEqual(lockBefore);
     },
   );
+
   it.skipIf(process.platform === "win32").each(["mode-exdev", "partial-lock"])(
     "preserves source executable modes through refresh publication and rollback (%s)",
     async (fault) => {
@@ -473,6 +474,7 @@ ${copy}`,
       }
     },
   );
+
   it("isolates fixture Git directory, worktree and index from inherited hook state", async () => {
     const root = await createFixture();
     const parent = path.join(root, "sentinel-repository");
@@ -560,6 +562,7 @@ ${copy}`,
       code: "ENOENT",
     });
   });
+
   it.each(["missing formatter", "malformed source"])(
     "preserves the skill, companions and lock on %s",
     async (failure) => {
@@ -602,6 +605,7 @@ ${copy}`,
       ).resolves.toEqual(before);
     },
   );
+
   it("formats staged source with trusted options without executing vendor configuration, plugins or lifecycle hooks", async () => {
     const root = await createGithubFixture();
     const upstream = path.join(root, "upstream");
@@ -658,6 +662,7 @@ ${copy}`,
     );
     await expect(readFile(marker)).rejects.toMatchObject({ code: "ENOENT" });
   });
+
   it("restores the original skill after source removal fails during an EXDEV backup", async () => {
     const root = await createFixture();
     await injectFault(root, "partial-backup");

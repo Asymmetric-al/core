@@ -224,6 +224,7 @@ describe("sendStagedGiftReceipt consent gate", () => {
     ).rejects.toThrow("Receipt donor not found");
     expect(sendEmailMock).not.toHaveBeenCalled();
   });
+
   it("skips a do_not_contact donor as a transactional message and records an audit event", async () => {
     loadStagedGiftByIdMock.mockResolvedValue(gift);
     readTenantEmailSettingsMock.mockResolvedValue(connectedSettings);
@@ -364,6 +365,7 @@ describe("sendStagedGiftReceipt consent gate", () => {
       expect(sendEmailMock).not.toHaveBeenCalled();
     },
   );
+
   it("proceeds with a normal send when consent allows it", async () => {
     loadStagedGiftByIdMock.mockResolvedValue(gift);
     readTenantEmailSettingsMock.mockResolvedValue(connectedSettings);
@@ -627,6 +629,7 @@ describe("sendStagedGiftReceipt consent gate", () => {
     );
     expect(admin.logs).toHaveLength(1);
   });
+
   it("does not send the original PDF for a corrected designation when payment completes again", async () => {
     loadStagedGiftByIdMock.mockResolvedValue({
       ...gift,

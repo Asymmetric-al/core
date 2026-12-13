@@ -187,6 +187,7 @@ describe("WP4 command boundaries", () => {
       expect(reviewedPreMembership[entry.function]?.reason).toBe(entry.reason);
     }
   });
+
   it("fails the gate when an unreviewed pre-membership entry is planted", () => {
     const plantedName = "tenant_guard.unreviewed_pre_member(p_token text)";
 
@@ -235,8 +236,10 @@ describe("WP4 command boundaries", () => {
       ),
     ).toContain(`COMMAND_HUMAN_NO_PREAMBLE ${plantedName}`);
   });
+
   it("uses exactly the capability registry's sorted keys", () =>
     expect(keys).toEqual(Object.keys(CAPABILITY_REGISTRY).sort()));
+
   it("admits only reviewed exceptions with matching names, reasons, bodies and lane", () => {
     const name = "tenant_guard.example(p_tenant_id uuid)";
     const row = human(name);
@@ -276,6 +279,7 @@ describe("WP4 command boundaries", () => {
       expect(invalid.failures).toHaveLength(1);
     }
   });
+
   it("does not exempt a changed assignment reader by name alone", () => {
     const name = "tenant_guard.resolve_command_assignment(p_tenant_id uuid)";
     expect(
@@ -293,6 +297,7 @@ describe("WP4 command boundaries", () => {
       ),
     ).toContain(`COMMAND_CAPABILITY ${name}`);
   });
+
   it.each([
     "p_tenant_id",
     "p_tenant_id, 'missing.key'",
@@ -310,6 +315,7 @@ describe("WP4 command boundaries", () => {
       ),
     ).toContain("COMMAND_CAPABILITY tenant_guard.edit(uuid)");
   });
+
   it.each([
     { owner: "postgres" },
     { definer: false },
@@ -329,6 +335,7 @@ describe("WP4 command boundaries", () => {
       ),
     ).toContain("COMMAND_HELPER_EXPOSED tenant_guard.helper(uuid)");
   });
+
   it("rejects service EXECUTE on a wrapper of human commands alone", () => {
     expect(
       codes(
@@ -349,6 +356,7 @@ describe("WP4 command boundaries", () => {
       ),
     ).toContain("WRAPPER_GRANTS_HUMAN public.edit(uuid)");
   });
+
   // Fix check G5: every signed-in command is a human target, a platform
   // command as much as a tenant_guard one, alone or beside a worker.
   it.each([
@@ -381,6 +389,7 @@ describe("WP4 command boundaries", () => {
       ).toContain("WRAPPER_GRANTS_HUMAN public.block(uuid)");
     },
   );
+
   it("judges the repository's reviewed pre-membership list unless told otherwise (D-18, AL-2678: the list is no longer empty, so the synthetic catalogs of this file judge an empty one, and this case judges the real one; AL-2680 fix round C3: with the own-ministry lane's two pinned helpers)", () => {
     const empty = {
       tables: [],
@@ -2639,6 +2648,7 @@ describe("WP8a worker wrapper rules (TP2 section 11)", () => {
       "WORKER_WRAPPER_TENANT_ARGUMENT " + fn,
     );
   });
+
   it.each<[string, (body: string) => string]>([
     [
       "a positional argument",
@@ -2800,6 +2810,7 @@ describe("WP8a worker wrapper rules (TP2 section 11)", () => {
     const result = judge([wrapper(fn, body, { service_role: true })]);
     expect(result.failures).toEqual([]);
   });
+
   it.each<[string, string, string]>([
     [
       "passes a caller value through a SELECT that reads no stored row",

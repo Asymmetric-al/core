@@ -478,6 +478,7 @@ function criteria(hosted: boolean) {
         }
       });
     });
+
     it("#2406 mutant probes: M5 UPDATE WITH CHECK without folder, M14 SELECT without owner / public read kept", () => {
       H.migrated();
 
@@ -502,6 +503,7 @@ function criteria(hosted: boolean) {
 
     describe("#2406 criterion 10: rollback (runs last; mutates the stack)", () => {
       const run = (path: string) => expect(s.psql(path).status, path).toBe(0);
+
       it("#2406 criterion 10: migrate -> rollback -> migrate; rollback restores the pre-migration catalog and recorded non-NULL limits, drops the backup (M10)", async () => {
         H.migrated();
         expect(s.priorApplied).toBe(true);
@@ -516,6 +518,7 @@ function criteria(hosted: boolean) {
         });
         expect((await s.policies()).filter(profilesPolicy).length).toBe(4);
       });
+
       it("#2406 criterion 10: a run starting from NULL limits round-trips back to NULL", async () => {
         H.migrated();
         run(H.ROLLBACK);
@@ -532,6 +535,7 @@ function criteria(hosted: boolean) {
         await expect(s.policies()).resolves.toEqual(s.pre.policies);
         run(H.FORWARD);
       });
+
       it("#2406 criterion 10: rollback without the recorded row raises and changes nothing", async () => {
         H.migrated();
         await s.db.query(`delete from ${H.BACKUP}`);

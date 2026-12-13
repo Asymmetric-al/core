@@ -142,6 +142,7 @@ describe("filter comboboxes", () => {
     expect(screen.getByLabelText("Filter value").textContent).toBe("[]");
     expect(screen.queryByText("3 selected")).toBeNull();
   });
+
   it("keeps focus in the search after the focused Clear all button unmounts", async () => {
     render(<ControlledFilter multiple initialValue={["a"]} />);
     fireEvent.click(screen.getByRole("combobox", { name: "Status" }));

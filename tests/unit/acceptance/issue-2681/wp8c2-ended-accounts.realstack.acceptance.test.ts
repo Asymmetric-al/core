@@ -171,6 +171,7 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
       ).toEqual([{ kind: "effect_missing_in_core" }]);
       await expect(moneyRows(db, B.tenant)).resolves.toEqual(foreign);
     }));
+
   it.each([true, false])(
     "reads an older signed case on its frozen account with an attached intake=%s",
     (attached) =>
@@ -264,6 +265,7 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
         await expect(moneyRows(db, B.tenant)).resolves.toEqual(foreign);
       }),
   );
+
   it("stops provider reads on permanent loss and leaves exactly one finance task on the binding", () =>
     inTx(db, async () => {
       const { A } = await seedTwoTenants(db);
@@ -293,6 +295,7 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
         ).rowCount,
       ).toBe(1);
     }));
+
   it("hands each unresolved intent to finance at expiry without declaring its payment final; a signed success still settles", () =>
     inTx(db, async () => {
       const { A } = await seedTwoTenants(db);
@@ -319,6 +322,7 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
       await pay(db, one.intake, one.pi);
       await expect(giftOf(db, one.intake.donationId)).resolves.toBeTruthy();
     }));
+
   it("refuses a rebound provider identity and an account-mismatched reply without any foreign writes", () =>
     inTx(db, async () => {
       const { A, B } = await seedTwoTenants(db);
@@ -353,6 +357,7 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
         ).rowCount,
       ).toBe(0);
     }));
+
   it("discards a page if the same provider identity was bound again while the worker was reading", () =>
     inTx(db, async () => {
       const { A } = await seedTwoTenants(db);
@@ -407,6 +412,7 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
         ).rowCount,
       ).toBe(0);
     }));
+
   it.each([{ access_lost: true }, { closed: true }])(
     "retains a permanent loss on an existing drift task when the active binding later ends (%j)",
     (loss) =>
@@ -447,6 +453,7 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
         ).toEqual([{ id: drift.task_id }]);
       }),
   );
+
   it("retains access loss reported by an active-account read after its binding ends", () =>
     inTx(db, async () => {
       const { A } = await seedTwoTenants(db);
@@ -469,6 +476,7 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
       await expect(tail(A)).resolves.toMatchObject({ outcome: "access_lost" });
       await expect(due(A)).resolves.toBe(false);
     }));
+
   it("drops an in-flight result at the cutoff and hands off more than one batch of unresolved intents exactly once", () =>
     inTx(db, async () => {
       const { A } = await seedTwoTenants(db);
@@ -506,6 +514,7 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
         ).rowCount,
       ).toBe(0);
     }));
+
   it("T14: keeps active accounts in money_due_work when 25+ disconnected bindings have null cursors", () =>
     inTx(db, async () => {
       const { A } = await seedTwoTenants(db);
@@ -546,6 +555,7 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
       expect(dueActive).toBe(true);
       expect(dueEnded).toBe(25);
     }));
+
   it("T1: orders account and ended_account work by shared last-check time so active accounts cannot starve ended bindings", () =>
     inTx(db, async () => {
       const { A, B } = await seedTwoTenants(db);
@@ -666,6 +676,7 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
         "account",
       ]);
     }));
+
   it("T13: runs scheduled reads on a disconnected binding with a disconnected_binding task and still opens access_lost on provider loss", () =>
     inTx(db, async () => {
       const { A } = await seedTwoTenants(db);
@@ -700,6 +711,7 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
         ).rowCount,
       ).toBe(1);
     }));
+
   it("T12: supersedes an older disconnected binding while keeping scheduled reads on the latest disconnected binding", () =>
     inTx(db, async () => {
       const { A } = await seedTwoTenants(db);
@@ -724,6 +736,7 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
         account: A.account,
       });
     }));
+
   it("T11: honors a late access_lost reply after the expiry cutoff with zero unresolved payments", () =>
     inTx(db, async () => {
       const { A } = await seedTwoTenants(db);
@@ -754,6 +767,7 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
         ).rowCount,
       ).toBe(1);
     }));
+
   it("T10: does not skip an unattached case during batched expiry handoff if it attaches to a donation between batches", () =>
     inTx(db, async () => {
       const { A } = await seedTwoTenants(db);
@@ -811,6 +825,7 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
       expect(handedOff).toContain(earlyPi);
       expect(handedOff).toContain(latePi);
     }));
+
   it("T9: targets and hands off a PI recorded only via signed case_evidence on a parked repair case", () =>
     inTx(db, async () => {
       const { A } = await seedTwoTenants(db);

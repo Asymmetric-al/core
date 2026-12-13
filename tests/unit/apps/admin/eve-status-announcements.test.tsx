@@ -66,6 +66,7 @@ describe("Eve asynchronous status feedback", () => {
       expect(view.queryAllByText(emptyCopy)).toHaveLength(0);
     },
   );
+
   it.each([
     ["Loading engineering monitors…", EveEngineeringMonitorsPanel],
     ["Loading notification controls…", EveNotificationsPanel],

@@ -119,6 +119,7 @@ describe("ReportScopeSelect", () => {
     ).toBeTruthy();
     expect(screen.getByText("Care team")).toBeTruthy();
   });
+
   beforeEach(() => {
     inboxesMock.current = [{ id: "inbox-1", name: "General Inbox" }];
     agentsMock.current = [];

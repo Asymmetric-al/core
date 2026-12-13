@@ -108,6 +108,7 @@ describe.skipIf(process.platform === "win32")(
         expect((await stat(launcher)).mode & 0o777).toBe(mode);
       },
     );
+
     it.each([false, true])(
       "preserves executable and ordinary source modes through publication with restricted umask (EXDEV=%s)",
       async (exdev) => {
@@ -137,6 +138,7 @@ describe.skipIf(process.platform === "win32")(
         ).rejects.toMatchObject({ code: "ENOENT" });
       },
     );
+
     it.each([0o644, 0o754])(
       "reports the full executable-mask drift without repairing the live tree (mode=%s)",
       async (mode) => {

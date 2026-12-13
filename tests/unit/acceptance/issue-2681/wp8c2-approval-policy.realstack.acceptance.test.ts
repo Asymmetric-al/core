@@ -199,6 +199,7 @@ describe.skipIf(!ADMIN_URL)(
           ).rows[0]!.n,
         ).toBe(0);
       }));
+
     it("keeps stronger categories above suppression and relaxed ownership", () =>
       inTx(db, async () => {
         answer(
@@ -227,6 +228,7 @@ describe.skipIf(!ADMIN_URL)(
           ).status,
         ).toBe("execution_unavailable");
       }));
+
     it("honors suppression under separation of duties unless the stronger list also names the action", () =>
       inTx(db, async () => {
         answer(
@@ -265,10 +267,12 @@ describe.skipIf(!ADMIN_URL)(
           expect((await decision(admin, r.id, verdict)).code).toBe("42501");
         }
       }));
+
     it("requires the refund capability in addition to request authority", () =>
       inTx(db, async () => {
         expect((await request(asker, gift.id, "refund")).code).toBe("42501");
       }));
+
     it("rechecks the requester's refund authority at decision time", () =>
       inTx(db, async () => {
         const r = answer(await request(admin, gift.id, "refund"));
@@ -278,6 +282,7 @@ describe.skipIf(!ADMIN_URL)(
         );
         expect((await decision(second, r.id)).code).toBe("42501");
       }));
+
     it("refuses an approver who lost the capability after the request", () =>
       inTx(db, async () => {
         const r = answer(await request(asker));
@@ -287,6 +292,7 @@ describe.skipIf(!ADMIN_URL)(
         );
         expect((await decision(second, r.id)).code).toBe("42501");
       }));
+
     it("requires explicit confirmation on each command", () =>
       inTx(db, async () => {
         const r = answer(await request(asker));
@@ -309,6 +315,7 @@ describe.skipIf(!ADMIN_URL)(
           "22023",
         );
       }));
+
     it.each(["ab", "x".repeat(501), "\u00a0\u3000\ufeff"])(
       "rejects invalid trimmed reason %#",
       (reason) =>
@@ -318,6 +325,7 @@ describe.skipIf(!ADMIN_URL)(
           ).toBe("22023");
         }),
     );
+
     it("stores the trimmed reason and binds replay to the original proposal", () =>
       inTx(db, async () => {
         const key = randomUUID();
@@ -369,6 +377,7 @@ describe.skipIf(!ADMIN_URL)(
           ).rows[0]!.reason,
         ).toBe("new value");
       }));
+
     it("answers foreign and absent gift and request IDs alike for a dual member", () =>
       inTx(db, async () => {
         const b = answer(await request(dualB, foreign.id));
@@ -386,6 +395,7 @@ describe.skipIf(!ADMIN_URL)(
           answer(await asCaller(db, dualB, readSql, [foreign.id])),
         ).toMatchObject({ requests: [{ id: b.id, status: "pending" }] });
       }));
+
     it("keeps settings scoped to the dual member's selected assignment", () =>
       inTx(db, async () => {
         answer(await policy(dualB, "one_approver", ["refund"]));
@@ -444,6 +454,7 @@ describe.skipIf(!ADMIN_URL)(
           status: "refused",
         });
       }));
+
     it.each([
       [
         "set_contribution_approval_policy",
@@ -471,6 +482,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(r).toMatchObject({ ok: false, code: "42501", rows: [] });
       }),
     );
+
     it("shows a requester only their own request on a shared posted gift", () =>
       inTx(db, async () => {
         const own = answer(await request(asker));
@@ -491,6 +503,7 @@ describe.skipIf(!ADMIN_URL)(
           ]),
         );
       }));
+
     it("binds the selected non-fee allocation before a reviewer sees the proposal", () =>
       inTx(db, async () => {
         const line = (
@@ -537,6 +550,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(wrong.code).toBe("22023");
       }));
+
     it("validates and stores the Unicode-trimmed designation", () =>
       inTx(db, async () => {
         const proposed = (designation: string) =>
@@ -564,6 +578,7 @@ describe.skipIf(!ADMIN_URL)(
           ).rows,
         ).toEqual([{ label: "Training" }]);
       }));
+
     it("allows an approver to refuse a request whose requester profile has gone", () =>
       inTx(db, async () => {
         const r = answer(await request(asker));
@@ -654,6 +669,7 @@ describe.skipIf(!ADMIN_URL)(
         expect((await submit(key, fx.B.fund)).code).toBe("23505");
         expect((await submit(randomUUID(), fx.A.fund)).code).toBe("22023");
       }));
+
     it("requires the selected assignment for a reconciliation", () =>
       inTx(db, async () => {
         const r = await asCaller(
@@ -710,6 +726,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(changed.rowCount).toBe(0);
       }));
+
     it("executes the first approval once and returns a conflict to the losing approver", async () => {
       const right = new pg.Client({ connectionString: ADMIN_URL });
       await right.connect();

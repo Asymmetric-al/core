@@ -59,6 +59,7 @@ describe("#2402 static contract", () => {
       /GRANT\s+EXECUTE[^;]*\bTO\b[^;]*\b(?:anon|authenticated)\b/i,
     );
   });
+
   it.each(H.FNS)(
     "2a/4/5: %s wrapper and private body have explicit named revokes",
     (fn) => {
@@ -93,6 +94,7 @@ describe("#2402 static contract", () => {
       expect(definition![2]).toMatch(/SET\s+search_path\s*(?:=|TO)\s*''/i);
     },
   );
+
   it.each(["anon", "service_role"])(
     "2a mutant: validator rejects wrapper retaining %s (M1/M3)",
     (role) => {
@@ -109,17 +111,20 @@ describe("#2402 static contract", () => {
       ).toBe(false);
     },
   );
+
   it("12: neither new migration touches current_user_memberships", () => {
     for (const p of [H.FORWARD, H.ROLLBACK]) {
       expect(H.code(H.read(p))).not.toMatch(/current_user_memberships/i);
     }
   });
+
   it("13: session helper accepts bearer and cookie sessions", () => {
     const helper = H.read("packages/api/src/shared/request-session-client.ts");
     expect(helper).toMatch(/authorization/i);
     expect(helper).toMatch(/bearer/i);
     expect(helper).toMatch(/cookie|createClient/i);
   });
+
   it("14: exact contract rows, scope pruning and paired deploy/rollback notes", () => {
     const doc = H.read("docs/security/function-execute-grants.md"),
       tail = doc.split("## Same pattern, not fixed here")[1] ?? "";
@@ -141,11 +146,13 @@ describe("#2402 static contract", () => {
     expect(doc).toContain(`rollback_${H.NAME}`);
     expect(doc).toMatch(/same (?:release|window)|paired|together/i);
   });
+
   it("16: the tenant isolation migrate step runs the #2402 real-stack file", () => {
     expectRealstackStep("Verify tenant isolation (real stack)", [REAL], {
       TENANT_GUARD_IT_ADMIN_DATABASE_URL: "${{ env.DATABASE_URL }}",
     });
   });
+
   // Pinned bytes from a1375d46; one file per row for review.
   it.each(
     `

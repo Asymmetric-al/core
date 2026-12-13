@@ -105,6 +105,7 @@ describe("annual giving activity download", () => {
     );
     expect(h.send).not.toHaveBeenCalled();
   });
+
   it("downloads an empty year cleanly when zero gifts remain after imported voids", async () => {
     h.order.mockResolvedValue({
       data: [
@@ -128,6 +129,7 @@ describe("annual giving activity download", () => {
     expect(body).toContain("Gift count: 0");
     expect(h.send).not.toHaveBeenCalled();
   });
+
   it.each([
     "failed",
     "missing page",
@@ -165,6 +167,7 @@ describe("annual giving activity download", () => {
     await expect(res.text()).resolves.not.toContain("Avery");
     expect(h.send).not.toHaveBeenCalled();
   });
+
   it.each([
     "staff",
     "missionary",

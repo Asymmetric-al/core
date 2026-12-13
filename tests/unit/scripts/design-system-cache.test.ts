@@ -336,6 +336,7 @@ describe("design-system lint cache and selection", () => {
       readFileSync(path.join(root, "apps/donor/consumer.tsx"), "utf-8"),
     ).toBe('export const Consumer = () => <div className="bg-cache-proof" />;');
   });
+
   it("always bypasses stale Turbo lint cache and rechecks after a shared component change", () => {
     const root = fixture();
 

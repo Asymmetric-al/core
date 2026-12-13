@@ -16,6 +16,7 @@ describe.skipIf(!ADMIN_URL)(`giving target integrity (${D18})`, () => {
   const db = new pg.Client({ connectionString: ADMIN_URL });
   beforeAll(() => db.connect());
   afterAll(() => db.end());
+
   it("keeps a primary key on the permanent lock and no unused guard policies", async () => {
     const result =
       await db.query(`select exists(select from pg_constraint where conrelid='public.giving_target_entity_locks'::regclass and contype='p') as keyed,
@@ -24,6 +25,7 @@ describe.skipIf(!ADMIN_URL)(`giving target integrity (${D18})`, () => {
 
     expect(result.rows).toEqual([{ keyed: true, unused: 0, checks: 2 }]);
   });
+
   it("every reference to tenants restricts deletion", async () => {
     const { rows } = await db.query(
       "select count(*)::int as total, count(*) filter(where confdeltype<>'r')::int as invalid from pg_constraint where contype='f' and confrelid='public.tenants'::regclass",
@@ -32,6 +34,7 @@ describe.skipIf(!ADMIN_URL)(`giving target integrity (${D18})`, () => {
     expect(rows[0].total).toBeGreaterThan(100);
     expect(rows[0].invalid).toBe(0);
   });
+
   it("the seed owns, for each tenant, a legal entity with its fee-cover fund and an explicit approval policy", async () => {
     const result =
       await db.query(`select t.id, e.name as entity, a.ownership_mode, f.name
@@ -73,6 +76,7 @@ describe.skipIf(!ADMIN_URL)(`giving target integrity (${D18})`, () => {
       await db.query("rollback");
     }
   });
+
   it("grants clients no table or column writes on tenant or entity records", async () => {
     const violations = await db.query(
       `select relation, principal from unnest(array['tenants','legal_entities','payment_account_bindings','giving_target_entity_locks']) relation cross join unnest(array['anon','authenticated']) principal where has_any_column_privilege(principal,'public.'||relation,'insert,update,references') or has_table_privilege(principal,'public.'||relation,'delete,truncate,trigger')`,
@@ -80,6 +84,7 @@ describe.skipIf(!ADMIN_URL)(`giving target integrity (${D18})`, () => {
 
     expect(violations.rows).toEqual([]);
   });
+
   it("permits a fee fund per entity and enforces the binding tenant key for service writers", async () => {
     await db.query("begin");
 
@@ -123,6 +128,7 @@ describe.skipIf(!ADMIN_URL)(`giving target integrity (${D18})`, () => {
       await db.query("rollback");
     }
   });
+
   it.each([
     ["funds", "fund_id"],
     ["missionaries", "missionary_id"],
@@ -197,6 +203,7 @@ describe.skipIf(!ADMIN_URL)(`giving target integrity (${D18})`, () => {
       await db.query("rollback");
     }
   });
+
   it.each([
     "donations",
     "donor_pledges",
@@ -314,6 +321,7 @@ describe.skipIf(!ADMIN_URL)(`giving target integrity (${D18})`, () => {
       }
     },
   );
+
   it("refuses to delete a fund or missionary that money named, after the money row is gone, and still deletes an unnamed one", async () => {
     const [tenant, entity, fund, missionary, spareFund, spareMissionary, gift] =
       Array.from({ length: 7 }, () => randomUUID());
@@ -381,6 +389,7 @@ describe.skipIf(!ADMIN_URL)(`giving target integrity (${D18})`, () => {
       await db.query("rollback");
     }
   });
+
   it("donations.tenant_id has no default and is NOT NULL: a gift with no tenant is refused (23502); with the column nullable again it is stored with none if it names nothing, and refused (23514) if it names a donor, fund or missionary (D-18, AL-2681 PR 2a, W8-R16: the column is NOT NULL behind its count gate)", async () => {
     const { rows } = await db.query(
       "select column_default from information_schema.columns where table_schema='public' and table_name='donations' and column_name='tenant_id'",
@@ -453,6 +462,7 @@ describe.skipIf(!ADMIN_URL)(`giving target integrity (${D18})`, () => {
       await db.query("rollback");
     }
   });
+
   it("all ten gift target keys are composite, validated and replace their predecessors; with R2a's two line keys on staged_gift_allocations, twelve rows (D-18, AL-2681 WP8a part 2 R2a: an allocation of a line-based gift is also keyed to its fund with the fee flag and to its missionary with the entity)", async () => {
     const sources = [
       "donation_saga_outbox",
@@ -533,6 +543,7 @@ describe.skipIf(!ADMIN_URL)(`giving target integrity (${D18})`, () => {
     expect(expected).toHaveLength(12);
     expect(rows).toEqual(expected);
   });
+
   it("130004 stops on unconvertible targets before any change and names the operator's query", async () => {
     const read = (path: string) =>
       readFileSync(new URL(`../../../../${path}`, import.meta.url), "utf-8");

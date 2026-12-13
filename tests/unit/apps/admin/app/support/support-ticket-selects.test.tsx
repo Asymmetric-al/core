@@ -252,6 +252,7 @@ describe("support ticket intake", () => {
     expect(Object.fromEntries(new FormData(form))).toEqual(defaults);
     expect(form.checkValidity()).toBe(false);
   });
+
   it("submits once while pending and resets all controls after success", async () => {
     let finish!: (response: Response) => void;
 
@@ -295,6 +296,7 @@ describe("support ticket intake", () => {
       screen.getByRole("combobox", { name: "Priority" }).textContent,
     ).toContain("Normal");
   });
+
   it("retains selections on failure and permits retry", async () => {
     const fetchMock = vi
       .fn()
@@ -545,6 +547,7 @@ describe("support ticket server GET filters", () => {
       search: "receipt",
     });
   });
+
   it("matches the native All fallback for unknown filter defaults", async () => {
     const form = getForm(
       render(

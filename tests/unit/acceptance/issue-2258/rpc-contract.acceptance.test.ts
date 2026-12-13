@@ -107,6 +107,7 @@ describe("#2258 resolver (criteria 3, 4, 5, 9, 17 S; DI fakes, no vi.mock)", () 
 
     expect(res).toEqual(ok(STAFF, "proposed"));
   });
+
   it("3: a random UUID, another user's id, or an inactive id (absent from the reader output) gives not_owned_or_inactive", async () => {
     const r = await resolver();
     const other = row(TA, "donor", null, randomUUID()).id;
@@ -121,6 +122,7 @@ describe("#2258 resolver (criteria 3, 4, 5, 9, 17 S; DI fakes, no vi.mock)", () 
       ).resolves.toEqual({ ok: false, reason: "not_owned_or_inactive" });
     }
   });
+
   it("3: a non-UUID proposal gives not_owned_or_inactive with 0 reader calls", async () => {
     const f = fake([STAFF]);
     await expect(
@@ -131,6 +133,7 @@ describe("#2258 resolver (criteria 3, 4, 5, 9, 17 S; DI fakes, no vi.mock)", () 
     ).resolves.toEqual({ ok: false, reason: "not_owned_or_inactive" });
     expect(f.calls).toBe(0);
   });
+
   it("3: a proposal whose tenant differs from expectedTenantId gives tenant_mismatch", async () => {
     await expect(
       (await resolver())(
@@ -144,6 +147,7 @@ describe("#2258 resolver (criteria 3, 4, 5, 9, 17 S; DI fakes, no vi.mock)", () 
       ),
     ).resolves.toEqual({ ok: false, reason: "tenant_mismatch" });
   });
+
   it("3/4: 0 rows gives no_assignment with no tenantId key (super_admin profile, NULL tenant, no memberships)", async () => {
     const res = await (
       await resolver()
@@ -152,6 +156,7 @@ describe("#2258 resolver (criteria 3, 4, 5, 9, 17 S; DI fakes, no vi.mock)", () 
     expect(res).toEqual({ ok: false, reason: "no_assignment" });
     expect(JSON.stringify(res)).not.toMatch(/tenantId/);
   });
+
   it("3: a reader rejection gives reader_error", async () => {
     await expect(
       (await resolver())({ userId: U1, roleClass: "staff" }, failing()),
@@ -160,6 +165,7 @@ describe("#2258 resolver (criteria 3, 4, 5, 9, 17 S; DI fakes, no vi.mock)", () 
       reason: "reader_error",
     });
   });
+
   it("3: a non-UUID userId gives reader_error with 0 reader calls", async () => {
     const f = fake([STAFF]);
     await expect(
@@ -218,6 +224,7 @@ describe("#2258 resolver (criteria 3, 4, 5, 9, 17 S; DI fakes, no vi.mock)", () 
       ).resolves.toEqual({ ok: false, reason: "reader_error" });
     },
   );
+
   it("5: per request: a flipping fake gives ok, then not_owned_or_inactive, with 2 reader calls", async () => {
     const r = await resolver();
     const f = fake([STAFF], []);
@@ -235,6 +242,7 @@ describe("#2258 resolver (criteria 3, 4, 5, 9, 17 S; DI fakes, no vi.mock)", () 
     });
     expect(f.calls).toBe(2);
   });
+
   it("9 (Gate 2): U1 proposing the TA row gets tenantId TA and exactly one assignment, never a tenant array", async () => {
     const res = await (
       await resolver()
@@ -343,6 +351,7 @@ describe("#2258 mapper and reader (criteria 2, 7 S)", () => {
     expect(out).toEqual(rows);
     out.forEach((r, i) => expect(r).toBe(rows[i]));
   });
+
   it.each([
     ["{ error }", { data: null, error: { message: "boom", code: "42501" } }],
     ["non-array data (object)", { data: { id: "x" }, error: null }],
@@ -353,6 +362,7 @@ describe("#2258 mapper and reader (criteria 2, 7 S)", () => {
       createRpcAssignmentReader(client(res)).listActiveAssignments(),
     ).rejects.toThrow();
   });
+
   it("7 (Reader): reader.ts imports no admin module and reads no service-role key", () => {
     const src = H.read(`${H.PRINCIPAL_DIR}/reader.ts`);
     expect(src, "reader.ts must exist").not.toBe("");
@@ -372,6 +382,7 @@ describe("#2258 migration and rollback text (criteria 6, 7 S, 12, 16)", () => {
     expect(all.filter((f) => ver(f) === ver(H.MIGRATION_NAME))).toHaveLength(1);
     expect(ver(H.MIGRATION_NAME) > H.DEVELOP_LATEST).toBe(true);
   });
+
   it.each([
     String.raw`CREATE OR REPLACE FUNCTION public\.current_user_assignments\(\)`,
     "SECURITY INVOKER",
@@ -385,6 +396,7 @@ describe("#2258 migration and rollback text (criteria 6, 7 S, 12, 16)", () => {
   ])("7: the migration matches /%s/", (re) =>
     expect(sql()).toMatch(new RegExp(re)),
   );
+
   it.each([
     ["SECURITY DEFINER", /SECURITY\s+DEFINER/i],
     ["a uuid parameter", /current_user_assignments\s*\(\s*[^)\s]/i],
@@ -393,6 +405,7 @@ describe("#2258 migration and rollback text (criteria 6, 7 S, 12, 16)", () => {
   ])("7: the migration does not match %s", (_n, re) =>
     expect(sql()).not.toMatch(re),
   );
+
   it("7: the rollback exists and drops exactly this function", () => {
     expect(existsSync(H.ROLLBACK), H.ROLLBACK).toBe(true);
     const body = H.code(H.read(H.ROLLBACK));
@@ -404,6 +417,7 @@ describe("#2258 migration and rollback text (criteria 6, 7 S, 12, 16)", () => {
       /\b(CREATE|ALTER|GRANT|REVOKE|INSERT|UPDATE|DELETE)\b/i,
     );
   });
+
   it("6: exactly one CREATE ... FUNCTION; no CREATE TABLE, ALTER TABLE, ADD COLUMN, CREATE POLICY, set_config or tenant_guard", () => {
     const body = H.code(sql());
     expect(body.match(/CREATE\s+(OR\s+REPLACE\s+)?FUNCTION/gi)).toHaveLength(1);
@@ -411,6 +425,7 @@ describe("#2258 migration and rollback text (criteria 6, 7 S, 12, 16)", () => {
       /CREATE\s+TABLE|ALTER\s+TABLE|ADD\s+COLUMN|CREATE\s+POLICY|set_config|tenant_guard/i,
     );
   });
+
   it("16: the migration has no INSERT/UPDATE/DELETE and names neither person_id nor missionaries", () => {
     const body = H.code(sql());
     expect(body).not.toMatch(/\b(INSERT\s+INTO|UPDATE\s+\w|DELETE\s+FROM)\b/i);
@@ -482,6 +497,7 @@ describe("#2258 principal/** scans (criteria 1, 4, 5, 8, 10, 15, 17 S)", () => {
       expect(t).toMatch(new RegExp(`kind\\s*:\\s*"${k}"`));
     }
   });
+
   it.each([
     "profiles",
     "profileRole",
@@ -498,6 +514,7 @@ describe("#2258 principal/** scans (criteria 1, 4, 5, 8, 10, 15, 17 S)", () => {
         .map(([f]) => f),
     ).toEqual([]),
   );
+
   it("5: no top-level let, new Map or new Set in principal/**", () =>
     expect(
       src().flatMap(([f, s]) =>
@@ -511,6 +528,7 @@ describe("#2258 principal/** scans (criteria 1, 4, 5, 8, 10, 15, 17 S)", () => {
           .map((l) => `${f}: ${l}`),
       ),
     ).toEqual([]));
+
   it("8: no toAssignmentRef or revalidateAssignmentAtFireTime in principal/**", () =>
     expect(
       src()
@@ -519,9 +537,11 @@ describe("#2258 principal/** scans (criteria 1, 4, 5, 8, 10, 15, 17 S)", () => {
         )
         .map(([f]) => f),
     ).toEqual([]));
+
   it("10: the Gate 4 scan passes principal/**, with no default-selection line", () => {
     expect(src().flatMap(([f, s]) => gate4(f, s))).toEqual([]);
   });
+
   it.each([
     [
       "poison-gate4",
@@ -536,6 +556,7 @@ describe("#2258 principal/** scans (criteria 1, 4, 5, 8, 10, 15, 17 S)", () => {
       gate4(`${H.PRINCIPAL_DIR}/assignment.ts`, `${poison}\n`),
     ).not.toEqual([]),
   );
+
   it("10: a default-selection marker is reported in any file", () => {
     const l =
       'return m.membershipRole === "staff"; // authz-exempt: default-selection';
@@ -543,6 +564,7 @@ describe("#2258 principal/** scans (criteria 1, 4, 5, 8, 10, 15, 17 S)", () => {
     expect(gate4(`${H.PRINCIPAL_DIR}/assignment.ts`, `${l}\n`)).not.toEqual([]);
     expect(gate4(`${H.PRINCIPAL_DIR}/reader.ts`, `${l}\n`)).not.toEqual([]);
   });
+
   it("17 (AL-2675): pickDefaultAssignment is gone; the role class selects", () => {
     expect(
       src()
@@ -553,6 +575,7 @@ describe("#2258 principal/** scans (criteria 1, 4, 5, 8, 10, 15, 17 S)", () => {
       /a\.membershipRole === roleClass/,
     );
   });
+
   it("15 (AL-2675): the resolver is wired behind getAuthContext, the proxies' role check and the Payload strategy, and only its reader calls current_user_assignments", () => {
     const grep = (pattern: string) => {
       const r = spawnSync(
@@ -626,10 +649,12 @@ describe("#2258 pins (criteria 12, 13)", () => {
       ).exports["./principal"],
     ).toBe("./src/principal/index.ts");
   });
+
   it(`addendum 1 item 4: '${STEP}' runs ${H.REALSTACK}`, () => {
     // The path must be a vitest argument, not just a word on the line.
     expectRealstackStep(STEP, [H.REALSTACK]);
   });
+
   it("13: the In 7 section sits before '## Key files' and names the required phrases; one Key-files line", () => {
     const doc = H.read(H.DOC);
 
@@ -655,9 +680,11 @@ describe("#2258 pins (criteria 12, 13)", () => {
 
     expect(doc.slice(keyFiles)).toMatch(/principal/);
   });
+
   it.todo(
     "14: PR body has `Closes #2258` and `Refs #669`, base develop (review check; not visible in the tree)",
   );
+
   it.todo(
     "12: `bun run typecheck`, `test:unit` and `test:acceptance` pass (CI result, not assertable from inside a test)",
   );

@@ -1564,6 +1564,7 @@ describe.skipIf(!ADMIN_URL)(
         );
         await expect(pauseRow(db, w.A.tenant)).resolves.toEqual([]);
       }));
+
     it("last list C4, two sessions: an account event that disconnects holds the binding first, clear holds its first lock before the event asks for the request; nothing is aborted as a deadlock; the disconnect commits, and clear then answers stale (the disconnect parked the earlier gift's first send, inside the window)", () =>
       twoSessions(db, ADMIN_URL, async (s1, s2, fx, hosts) => {
         await db.query("BEGIN");

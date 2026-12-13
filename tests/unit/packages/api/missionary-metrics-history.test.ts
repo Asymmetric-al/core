@@ -175,6 +175,7 @@ describe("missionary metrics gift history", () => {
     expect(data).toBeNull();
     expect(error).toEqual({ message: "page failed" });
   });
+
   it("reads each gift's refund, so settled giving can be counted net", async () => {
     const { reader, selected } = donationsTable(gifts(1));
 

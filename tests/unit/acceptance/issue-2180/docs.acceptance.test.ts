@@ -46,6 +46,7 @@ describe("#2180 criterion 8: docs/ops/self-hosted-runners.md", () => {
       expect(text).toContain(`\`${job}\``);
     }
   });
+
   it("threat table T1-T11 with control, owner and repo-vs-settings columns", () => {
     const lines = runbook().split("\n");
 
@@ -67,11 +68,13 @@ describe("#2180 criterion 8: docs/ops/self-hosted-runners.md", () => {
       expect(header, `T${n} table header`).toMatch(/repo|setting/i);
     }
   });
+
   it("maintainer rule: never Approve and run; push reviewed code to a same-repo branch", () => {
     const text = runbook();
     expect(text).toMatch(/never\b[^\n]{0,40}["“]?Approve and run["”]?/i);
     expect(text).toMatch(/same-repo(?:sitory)? branch/i);
   });
+
   it("D-2 decision record with the 2026-10-23 readback and a #1906 link", () => {
     const text = runbook();
     expect(text, "a D-2 heading or item").toMatch(LEAD("D-2"));
@@ -82,6 +85,7 @@ describe("#2180 criterion 8: docs/ops/self-hosted-runners.md", () => {
     expect(text).toContain("pull_request_creation_policy");
     expect(text).toContain("collaborators_only");
   });
+
   it("admin checklist A1-A7 with read-only readback commands", () => {
     const text = runbook();
 
@@ -95,9 +99,11 @@ describe("#2180 criterion 8: docs/ops/self-hosted-runners.md", () => {
       /gh api[^\n`]*(?:-X|--method)\s*(?:PUT|POST|PATCH|DELETE)/i,
     );
   });
+
   it("D-1 follow-up", () => {
     expect(runbook(), "a D-1 heading or item").toMatch(LEAD("D-1"));
   });
+
   it("contains no secret values", () => {
     const text = runbook();
 
@@ -135,11 +141,13 @@ describe("#2180 criterion 9: docs/ops/github-access.md native restrictions secti
     expect(s).toContain("pull_request_creation_policy");
     expect(s).toMatch(/permanent|does not expire|non-expiring|never expires/i);
   });
+
   it("says runner safety does not depend on the interaction limit", () => {
     expect(section().replaceAll(/\s+/g, " ")).toMatch(
       /runner safety does not depend on the interaction limit|interaction limit (?:is not|isn't) a (?:self-hosted )?runner control/i,
     );
   });
+
   it("keeps #1906 and links the new runbook", () => {
     const s = section();
     expect(s).toContain("#1906");
@@ -196,6 +204,7 @@ describe("#2180 criterion 10: docs/ci.md runner-security pointer", () => {
     expect(added.trim().split("\n").length).toBeLessThanOrEqual(8);
     expect(read("docs/ci.md").match(new RegExp(HEADING, "gm"))).toHaveLength(1);
   });
+
   it("points to the runbook and to R1-R3", () => {
     const added = appended();
     expect(added).toMatch(HEADING);

@@ -1199,6 +1199,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
       consoleError.mockRestore();
     }
   });
+
   it("create sends create_worker the names, level, alias, legal entity and reason with the organization from the session, then answers 201 with the worker read back by its id and never the legal name (WP5 rest 2b, create_worker; red: no create route)", async () => {
     h.auth.mockResolvedValue(makeAuth("admin"));
 
@@ -1313,6 +1314,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
       expect(body).toEqual({ error: text, code: errorCode });
     },
   );
+
   const INVITATION = "00000000-0000-4000-8000-00000000e0e1";
   const SELECTOR = "s".repeat(32);
   const VERIFIER = "v".repeat(43);

@@ -21,6 +21,7 @@ describe("report readiness", () => {
     expect(failed).toHaveBeenCalledOnce();
     expect(ready).not.toHaveBeenCalled();
   });
+
   it("waits for all dependencies but accepts successful zero totals", () => {
     expect(
       renderHook(() => useReportStatus([{ isReady: true }, { isReady: false }]))
@@ -31,6 +32,7 @@ describe("report readiness", () => {
         .isLoading,
     ).toBe(false);
   });
+
   it("reports a retry as running until its refetches settle and ignores presses meanwhile", async () => {
     let settle: (value: unknown) => void = () => {};
 
@@ -53,6 +55,7 @@ describe("report readiness", () => {
     expect(result.current.isRetrying).toBe(false);
     expect(result.current.failedRetries).toBe(0);
   });
+
   // useSupportReport's refetch resolves Promise.all's array of results;
   // useSupportTeams' resolves the one query result.
   it.each([

@@ -42,12 +42,14 @@ describe("owner boundary", () => {
       )?.status,
     ).toBe(403);
   });
+
   it("fails closed without complete instance configuration", () => {
     expect(() => configuration({})).toThrow();
     expect(() =>
       configuration({ ...environment, ARCHON_URL: "https://example.com" }),
     ).toThrow();
   });
+
   it("authenticates every read and rejects cross-origin writes", () => {
     const config = configuration(environment);
     expect(

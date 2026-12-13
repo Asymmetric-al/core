@@ -438,6 +438,7 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
       receiptAttempt: null,
     });
   });
+
   it.each([
     { stagedStatus: "refunded", paymentStatus: "completed" },
     { stagedStatus: "posted", paymentStatus: "refunded" },
@@ -460,6 +461,7 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
       expect(receiptAttempt?.reconciliation).toBeUndefined();
     },
   );
+
   it("retires corrected snapshot reconciliation while preserving read-only attempt state and holding unlinked posted corrections", async () => {
     Object.assign(recordedDelivery, {
       status: "unknown",
@@ -514,6 +516,7 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
       }).contribution.receiptAttempt?.reconciliation,
     ).toBeUndefined();
   });
+
   it.each([
     ["40001", 409, "The delivery changed."],
     ["42501", 403, "Your active assignment"],
@@ -594,6 +597,7 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
       expect(command.mail).not.toHaveBeenCalled();
     },
   );
+
   it.each(["other_role", "other_organization"])(
     "refuses %s before authorizing or sending",
     async (which) => {

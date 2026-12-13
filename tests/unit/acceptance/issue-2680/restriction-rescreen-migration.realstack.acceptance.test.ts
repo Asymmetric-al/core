@@ -276,6 +276,7 @@ describe.skipIf(!ADMIN_URL)("the restriction re-screen migration", () => {
       await replay.close();
     }
   }, 600_000);
+
   it("screens already-published index links on upgrade and again when home is restricted", async () => {
     const file = migration(SUFFIX);
     const replay = new Replay(ADMIN_URL!, true);

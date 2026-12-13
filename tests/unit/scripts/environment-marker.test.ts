@@ -252,6 +252,7 @@ describe("require-disposable-database.mjs targets", () => {
 
 describe("every reset and reseed script checks the marker first", () => {
   const guard = "scripts/db/require-disposable-database.mjs";
+
   it("seed-demo.sh resets only through the repository runner, and its hosted mode runs nothing", () => {
     // AL-2672 (WP0) retired the hosted seed. The repository runner refuses to
     // reset any database that is not marked disposable (supabase-cli.test.ts),

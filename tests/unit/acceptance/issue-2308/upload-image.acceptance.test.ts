@@ -246,6 +246,7 @@ describe("#2308 missionary avatar and cover uploads (A)", () => {
       expect(h.client).not.toHaveBeenCalled();
     },
   );
+
   it.each(["invalid-token", "unresolvable-bearer"])(
     "C2: rejected bearer %s returns 401 without storage",
     async (token) => {
@@ -255,6 +256,7 @@ describe("#2308 missionary avatar and cover uploads (A)", () => {
       expect(h.from).not.toHaveBeenCalled();
     },
   );
+
   it("C3: donor avatar stores the 1 KB crop through custody and returns 201 { url, path, assetId }", async () => {
     const file = image();
     const req = request({ file });
@@ -265,34 +267,42 @@ describe("#2308 missionary avatar and cover uploads (A)", () => {
       await file.arrayBuffer(),
     );
   });
+
   it.each(["avatars/../covers", "other-user"])(
     "C4: client path %s cannot reach the object key",
     async (path) => rejected(request({ path }), 400),
   );
+
   it.each(["email-assets", "arbitrary-bucket"])(
     "C5: bucket %s is rejected",
     async (bucket) => rejected(request({ bucket }), 400),
   );
+
   it("C5: missing bucket defaults to profiles", async () => {
     await stored(request({ bucket: null }));
   });
+
   it("C6: cover upload is rejected on donor-only upload route", async () => {
     context.role = "missionary";
     context.memberships = membershipsForRole("missionary", TENANT);
     await rejected(request({ path: "covers" }), 403);
   });
+
   it("C6: a cover upload from a non-missionary gets 403", async () => {
     await rejected(request({ path: "covers" }), 403);
   });
+
   it("C7: missing file returns 400", async () => {
     await rejected(request({ file: null }), 400);
   });
+
   it("C7: text/plain returns 415", async () => {
     await rejected(
       request({ file: new File(["text"], "text.txt", { type: "text/plain" }) }),
       415,
     );
   });
+
   it("C7: PNG declaration with non-PNG bytes returns 415", async () => {
     await rejected(
       request({
@@ -301,6 +311,7 @@ describe("#2308 missionary avatar and cover uploads (A)", () => {
       415,
     );
   });
+
   it.each([
     ["image/jpeg", "jpg"],
     ["image/png", "png"],
@@ -308,9 +319,11 @@ describe("#2308 missionary avatar and cover uploads (A)", () => {
   ])("C8: matching %s bytes store through custody", async (type, ext) => {
     await stored(request({ file: image(type) }), "avatars", ext);
   });
+
   it("C8: GIF is rejected with 415 under media custody", async () => {
     await rejected(request({ file: image("image/gif") }), 415);
   });
+
   it("accepts a 4 MB multipart file at the donor mount and refuses one byte more", async () => {
     const { POST } =
       await import("../../../../apps/donor/app/api/upload/image/route");
@@ -343,9 +356,11 @@ describe("#2308 missionary avatar and cover uploads (A)", () => {
       MAX_PROFILE_IMAGE_BYTES,
     );
   });
+
   it("C9: a cropped upload of 4 MB + 1 byte returns 413", async () => {
     await rejected(request({ file: image("image/webp", 4_000_000 + 1) }), 413);
   });
+
   it("C10: storage rejection returns generic 502 { error }", async () => {
     h.uploadToSignedUrl.mockResolvedValue({
       data: null,
@@ -358,6 +373,7 @@ describe("#2308 missionary avatar and cover uploads (A)", () => {
     });
     expect(h.uploadToSignedUrl).toHaveBeenCalledTimes(1);
   });
+
   it.each(["url", "key"])(
     "C10: missing public config %s returns 503",
     async (part) => {

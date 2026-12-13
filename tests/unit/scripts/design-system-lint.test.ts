@@ -62,6 +62,7 @@ describe("Core design-system lint", () => {
       ),
     ).toHaveLength(2);
   });
+
   it.each(uiWorkspaces)(
     "keeps root and %s workspace decisions equivalent without erasing the parser or import boundary",
     async (workspace) => {

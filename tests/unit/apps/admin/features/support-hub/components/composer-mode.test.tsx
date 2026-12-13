@@ -265,6 +265,7 @@ describe("Composer initiating action through the real mutation hooks", () => {
     expect(request.payload.text).toContain("Current agent");
     expect(request.payload.text).not.toContain("Other agent");
   });
+
   it("starts only one mutation when send is invoked twice in one event", async () => {
     const fetchMock = vi.fn(() => new Promise<Response>(() => undefined));
     vi.stubGlobal("fetch", fetchMock);
@@ -282,6 +283,7 @@ describe("Composer initiating action through the real mutation hooks", () => {
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
+
   it.each([
     {
       mode: "reply",

@@ -672,6 +672,7 @@ describe("TenantSegmentBoundary: a crossing is a document load", () => {
   // document, that address names the document's tenant and row, however the
   // object gives its query (JC3).
   const entry = `organization=${TA}&assignment=${scopeA.assignmentId}`;
+
   it.each([
     [
       "a fragment written without its #",

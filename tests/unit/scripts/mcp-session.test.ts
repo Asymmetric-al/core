@@ -46,6 +46,7 @@ describe("MCP legacy HTTP discovery", () => {
       "notifications/initialized",
     ]);
   });
+
   it("rejects array-valued modern capabilities without downgrading", async () => {
     const request = vi.fn(async () => ({
       resultType: "complete",

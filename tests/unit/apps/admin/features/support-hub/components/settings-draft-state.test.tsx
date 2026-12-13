@@ -211,6 +211,7 @@ describe("Support Hub settings drafts", () => {
       screen.getByRole("combobox", { name: "Agent" }).textContent,
     ).toContain("Alex");
   });
+
   it("says the in-app choices feed the inbox's For you note, with no promise about alerts that are not sent", () => {
     hooks.agents = [agent("agent-a", "Alex")];
     render(<NotificationPreferencesForm />);

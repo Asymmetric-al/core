@@ -21,6 +21,7 @@ describe("shell loading frames", () => {
     expect(screen.queryAllByRole("link")).toHaveLength(0);
     expect(screen.queryByRole("button")).toBeNull();
   });
+
   it("renders a page loading frame, not a records table", () => {
     render(<PageShellSkeleton label="Loading Administration…" />);
     expect(screen.getAllByRole("status")).toHaveLength(1);
@@ -29,6 +30,7 @@ describe("shell loading frames", () => {
     );
     expect(screen.queryByRole("table")).toBeNull();
   });
+
   it("keeps protected content behind the streaming authorization gate", () => {
     const source = readFileSync(
       join(process.cwd(), "apps/admin/app/(app)/layout.tsx"),

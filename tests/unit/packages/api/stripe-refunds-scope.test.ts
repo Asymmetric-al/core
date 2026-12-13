@@ -376,6 +376,7 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
       ]);
     },
   );
+
   it("converges a succeeded provider refund onto the owning organization's gift only", async () => {
     h.loadAttempt.mockResolvedValue(pending);
     const retrieve = vi.fn().mockResolvedValue(charge("pi_shared"));

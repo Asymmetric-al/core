@@ -59,6 +59,7 @@ describe("resolve shortcuts", () => {
       "Couldn’t undo. The conversation is still resolved.",
     );
   });
+
   it("does nothing for resolved conversations and reports resolve failure", async () => {
     const { result } = renderHook(useResolveSupportConversation);
     await act(async () =>

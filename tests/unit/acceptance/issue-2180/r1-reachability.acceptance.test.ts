@@ -34,10 +34,12 @@ describe("#2180 criterion 1: real tree passes; .yml and .yaml scanned", () => {
     expect(g.selfHostedRunnerProblems(realTree())).toEqual([]);
     expect(g.selfHostedRunnerProblems(g.loadWorkflows())).toEqual([]);
   });
+
   it("reachable set is exactly empty under the hosted-CI policy", async () => {
     const g = await guard();
     expect(g.reachableWorkflows(realTree())).toEqual(ALLOWED);
   });
+
   it("loadWorkflows reads every *.yml and *.yaml file and nothing else", async () => {
     const g = await guard();
     expect(Object.keys(g.loadWorkflows()).sort()).toEqual(
@@ -57,6 +59,7 @@ describe("#2180 criterion 1: real tree passes; .yml and .yaml scanned", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
   it("a .yaml workflow on proxmox fails R1, naming file and job", async () => {
     const g = await guard();
 
@@ -198,6 +201,7 @@ describe("#2180 criterion 3: reusable-workflow paths fail", () => {
     expectProblem(g.selfHostedRunnerProblems(tree), "caller.yml", 1, "call");
     expect(g.reachableWorkflows(tree)).toContain("caller.yml");
   });
+
   it("transitive: A calls B which calls locally mutated ci.yml; A and B fail R1", async () => {
     const g = await guard();
 
@@ -223,6 +227,7 @@ describe("#2180 criterion 3: reusable-workflow paths fail", () => {
     expectProblem(problems, "a.yml", 1, "to-b");
     expectProblem(problems, "b.yml", 1, "to-ci");
   });
+
   it("control: calling the hosted shadscan.yml stays unreachable", async () => {
     const g = await guard();
 

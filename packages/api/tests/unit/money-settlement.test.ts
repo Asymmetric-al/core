@@ -21,6 +21,7 @@ describe("independently server-resolved existing settlement context", () => {
     expect(db.select).toHaveBeenCalledWith("id");
     expect(db.eq).toHaveBeenCalledWith("id", "tenant-1");
   });
+
   it.each([null, {}, { id: "other-tenant" }])(
     "fails closed on absent/mismatched tenant %j",
     async (data) => {
@@ -29,6 +30,7 @@ describe("independently server-resolved existing settlement context", () => {
       ).resolves.toBeNull();
     },
   );
+
   it("fails closed on a lookup failure even if data accompanies it", async () => {
     await expect(
       resolveTenantSettlementCurrency(

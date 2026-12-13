@@ -550,6 +550,7 @@ describe("WP5 query bindings in each reader, wrapper and catalog mode", () => {
       }
     }
   });
+
   it("keeps later set operands visible after a bracketed TABLE and isolates SQL from adjacent application literals", () => {
     for (const columns of [CATALOG, null]) {
       const sql =

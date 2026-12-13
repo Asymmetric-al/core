@@ -817,6 +817,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(tasks).toBe(1);
         }));
     });
+
     it("fix rounds R6 and R7: the comparison stores only the nine named fields of a payment (second addendum A11: the time it was paid among them); a page that is not complete must name its cursor; an item that is not a test-mode PaymentIntent is refused", () =>
       inTx(db, async () => {
         const w = await rest2aWorld(db);
@@ -873,6 +874,7 @@ describe.skipIf(!ADMIN_URL)(
           });
         }
       }));
+
     it("addendum A5: a reconciliation case is refused unless its account, its mode and the provider's object are all present", () =>
       inTx(db, async () => {
         const w = await rest2aWorld(db);
@@ -955,6 +957,7 @@ describe.skipIf(!ADMIN_URL)(
           }),
         ).resolves.toEqual({ refusal: "22023 comparison_page_malformed" });
       }));
+
     it("second addendum A11 and A12: the hour of grace runs from the payment's own time, and from the intent's creation when the page gives none (third list A13), never from the listing; a page item with no amount received is a malformed page and writes nothing (the SQL half is a pin: it refused this before A12; A12's red is the schedule's mapping)", () =>
       inTx(db, async () => {
         const w = await rest2aWorld(db);
@@ -1000,6 +1003,7 @@ describe.skipIf(!ADMIN_URL)(
         });
         await expect(comparisonCases(w.A.tenant)).resolves.toEqual(before);
       }));
+
     it("third list A13 and A16 (b): a succeeded payment with no time of its own runs its hour from the intent's creation, never from the listing, and stays opened on the next run; an item without a whole amount or creation time is a malformed page", () =>
       inTx(db, async () => {
         const w = await rest2aWorld(db);

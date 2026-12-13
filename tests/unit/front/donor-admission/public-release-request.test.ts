@@ -269,6 +269,7 @@ describe("the index alias with its transport suffix retained or stripped", () =>
         .map((call) => call.args.p_path),
     ).toEqual(["/"]);
   });
+
   it.each(["/%69ndex", "/%69ndex.rsc", "/i%6edex", "/inde%78.rsc"])(
     "refuses %s before admission",
     async (raw) => {

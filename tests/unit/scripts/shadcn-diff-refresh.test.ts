@@ -63,6 +63,7 @@ describe("targeted shadcn review refresh", () => {
   });
 
   const diffRequest = `add button --diff ${registry}`;
+
   it("refreshes just the canonical diff and all its owning previews through the pinned CLI", () => {
     const result = input.run([
       "--refresh-diffs",
