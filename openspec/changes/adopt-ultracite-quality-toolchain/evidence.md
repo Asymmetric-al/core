@@ -2810,3 +2810,46 @@ across 1,382 rows. The inventory classified 5,759 TypeScript files in 29 program
 A separate Windows editor probe at `e52b0de99b` confirmed the workspace settings but opened in
 Restricted Mode. That run cannot establish active Oxc feedback, format on command or the selected
 TypeScript server. Live editor and harness verification remains with WF-7.
+
+## E110. Mechanical formatting pass, independent replay and final verification (FC-2) [X]
+
+Before running the mechanical pass, the live shadcn upstream review passed on parent `ff88642247`
+(tree `7a55e5a392`, base `cdd69030b1`): 53 installed components, 54 explicit file diffs, 34 local
+adapters reviewed and 4 owned toolkit directories outside the stock registry (exit 0). Both Linux
+checkouts and the Windows standalone checkout independently selected the same 292 files for
+formatting, with no root Prettier resolution on clean frozen installs.
+
+Within the coordinated develop window, `7f1439f1e9` applied the repository Oxfmt pass and derived
+record refreshes (337 files: 292 formatted directly, 42 skill mirror copies via `bun run skills:sync`,
+13 skill audit `treeHash` updates, one local shadcn hash refresh for
+`packages/ui/components/primitives/map.tsx` and the line 26 to 27 update for
+`scripts/verify-money-units.ts` in `docs/security/service-role-client-allowlist.json`), followed by
+`.git-blame-ignore-revs` at `d460beec18`.
+
+An independent different-family review (`claude-opus-5-5`) replayed the commit commands on a clean
+detached checkout of `ff88642247` and reproduced `7f1439f1e9`'s tree byte for byte
+(`4080635af2cae017d92d460a4de4a3f7ae07b401`), with an empty second write and no blocking concerns.
+All 196 changed TypeScript and JavaScript files matched parent AST leaf tokens except for leading
+`|` tokens on multiline unions, package `exports` order held, protected paths and verbatim skill
+assets stayed untouched, and all 13 canonical skill hashes matched their mirrors.
+
+At `d460beec18`:
+
+- Linux and Windows `bun run format:check` and a second `bun run format` pass exited 0 on 9,420
+  files with zero edits.
+- All-rules typed diagnostics on the 205 changed source files matched the parent exactly (14,069
+  before and after, zero increases and zero drops); Vitest, Playwright and N2 test listings were
+  identical before and after (633, 473 and 6).
+- Repository verifiers exited 0: `verify:comments -- --base cdd69030b14f3e2242d4b858612f74015eb5e5ff`
+  (2,330 files, 18,650 comments, none new), applied typed lint (`0` diagnostics across 724 rules),
+  uncached `turbo run typecheck --force` (15/15 tasks), `eslint-parity.mts --check`,
+  `lint-pending.mts --base cdd69030b14f3e2242d4b858612f74015eb5e5ff` (771 scopes),
+  `lint-pending.mts --check` (1,382 rows), `typescript-programs.mts --check`,
+  `verify:program-roadmap`, `openspec:validate` (110/110), `verify:openspec-deltas`,
+  `skills:verify`, `verify:workspace-contract`, `verify:bun-lock-drift` and `verify:bun-version`.
+- Focused suites exited 0 on Linux: the 15 E108 wiring, hook, consumer and contract files (312
+  tests), `tests/unit/docs` plus manifest, compiler-program and allowlist-pin guards including
+  `tests/unit/acceptance/issue-2419/static.acceptance.test.ts` (32 files, 606 tests), the 27
+  non-realstack directly formatted Vitest files (838 tests), and the two named oracle workspaces
+  (`packages/api`: 5 files, 1,327 tests; `packages/auth`: 1 file, 295 tests). Whole unit,
+  acceptance, migration and E2E suites run in required CI on GitHub.

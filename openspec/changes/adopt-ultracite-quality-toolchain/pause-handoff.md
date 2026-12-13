@@ -39,12 +39,12 @@ program ownership. #3215 then fixed a sign-in race on develop at `b2c20613d6`.
 #3216 merged as `b0d4d03946` and removed sixteen temporary React exceptions. E107 records
 the measurements for that change. #3218 then merged at `cdd69030b1`, the base for formatter integration.
 
-Steps 1 to 3 below are integrated. On the formatter branch at `71fe246146`, the public commands, preflight,
-read-only staged checks and edit-time formatting use Oxfmt (E108). The direct Prettier dependency is gone.
-The lint command and edit-time lint feedback still use ESLint. Decision 6.12 is implemented in
-`ban-source-comments` D5 and design L7. Keep FC-1 and FC-2 together through the merge window (6.5).
-Recheck the live shadcn baseline on the final parent, replay the formatting change, verify the resulting
-revision on both platforms and record only the final formatting commit in the blame-ignore file.
+Steps 1 to 3 below are integrated. On the formatter branch (`chore/AL-2728-oxfmt`, base `cdd69030b1`),
+the public commands, preflight, read-only staged checks and edit-time formatting use Oxfmt (E108–E110).
+The direct Prettier dependency is gone, `7f1439f1e9` applies the mechanical pass (reproduced byte for byte
+by independent replay) and `d460beec18` records it in `.git-blame-ignore-revs`. The lint command and
+edit-time lint feedback still use ESLint until LC-1. Decision 6.12 is implemented in
+`ban-source-comments` D5 and design L7.
 
 ### 0.1 Pull requests before integration
 
