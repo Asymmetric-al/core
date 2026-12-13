@@ -221,7 +221,7 @@ describe.skipIf(!ADMIN_URL)(
         const sentCreates = fake
           .requests()
           .filter(
-            (q) => q.method === "POST" && /\/payment_intents$/.test(q.path),
+            (q) => q.method === "POST" && q.path.endsWith("/payment_intents"),
           );
 
         expect(sentCreates.length).toBeGreaterThan(0);

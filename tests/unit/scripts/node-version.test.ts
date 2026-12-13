@@ -247,7 +247,7 @@ const stepsOf = (job: Record<string, unknown>) =>
   (Array.isArray(job.steps) ? job.steps : []) as Step[];
 
 const isSetupNode = (step: Step) =>
-  /^actions\/setup-node@/.test(step.uses ?? "");
+  (step.uses ?? "").startsWith("actions/setup-node@");
 
 /** An image reference that names Node: `node:22`, `library/node@sha256:...`. */
 const isNodeImage = (image: unknown) =>

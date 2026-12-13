@@ -929,7 +929,7 @@ function parseStubTimestampNs(value: unknown): bigint {
   let offsetMinutes = 0;
 
   if (tz !== "Z" && tz !== "z") {
-    const sign = tz[0] === "-" ? -1 : 1;
+    const sign = tz.startsWith("-") ? -1 : 1;
     const digits = tz.slice(1).replace(":", "");
     offsetMinutes =
       sign *

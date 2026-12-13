@@ -173,7 +173,7 @@ function loadManifestSupportReportPolicies() {
     "support_hub_report_buckets",
     Object.entries(entries).map(([fieldKey, spec]) => ({
       fieldKey,
-      visible: spec.mission_control[0] === "v",
+      visible: spec.mission_control.startsWith("v"),
       editable: spec.mission_control[1] === "e",
       exportable: spec.mission_control[2] === "x",
       sensitivityCategory: spec.category,

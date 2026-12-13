@@ -290,7 +290,7 @@ async function cleanupCommittedFixture(
 }
 
 function flipVerifierChar(verifier: string): string {
-  const first = verifier[0] === "A" ? "B" : "A";
+  const first = verifier.startsWith("A") ? "B" : "A";
 
   return first + verifier.slice(1);
 }

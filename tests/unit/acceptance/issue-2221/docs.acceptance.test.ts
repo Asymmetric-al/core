@@ -47,7 +47,7 @@ const bullets = (body: string[]) => {
   const out: string[] = [];
 
   for (const l of body) {
-    if (/^- /.test(l)) {
+    if (l.startsWith("- ")) {
       out.push(l);
     } else if (/^\s+\S/.test(l) && out.length) {
       out[out.length - 1] += ` ${l.trim()}`;

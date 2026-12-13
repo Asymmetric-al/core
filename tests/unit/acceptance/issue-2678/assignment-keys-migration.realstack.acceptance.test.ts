@@ -317,7 +317,7 @@ console.log(JSON.stringify(await m.runTenantRlsCatalogGate({ databaseUrl: proces
           isAltered(f)) ||
         (f.code === "POLICY_EXCEPTION_CHANGED" &&
           f.table === "field_policies" &&
-          /^policy "field_policies_read"/.test(f.detail ?? "")) ||
+          (f.detail ?? "").startsWith('policy "field_policies_read"')) ||
         ([
           "tenant_guard.redeem_account_claim(p_tenant_id uuid, p_token text)",
           "tenant_guard.start_account_claim(p_tenant_id uuid)",

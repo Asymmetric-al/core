@@ -79,7 +79,7 @@ vi.mock("pg", () => {
         return Promise.resolve({ rows: [] });
       }
 
-      if (/^set default_transaction_read_only/.test(text)) {
+      if (text.startsWith("set default_transaction_read_only")) {
         return Promise.resolve({ rows: [] });
       }
 

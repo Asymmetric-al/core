@@ -217,7 +217,7 @@ describe.skipIf(!local)("#2254 real stack (DATABASE_URL)", () => {
       ),
     );
 
-    expect(defs.some((d) => / \(tenant_id, profile_id\)$/.test(d))).toBe(true);
+    expect(defs.some((d) => d.endsWith(" (tenant_id, profile_id)"))).toBe(true);
     expect(defs.filter((d) => d.includes(" (profile_id)"))).toEqual([]);
   });
 

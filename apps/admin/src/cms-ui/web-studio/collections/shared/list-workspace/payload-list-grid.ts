@@ -371,7 +371,7 @@ export function gridColumnSize(field: unknown, accessor: string): number {
   const type = columnFieldType(field);
 
   // A missionary or fund: its name, or the short ID, with a copy button.
-  if (type === "text" && /Id$/.test(accessor)) {
+  if (type === "text" && accessor.endsWith("Id")) {
     return 144;
   }
 

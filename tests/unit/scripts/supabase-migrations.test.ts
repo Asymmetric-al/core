@@ -145,7 +145,7 @@ function runVerifier(
           field_key: column.name,
           surface,
           tenant_id: null,
-          visible: flags[0] === "v",
+          visible: flags.startsWith("v"),
           editable: flags[1] === "e",
           exportable: flags[2] === "x",
           sensitivity_category: column.category,

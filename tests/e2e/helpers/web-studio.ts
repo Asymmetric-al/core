@@ -176,7 +176,7 @@ function watchLanding(page: Page) {
     if (
       seen.committed &&
       url.origin === origin &&
-      SESSION_READ.test(url.pathname) &&
+      url.pathname.endsWith("/web-studio/api/principal-links/me") &&
       request.frame() === page.mainFrame()
     ) {
       sessionReads.add(request);

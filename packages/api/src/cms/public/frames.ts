@@ -201,7 +201,7 @@ function decodeEntities(value: string): string {
   return value.replaceAll(
     /&(#x[0-9a-f]{1,6}|#[0-9]{1,7}|[a-z]+);/gi,
     (entity, name: string) => {
-      if (name[0] !== "#") {
+      if (!name.startsWith("#")) {
         return ENTITIES[name.toLowerCase()] ?? entity;
       }
 

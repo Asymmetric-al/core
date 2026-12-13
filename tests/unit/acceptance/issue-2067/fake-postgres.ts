@@ -1205,7 +1205,7 @@ export function effectiveConnection(config: ConnectionConfig): {
   pgEnvInfluence: EffectiveField[];
 } {
   const effective = resolveEffective(config);
-  const pgKeys = Object.keys(process.env).filter((key) => /^PG/.test(key));
+  const pgKeys = Object.keys(process.env).filter((key) => key.startsWith("PG"));
 
   if (!effective || pgKeys.length === 0) {
     return { effective, pgEnvInfluence: [] };

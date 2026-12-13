@@ -75,7 +75,7 @@ const subBullets = (gate: string): string[] => {
   const out: string[] = [];
 
   for (const line of lines.slice(at + 1)) {
-    if (/^- /.test(line) || line.trim() === "") {
+    if (line.startsWith("- ") || line.trim() === "") {
       break;
     }
 

@@ -83,11 +83,11 @@ export function readProofSettings(env: NodeJS.ProcessEnv): ProofSettings {
   const secretKey = assertStripeTestModeKey(env.STRIPE_SECRET_KEY ?? "");
   const publishableKey = (env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY ?? "").trim();
 
-  if (/^pk_live_/.test(publishableKey)) {
+  if (publishableKey.startsWith("pk_live_")) {
     throw new StripeLiveModeRefusedError();
   }
 
-  if (!/^pk_test_/.test(publishableKey)) {
+  if (!publishableKey.startsWith("pk_test_")) {
     throw new Error(
       "NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY must be a Stripe test publishable key (pk_test_)",
     );

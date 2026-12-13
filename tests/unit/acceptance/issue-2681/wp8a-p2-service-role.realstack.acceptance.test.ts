@@ -925,7 +925,7 @@ describe.skipIf(!ADMIN_URL)(
           isAltered(f)) ||
         (f.code === "POLICY_EXCEPTION_CHANGED" &&
           f.table === "field_policies" &&
-          /^policy "field_policies_read"/.test(f.detail ?? ""));
+          (f.detail ?? "").startsWith('policy "field_policies_read"'));
 
       expect(
         gate.failures

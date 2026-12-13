@@ -76,7 +76,7 @@ vi.mock("pg", () => {
         };
       }
 
-      if (/^set default_transaction_read_only/.test(text)) {
+      if (text.startsWith("set default_transaction_read_only")) {
         return { rows: [] };
       }
 

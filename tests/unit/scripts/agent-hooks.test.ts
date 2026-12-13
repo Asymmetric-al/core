@@ -385,9 +385,9 @@ describe("edit hook commands", () => {
     });
 
     for (const command of commands) {
-      expect(command.args.filter((arg: string) => /^--fix/.test(arg))).toEqual(
-        [],
-      );
+      expect(
+        command.args.filter((arg: string) => arg.startsWith("--fix")),
+      ).toEqual([]);
     }
   });
 

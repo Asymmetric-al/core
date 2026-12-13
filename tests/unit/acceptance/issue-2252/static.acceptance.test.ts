@@ -221,7 +221,7 @@ describe("#2252 C7: docs/security/tenant-guard.md `## Composite tenant FKs`", ()
     }
 
     const rest = doc.split("\n").slice(i + 1);
-    const end = rest.findIndex((l) => /^## /.test(l));
+    const end = rest.findIndex((l) => l.startsWith("## "));
 
     return rest.slice(0, end === -1 ? undefined : end).join("\n");
   };

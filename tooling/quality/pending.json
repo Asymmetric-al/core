@@ -2447,8 +2447,9 @@
   },
   {
     "rule": "typescript/prefer-string-starts-ends-with",
+    "workspace": "tests",
     "task": "RS-typescript",
-    "count": 11
+    "count": 1
   },
   {
     "rule": "typescript/require-array-sort-compare",

@@ -335,7 +335,9 @@ describe.skipIf(!ADMIN_URL)(
                   name: command.name,
                   ok: answer.ok,
                   code: answer.code,
-                  operatorCheck: OPERATOR_REFUSAL.test(answer.message ?? ""),
+                  operatorCheck: (answer.message ?? "").startsWith(
+                    "platform: ",
+                  ),
                 },
                 answer.message,
               ).toEqual({
@@ -360,7 +362,7 @@ describe.skipIf(!ADMIN_URL)(
             expect(
               {
                 name: command.name,
-                operatorCheck: OPERATOR_REFUSAL.test(answer.message ?? ""),
+                operatorCheck: (answer.message ?? "").startsWith("platform: "),
                 privilege: /permission denied/i.test(answer.message ?? ""),
               },
               answer.message,

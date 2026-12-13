@@ -317,7 +317,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(rows).toEqual(
         [...MANIFEST.surfaces].sort().map((surface) => ({
           surface,
-          visible: column[surface]![0] === "v",
+          visible: column[surface]!.startsWith("v"),
           editable: column[surface]![1] === "e",
           exportable: column[surface]![2] === "x",
           category: "public",

@@ -377,7 +377,7 @@ describe("#2258 migration and rollback text (criteria 6, 7 S, 12, 16)", () => {
     sql();
     const all = forward(readdirSync(H.MIG));
     expect(
-      all.filter((f) => /_current_user_assignments_rpc\.sql$/.test(f)),
+      all.filter((f) => f.endsWith("_current_user_assignments_rpc.sql")),
     ).toEqual([H.MIGRATION_NAME]);
     expect(all.filter((f) => ver(f) === ver(H.MIGRATION_NAME))).toHaveLength(1);
     expect(ver(H.MIGRATION_NAME) > H.DEVELOP_LATEST).toBe(true);

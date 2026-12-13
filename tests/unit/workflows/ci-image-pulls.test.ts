@@ -212,8 +212,8 @@ function registryLoginProblems(job: Job, script: string): string[] {
   );
 
   const login = lines.findIndex((line) =>
-    /\| \/usr\/bin\/docker login ghcr\.io --username "\$REGISTRY_USER" --password-stdin$/.test(
-      line,
+    line.endsWith(
+      '| /usr/bin/docker login ghcr.io --username "$REGISTRY_USER" --password-stdin',
     ),
   );
 
