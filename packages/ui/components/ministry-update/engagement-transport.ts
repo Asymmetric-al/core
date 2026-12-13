@@ -55,10 +55,10 @@ export class EngagementError extends Error {
   }
 }
 
-/** Author shape for a Ministry Update comment (profile join on the wire). */
+/** Display fields for a Ministry Update commenter. */
 export interface UpdateCommentAuthor {
-  /** Profile id of the comment author. */
-  id: string;
+  /** Local optimistic comments can have a placeholder. The HTTP reader always returns null. */
+  id: string | null;
   /** Author first name. */
   first_name: string;
   /** Author last name. */
@@ -71,10 +71,11 @@ export interface UpdateCommentAuthor {
 export interface UpdateComment {
   /** Comment id. */
   id: string;
+  parent_id?: string | null;
   /** Comment body text. */
   content: string;
-  /** ISO timestamp the comment was created. */
-  created_at: string;
+  /** ISO timestamp when known. */
+  created_at: string | null;
   /** Comment author. */
   user: UpdateCommentAuthor;
 }
@@ -179,19 +180,18 @@ async function requestJson(path: string, init: RequestInit): Promise<unknown> {
   }
 }
 
-/** Defensive mapping from a raw comments row (flat row + profile join). */
+/** Keep only the member comment fields returned by the route. */
 function toUpdateComment(row: unknown, index: number): UpdateComment {
   const record = isRecord(row) ? row : {};
   const user = isRecord(record.user) ? record.user : {};
   return {
     id: typeof record.id === "string" ? record.id : `comment-${index}`,
+    parent_id: typeof record.parent_id === "string" ? record.parent_id : null,
     content: typeof record.content === "string" ? record.content : "",
     created_at:
-      typeof record.created_at === "string"
-        ? record.created_at
-        : new Date(0).toISOString(),
+      typeof record.created_at === "string" ? record.created_at : null,
     user: {
-      id: typeof user.id === "string" ? user.id : "unknown",
+      id: null,
       first_name: typeof user.first_name === "string" ? user.first_name : "",
       last_name: typeof user.last_name === "string" ? user.last_name : "",
       avatar_url: typeof user.avatar_url === "string" ? user.avatar_url : null,

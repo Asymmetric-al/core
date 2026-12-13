@@ -30,14 +30,15 @@ function makeDisplayDate(value?: string | number | Date): Date {
 
 interface Comment {
   id: string;
+  parent_id: string | null;
   content: string;
-  created_at: string;
+  created_at: string | null;
   /**
    * The commenter. Empty names when there is no name to show: a blank display
    * name, or a viewer outside the post's organization (AL-2675, JB11).
    */
   user: {
-    id: string | null;
+    id: null;
     first_name: string;
     last_name: string;
     avatar_url: string | null;
@@ -156,14 +157,16 @@ export function CommentsDialog({
                       </span>{" "}
                       {comment.content}
                     </p>
-                    <p className="text-xs text-muted-foreground">
-                      {formatDistanceToNow(
-                        makeDisplayDate(comment.created_at),
-                        {
-                          addSuffix: true,
-                        },
-                      )}
-                    </p>
+                    {comment.created_at && (
+                      <p className="text-xs text-muted-foreground">
+                        {formatDistanceToNow(
+                          makeDisplayDate(comment.created_at),
+                          {
+                            addSuffix: true,
+                          },
+                        )}
+                      </p>
+                    )}
                   </div>
                 </div>
               ))}

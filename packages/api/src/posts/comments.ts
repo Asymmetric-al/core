@@ -6,26 +6,22 @@ import {
 import { type NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
-import { CommentAuthorsReadError, readCommentAuthors } from "./comment-authors";
+import {
+  CommentsForReaderError,
+  readCommentsForReader,
+} from "./comments-for-reader";
 import { respondToSessionOutage } from "../shared/http-errors";
 import { createRequestSessionClient } from "../shared/request-session-client";
 
-/** A comment as the comment screens read it. */
 export interface PostCommentView {
   id: string;
   post_id: string | null;
-  user_id: string | null;
   parent_id: string | null;
   content: string;
   created_at: string | null;
   updated_at: string | null;
-  /**
-   * The commenter, in the shape the screens use. A commenter with no name to
-   * show (a blank display name, or a caller outside the post's organization)
-   * has empty names and no avatar; the screens label them "Commenter".
-   */
   user: {
-    id: string | null;
+    id: null;
     first_name: string;
     last_name: string;
     avatar_url: string | null;
@@ -82,40 +78,25 @@ export async function GET(
     return NextResponse.json({ error: "Post not found" }, { status: 404 });
   }
 
-  // No embed of `profiles`: no foreign key joins `post_comments.user_id` to
-  // it, so PostgREST refused the whole read (PGRST200), and other people's
-  // profiles are not this route's to read. The commenters come from
-  // `public.post_comment_authors` (AL-2675, JB11).
-  const { data: comments, error } = await supabase
-    .from("post_comments")
-    .select("id, post_id, user_id, parent_id, content, created_at, updated_at")
-    .eq("post_id", postId)
-    .order("created_at", { ascending: true });
-
-  if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
-  }
-
-  let authors;
+  let comments;
   try {
-    authors = await readCommentAuthors(supabase, postId);
+    comments = await readCommentsForReader(supabase, postId);
   } catch (cause) {
-    if (!(cause instanceof CommentAuthorsReadError)) throw cause;
+    if (!(cause instanceof CommentsForReaderError)) throw cause;
     return NextResponse.json({ error: cause.message }, { status: 500 });
   }
 
-  const view: PostCommentView[] = (comments ?? []).map((comment) => {
-    const author = comment.user_id ? authors.get(comment.user_id) : undefined;
-    return {
+  const view: PostCommentView[] = comments.map(
+    ({ author_name, author_avatar_url, ...comment }) => ({
       ...comment,
       user: {
-        id: comment.user_id,
-        first_name: author?.displayName ?? "",
+        id: null,
+        first_name: author_name ?? "",
         last_name: "",
-        avatar_url: author?.avatarUrl ?? null,
+        avatar_url: author_avatar_url,
       },
-    };
-  });
+    }),
+  );
 
   return NextResponse.json(
     { comments: view },
