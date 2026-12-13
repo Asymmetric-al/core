@@ -546,7 +546,7 @@ describe("AL-2675 WP2c part 2a, T4: verification, removal and the database's con
     expect(calls).not.toContain("rpc:platform_operator_session");
   });
 
-  it.each([
+  it.each<[string, AuthSessionMissingError | AuthApiError]>([
     ["no session", new AuthSessionMissingError()],
     [
       "a token the auth server refuses (401)",

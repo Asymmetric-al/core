@@ -1,7 +1,8 @@
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   DEFAULT_RESEND_WEBHOOK_ENDPOINT,
@@ -149,6 +150,22 @@ describe("configure Resend production webhook helpers", () => {
 });
 
 describe("configureResendWebhook", () => {
+  const output: (string | Uint8Array)[] = [];
+
+  beforeEach(() => {
+    output.length = 0;
+
+    vi.spyOn(process.stdout, "write").mockImplementation((chunk) => {
+      output.push(chunk);
+
+      return true;
+    });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it("dry-runs a missing webhook without creating it or exporting secrets", async () => {
     const { fetchImpl, calls } = makeFetch({
       "GET /webhooks": [{ object: "list", data: [] }],
@@ -157,7 +174,6 @@ describe("configureResendWebhook", () => {
       apiKey: "re_test",
       dryRun: true,
       fetchImpl,
-      stdout: { write: () => true } as NodeJS.WriteStream,
     });
 
     expect(result).toMatchObject({
@@ -174,7 +190,6 @@ describe("configureResendWebhook", () => {
   it("creates a missing webhook and exports the returned signing secret", async () => {
     const dir = mkdtempSync(path.join(os.tmpdir(), "resend-webhook-test-"));
     const githubEnvPath = path.join(dir, "github-env");
-    const output: string[] = [];
     const { fetchImpl, calls } = makeFetch({
       "GET /webhooks": [{ object: "list", data: [] }],
       "POST /webhooks": [
@@ -190,9 +205,6 @@ describe("configureResendWebhook", () => {
         apiKey: "re_test",
         fetchImpl,
         githubEnvPath,
-        stdout: {
-          write: (value: string) => output.push(value),
-        } as NodeJS.WriteStream,
       });
 
       expect(result).toMatchObject({
@@ -250,7 +262,6 @@ describe("configureResendWebhook", () => {
       apiKey: "re_test",
       events: ["email.sent", "email.received"],
       fetchImpl,
-      stdout: { write: () => true } as NodeJS.WriteStream,
     });
 
     expect(result).toMatchObject({
@@ -299,7 +310,6 @@ describe("configureResendWebhook", () => {
     const result = await configureResendWebhook({
       apiKey: "re_test",
       fetchImpl,
-      stdout: { write: () => true } as NodeJS.WriteStream,
     });
 
     expect(result).toMatchObject({

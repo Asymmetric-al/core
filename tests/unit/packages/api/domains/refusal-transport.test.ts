@@ -1,4 +1,6 @@
-import { EventEmitter } from "node:events";
+import { ClientRequest, IncomingMessage } from "node:http";
+import { Socket } from "node:net";
+import { PassThrough } from "node:stream";
 
 import { describe, expect, it } from "vitest";
 
@@ -9,7 +11,6 @@ import {
   type ProbeLookupFn,
 } from "../../../../../packages/api/src/domains/ports";
 
-import type { ClientRequest, IncomingMessage } from "node:http";
 import type { RequestOptions } from "node:https";
 import type { TLSSocket } from "node:tls";
 
@@ -26,20 +27,24 @@ function fakeRequest(answer: {
 }) {
   const calls: RequestOptions[] = [];
   const written: string[] = [];
-  const fn: ProbeHttpsRequestFn = ((
-    options: RequestOptions,
-    callback?: (res: IncomingMessage) => void,
-  ) => {
+
+  const fn: ProbeHttpsRequestFn = (options, callback) => {
     calls.push(options);
-    const req = new EventEmitter() as ClientRequest;
-    req.destroy = (() => req) as ClientRequest["destroy"];
-    req.write = ((chunk: string) => {
+
+    const req = new ClientRequest({
+      createConnection: () => new PassThrough(),
+    });
+
+    req.destroy = () => req;
+    req.write = (chunk) => {
       written.push(String(chunk));
+
       return true;
-    }) as ClientRequest["write"];
-    req.end = (() => {
+    };
+
+    req.end = () => {
       queueMicrotask(() => {
-        const res = new EventEmitter() as IncomingMessage;
+        const res = new IncomingMessage(new Socket());
         res.statusCode = answer.statusCode;
         res.headers = answer.headers ?? {};
         Object.defineProperty(res, "socket", {
@@ -51,15 +56,18 @@ function fakeRequest(answer: {
             }),
           } as unknown as TLSSocket,
         });
-        res.destroy = (() => res) as IncomingMessage["destroy"];
-        res.resume = (() => res) as IncomingMessage["resume"];
+        res.destroy = () => res;
+        res.resume = () => res;
         callback?.(res);
         queueMicrotask(() => res.emit("end"));
       });
+
       return req;
-    }) as ClientRequest["end"];
+    };
+
     return req;
-  }) as ProbeHttpsRequestFn;
+  };
+
   return { fn, calls, written };
 }
 
