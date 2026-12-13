@@ -338,6 +338,19 @@ export const RETIRED_RLS_EXCEPTIONS = Object.freeze([
         "to_regprocedure('tenant_guard.upsert_admin_location(uuid,uuid,text,double precision,double precision,text,text,text,text)') is not null",
     }),
   ),
+  ...[
+    "contribution_operation_audit_events",
+    "contribution_operation_batch_items",
+    "contribution_operation_batches",
+    "contribution_receipt_delivery_policies",
+  ].map((table) =>
+    Object.freeze({
+      table,
+      closedByMigration: "20270175010000_al2681_staff_money_commands.sql",
+      closedMarkerSql:
+        "to_regprocedure('tenant_guard.request_receipt_resend(uuid,uuid,uuid,uuid,text,text,jsonb)') is not null",
+    }),
+  ),
 ]);
 
 export const POSTED_IMMUTABILITY_FUNCTION =
