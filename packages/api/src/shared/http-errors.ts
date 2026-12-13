@@ -26,7 +26,11 @@ export const WORKER_RECORD_CHANGED_HINT = "worker_record_changed";
 
 // Browser-safe modules import the class from "./api-http-error" directly;
 // this re-export keeps the server-side import surface unchanged.
-export { ApiHttpError, ApiOperatorRefusal, ApiResponseContractError };
+export {
+  ApiHttpError,
+  ApiOperatorRefusal,
+  ApiResponseContractError,
+} from "./api-http-error";
 
 const STATUS_BY_ERROR_CODE: Record<string, number> = {
   "23503": 409, // foreign_key_violation

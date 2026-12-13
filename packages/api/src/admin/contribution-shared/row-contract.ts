@@ -30,7 +30,7 @@ export type {
   SharedContributionReceiptStatus,
   SharedContributionRefundState,
   SharedContributionRowFields,
-};
+} from "@asym/database/types";
 
 export interface SharedContributionDonationInput {
   id: string;

@@ -1,16 +1,6 @@
-import type {
-  ContributionGridRow,
-  ContributionReceiptStatus,
-  ContributionGridStatus,
-  ContributionGridType,
-  ContributionGridPaymentMethod,
-  ContributionGridSource,
-  StagedGiftCrmPostStatus,
-  StagedGiftGridStatus,
-} from "./model";
+import type { ContributionGridRow } from "./model";
 import type {
   AdminContributionsFilters,
-  ContributionCursor,
   ContributionSortDirection,
   ContributionSortField,
 } from "./query";
@@ -18,6 +8,11 @@ import type {
 export type {
   AdminContributionsFilters,
   ContributionCursor,
+  ContributionSortDirection,
+  ContributionSortField,
+} from "./query";
+
+export type {
   ContributionGridPaymentMethod,
   ContributionGridRow,
   ContributionGridSource,
@@ -26,9 +21,7 @@ export type {
   ContributionReceiptStatus,
   StagedGiftCrmPostStatus,
   StagedGiftGridStatus,
-  ContributionSortDirection,
-  ContributionSortField,
-};
+} from "./model";
 
 export interface AdminContributionsListResponse {
   rows: ContributionGridRow[];

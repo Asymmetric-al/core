@@ -68,7 +68,7 @@ import {
   type OperationRouteContext,
 } from "../../shared/with-operation";
 
-export { projectContributionActionResultForViewer };
+export { projectContributionActionResultForViewer } from "./viewer-projection";
 
 const actionTypeSchema = z.enum(CONTRIBUTION_ACTION_TYPES);
 
