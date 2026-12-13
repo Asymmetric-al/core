@@ -415,7 +415,7 @@ describe("Member Care handlers contract, Zod validation, and static 500 error is
       await import("../../../../../../packages/api/src/admin/member-care/mutations");
 
     state.rpcMock.mockResolvedValueOnce({
-      data: [{ id: 12345, invalid: true }],
+      data: [{ id: 12_345, invalid: true }],
       error: null,
     });
 

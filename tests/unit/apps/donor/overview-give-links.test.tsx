@@ -11,7 +11,7 @@ const gift = (id: string, missionary: typeof jordan) => ({
   id,
   date: new Date().toISOString(),
   amount: 50,
-  amountCents: 5_000,
+  amountCents: 5000,
   currency: "usd",
   status: "Paid",
   type: "Recurring",

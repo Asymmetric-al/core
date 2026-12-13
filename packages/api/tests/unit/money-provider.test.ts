@@ -12,9 +12,9 @@ describe("lossless canonical/provider money boundary", () => {
   it.each(["ISK", "UGX"])(
     "adapts %s whole canonical units to provider hundredths",
     (code) => {
-      expect(toStripeMinorUnits(500, code, "charge")).toBe(50000);
-      expect(fromStripeMinorUnits(50000, code, "charge")).toBe(500);
-      expect(() => fromStripeMinorUnits(50001, code, "charge")).toThrow();
+      expect(toStripeMinorUnits(500, code, "charge")).toBe(50_000);
+      expect(fromStripeMinorUnits(50_000, code, "charge")).toBe(500);
+      expect(() => fromStripeMinorUnits(50_001, code, "charge")).toThrow();
     },
   );
   it.each(["HUF", "TWD"])(
@@ -34,19 +34,19 @@ describe("lossless canonical/provider money boundary", () => {
   });
   it("represents MGA's ISO hundredths separately from provider whole units", () => {
     expect(minorUnitExponent("MGA")).toBe(2);
-    expect(toStripeMinorUnits(50000, "MGA", "charge")).toBe(500);
-    expect(fromStripeMinorUnits(500, "MGA", "charge")).toBe(50000);
-    expect(() => toStripeMinorUnits(50001, "MGA", "charge")).toThrow();
+    expect(toStripeMinorUnits(50_000, "MGA", "charge")).toBe(500);
+    expect(fromStripeMinorUnits(500, "MGA", "charge")).toBe(50_000);
+    expect(() => toStripeMinorUnits(50_001, "MGA", "charge")).toThrow();
   });
   it("preserves exact formatted units at safe integer extremes", () => {
-    expect(formatMoney(9007199254740991, "USD", "en-US")).toBe(
+    expect(formatMoney(9_007_199_254_740_991, "USD", "en-US")).toBe(
       "$90,071,992,547,409.91",
     );
-    expect(formatMoney(-9007199254740991, "USD", "en-US")).toBe(
+    expect(formatMoney(-9_007_199_254_740_991, "USD", "en-US")).toBe(
       "-$90,071,992,547,409.91",
     );
     expect(() =>
-      toStripeMinorUnits(9007199254740991, "ISK", "charge"),
+      toStripeMinorUnits(9_007_199_254_740_991, "ISK", "charge"),
     ).toThrow();
   });
   it.each(["constructor", "__proto__"])(

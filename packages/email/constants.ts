@@ -61,7 +61,7 @@ export const HTTP_STATUS = {
 export const RETRY_CONFIG = {
   maxRetries: 3,
   baseDelayMs: 1000,
-  maxDelayMs: 30000,
+  maxDelayMs: 30_000,
   jitterRatio: 0.2,
   retryableStatuses: [429, 500, 502, 503, 504],
   retryableErrors: ["ETIMEDOUT", "ECONNRESET", "ENOTFOUND"],
@@ -81,7 +81,7 @@ export const RESEND_LIMITS = {
 export const RATE_LIMIT_CONFIG = {
   maxRequestsPerMinute: 300,
   maxRecipientsPerRequest: 50,
-  maxDailyEmails: 10000,
+  maxDailyEmails: 10_000,
   burstSize: 25,
 } as const;
 

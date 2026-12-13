@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const USER = "00000000-0000-4000-8000-0000000000a1";
 const TA = "00000000-0000-4000-8000-00000000000a";
 const TB = "00000000-0000-4000-8000-00000000000b";
-let next = 0x100;
+let next = 0x1_00;
 
 function row(
   tenant: string,

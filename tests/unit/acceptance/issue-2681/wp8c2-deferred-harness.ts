@@ -235,7 +235,7 @@ from public.stripe_connect_events s left join public.mission_control_tasks t on 
     await existingDonor(db, side, { name: "Ada Giver", email });
 
     return giftIntake(db, side, {
-      lines: [{ amount: 10000 }],
+      lines: [{ amount: 10_000 }],
       contact: { email, first: "Ada", last: "Giver" },
     });
   }
@@ -254,7 +254,7 @@ from public.stripe_connect_events s left join public.mission_control_tasks t on 
   }
 
   async function stageLinkedGift(side: Side, pi: string, donation: string) {
-    const success = await storeEvent(db, side, { pi, amount: 10000 });
+    const success = await storeEvent(db, side, { pi, amount: 10_000 });
     expect((await work(db, success.id)).outcome).toBe("applied");
 
     return (await giftOf(db, donation))!.id;

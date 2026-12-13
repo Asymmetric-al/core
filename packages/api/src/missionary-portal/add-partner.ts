@@ -14,11 +14,11 @@ const SUBMISSION_KEY =
 
 const partnerSchema = z
   .object({
-    name: z.string().max(1_000),
-    phone: z.string().max(1_000).nullable().optional(),
+    name: z.string().max(1000),
+    phone: z.string().max(1000).nullable().optional(),
     type: z.enum(["Individual", "Organization", "Church"]),
     frequency: z.enum(["Monthly", "One-Time", "Annually", "Irregular"]),
-    location: z.string().max(1_000),
+    location: z.string().max(1000),
   })
   .strict();
 

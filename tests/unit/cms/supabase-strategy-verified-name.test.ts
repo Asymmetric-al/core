@@ -28,7 +28,7 @@ const TA = "00000000-0000-0000-0000-000000000001";
 const TB = "00000000-0000-0000-0000-000000000002";
 const NAME = "x-asym-name-tenant";
 
-let nextId = 0x900;
+let nextId = 0x9_00;
 
 function row(tenant: string, role: "staff" | "missionary" = "staff") {
   nextId += 1;

@@ -59,7 +59,7 @@ describe("apps/admin/app/(app)/page", () => {
       crmRecordCount: 10,
       totalMissionaries: 3,
       totalDonationsThisMonth: 2,
-      revenueThisMonthCents: 12500,
+      revenueThisMonthCents: 12_500,
       activeFundsCount: 4,
       givingTrend: {
         periodStart: "2025-11-01T00:00:00.000Z",

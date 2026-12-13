@@ -96,7 +96,7 @@ const CLOSED_ACCOUNT_EVENT = "v2.core.account.closed";
 const DEFAULT_LIMIT = 25;
 const DEFAULT_BUDGET_MS = 45_000;
 export const ACCOUNT_READ_DEADLINE_MS = 10_000;
-export const DATABASE_CALL_DEADLINE_MS = 5_000;
+export const DATABASE_CALL_DEADLINE_MS = 5000;
 const EVENT_CALLS = 3;
 export const PAYMENT_COMPARISON_WINDOW_SECONDS = 30 * 24 * 60 * 60;
 

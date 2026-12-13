@@ -138,7 +138,7 @@ describe("Eve operator notification delivery: the time left and the budget windo
   it("item 5: a record claimed one second before its deadline whose delivery starts two seconds later is not sent: the database's answer and a monotonic clock decide, and it ends as today's deadline-passed outcome", async () => {
     const run = discordDelivery({
       secondsLeft: 1,
-      measuredFromMs: performance.now() - 2_000,
+      measuredFromMs: performance.now() - 2000,
     });
 
     await run.deliver();
@@ -200,7 +200,7 @@ describe("Eve operator notification delivery: the time left and the budget windo
       .mockImplementation(() => monotonic() + elapsed);
 
     run.consultPolicy.mockImplementation(async () => {
-      elapsed += 2_000;
+      elapsed += 2000;
 
       return {
         actionId: "engineering.notification.deliver",
@@ -259,7 +259,7 @@ describe("Eve operator notification delivery: the time left and the budget windo
 
   it("R2: a consult paused by the organization's spent hourly budget defers the record by the wait the database answered, unsent, not suppressed and with no attempt counted", async () => {
     const run = discordDelivery({
-      secondsLeft: 3_600,
+      secondsLeft: 3600,
       measuredFromMs: performance.now(),
     });
 
@@ -267,7 +267,7 @@ describe("Eve operator notification delivery: the time left and the budget windo
       actionId: "engineering.notification.deliver",
       decision: "pause",
       reason: "budget_exhausted",
-      retryAfterSeconds: 1_234,
+      retryAfterSeconds: 1234,
       trustZone: "engineering",
       writeClass: "operational",
     });
@@ -280,14 +280,14 @@ describe("Eve operator notification delivery: the time left and the budget windo
     expect(run.rpc.mock.calls[0]![1]).toEqual({
       p_notification_id: "bcdefabc-defa-4bcd-8efa-bcdefabcdefa",
       p_lease_token: "55555555-5555-4555-8555-555555555555",
-      p_delay_seconds: 1_234,
+      p_delay_seconds: 1234,
       p_provider_response_class: "budget_exhausted",
     });
   });
 
   it("R2: a refusal that names no wait still ends the record suppressed with its reason", async () => {
     const run = discordDelivery({
-      secondsLeft: 3_600,
+      secondsLeft: 3600,
       measuredFromMs: performance.now(),
     });
 
@@ -317,7 +317,7 @@ describe("Eve operator notification delivery: the time left and the budget windo
     const run = discordDelivery({
       secondsLeft: 20,
       measuredFromMs: -10_000,
-      answeredAtMs: 9_990,
+      answeredAtMs: 9990,
     });
 
     try {
@@ -349,7 +349,7 @@ describe("Eve operator notification delivery: the time left and the budget windo
     });
 
     run.consultPolicy.mockImplementation(async () => {
-      clock += 1_200;
+      clock += 1200;
 
       return {
         actionId: "engineering.notification.deliver",
@@ -448,7 +448,7 @@ describe("Eve operator notification delivery: the time left and the budget windo
     const DeferralUnrecorded = EveNotificationDeferralUnrecorded;
 
     const budget = discordDelivery({
-      secondsLeft: 3_600,
+      secondsLeft: 3600,
       measuredFromMs: performance.now(),
     });
 

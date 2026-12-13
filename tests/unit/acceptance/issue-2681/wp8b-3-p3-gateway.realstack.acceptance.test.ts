@@ -60,7 +60,7 @@ describe.skipIf(!ADMIN_URL)(
       db = new pg.Client({ connectionString: replay.url });
       await db.connect();
       files = receiptFiles(db);
-    }, 120000);
+    }, 120_000);
 
     afterAll(async () => {
       vi.unstubAllGlobals();
@@ -160,7 +160,7 @@ describe.skipIf(!ADMIN_URL)(
       const deps = mailDeps(replay.url, p.send);
       const first = send(s, deps);
       await vi.waitFor(() => expect(p.calls).toHaveLength(1), {
-        timeout: 20000,
+        timeout: 20_000,
       });
       const second = await send(s, deps);
       release();

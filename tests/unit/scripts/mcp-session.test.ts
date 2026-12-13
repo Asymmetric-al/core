@@ -26,7 +26,7 @@ describe("MCP legacy HTTP discovery", () => {
   it("negotiates after a JSON-RPC method rejection with HTTP404", async () => {
     const request = vi.fn(async (method: string) => {
       if (method === "server/discover") {
-        throw new McpRpcError(-32601, undefined, 404);
+        throw new McpRpcError(-32_601, undefined, 404);
       }
 
       if (method === "initialize") {

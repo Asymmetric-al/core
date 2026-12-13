@@ -218,7 +218,7 @@ describe("agent instruction routing fixtures", () => {
   it("keeps root AGENTS.md inside the measured Codex instruction budget", () => {
     const bytes = Buffer.byteLength(agents, "utf-8");
     const lines = agents.split(/\r?\n/);
-    expect(bytes).toBeGreaterThan(5_000);
+    expect(bytes).toBeGreaterThan(5000);
     expect(bytes).toBeLessThanOrEqual(MAX_ROOT_AGENTS_BYTES);
     expect(lines.length).toBeLessThanOrEqual(MAX_ROOT_AGENTS_LINES);
     expect(Math.max(...lines.map((line) => line.length))).toBeLessThanOrEqual(

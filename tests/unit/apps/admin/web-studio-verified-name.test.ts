@@ -79,14 +79,14 @@ function assignment(
   };
 }
 
-const P_DEV_A = assignment(0x801, TA);
-const P_FIN_A = assignment(0x802, TA, "staff", "finance");
-const P_DEV_B = assignment(0x803, TB);
-const P_MISS_A = assignment(0x804, TA, "missionary");
-const P_MISS_B = assignment(0x805, TB, "missionary");
+const P_DEV_A = assignment(0x8_01, TA);
+const P_FIN_A = assignment(0x8_02, TA, "staff", "finance");
+const P_DEV_B = assignment(0x8_03, TB);
+const P_MISS_A = assignment(0x8_04, TA, "missionary");
+const P_MISS_B = assignment(0x8_05, TB, "missionary");
 const P = [P_DEV_A, P_FIN_A, P_DEV_B, P_MISS_A, P_MISS_B];
-const Q = [assignment(0x811, TA, "staff", "member_care")];
-const R = [assignment(0x821, TA), assignment(0x822, TB)];
+const Q = [assignment(0x8_11, TA, "staff", "member_care")];
+const R = [assignment(0x8_21, TA), assignment(0x8_22, TB)];
 
 function signedIn(assignments: unknown[]) {
   return {

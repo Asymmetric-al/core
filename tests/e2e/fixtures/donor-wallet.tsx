@@ -57,7 +57,7 @@ client.setQueryData(["donor", "portal"], {
     },
     {
       id: "pledge-2",
-      amountCents: 12000,
+      amountCents: 12_000,
       currency: "USD",
       frequency: "quarterly",
       designation: {

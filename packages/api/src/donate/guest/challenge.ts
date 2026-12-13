@@ -1,9 +1,9 @@
 export const CHALLENGE_VERIFY_URL =
   "https://challenges.cloudflare.com/turnstile/v0/siteverify";
 
-export const CHALLENGE_TIMEOUT_MS = 5_000;
+export const CHALLENGE_TIMEOUT_MS = 5000;
 
-const MAX_TOKEN_LENGTH = 2_048;
+const MAX_TOKEN_LENGTH = 2048;
 
 export const CHALLENGE_TESTING_SECRET = "1x0000000000000000000000000000000AA";
 

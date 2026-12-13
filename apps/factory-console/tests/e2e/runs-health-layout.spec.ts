@@ -96,7 +96,7 @@ test("active agent columns stay put while elapsed times update", async ({
   const before = await Promise.all(headers.map(position));
   const time = await duration.textContent();
 
-  await page.clock.fastForward(1_000 * 60 * 60 * 24 * 14);
+  await page.clock.fastForward(1000 * 60 * 60 * 24 * 14);
 
   await expect(duration).not.toHaveText(time ?? "");
   expect(await Promise.all(headers.map(position))).toEqual(before);

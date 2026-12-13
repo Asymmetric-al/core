@@ -80,11 +80,11 @@ afterEach(() => {
 const snapshot = {
   profile: { id: "m1", displayName: "Jordan Hale", avatarUrl: null },
   support: {
-    goalCents: 500000,
+    goalCents: 500_000,
     goalCurrency: "USD",
     recurringCurrency: "USD",
-    raisedCents: 200000,
-    recurringMonthlyCents: 200000,
+    raisedCents: 200_000,
+    recurringMonthlyCents: 200_000,
     percentFunded: 40,
     activeDonorCount: 3,
     giftCount: 7,
@@ -175,9 +175,9 @@ function setup(overrides: Record<string, unknown> = {}) {
 
   mocks.metrics.mockReturnValue({
     currency: "USD",
-    thisMonth: metric(12500),
-    lastMonth: metric(30000),
-    yearToDate: metric(250000),
+    thisMonth: metric(12_500),
+    lastMonth: metric(30_000),
+    yearToDate: metric(250_000),
     monthlyBreakdown: [],
     isLoading: false,
     error: null,
@@ -251,7 +251,7 @@ describe("missionary home", () => {
     setup({
       data: {
         ...snapshot,
-        support: { ...snapshot.support, recurringMonthlyCents: 750000 },
+        support: { ...snapshot.support, recurringMonthlyCents: 750_000 },
       },
     });
     show();

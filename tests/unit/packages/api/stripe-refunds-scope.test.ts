@@ -578,7 +578,7 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
 
   it.each([
     ["60-second dispatch window", 60_000, 60_000],
-    ["23-hour holder cutoff", 23 * 3600_000, 0],
+    ["23-hour holder cutoff", 23 * 3_600_000, 0],
   ] as const)(
     "F5: %s refuses create at the boundary",
     async (_name, claimAge, tokenAge) => {
@@ -762,7 +762,7 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
 
     const expired = {
       ...submitted,
-      claimedAt: new Date(Date.now() - 24 * 3600000).toISOString(),
+      claimedAt: new Date(Date.now() - 24 * 3_600_000).toISOString(),
     };
 
     await reconcileAgedClaimedContributionRefundAttempt({

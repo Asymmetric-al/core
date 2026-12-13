@@ -1961,11 +1961,11 @@ async function completeCardCheck(page: Page) {
         }
 
         clicks += 1;
-        await button.click({ timeout: 5_000 }).catch(() => undefined);
+        await button.click({ timeout: 5000 }).catch(() => undefined);
 
         return false;
       },
-      { timeout: 120_000, intervals: [1_500] },
+      { timeout: 120_000, intervals: [1500] },
     )
     .toBe(true);
 

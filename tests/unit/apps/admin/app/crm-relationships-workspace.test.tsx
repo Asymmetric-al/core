@@ -297,7 +297,7 @@ describe("CRM relationships workspace", () => {
       formatCrmCommitment(
         makeRow(0, {
           recordKind: "commitment",
-          commitmentAmountCents: 1_234,
+          commitmentAmountCents: 1234,
           commitmentCurrency: "USD",
           commitmentFrequency: "Quarterly",
         }),
@@ -1092,7 +1092,7 @@ describe("CRM relationships workspace", () => {
           activeCommitments: {
             monthlyByCurrency: [
               { currency: "USD", monthlyCents: 10_000, pledgeCount: 2 },
-              { currency: "CAD", monthlyCents: 5_000, pledgeCount: 1 },
+              { currency: "CAD", monthlyCents: 5000, pledgeCount: 1 },
             ],
             pledgeCount: 4,
             unknownFrequencyCount: 1,

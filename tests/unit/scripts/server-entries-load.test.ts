@@ -825,7 +825,7 @@ describe("AL-2671 issue 2874 item 32 final list F5: the report keeps what it kno
       ]);
       const grandchild = Number(readFileSync(pidFile, "utf-8"));
       expect(grandchild).toBeGreaterThan(0);
-      const reapTimeoutMs = 2_000;
+      const reapTimeoutMs = 2000;
       await vi.waitFor(
         () => {
           expect(() => process.kill(grandchild, 0)).toThrow(

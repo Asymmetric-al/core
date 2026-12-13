@@ -75,7 +75,7 @@ async function verifyHttpIfServerRunning(seed) {
 
   try {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 2_000);
+    const timeout = setTimeout(() => controller.abort(), 2000);
 
     const response = await fetch(`${baseUrl}/api/health`, {
       signal: controller.signal,

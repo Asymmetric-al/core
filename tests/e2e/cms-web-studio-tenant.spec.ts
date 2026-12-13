@@ -630,7 +630,7 @@ async function takePageCopies(page: Page) {
             .__asymReceived ?? []
         ).every((copy) => copy.done),
       undefined,
-      { timeout: 5_000 },
+      { timeout: 5000 },
     )
     .catch((error: unknown) => {
       if (!(error instanceof playwrightErrors.TimeoutError)) {
@@ -771,7 +771,7 @@ async function switchRecordingResponses(page: Page, tenant: string) {
           [...inFlight]
             .map((request) => new URL(request.url()).pathname)
             .concat(
-              Date.now() - lastStart < 1_500 ? ["(a call just began)"] : [],
+              Date.now() - lastStart < 1500 ? ["(a call just began)"] : [],
             )
             .concat(
               (await page.evaluate(
@@ -947,7 +947,7 @@ test("@cms a person in two organizations sees each one's pages, documents and me
 
         await received.goto(`${base}/web-studio/collections/pages`);
         await expect(recentLink(page, ownTitle)).toBeVisible({
-          timeout: 5_000,
+          timeout: 5000,
         });
       }).toPass({ timeout: 90_000 });
 

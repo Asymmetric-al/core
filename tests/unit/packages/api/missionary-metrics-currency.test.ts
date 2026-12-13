@@ -64,7 +64,7 @@ describe("metrics money qualification", () => {
     });
 
     const projected = projectMetricsMoney([
-      refunded(10000, 2500),
+      refunded(10_000, 2500),
       refunded(5000, 5000, "succeeded"),
       refunded(4000, 9000),
       refunded(3000, null),

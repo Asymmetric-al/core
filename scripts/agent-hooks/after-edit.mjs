@@ -47,7 +47,7 @@ const NEVER_PREFIXES = [
 const NEVER_FILES = new Set(["apps/admin/payload-types.ts"]);
 const SUMMARY_PROBLEMS = 8;
 export const HOOK_BUDGET_MS = 100_000;
-const MIN_TOOL_MS = 5_000;
+const MIN_TOOL_MS = 5000;
 
 function parseJson(text) {
   try {

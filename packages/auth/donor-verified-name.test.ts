@@ -6,7 +6,7 @@ const TA = "00000000-0000-0000-0000-000000000001";
 const TB = "00000000-0000-0000-0000-000000000002";
 const NAME = "x-asym-name-tenant";
 
-let next = 0x800;
+let next = 0x8_00;
 
 function makeRow(
   userId: string,

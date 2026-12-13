@@ -474,15 +474,15 @@ describe("defaultStateFile", () => {
 
 describe("postgrestBinding", () => {
   it("binds PostgREST to loopback when it shares the host network", () => {
-    expect(postgrestBinding({ hostNetwork: true, restPort: 54401 })).toEqual({
+    expect(postgrestBinding({ hostNetwork: true, restPort: 54_401 })).toEqual({
       serverHost: "127.0.0.1",
-      serverPort: 54401,
+      serverPort: 54_401,
       publish: null,
     });
   });
 
   it("publishes the container port on loopback only otherwise", () => {
-    expect(postgrestBinding({ hostNetwork: false, restPort: 54401 })).toEqual({
+    expect(postgrestBinding({ hostNetwork: false, restPort: 54_401 })).toEqual({
       serverHost: "!4",
       serverPort: 3000,
       publish: "127.0.0.1:54401:3000",

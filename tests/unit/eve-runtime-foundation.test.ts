@@ -50,11 +50,11 @@ const allowedModel: EveModelResolution = {
   allowed: true,
   budget: {
     maxInputTokens: 20_000,
-    maxOutputTokens: 2_000,
+    maxOutputTokens: 2000,
     maxRequestsPerMinute: 6,
     maxUsdMicros: 500_000,
   },
-  evalGate: { minimumScoreBps: 9_000, suiteId: "eve-foundation" },
+  evalGate: { minimumScoreBps: 9000, suiteId: "eve-foundation" },
   primary: { modelId: "gateway/provider-model", route: "vercel_ai_gateway" },
   reasoning: "medium",
   role: "agent",
@@ -308,7 +308,7 @@ describe("Eve runtime foundation", () => {
       enabled: true,
       limits: {
         maxInputTokensPerSession: 20_000,
-        maxOutputTokensPerSession: 2_000,
+        maxOutputTokensPerSession: 2000,
         maxRequestsPerMinute: 6,
         maxUsdMicros: 500_000,
       },

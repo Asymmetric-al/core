@@ -105,7 +105,7 @@ describe("admin/contribution-operations/action-availability", () => {
         },
         paymentStatus,
         refund: {
-          amountCents: 12_00,
+          amountCents: 1200,
           refundedAmountCents: 0,
           hasProviderCharge: true,
         },
@@ -120,7 +120,7 @@ describe("admin/contribution-operations/action-availability", () => {
       stagedGift: null,
       paymentStatus: "completed",
       refund: {
-        amountCents: 12_00,
+        amountCents: 1200,
         refundedAmountCents: 0,
         hasProviderCharge: true,
       },

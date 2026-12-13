@@ -5,16 +5,16 @@ import { describe, expect, it } from "vitest";
 const MIGRATION = "supabase/migrations/20261126010000_wp5_2r1_worker_names.sql";
 
 const KEPT_FORMAT: [number, number][] = [
-  [0x0600, 0x0605],
-  [0x06dd, 0x06dd],
-  [0x0890, 0x0891],
-  [0x08e2, 0x08e2],
-  [0x110bd, 0x110bd],
-  [0x110cd, 0x110cd],
+  [0x06_00, 0x06_05],
+  [0x06_dd, 0x06_dd],
+  [0x08_90, 0x08_91],
+  [0x08_e2, 0x08_e2],
+  [0x1_10_bd, 0x1_10_bd],
+  [0x1_10_cd, 0x1_10_cd],
 ];
 
-const NOT_IGNORABLE_BUT_BLANK = [0x2800, 0x13441, 0x13442, 0x1d159];
-const FORMAT_BUT_BLANK = [0x070f];
+const NOT_IGNORABLE_BUT_BLANK = [0x28_00, 0x1_34_41, 0x1_34_42, 0x1_d1_59];
+const FORMAT_BUT_BLANK = [0x07_0f];
 
 const DEFAULT_IGNORABLE = /^\p{Default_Ignorable_Code_Point}$/u;
 const FORMAT = /^\p{Cf}$/u;
@@ -71,12 +71,12 @@ function hex(c: number) {
   return `U+${c
     .toString(16)
     .toUpperCase()
-    .padStart(c > 0xffff ? 5 : 4, "0")}`;
+    .padStart(c > 0xff_ff ? 5 : 4, "0")}`;
 }
 
 function* allCodePoints() {
-  for (let c = 0x0001; c <= 0x10ffff; c++) {
-    if (c < 0xd800 || c > 0xdfff) {
+  for (let c = 0x00_01; c <= 0x10_ff_ff; c++) {
+    if (c < 0xd8_00 || c > 0xdf_ff) {
       yield c;
     }
   }

@@ -155,7 +155,7 @@ describe.skipIf(!ADMIN_URL)(
           leaseIn: 300,
         });
 
-        const notYet = await laneRecord(db, w.tenant, { nextIn: 3_600 });
+        const notYet = await laneRecord(db, w.tenant, { nextIn: 3600 });
         const mine = [pending, retrying, lapsed, leased, notYet];
 
         expect((await listedDue(mine)).sort()).toEqual(
@@ -228,7 +228,7 @@ describe.skipIf(!ADMIN_URL)(
         const id = await laneRecord(db, w.tenant);
         const [claimed] = await claimDue([id]);
         await deferEveNotificationAttempt({
-          delaySeconds: 3_600,
+          delaySeconds: 3600,
           providerResponseClass: "provider_call_in_window",
           record: claimed!,
           supabaseAdmin: supabaseAdmin(),
@@ -363,7 +363,7 @@ describe.skipIf(!ADMIN_URL)(
             supabaseAdmin: listedOnly([held, free]),
           }),
           new Promise<"waited">((resolve) =>
-            setTimeout(() => resolve("waited"), 4_000),
+            setTimeout(() => resolve("waited"), 4000),
           ),
         ]);
 
@@ -575,7 +575,7 @@ describe.skipIf(!ADMIN_URL)(
         let settled = false;
 
         const second = expireEveNotificationRecords({
-          limit: 1_000,
+          limit: 1000,
           supabaseAdmin: listedOnly([id], "expired_eve_notification_records"),
         }).finally(() => {
           settled = true;
@@ -637,7 +637,7 @@ describe.skipIf(!ADMIN_URL)(
             supabaseAdmin: listedOnly([kept, gone]),
           }),
           new Promise<"waited">((resolve) =>
-            setTimeout(() => resolve("waited"), 4_000),
+            setTimeout(() => resolve("waited"), 4000),
           ),
         ]);
 
@@ -670,8 +670,8 @@ describe.skipIf(!ADMIN_URL)(
         for (let i = 0; i < 101; i += 1) {
           backlog.push(
             await laneRecord(db, a.tenant, {
-              nextIn: -7_200 + i,
-              createdIn: -7_300 + i,
+              nextIn: -7200 + i,
+              createdIn: -7300 + i,
             }),
           );
         }
@@ -702,7 +702,7 @@ describe.skipIf(!ADMIN_URL)(
       try {
         const backlog: string[] = [];
 
-        for (let i = 0; i < 2_001; i += 1) {
+        for (let i = 0; i < 2001; i += 1) {
           backlog.push(
             await laneRecord(db, a.tenant, {
               ...ENDED,
@@ -718,12 +718,12 @@ describe.skipIf(!ADMIN_URL)(
 
         const { data, error } = await supabaseAdmin().rpc(
           "expired_eve_notification_records",
-          { p_limit: 2_000 },
+          { p_limit: 2000 },
         );
 
         expect(error).toBeNull();
         const ids = (data as { id: string }[]).map((anchor) => anchor.id);
-        expect(ids).toHaveLength(2_000);
+        expect(ids).toHaveLength(2000);
         expect(ids).toContain(waiting);
         expect(ids).toContain(backlog[1]);
         expect(ids.indexOf(backlog[0]!)).toBeLessThan(ids.indexOf(backlog[1]!));
@@ -813,7 +813,7 @@ describe.skipIf(!ADMIN_URL)(
             }),
           ),
           new Promise<"waited">((resolve) =>
-            setTimeout(() => resolve("waited"), 4_000),
+            setTimeout(() => resolve("waited"), 4000),
           ),
         ]);
 
@@ -833,7 +833,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const { data } = await supabaseAdmin().rpc(
           "expired_eve_notification_records",
-          { p_limit: 2_000 },
+          { p_limit: 2000 },
         );
 
         expect((data as { id: string }[]).map((a) => a.id)).toContain(id);
@@ -1001,8 +1001,8 @@ describe.skipIf(!ADMIN_URL)(
         const run = await expireEveNotificationRecords({
           limit: 500,
           supabaseAdmin: supabaseAdmin(),
-          budgetMs: 1_000,
-          now: () => (ticks++ < 3 ? 0 : 1_000),
+          budgetMs: 1000,
+          now: () => (ticks++ < 3 ? 0 : 1000),
         });
 
         expect(run.listed).toBeGreaterThanOrEqual(5);

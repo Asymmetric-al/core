@@ -16,7 +16,7 @@ const donor = (overrides: Partial<Donor>): Donor =>
     status: "Active",
     total_given: 32_600,
     last_gift_date: "2026-01-30T00:00:00.000Z",
-    last_gift_amount: 5_000,
+    last_gift_amount: 5000,
     frequency: "Monthly",
     email: "office@grace.example",
     phone: "+1 555 0100",

@@ -596,7 +596,7 @@ describe("the gap check invocation", () => {
       gapRunArguments({
         workspace: "packages/api",
         sources: ["src/a.ts", "src/b.ts"],
-        seed: 20261204,
+        seed: 20_261_204,
         out: "/tmp/run-1",
         contexts: 2,
         only: [],

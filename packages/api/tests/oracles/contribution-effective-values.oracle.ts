@@ -539,7 +539,7 @@ oracleProperty({
     arbitrary: appliedHistories,
     fixed: writerHistories,
     runs: 100,
-    fixedSeeds: [20261204],
+    fixedSeeds: [20_261_204],
     states: [
       NO_CORRECTIONS,
       LATER_READ_FIRST,
@@ -743,7 +743,7 @@ oracleProperty({
   histories: {
     arbitrary: mixedHistories,
     runs: 100,
-    fixedSeeds: [20261204],
+    fixedSeeds: [20_261_204],
     states: [AMOUNT_CORRECTED, LINES_REPLACED, REVERSED_CORRECTION],
     constructed: [
       {
@@ -954,7 +954,7 @@ oracleProperty({
   histories: {
     arbitrary: mixedHistories,
     runs: 100,
-    fixedSeeds: [20261204],
+    fixedSeeds: [20_261_204],
     fixed: [
       {
         name: "amount then fund and fund then amount",
@@ -1355,7 +1355,7 @@ oracleProperty({
   histories: {
     arbitrary: appliedHistories,
     runs: 100,
-    fixedSeeds: [20261204],
+    fixedSeeds: [20_261_204],
     fixed: [
       {
         name: "40 and 61 cents stay allocated after a payment correction",
@@ -1522,7 +1522,7 @@ oracleProperty({
       },
     ],
     runs: 100,
-    fixedSeeds: [20261204],
+    fixedSeeds: [20_261_204],
     states: [NO_CORRECTIONS, RESTATED_VALUE, FIELD_CHANGED, SPLIT_AND_PAYMENT],
     constructed: [
       {
@@ -2047,7 +2047,7 @@ oracleProperty({
   histories: {
     arbitrary: postedHistories,
     runs: 100,
-    fixedSeeds: [20261204],
+    fixedSeeds: [20_261_204],
     fixed: [
       {
         name: "posted projection with empty original allocations array uses header baseline",

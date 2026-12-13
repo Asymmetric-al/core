@@ -219,7 +219,7 @@ describe("Eve audit tracer", () => {
 
   it("bounds deeply nested and oversized replay metadata", () => {
     const redacted = redactEveAuditValue({
-      huge: "x".repeat(3_000),
+      huge: "x".repeat(3000),
       nested: { a: { b: { c: { d: { e: { f: { g: "unsafe" } } } } } } },
     });
 
@@ -227,7 +227,7 @@ describe("Eve audit tracer", () => {
 
     expect(serialized).toContain("[truncated]");
     expect(serialized).toContain("[depth-limited]");
-    expect(serialized.length).toBeLessThan(2_500);
+    expect(serialized.length).toBeLessThan(2500);
   });
 
   it("persists one safe Eve-like action through the tracer", async () => {

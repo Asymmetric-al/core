@@ -19,8 +19,8 @@ export const PAYLOAD_MIGRATION_DATABASE_ENV_KEY =
   "PAYLOAD_MIGRATION_DATABASE_URI";
 
 const DEFAULT_HOSTED_PAYLOAD_DATABASE_POOL_MAX = 2;
-const DEFAULT_HOSTED_PAYLOAD_DATABASE_POOL_IDLE_TIMEOUT_MS = 5_000;
-const DEFAULT_HOSTED_PAYLOAD_DATABASE_POOL_CONNECTION_TIMEOUT_MS = 5_000;
+const DEFAULT_HOSTED_PAYLOAD_DATABASE_POOL_IDLE_TIMEOUT_MS = 5000;
+const DEFAULT_HOSTED_PAYLOAD_DATABASE_POOL_CONNECTION_TIMEOUT_MS = 5000;
 const MIN_PAYLOAD_DATABASE_POOL_MAX = 2;
 const DIRECT_SUPABASE_HOST_RE = /^db\.[a-z0-9]+\.supabase\.co$/i;
 const SUPAVISOR_POOLER_HOST_RE = /(?:^|\.)pooler\.supabase\.com$/i;
@@ -114,7 +114,7 @@ export class PayloadDatabaseConfigurationError extends Error {
 
 const PAYLOAD_SESSION_ROLE_QUERY = "select current_user, session_user";
 
-export const PAYLOAD_SESSION_ROLE_CHECK_TIMEOUT_MS = 5_000;
+export const PAYLOAD_SESSION_ROLE_CHECK_TIMEOUT_MS = 5000;
 
 const NAMED_SESSION_ROLES: ReadonlySet<string> = new Set([
   "anon",
@@ -138,7 +138,7 @@ const SESSION_ROLE_QUERY_FAILED: PayloadDatabaseConfigIssue = {
 
 const SESSION_ROLE_QUERY_TIMEOUT: PayloadDatabaseConfigIssue = {
   code: "session-role-query-timeout",
-  message: `Payload's database session did not answer its role check within ${PAYLOAD_SESSION_ROLE_CHECK_TIMEOUT_MS / 1_000} seconds, so Web Studio does not serve on it. ${SESSION_ROLE_REMEDY}`,
+  message: `Payload's database session did not answer its role check within ${PAYLOAD_SESSION_ROLE_CHECK_TIMEOUT_MS / 1000} seconds, so Web Studio does not serve on it. ${SESSION_ROLE_REMEDY}`,
 };
 
 const SESSION_ROLE_REFUSAL_TAIL = `, not ${PAYLOAD_RUNTIME_DATABASE_ROLE}, so Web Studio does not serve on it. Set PAYLOAD_DATABASE_URI to the ${PAYLOAD_RUNTIME_DATABASE_ROLE} Supavisor session pooler URL, with no option that changes the session role.`;

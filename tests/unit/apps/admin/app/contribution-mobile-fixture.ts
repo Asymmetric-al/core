@@ -10,7 +10,7 @@ export function makeMobileContribution(
   const contribution: Contribution = {
     shared: {
       donationId: "00000000-0000-4000-8000-000000000001",
-      amountCents: 10000,
+      amountCents: 10_000,
       currencyCode: "USD",
       giftDate: "2026-05-30T00:00:00.000Z",
       donorId: "donor_1",
@@ -39,8 +39,8 @@ export function makeMobileContribution(
     donorPhone: null,
     donorLocation: null,
     organizationName: null,
-    amount: 10000,
-    amountGross: 10000,
+    amount: 10_000,
+    amountGross: 10_000,
     amountNet: null,
     amountFee: null,
     amountTaxDeductible: null,

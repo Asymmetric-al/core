@@ -137,7 +137,7 @@ export function prepareEveEngineeringFinding(input: {
 
   if (
     observedAt > now + 60_000 ||
-    now - observedAt > input.config.freshnessWindowSeconds * 1_000
+    now - observedAt > input.config.freshnessWindowSeconds * 1000
   ) {
     throw new Error("Engineering monitor evidence is stale.");
   }

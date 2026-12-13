@@ -1459,9 +1459,9 @@ export function freshState(split: boolean): State {
     allocations: split
       ? [
           allocation("w", 10_000, W),
-          allocation("v", 8_000, V),
-          allocation("x", 4_000, X),
-          allocation("gone", 3_000, GONE),
+          allocation("v", 8000, V),
+          allocation("x", 4000, X),
+          allocation("gone", 3000, GONE),
         ]
       : [],
     adjustments: [],

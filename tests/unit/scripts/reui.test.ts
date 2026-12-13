@@ -86,7 +86,7 @@ function remoteFixture({
             {
               jsonrpc: "2.0",
               id: body.id,
-              error: { code: -32601, message: "Method not found" },
+              error: { code: -32_601, message: "Method not found" },
             },
             { status: 400 },
           );
@@ -567,7 +567,7 @@ describe("ReUI readiness verification", () => {
                 jsonrpc: "2.0",
                 id: body.id,
                 error: {
-                  code: -32022,
+                  code: -32_022,
                   message: "Unsupported protocol version",
                   data: { supported: ["2099-01-01"], requested: "2026-07-28" },
                 },
@@ -590,7 +590,7 @@ describe("ReUI readiness verification", () => {
     ]);
   });
 
-  it.each([-32000, -32601, -32602])(
+  it.each([-32_000, -32_601, -32_602])(
     "supports legacy HTTP discovery rejection%s and the current legacy protocol",
     async (code) => {
       const { root } = fixture();
@@ -645,7 +645,7 @@ describe("ReUI readiness verification", () => {
     },
   );
 
-  it.each([-32020, -32021])(
+  it.each([-32_020, -32_021])(
     "does not downgrade a recognized modern header or capability error%s",
     async (code) => {
       const { root } = fixture();
@@ -906,7 +906,7 @@ describe("ReUI readiness verification", () => {
         Response.json({
           jsonrpc: "2.0",
           id: body.id,
-          error: { code: -32000, message: testLicense },
+          error: { code: -32_000, message: testLicense },
         }),
       "JSON-RPC error (-32000)",
     ],

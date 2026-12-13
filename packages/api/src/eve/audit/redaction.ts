@@ -3,7 +3,7 @@ const REDACTED = "[redacted]";
 const MAX_DEPTH = 6;
 const MAX_ARRAY_ITEMS = 50;
 const MAX_OBJECT_KEYS = 100;
-const MAX_STRING_LENGTH = 2_000;
+const MAX_STRING_LENGTH = 2000;
 
 const SENSITIVE_KEY_PATTERN =
   /(?:authorization|bearer|cookie|credential|password|secret|token|api.?key|private.?key|service.?role|otp|one.?time|passcode|verification.?code|cvv|cvc|card|routing|bank|account.?number|payment|email|phone|address|donor|customer|first.?name|last.?name|full.?name|raw.?reason|chain.?of.?thought|hidden.?reason|transcript|prompt|response|request.?body)/i;

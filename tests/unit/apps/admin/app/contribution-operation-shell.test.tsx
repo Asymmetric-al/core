@@ -176,7 +176,7 @@ function makeRefundableDetail(
       donationId,
       amountCents: overrides.effectiveAmountCents ?? detail.shared.amountCents,
       refundState: "partial_refund",
-      refundedAmountCents: 5_000,
+      refundedAmountCents: 5000,
     },
     corrections: overrides.corrections ?? [],
     actionAvailability: [

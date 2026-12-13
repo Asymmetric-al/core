@@ -438,7 +438,7 @@ const TC = "22540000-0000-4000-8000-00000000000c";
 const ROUNDS = 3;
 
 const pid = (n: number) =>
-  `22540000-0000-4000-8000-${(0xc00 + n).toString(16).padStart(12, "0")}`;
+  `22540000-0000-4000-8000-${(0xc_00 + n).toString(16).padStart(12, "0")}`;
 
 const CLEAN_C = `DELETE FROM public.donation_saga_outbox WHERE tenant_id = '${TC}';
 DELETE FROM public.audit_logs WHERE tenant_id = '${TC}'; DELETE FROM public.donations WHERE tenant_id = '${TC}';

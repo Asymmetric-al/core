@@ -111,16 +111,16 @@ export interface ProbeTransportOptions {
   maxBodyBytes?: number;
 }
 
-export const PROBE_TIMEOUT_MS = 8_000;
+export const PROBE_TIMEOUT_MS = 8000;
 const DEADLINE_PASSED_REASON = "The check's deadline passed.";
-export const MAX_PROBE_BODY_BYTES = 4_096;
+export const MAX_PROBE_BODY_BYTES = 4096;
 
 function ipv4ToUint32(a: number, b: number, c: number, d: number): number {
   return ((a << 24) | (b << 16) | (c << 8) | d) >>> 0;
 }
 
 function inIpv4Cidr(ip: number, base: number, prefixLen: number): boolean {
-  const mask = prefixLen === 0 ? 0 : (0xffffffff << (32 - prefixLen)) >>> 0;
+  const mask = prefixLen === 0 ? 0 : (0xff_ff_ff_ff << (32 - prefixLen)) >>> 0;
 
   return (ip & mask) >>> 0 === (base & mask) >>> 0;
 }
@@ -288,18 +288,18 @@ function inIpv6Cidr(value: bigint, base: bigint, prefixLen: number): boolean {
 }
 
 const IPV6_GLOBAL_UNICAST_BASE = ipv6GroupsToBigInt([
-  0x2000, 0, 0, 0, 0, 0, 0, 0,
+  0x20_00, 0, 0, 0, 0, 0, 0, 0,
 ]);
 
 const IPV6_IANA_SPECIAL_PURPOSE_IN_GLOBAL_UNICAST: readonly (readonly [
   bigint,
   number,
 ])[] = [
-  [ipv6GroupsToBigInt([0x2001, 0x0000, 0, 0, 0, 0, 0, 0]), 23],
-  [ipv6GroupsToBigInt([0x2001, 0x0db8, 0, 0, 0, 0, 0, 0]), 32],
-  [ipv6GroupsToBigInt([0x2002, 0x0000, 0, 0, 0, 0, 0, 0]), 16],
-  [ipv6GroupsToBigInt([0x2620, 0x004f, 0x8000, 0, 0, 0, 0, 0]), 48],
-  [ipv6GroupsToBigInt([0x3fff, 0x0000, 0, 0, 0, 0, 0, 0]), 20],
+  [ipv6GroupsToBigInt([0x20_01, 0x00_00, 0, 0, 0, 0, 0, 0]), 23],
+  [ipv6GroupsToBigInt([0x20_01, 0x0d_b8, 0, 0, 0, 0, 0, 0]), 32],
+  [ipv6GroupsToBigInt([0x20_02, 0x00_00, 0, 0, 0, 0, 0, 0]), 16],
+  [ipv6GroupsToBigInt([0x26_20, 0x00_4f, 0x80_00, 0, 0, 0, 0, 0]), 48],
+  [ipv6GroupsToBigInt([0x3f_ff, 0x00_00, 0, 0, 0, 0, 0, 0]), 20],
 ];
 
 function isPublicIpv6(ip: string): boolean {

@@ -12,8 +12,8 @@ const LINUX = {
   O_CREAT: 64,
   O_EXCL: 128,
   O_NONBLOCK: 2048,
-  O_DIRECTORY: 65536,
-  O_NOFOLLOW: 131072,
+  O_DIRECTORY: 65_536,
+  O_NOFOLLOW: 131_072,
 };
 
 type Entry = {
@@ -307,7 +307,7 @@ describe("factory storage guard", () => {
 
   it("uses unprivileged available bytes, not reserved free blocks", async () => {
     const current = fixture();
-    current.request.targets[0].minAvailableBytes = 32769;
+    current.request.targets[0].minAvailableBytes = 32_769;
 
     await expect(current.checkStorage(current.request)).resolves.toEqual({
       ok: false,
@@ -491,7 +491,7 @@ describe("factory storage guard", () => {
 
   it("sanitizes statfs exceptions without leaking paths or messages", async () => {
     const current = fixture();
-    current.io.statfs.mockRejectedValue(new Error("secret\n".repeat(10000)));
+    current.io.statfs.mockRejectedValue(new Error("secret\n".repeat(10_000)));
 
     const result = await current.checkStorage(current.request);
     expect(result).toEqual({
@@ -637,7 +637,7 @@ describe("factory storage guard", () => {
   it("does not let asynchronous request mutation change the validated operation", async () => {
     const current = fixture();
     current.io.statfs.mockImplementation(async () => {
-      current.request.operation = "secret\n".repeat(10000);
+      current.request.operation = "secret\n".repeat(10_000);
 
       return current.stats;
     });
@@ -812,7 +812,7 @@ describe("factory storage guard", () => {
     ).toBeGreaterThan(1);
   });
 
-  it.each([0, -1, 10000, Number.NaN, 1.5])(
+  it.each([0, -1, 10_000, Number.NaN, 1.5])(
     "refuses an invalid write acknowledgement without an unbounded loop: %s",
     async (bytesWritten) => {
       const current = fixture();
@@ -834,7 +834,7 @@ describe("factory storage guard", () => {
     },
   );
 
-  it.each([-1, 10000, Number.NaN, 1.5])(
+  it.each([-1, 10_000, Number.NaN, 1.5])(
     "refuses an invalid bounded read acknowledgement: %s",
     async (bytesRead) => {
       const current = fixture();

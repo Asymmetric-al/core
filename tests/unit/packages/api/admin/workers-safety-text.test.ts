@@ -94,14 +94,14 @@ describe("AL-2678 r2b1 review fix: an alias the database's safety normalization 
 
   it("reads both classes from the migration that last defines private.normalize_safety_text", () => {
     expect(removed.size).toBeGreaterThan(4000);
-    expect(spaces.has(0x00a0)).toBe(true);
+    expect(spaces.has(0x00_a0)).toBe(true);
   });
 
   it("agrees with the database on every code point alone: nothing is left exactly when it is removed or whitespace", () => {
     const wrong: string[] = [];
 
-    for (let c = 0x0001; c <= 0x10ffff; c++) {
-      if (c >= 0xd800 && c <= 0xdfff) {
+    for (let c = 0x00_01; c <= 0x10_ff_ff; c++) {
+      if (c >= 0xd8_00 && c <= 0xdf_ff) {
         continue;
       }
 

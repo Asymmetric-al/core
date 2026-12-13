@@ -108,18 +108,18 @@ const homeMonths = [
   {
     month: "Oct",
     year: 2025,
-    recurring: 10000,
+    recurring: 10_000,
     oneTime: 2550,
     offline: 0,
-    total: 12550,
+    total: 12_550,
   },
   {
     month: "Jan",
     year: 2026,
-    recurring: 70667,
+    recurring: 70_667,
     oneTime: 0,
     offline: 0,
-    total: 70667,
+    total: 70_667,
   },
   {
     month: "Feb",
@@ -195,8 +195,8 @@ describe("Home giving chart data alternative", () => {
 
 describe("Analytics year-over-year chart", () => {
   const months = [
-    { label: "Oct", thisYear: 10000, lastYear: 2550 },
-    { label: "Nov", thisYear: 70667, lastYear: 0 },
+    { label: "Oct", thisYear: 10_000, lastYear: 2550 },
+    { label: "Nov", thisYear: 70_667, lastYear: 0 },
   ];
 
   it("hides the plotted area and keeps it out of the tab order", () => {
@@ -238,7 +238,7 @@ describe("Analytics year-over-year chart", () => {
 
 describe("chart currency correctness", () => {
   it.each([
-    ["USD", 70667, "$706.67"],
+    ["USD", 70_667, "$706.67"],
     ["JPY", 1000, "¥1,000"],
     ["BHD", 1234, "1.234"],
     ["USD", Number.MAX_SAFE_INTEGER, "$90,071,992,547,409.91"],
@@ -314,7 +314,7 @@ describe("chart currency correctness", () => {
         <GivingBreakdownView
           currency="USD"
           monthlyBreakdown={homeMonths}
-          committedCents={10000}
+          committedCents={10_000}
           committedCurrency={committedCurrency}
         />,
       );

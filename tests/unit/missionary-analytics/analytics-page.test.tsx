@@ -58,7 +58,7 @@ beforeEach(() => {
     gifts: [
       gift(1, 10_000, "a"),
       gift(2, 10_000, "a"),
-      gift(3, 5_000, "b", "one_time"),
+      gift(3, 5000, "b", "one_time"),
       gift(4, 15_000, null, "offline"),
       // The year before: partners a and c.
       gift(14, 10_000, "a"),
@@ -231,7 +231,7 @@ describe("missionary analytics", () => {
       gifts: [
         gift(1, 10_000, "a"),
         gift(2, 10_000, "a"),
-        gift(3, 5_000, "b", "one_time"),
+        gift(3, 5000, "b", "one_time"),
         gift(4, 15_000, null, "offline"),
         gift(14, 10_000, "a"),
         gift(15, 10_050, "c"),
@@ -370,7 +370,7 @@ describe("Analytics currency containment", () => {
   it.each(["JPY", null, "XXX"])("does not combine USD with %s", (currency) => {
     mocks.metrics.mockReturnValue({
       gifts: [
-        gift(1, 70667, "a"),
+        gift(1, 70_667, "a"),
         { ...gift(2, 1000, "b"), currency },
         gift(14, 1000, "a"),
       ],

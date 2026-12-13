@@ -38,7 +38,7 @@ describe("Eve model-policy evaluator", () => {
     policy.subagentOverrides.security = {
       role: "missing-role",
       fallbackProviderId: "unconfigured-provider",
-      evalGate: { suiteId: "security", minimumScoreBps: 9_500 },
+      evalGate: { suiteId: "security", minimumScoreBps: 9500 },
     };
 
     const evaluation = evaluateEveModelPolicy(policy);

@@ -454,7 +454,7 @@ export async function checkDeploymentHealth({
       last = "the health route could not be reached";
 
       if (attempt < attempts) {
-        await sleep(5_000);
+        await sleep(5000);
       }
 
       continue;
@@ -476,7 +476,7 @@ export async function checkDeploymentHealth({
         last = `expected deployment ${deploymentId}, saw none identified (HTTP ${response.status}, status ${status ?? "unknown"})`;
 
         if (attempt < attempts) {
-          await sleep(5_000);
+          await sleep(5000);
         }
 
         continue;
@@ -486,7 +486,7 @@ export async function checkDeploymentHealth({
         last = `expected deployment ${deploymentId}, saw ${seenId}`;
 
         if (attempt < attempts) {
-          await sleep(5_000);
+          await sleep(5000);
         }
 
         continue;
@@ -495,7 +495,7 @@ export async function checkDeploymentHealth({
       last = `expected deployment ${deploymentId}, saw ${seenId ?? "unknown"}`;
 
       if (attempt < attempts) {
-        await sleep(5_000);
+        await sleep(5000);
       }
 
       continue;
@@ -577,7 +577,7 @@ export async function checkDeploymentHealth({
         last = `Payload's pool answered ${verdict} (${CMS_POOL_NOT_READY[verdict]})`;
 
         if (attempt < attempts) {
-          await sleep(5_000);
+          await sleep(5000);
         }
 
         continue;
@@ -589,7 +589,7 @@ export async function checkDeploymentHealth({
     last = `HTTP ${response.status}, status ${status ?? "unknown"}${body?.error?.code ? ` (${body.error.code})` : ""}`;
 
     if (attempt < attempts) {
-      await sleep(5_000);
+      await sleep(5000);
     }
   }
 

@@ -283,7 +283,7 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
 
             expect(waiting.rows).toEqual([{ writers: 2 }]);
           },
-          { timeout: 10000 },
+          { timeout: 10_000 },
         );
       } finally {
         await db.query("ROLLBACK");

@@ -85,13 +85,13 @@ function fundReport(
     },
     completeness: {
       complete: true,
-      donationLimit: 50000,
+      donationLimit: 50_000,
       includedGiftCount: 4,
     },
     filters: { dateFrom: null, dateTo: null, search: null, fundKind },
     rows: [
       {
-        amountCents: 10000,
+        amountCents: 10_000,
         donorCount: 1,
         giftCount: 1,
         id: "fund-building",
@@ -116,12 +116,12 @@ function fundReport(
       },
     ],
     slice: "funds",
-    totals: { amountCents: 15000, donorCount: 2, giftCount: 2, rowCount: 2 },
+    totals: { amountCents: 15_000, donorCount: 2, giftCount: 2, rowCount: 2 },
   };
 }
 
 const summary: OrganizationFundsSummaryResponse = {
-  completeness: { complete: true, donationLimit: 50000, includedGiftCount: 4 },
+  completeness: { complete: true, donationLimit: 50_000, includedGiftCount: 4 },
   filters: { dateFrom: null, dateTo: null },
   funds: [
     {

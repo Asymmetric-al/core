@@ -1143,7 +1143,7 @@ describe("AL-2681 WP8c pull request 1, issue 2857 items 20, 21, 27, 28 and 29: t
     let now = 0;
 
     const retrieve = vi.fn(async (id: string) => {
-      now += 9_000;
+      now += 9000;
 
       if (id === "acct_n1") {
         throw new Error("Stripe timed out");
@@ -1544,7 +1544,7 @@ describe("AL-2681 WP8c fix round: the schedule's comparison, access loss and can
     const list = vi.fn();
 
     const retrieve = vi.fn(async (id: string) => {
-      now += 1_500;
+      now += 1500;
 
       return { id, livemode: false };
     });
@@ -1604,7 +1604,7 @@ describe("AL-2681 WP8c fix round: the schedule's comparison, access loss and can
           clock: () => now,
           budgetMs: 45_000,
           readerDeadlineMs: 10_000,
-          databaseDeadlineMs: 5_000,
+          databaseDeadlineMs: 5000,
           paymentReader: () => ({ list }),
         },
         rpc as never,
@@ -2097,7 +2097,7 @@ describe("AL-2681 issue 2857 item 61: the repeat check's provider reading", () =
 
     expect(createStripeClientMock).toHaveBeenCalledWith(
       "sk_test_repeat_reader",
-      { timeout: 5_000, maxNetworkRetries: 0 },
+      { timeout: 5000, maxNetworkRetries: 0 },
     );
     expect(retrieve).toHaveBeenCalledWith("pi_read1", undefined, {
       stripeAccount: "acct_alpha1",
@@ -2794,7 +2794,7 @@ describe("AL-2681 the payments comparison pass (PR 2901 review, outcome 3): the 
           clock: () => now,
           budgetMs: 45_000,
           readerDeadlineMs: 10_000,
-          databaseDeadlineMs: 5_000,
+          databaseDeadlineMs: 5000,
           paymentReader: () => ({ list }),
         },
         rpc,
@@ -2829,7 +2829,7 @@ describe("AL-2681 the payments comparison pass (PR 2901 review, outcome 3): the 
           clock: () => now,
           budgetMs: 45_000,
           readerDeadlineMs: 10_000,
-          databaseDeadlineMs: 5_000,
+          databaseDeadlineMs: 5000,
           paymentReader: () => ({ list }),
         },
         rpc,
@@ -2865,7 +2865,7 @@ describe("AL-2681 the payments comparison pass (PR 2901 review, outcome 3): the 
             clock: () => 0,
             budgetMs,
             readerDeadlineMs: 10_000,
-            databaseDeadlineMs: 5_000,
+            databaseDeadlineMs: 5000,
             accountReader: () => ({ retrieve }),
           },
           base.rpc,
@@ -2908,7 +2908,7 @@ describe("AL-2681 the payments comparison pass (PR 2901 review, outcome 3): the 
           clock: () => now,
           budgetMs: 45_000,
           readerDeadlineMs: 10_000,
-          databaseDeadlineMs: 5_000,
+          databaseDeadlineMs: 5000,
           accountReader: () => ({ retrieve }),
           paymentReader: () => ({ list }),
         },
@@ -3082,7 +3082,7 @@ describe("AL-2681 the payments comparison pass (PR 2901 review, outcome 2): one 
           clock: () => now,
           budgetMs: 45_000,
           readerDeadlineMs: 10_000,
-          databaseDeadlineMs: 5_000,
+          databaseDeadlineMs: 5000,
           paymentReader: () => ({ list }),
         },
         world.rpc as never,
@@ -3332,10 +3332,7 @@ describe("AL-2681 every database call of the money schedule is bounded (PR 2901 
     const { rpc, clock } = late(base, 41_000);
 
     const result = await runMoneySchedule(
-      deps(
-        { clock, budgetMs: 45_000, databaseDeadlineMs: 5_000 },
-        rpc as never,
-      ),
+      deps({ clock, budgetMs: 45_000, databaseDeadlineMs: 5000 }, rpc as never),
     );
 
     expect(called(base, "abandon_unpaid_intake")).toBe(0);
@@ -3428,10 +3425,7 @@ describe("AL-2681 every database call of the money schedule is bounded (PR 2901 
     const { rpc, clock } = late(base, 33_000);
 
     const result = await runMoneySchedule(
-      deps(
-        { clock, budgetMs: 45_000, databaseDeadlineMs: 5_000 },
-        rpc as never,
-      ),
+      deps({ clock, budgetMs: 45_000, databaseDeadlineMs: 5000 }, rpc as never),
     );
 
     expect(called(base, "claim_provider_event")).toBe(0);
@@ -3470,10 +3464,7 @@ describe("AL-2681 every database call of the money schedule is bounded (PR 2901 
     const { rpc, clock } = late(base, 41_000);
 
     const result = await runMoneySchedule(
-      deps(
-        { clock, budgetMs: 45_000, databaseDeadlineMs: 5_000 },
-        rpc as never,
-      ),
+      deps({ clock, budgetMs: 45_000, databaseDeadlineMs: 5000 }, rpc as never),
     );
 
     expect(called(base, "auto_post_staged_gift")).toBe(0);
@@ -3512,10 +3503,7 @@ describe("AL-2681 every database call of the money schedule is bounded (PR 2901 
     const { rpc, clock } = late(base, 26_000);
 
     const result = await runMoneySchedule(
-      deps(
-        { clock, budgetMs: 45_000, databaseDeadlineMs: 5_000 },
-        rpc as never,
-      ),
+      deps({ clock, budgetMs: 45_000, databaseDeadlineMs: 5000 }, rpc as never),
     );
 
     expect(called(base, "claim_provider_operation")).toBe(0);
@@ -3938,7 +3926,7 @@ describe("ended account payment reads", () => {
     const result = await reader.retrieve("acct_frozen", "pi_old");
     expect(createStripeClientMock).toHaveBeenLastCalledWith(
       "sk_test_schedule_reader",
-      { timeout: 10000, maxNetworkRetries: 0 },
+      { timeout: 10_000, maxNetworkRetries: 0 },
     );
     expect(retrieve).toHaveBeenCalledWith(
       "pi_old",
@@ -4078,13 +4066,13 @@ describe("ended account payment reads", () => {
       });
 
       const retrieve = vi.fn(async (id: string) => {
-        now += 5_000;
+        now += 5000;
 
         return { id, livemode: false };
       });
 
       const list = vi.fn(async (accountId: string) => {
-        now += accountId === "acct_frozen" ? 5_000 : 9_000;
+        now += accountId === "acct_frozen" ? 5000 : 9000;
 
         return { payments: [], hasMore: false };
       });

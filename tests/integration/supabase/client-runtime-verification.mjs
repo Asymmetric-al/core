@@ -169,7 +169,7 @@ async function verify(input) {
       env: invocation.env,
       input: sql,
       encoding: "utf-8",
-      timeout: 12000,
+      timeout: 12_000,
       stdio: ["pipe", "pipe", "pipe"],
     });
 
@@ -194,7 +194,7 @@ async function verify(input) {
       tenant_id: tenantIds[0],
       legal_entity_id: legalEntityId,
       name: `SDK qualification fund ${runId}`,
-      goal_amount: 12345,
+      goal_amount: 12_345,
       currency: "USD",
     },
   ];
@@ -426,7 +426,7 @@ async function verify(input) {
       funds.length === 1 &&
         funds[0].tenant_id === tenantIds[0] &&
         funds[0].legal_entity_id === legalEntityId &&
-        funds[0].goal_amount === 12345 &&
+        funds[0].goal_amount === 12_345 &&
         funds[0].currency === "usd",
       "caller-token-reads-minor-units-and-currency",
     );

@@ -159,9 +159,9 @@ describe("giving totals Try again", () => {
   function card(props: { failed: boolean; loading: boolean }) {
     return (
       <SupportCard
-        committedCents={10000}
+        committedCents={10_000}
         committedCurrency="USD"
-        goalCents={20000}
+        goalCents={20_000}
         goalCurrency="USD"
         metricsCurrency="USD"
         thisMonthCents={500}

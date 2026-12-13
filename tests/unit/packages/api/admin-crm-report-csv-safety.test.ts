@@ -21,7 +21,7 @@ const nbspHyperlinkPayload = '\u00a0=HYPERLINK("http://evil.example","x")';
 
 const rows: CrmReportRow[] = [
   {
-    amountCents: 12500,
+    amountCents: 12_500,
     donorCount: 1,
     giftCount: 1,
     id: "donor-1",
@@ -101,7 +101,7 @@ describe("serializeAdminCrmReportCsv — export hardening", () => {
   const csv = serializeAdminCrmReportCsv(buildReportResponse(params, rows));
 
   it("prepends a UTF-8 BOM so Excel renders non-ASCII names", () => {
-    expect(csv.charCodeAt(0)).toBe(0xfeff);
+    expect(csv.charCodeAt(0)).toBe(0xfe_ff);
   });
 
   it("emits CRLF record separators (one header + one row per data row)", () => {
@@ -161,8 +161,8 @@ describe("serializeAdminCrmReportCsv — coverage", () => {
     const capped = buildReportResponse(params, rows, {
       completeness: {
         complete: false,
-        donationLimit: 50000,
-        includedGiftCount: 50000,
+        donationLimit: 50_000,
+        includedGiftCount: 50_000,
       },
       distinctDonorCount: 2,
       distinctGiftCount: 3,

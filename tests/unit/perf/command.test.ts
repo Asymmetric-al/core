@@ -67,14 +67,14 @@ it("refuses a shared remote counter before requesting the origin and redacts the
   });
   expect(r.stderr + r.stdout).not.toContain("counter.invalid");
   expect(local.fixture.pages).toBe(0);
-}, 120000);
+}, 120_000);
 
 it("accepts a marked disposable remote counter or a loopback counter", async () => {
   expect((await command("postgres://counter.invalid/test")).code).toBe(0);
   local.fixture.marker = "shared";
   local.fixture.pages = 0;
   expect((await command("postgres://127.0.0.1/test")).code).toBe(0);
-}, 120000);
+}, 120_000);
 
 it("exits nonzero on a measured latency breach", async () => {
   const r = await command("postgres://127.0.0.1/test", [
@@ -84,7 +84,7 @@ it("exits nonzero on a measured latency breach", async () => {
 
   expect(r.report.breaches).toContain("page TTFB");
   expect(r.code).toBe(1);
-}, 120000);
+}, 120_000);
 
 it("uses the requested thumbnail ceiling", async () => {
   local.fixture.thumbnails = 25;
@@ -100,4 +100,4 @@ it("uses the requested thumbnail ceiling", async () => {
 
   expect(raised.report.thumbnails).toBe(25);
   expect(raised.code).toBe(0);
-}, 120000);
+}, 120_000);

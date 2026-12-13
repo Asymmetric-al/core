@@ -317,7 +317,7 @@ describe("intake timer never starts a stopped engine", () => {
   const units = systemdUnits({
     archon: "/opt/archon/0.14.0/archon",
     node: "/opt/node/bin/node",
-    port: 39190,
+    port: 39_190,
     hostId: "core-dev",
     root: "/srv/core-factory",
     control: "/srv/core-factory/control",
@@ -871,7 +871,7 @@ describe("installed factory configuration", () => {
     home: "/srv/core-factory/archon",
     archon: "/opt/archon/0.14.0/archon",
     hostId: "core-dev",
-    port: 39190,
+    port: 39_190,
     image: PIN.checkImage,
   };
 
@@ -879,7 +879,7 @@ describe("installed factory configuration", () => {
     const config = buildFactoryConfig({ ...where, existing: {} });
     expect(config).not.toHaveProperty("bindings");
     expect(config.reviewProviders).toEqual([]);
-    expect(config.limits.checkQueueMs).toBe(600000);
+    expect(config.limits.checkQueueMs).toBe(600_000);
     expect(config.limits.heavyCheckSlots).toBe(1);
     expect(config.executor.image).toBe(PIN.checkImage);
   });
@@ -902,7 +902,7 @@ describe("installed factory configuration", () => {
 
     const existing = {
       reviewProviders,
-      limits: { checkQueueMs: 120000, admittedIssues: 1 },
+      limits: { checkQueueMs: 120_000, admittedIssues: 1 },
       owners: {
         ada: { profile: "/home/admin/.claude-ada", githubLogin: "ada" },
       },
@@ -913,7 +913,7 @@ describe("installed factory configuration", () => {
     const config = buildFactoryConfig({ ...where, existing });
     expect(config.reviewProviders).toEqual(reviewProviders);
     expect(config.limits).toMatchObject({
-      checkQueueMs: 120000,
+      checkQueueMs: 120_000,
       admittedIssues: 1,
       heavyCheckSlots: 1,
     });

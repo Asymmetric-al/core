@@ -607,7 +607,7 @@ export function portAnswering(
       (host) =>
         new Promise<boolean>((resolve) => {
           const socket = net.connect({ host, port });
-          socket.setTimeout(1_000);
+          socket.setTimeout(1000);
           socket.once("connect", () => {
             socket.destroy();
             resolve(true);
@@ -937,7 +937,7 @@ export type Sweep = {
 
 export function processSweep(
   table: () => ProcessEntry[] = processTable,
-  intervalMs = 2_000,
+  intervalMs = 2000,
 ): Sweep {
   const seen = new Map<number, number>();
   const roots: number[] = [];
@@ -993,7 +993,7 @@ export function processSweep(
       timer ??= setInterval(snapshot, intervalMs);
       timer.unref();
     },
-    stopAll: async (graceMs = 3_000) => {
+    stopAll: async (graceMs = 3000) => {
       if (timer) {
         clearInterval(timer);
       }
@@ -1031,7 +1031,7 @@ export function processSweep(
 
       if (alive().length > 0) {
         send("SIGKILL");
-        await settle(1_000);
+        await settle(1000);
       }
 
       return alive();

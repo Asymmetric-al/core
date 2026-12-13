@@ -722,7 +722,7 @@ describe("PR #2169 round 3 ruling 3 — [::1], empty host and multi-host URLs", 
     `postgresql://${READER_ROLE}:${PASSWORD}@[::1]:${port}/postgres`;
 
   it("[::1] is either loopback (pg is handed the address ::1, never the bracketed text it would DNS-resolve) or rejected with a clear message before connecting", async () => {
-    const run = await go(loopbackEnv(IPV6_LOOPBACK_URL(54322)));
+    const run = await go(loopbackEnv(IPV6_LOOPBACK_URL(54_322)));
     expect(run.output).not.toMatch(/ENOTFOUND/);
 
     if (fakePg.connectAttempts.length === 0) {

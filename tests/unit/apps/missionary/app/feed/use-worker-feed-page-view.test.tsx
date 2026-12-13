@@ -2705,7 +2705,7 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
           vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
           act(() => view.result.current.setPostContent("<p>Saved once</p>"));
           await act(async () => {
-            vi.advanceTimersByTime(31000);
+            vi.advanceTimersByTime(31_000);
           });
           vi.useRealTimers();
           await waitFor(() =>

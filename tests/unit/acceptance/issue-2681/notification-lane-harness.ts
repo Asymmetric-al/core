@@ -123,7 +123,7 @@ export async function laneRecord(
       options.status ?? "pending",
       options.attemptCount ?? 0,
       options.nextIn ?? -60,
-      options.deliveryIn ?? 3_600,
+      options.deliveryIn ?? 3600,
       lease,
       options.leaseIn ?? 120,
       options.retentionIn ?? 180 * 86_400,

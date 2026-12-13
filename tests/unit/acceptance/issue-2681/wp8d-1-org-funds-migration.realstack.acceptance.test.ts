@@ -2454,7 +2454,7 @@ describe.skipIf(!ADMIN_URL)(
 
       try {
         await expect(
-          waitForContention(admin, d1DbName, app, proc, "T8 psql", 5_000),
+          waitForContention(admin, d1DbName, app, proc, "T8 psql", 5000),
         ).rejects.toThrow(/ENOENT/);
         await expect(proc.done).rejects.toThrow(/ENOENT/);
       } finally {

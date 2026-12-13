@@ -26,7 +26,7 @@ function validWrite(overrides: Record<string, unknown> = {}) {
       kind: "repository",
       reference: "packages/api/src/eve/session-ownership/route-auth.ts:40",
     },
-    confidenceBps: 9_500,
+    confidenceBps: 9500,
     risk: "medium",
     evidence: [
       {
@@ -64,7 +64,7 @@ describe("Eve shared run context", () => {
       sessionId: "child-session",
       accountableRunId: "run-1",
       writerSubagentId: "security-review",
-      confidenceBps: 9_500,
+      confidenceBps: 9500,
       risk: "medium",
       createdAt: "2026-07-18T00:00:00.000Z",
     });

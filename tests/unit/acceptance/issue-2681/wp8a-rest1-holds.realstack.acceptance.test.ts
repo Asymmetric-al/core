@@ -207,7 +207,7 @@ describe.skipIf(!ADMIN_URL)(
             reasons(
               (
                 await paidGift(
-                  await giftIntake(db, fx.A, { lines: [{ amount: 10000 }] }),
+                  await giftIntake(db, fx.A, { lines: [{ amount: 10_000 }] }),
                 )
               ).holds,
             );
@@ -220,9 +220,9 @@ describe.skipIf(!ADMIN_URL)(
           await expect(held()).resolves.toEqual([]);
           await setThreshold(db, fx.A, null);
           await expect(held()).resolves.toEqual([]);
-          await setThreshold(db, fx.A, 10001);
+          await setThreshold(db, fx.A, 10_001);
           await expect(held()).resolves.toEqual([]);
-          await setThreshold(db, fx.A, 10000);
+          await setThreshold(db, fx.A, 10_000);
           await expect(held()).resolves.toEqual(["large_gift"]);
           await setThreshold(db, fx.A, 9999);
           await expect(held()).resolves.toEqual(["large_gift"]);
@@ -555,12 +555,12 @@ describe.skipIf(!ADMIN_URL)(
           const admin = await staff(db, fx.A, "admin");
           const finance = await staff(db, fx.A, "finance");
           const otherAdmin = await staff(db, fx.B, "admin");
-          expect((await set(finance, 100000)).code).toBe("42501");
+          expect((await set(finance, 100_000)).code).toBe("42501");
           expect((await set(admin, 0)).code).toBe("22023");
           expect((await set(admin, -5)).code).toBe("22023");
-          expect((await set(otherAdmin, 100000)).code).toBe("42501");
-          expect(outcomeOf(await set(admin, 100000))).toMatchObject({
-            large_gift_threshold_cents: 100000,
+          expect((await set(otherAdmin, 100_000)).code).toBe("42501");
+          expect(outcomeOf(await set(admin, 100_000))).toMatchObject({
+            large_gift_threshold_cents: 100_000,
           });
           expect(outcomeOf(await set(admin, null))).toMatchObject({
             large_gift_threshold_cents: null,
@@ -607,7 +607,7 @@ describe.skipIf(!ADMIN_URL)(
         const { holds } = await paidGift(
           await giftIntake(db, fx.A, {
             lines: [
-              { missionary: w, amount: 10000 },
+              { missionary: w, amount: 10_000 },
               { fund: fee, fee: true, amount: 300 },
             ],
           }),

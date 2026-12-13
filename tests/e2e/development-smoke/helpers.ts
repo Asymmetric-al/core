@@ -139,7 +139,7 @@ async function rejectionVisible(page: Page): Promise<boolean> {
     return await page
       .getByText(/invalid login credentials/i)
       .first()
-      .isVisible({ timeout: 3_000 });
+      .isVisible({ timeout: 3000 });
   } catch {
     return false;
   }
@@ -169,14 +169,14 @@ async function waitForAuthenticatedState(
     // Wait for URL to leave /login first (fast signal that the submit
     // request resolved), then wait for the positive authenticated marker.
     await page.waitForURL((url) => !url.pathname.startsWith("/login"), {
-      timeout: Math.max(1_000, deadline - Date.now()),
+      timeout: Math.max(1000, deadline - Date.now()),
     });
     await options
       .authenticatedMarker(page)
       .first()
       .waitFor({
         state: "visible",
-        timeout: Math.max(1_000, deadline - Date.now()),
+        timeout: Math.max(1000, deadline - Date.now()),
       });
 
     // If we got the marker but the URL has since bounced back, that's still a
@@ -191,12 +191,12 @@ async function waitForAuthenticatedState(
   }
 
   // No marker: the URL must leave /login and stay off it for a short window.
-  const stabilityWindowMs = options.stabilityWindowMs ?? 2_500;
+  const stabilityWindowMs = options.stabilityWindowMs ?? 2500;
 
   while (Date.now() < deadline) {
     const remaining = deadline - Date.now();
     await page.waitForURL((url) => !url.pathname.startsWith("/login"), {
-      timeout: Math.max(1_000, remaining),
+      timeout: Math.max(1000, remaining),
     });
 
     const bouncedBack = await page
@@ -208,7 +208,7 @@ async function waitForAuthenticatedState(
 
     if (!bouncedBack) {
       await page
-        .waitForLoadState("domcontentloaded", { timeout: 5_000 })
+        .waitForLoadState("domcontentloaded", { timeout: 5000 })
         .catch(() => {});
 
       return;

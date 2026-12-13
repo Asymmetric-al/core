@@ -47,10 +47,10 @@ describe("donor portal gift status", () => {
         giving_preferences: {},
       },
       donations: [
-        donationRow("paid", "completed", 5_000),
-        donationRow("processing", "pending", 2_000),
-        donationRow("failed", "failed", 3_000),
-        donationRow("refunded", "refunded", 4_000),
+        donationRow("paid", "completed", 5000),
+        donationRow("processing", "pending", 2000),
+        donationRow("failed", "failed", 3000),
+        donationRow("refunded", "refunded", 4000),
       ],
       pledges: [],
       feedPreferences: null,
@@ -62,7 +62,7 @@ describe("donor portal gift status", () => {
       ["failed", "Failed"],
       ["refunded", "Refunded"],
     ]);
-    expect(snapshot.summary.yearToDateCents).toBe(5_000);
+    expect(snapshot.summary.yearToDateCents).toBe(5000);
   });
 });
 
@@ -89,7 +89,7 @@ describe("donor portal gift recipient", () => {
       },
       donations: [
         {
-          ...donationRow("g", "completed", 3_000),
+          ...donationRow("g", "completed", 3000),
           fund: { id: "f", name: "Nairobi Water Wells" },
           missionary: { id: "m", worker_public_name: null, profile: null },
         },
@@ -115,7 +115,7 @@ describe("donor portal worker names (AL-2678 r1)", () => {
 
   const pledgeRow = (id: string, missionary: ReturnType<typeof worker>) => ({
     id,
-    amount: 1_000,
+    amount: 1000,
     currency: "usd",
     frequency: "monthly",
     status: "active",
@@ -156,15 +156,15 @@ describe("donor portal worker names (AL-2678 r1)", () => {
       },
       donations: [
         {
-          ...donationRow("cedar", "completed", 1_000),
+          ...donationRow("cedar", "completed", 1000),
           missionary: worker("Cedar"),
         },
         {
-          ...donationRow("none", "completed", 1_000),
+          ...donationRow("none", "completed", 1000),
           missionary: worker(null),
         },
         {
-          ...donationRow("fund", "completed", 1_000),
+          ...donationRow("fund", "completed", 1000),
           fund: { id: "f", name: "Clean Water" },
           missionary: worker(null),
         },
@@ -368,7 +368,7 @@ describe("donor portal model", () => {
 
   it("B1: groups distinct Stripe-backed pledges separately by opaque pledge ID without colliding with offline pledges or exposing processor IDs", () => {
     const basePledge = {
-      amount: 5_000,
+      amount: 5000,
       currency: "usd",
       frequency: "monthly",
       status: "active",
@@ -377,7 +377,7 @@ describe("donor portal model", () => {
       next_payment_date: "2026-06-01",
       next_charge_at: null,
       payment_method: "card",
-      total_paid: 5_000,
+      total_paid: 5000,
       total_expected: 60_000,
       payments_completed: 1,
       payments_remaining: 11,

@@ -21,20 +21,20 @@ test("session guard flow: login, persistence, /login redirect, sign out", async 
   await page.getByRole("button", { name: "Sign In" }).click();
 
   await page.waitForURL((url) => !url.pathname.startsWith("/login"), {
-    timeout: 20000,
+    timeout: 20_000,
   });
   await expect
-    .poll(() => new URL(page.url()).pathname, { timeout: 20000 })
+    .poll(() => new URL(page.url()).pathname, { timeout: 20_000 })
     .toBe(expectedHomePath!);
 
   await page.reload({ waitUntil: "domcontentloaded" });
   await expect
-    .poll(() => new URL(page.url()).pathname, { timeout: 20000 })
+    .poll(() => new URL(page.url()).pathname, { timeout: 20_000 })
     .toBe(expectedHomePath!);
 
   await page.goto("/login");
   await expect
-    .poll(() => new URL(page.url()).pathname, { timeout: 20000 })
+    .poll(() => new URL(page.url()).pathname, { timeout: 20_000 })
     .toBe(expectedHomePath!);
 
   const profileMenu = page.getByRole("button", { name: "Open profile menu" });
@@ -47,10 +47,10 @@ test("session guard flow: login, persistence, /login redirect, sign out", async 
   }
 
   const signOutButton = page.getByTestId("auth-signout").first();
-  await expect(signOutButton).toBeVisible({ timeout: 10000 });
+  await expect(signOutButton).toBeVisible({ timeout: 10_000 });
   await signOutButton.click();
 
   await expect
-    .poll(() => new URL(page.url()).pathname, { timeout: 20000 })
+    .poll(() => new URL(page.url()).pathname, { timeout: 20_000 })
     .toBe(expectedPostSignOutPath);
 });

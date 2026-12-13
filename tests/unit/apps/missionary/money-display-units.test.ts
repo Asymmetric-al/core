@@ -36,7 +36,7 @@ describe("missionary currency displays", () => {
     ).toBeNull();
   });
   it.each([
-    [70667, "USD", "$706.67"],
+    [70_667, "USD", "$706.67"],
     [1000, "JPY", "¥1,000"],
     [1234, "BHD", "BHD 1.234"],
     [Number.MAX_SAFE_INTEGER, "USD", "$90,071,992,547,409.91"],
@@ -48,13 +48,13 @@ describe("missionary currency displays", () => {
     "does not invent USD for currency %s",
     (currency) => {
       expect(formatCents(1000, currency)).toBe("Unavailable");
-      expect(formatCurrencyFromCents(3000000, currency)).toBe("Unavailable");
+      expect(formatCurrencyFromCents(3_000_000, currency)).toBe("Unavailable");
     },
   );
 
   it("keeps compact USD labels separate from exact money", () => {
-    expect(formatCurrencyFromCents(3000000, "USD")).toBe("$30k");
-    expect(formatCurrencyFromCents(70667, "USD")).toBe("$706.67");
+    expect(formatCurrencyFromCents(3_000_000, "USD")).toBe("$30k");
+    expect(formatCurrencyFromCents(70_667, "USD")).toBe("$706.67");
     expect(formatCurrencyFromCents(1000, "JPY")).toBe("¥1,000");
     expect(formatCents(null, "USD")).toBe("Unavailable");
     expect(formatCents(Number.MAX_SAFE_INTEGER + 1, "USD")).toBe("Unavailable");

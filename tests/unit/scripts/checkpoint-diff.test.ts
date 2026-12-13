@@ -13,7 +13,7 @@ describe("checkpoint tracked diff", () => {
     const calls: string[][] = [];
 
     const git = (args: string[]) => {
-      if (args.join(" ").length > 12000) {
+      if (args.join(" ").length > 12_000) {
         throw Object.assign(new Error("spawnSync git ENAMETOOLONG"), {
           code: "ENAMETOOLONG",
         });

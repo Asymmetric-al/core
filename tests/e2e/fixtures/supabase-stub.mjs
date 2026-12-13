@@ -55,7 +55,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import http from "node:http";
 
-const PORT = Number(process.env.SUPABASE_STUB_PORT ?? 33998);
+const PORT = Number(process.env.SUPABASE_STUB_PORT ?? 33_998);
 
 function loadFixtures() {
   return JSON.parse(

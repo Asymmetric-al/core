@@ -1646,7 +1646,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(outcome.stderr).toMatch(
           /canceling statement due to lock timeout/i,
         );
-        expect(outcome.elapsedMs).toBeLessThan(4_000);
+        expect(outcome.elapsedMs).toBeLessThan(4000);
 
         await s1.query("rollback");
 

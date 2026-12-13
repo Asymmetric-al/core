@@ -27,7 +27,7 @@ const NAME = "x-asym-name-tenant";
 const NAME_GEN = "x-asym-name-generation";
 const CLAIM = "x-asym-scope-generation";
 
-let nextId = 0xa00;
+let nextId = 0xa_00;
 
 function row(
   tenant: string,

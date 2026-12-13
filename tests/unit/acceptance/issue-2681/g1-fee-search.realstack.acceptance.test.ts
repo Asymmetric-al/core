@@ -67,7 +67,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrated database", () =>
 
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 G1 giving and CRM read costs",
-  { timeout: 60000 },
+  { timeout: 60_000 },
   () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
@@ -436,7 +436,7 @@ describe.skipIf(!ADMIN_URL)(
           ).toBe(designated);
         }
 
-        await check(10000, 300);
+        await check(10_000, 300);
         await entry(id, 1, -3000);
         await check(7000, 300);
         await entry(id, 3, -100);
@@ -448,7 +448,7 @@ describe.skipIf(!ADMIN_URL)(
         await entry(id, 1, 6000);
         await entry(id, 2, 4000);
         await entry(id, 3, 300);
-        await check(10000, 300);
+        await check(10_000, 300);
         await db.query(
           `INSERT INTO public.posted_gift_successors(tenant_id,posted_gift_id,revision,command_id,
         command_digest,action,reason,actor_user_id,actor_assignment_id)

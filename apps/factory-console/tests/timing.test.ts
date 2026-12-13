@@ -12,8 +12,8 @@ describe("authoritative run wall intervals", () => {
         "2026-11-10T00:02:00Z",
         Date.parse("2026-11-11T00:00:00Z"),
       ),
-    ).toBe(120000);
-    expect(duration(120000)).toBe("2m 0s");
+    ).toBe(120_000);
+    expect(duration(120_000)).toBe("2m 0s");
     expect(duration(3_726_000)).toBe("1h 2m");
   });
   it("does not invent duration for corrupt or reversed timestamps", () => {

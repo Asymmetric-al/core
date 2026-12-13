@@ -220,7 +220,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(succeededEarly).toBe(
           "the second session finished before it waited on the row lock",
         );
-        expect(Date.now() - started).toBeLessThan(5_000);
+        expect(Date.now() - started).toBeLessThan(5000);
       } finally {
         const open = sessions.splice(0);
         await Promise.all(open.map((s) => s.end().catch(() => {})));

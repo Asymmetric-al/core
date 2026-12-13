@@ -13,7 +13,7 @@ import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 export const EVE_RETENTION_STEP_BUDGET_MS = 20_000;
 
 const ARTIFACT_PAGE_MAX = 499;
-const RECORD_PAGE_MAX = 1_999;
+const RECORD_PAGE_MAX = 1999;
 
 type RpcAnswer = {
   data: unknown;

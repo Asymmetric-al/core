@@ -17,7 +17,7 @@ import { generateCloudinarySignature } from "../../../../packages/lib/cloudinary
 
 beforeEach(() => {
   vi.useFakeTimers();
-  vi.setSystemTime(new Date(1315060510 * 1000));
+  vi.setSystemTime(new Date(1_315_060_510 * 1000));
 });
 
 afterEach(() => {
@@ -45,7 +45,7 @@ describe("generateCloudinarySignature", () => {
     const expectedSha256 =
       "cc927e1290f9e3ae4c1a741eda21a4630b4ce80f9ce0bc0296337d25cf40f91e";
 
-    expect(timestamp).toBe(1315060510);
+    expect(timestamp).toBe(1_315_060_510);
     expect(apiKey).toBe("1234");
     expect(cloudName).toBe("demo");
     expect(signatureAlgorithm).toBe("sha256");

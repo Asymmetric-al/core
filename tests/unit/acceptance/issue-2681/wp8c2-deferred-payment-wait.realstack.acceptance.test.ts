@@ -287,7 +287,7 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
       const e = await defer(A, pi, "refund");
       expect((await drain(e)).outcome).toBe("waiting_for_evidence");
       await age(e, 41);
-      const success = await storeEvent(db, A, { pi, amount: 10000 });
+      const success = await storeEvent(db, A, { pi, amount: 10_000 });
       expect((await work(db, success.id)).outcome).toBe("applied");
       await expect(claim(e)).resolves.toMatchObject({
         claimed: false,
@@ -300,7 +300,7 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
       });
       await expect(due([e.id])).resolves.toEqual([e.id]);
       expect((await drain(e)).outcome).toBe("applied");
-      expect((await amounts(A)).facts).toEqual([10000, 6000]);
+      expect((await amounts(A)).facts).toEqual([10_000, 6000]);
       await expect(cases(A)).resolves.toEqual([]);
     }));
   it.each(["refund", "dispute"] as const)(
@@ -363,10 +363,10 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
 
         if (kind === "refund") {
           await expect(amounts(A)).resolves.toMatchObject({
-            posted: 10000,
+            posted: 10_000,
             refunded: 4000,
             entries: ["refund_reversal:-4000"],
-            facts: [10000, 6000],
+            facts: [10_000, 6000],
           });
         } else {
           await expect(disputes(A)).resolves.toMatchObject([
@@ -519,7 +519,7 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
         );
 
         if (timing === "duplicate success") {
-          const duplicate = await storeEvent(db, A, { pi, amount: 10000 });
+          const duplicate = await storeEvent(db, A, { pi, amount: 10_000 });
           await expect(work(db, duplicate.id)).resolves.toMatchObject({
             outcome: "no_change",
           });
@@ -620,7 +620,7 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
         }
 
         if (when === "bound before success") {
-          const success = await storeEvent(db, A, { pi, amount: 10000 });
+          const success = await storeEvent(db, A, { pi, amount: 10_000 });
           expect((await work(db, success.id)).outcome).toBe("applied");
         } else {
           expect((await pay(db, gift, pi)).outcome.outcome).toBe("applied");
@@ -642,10 +642,10 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
         expect((await drain(e)).outcome).toBe("applied");
         await expect(amounts(A)).resolves.toEqual({
           refunded: 4000,
-          posted: 10000,
+          posted: 10_000,
           entries: ["refund_reversal:-4000"],
-          facts: [10000, 6000],
-          deductible: [10000, 6000],
+          facts: [10_000, 6000],
+          deductible: [10_000, 6000],
         });
         expect((await fields(e)).description).toMatch(/confirm.*4000/i);
         expect((await fields(e)).description).not.toMatch(
@@ -682,10 +682,10 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
         );
         await expect(amounts(A)).resolves.toEqual({
           refunded: 0,
-          posted: 10000,
+          posted: 10_000,
           entries: ["refund_reinstatement:4000", "refund_reversal:-4000"],
-          facts: [10000, 6000, 10000],
-          deductible: [10000, 6000, 10000],
+          facts: [10_000, 6000, 10_000],
+          deductible: [10_000, 6000, 10_000],
         });
       }),
   );

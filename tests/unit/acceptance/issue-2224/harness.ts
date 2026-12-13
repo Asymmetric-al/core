@@ -1272,7 +1272,7 @@ function makePage(w: World) {
           set.delete(l);
           rej(
             new Error(
-              `page.waitForEvent: Timeout ${timeout ?? 30000}ms exceeded while waiting for event "${event}"`,
+              `page.waitForEvent: Timeout ${timeout ?? 30_000}ms exceeded while waiting for event "${event}"`,
             ),
           );
         },

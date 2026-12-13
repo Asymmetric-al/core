@@ -122,7 +122,7 @@ const MIXED: Record<string, Fixture> = {
   },
   funds: {
     status: 200,
-    rows: [{ target_amount: 20000 }, { target_amount: "30000" }],
+    rows: [{ target_amount: 20_000 }, { target_amount: "30000" }],
   },
   campaigns: { status: 200, rows: [{ goal_amount: 500, current_amount: 300 }] },
 };

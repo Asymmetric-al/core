@@ -14,10 +14,10 @@ const ROOTS = [
   EVE_PAGE_ROOT,
 ];
 
-const AREA = 0b00001;
-const API = 0b00010;
-const DOMAINS = 0b00100;
-const EVE = 0b11000;
+const AREA = 0b0_0001;
+const API = 0b0_0010;
+const DOMAINS = 0b0_0100;
+const EVE = 0b1_1000;
 const OPERATOR = AREA | API;
 
 const NORMALIZE_ROUNDS = 4;

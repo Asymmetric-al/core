@@ -126,7 +126,7 @@ describe("WalletPage", () => {
   it.each([
     [1000, "jpy", "¥1,000 a month"],
     [1234, "kwd", "KWD 1.234 a month"],
-    [9007199254740991, "usd", "$90,071,992,547,409.91 a month"],
+    [9_007_199_254_740_991, "usd", "$90,071,992,547,409.91 a month"],
   ])(
     "formats %i minor units in %s exactly",
     (amountCents, currency, expected) => {
@@ -146,7 +146,7 @@ describe("WalletPage", () => {
     [1000, "unknown"],
     [1.5, "usd"],
     [-1, "usd"],
-    [9007199254740992, "usd"],
+    [9_007_199_254_740_992, "usd"],
   ])(
     "does not invent an amount for %s minor units in %s",
     (amountCents, currency) => {

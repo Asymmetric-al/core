@@ -205,7 +205,7 @@ function createFakeStripe(
 
         return {
           url: `https://connect.stripe.test/onboard/${String(params.account)}`,
-          expires_at: 1893456000,
+          expires_at: 1_893_456_000,
         };
       }),
     },

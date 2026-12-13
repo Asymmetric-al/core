@@ -57,8 +57,8 @@ const defaults: Record<
     threshold: { maxItems: 50 },
   },
   budget_rate_limit: {
-    dedupeWindowSeconds: 3_600,
-    freshnessWindowSeconds: 3_600,
+    dedupeWindowSeconds: 3600,
+    freshnessWindowSeconds: 3600,
     severityRules: { exhausted: "critical", near_limit: "high" },
     threshold: { remainingPercent: 10 },
   },

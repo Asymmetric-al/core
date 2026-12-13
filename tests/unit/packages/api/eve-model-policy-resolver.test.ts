@@ -25,7 +25,7 @@ function createPolicy(): EveModelPolicyRecord {
     reasoning: "medium",
     fallbackProviderId: "partner-gpu",
     budget: { maxRequestsPerMinute: 3 },
-    evalGate: { suiteId: "security-agent", minimumScoreBps: 9_500 },
+    evalGate: { suiteId: "security-agent", minimumScoreBps: 9500 },
   };
 
   return {
@@ -114,7 +114,7 @@ describe("Eve model-role resolver", () => {
         role: "agent",
         reasoning: "medium",
         budget: expect.objectContaining({ maxRequestsPerMinute: 3 }),
-        evalGate: { suiteId: "security-agent", minimumScoreBps: 9_500 },
+        evalGate: { suiteId: "security-agent", minimumScoreBps: 9500 },
         directFallback: expect.objectContaining({ providerId: "partner-gpu" }),
       }),
     );

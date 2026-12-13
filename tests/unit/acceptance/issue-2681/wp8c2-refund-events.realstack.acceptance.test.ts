@@ -205,21 +205,21 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
       ).toEqual([1800, 1200]);
       await drain((await event(f.A, f.pi, 3000, a.refund)).event);
       await expect(totals(f.A.tenant, f.donor)).resolves.toEqual({
-        given_cents: 10000,
+        given_cents: 10_000,
         gift_count: 1,
       });
     }));
-  it.each([4000, 10000])(
+  it.each([4000, 10_000])(
     "applies a pre-post refund of %i at the original posting boundary",
     (amount) =>
       inTx(db, async () => {
-        const f = await fixture([10000], false);
+        const f = await fixture([10_000], false);
         await drain((await event(f.A, f.pi, amount)).event);
         const stage = await giftOf(db, f.donation);
-        expect(stage?.status).toBe(amount === 10000 ? "refunded" : "posted");
+        expect(stage?.status).toBe(amount === 10_000 ? "refunded" : "posted");
         await expect(totals(f.A.tenant, f.donor)).resolves.toEqual({
-          given_cents: 10000 - amount,
-          gift_count: amount === 10000 ? 0 : 1,
+          given_cents: 10_000 - amount,
+          gift_count: amount === 10_000 ? 0 : 1,
         });
 
         const facts = await db.query(
@@ -228,7 +228,7 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
         );
 
         expect(facts.rows.at(-1)?.cents).toBe(
-          amount === 10000 ? undefined : 6000,
+          amount === 10_000 ? undefined : 6000,
         );
       }),
   );
@@ -296,7 +296,7 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
     }));
   it("fences old and foreign attempts and reuses a task only while staff can still act on it", () =>
     inTx(db, async () => {
-      const f = await fixture([10000], true);
+      const f = await fixture([10_000], true);
       const a = await event(f.A, f.pi, 100);
 
       const taskFor = async (id: string) =>
@@ -359,7 +359,7 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
   it.each(["sent", "accepted after refund", "lost response"])(
     "links one correction when a receipt has a %s outcome",
     async (variant) => {
-      const f = await commit(() => fixture([10000], true));
+      const f = await commit(() => fixture([10_000], true));
       await files.readyFile(f.A.tenant, String(f.stage));
 
       const release = Promise.withResolvers<void>(),
@@ -446,7 +446,7 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
   );
   it("drains an aggregate refund by distinct refund IDs and records the full pre-post observation", () =>
     inTx(db, async () => {
-      const f = await fixture([10000], false);
+      const f = await fixture([10_000], false);
 
       const refunds = [4000, 6000].map((amount) => ({
         id: "re_" + randomUUID().replaceAll("-", ""),
@@ -467,7 +467,7 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
               id: "ch_aggregate",
               currency: "usd",
               payment_intent: f.pi,
-              amount_refunded: 10000,
+              amount_refunded: 10_000,
               refunds: { data: refunds },
             },
           },
@@ -487,7 +487,7 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
             [incoming.id],
           )
         ).rows,
-      ).toEqual([{ amount: 10000 }]);
+      ).toEqual([{ amount: 10_000 }]);
       expect((await giftOf(db, f.donation))?.status).toBe("refunded");
       await drain(
         (await event(f.A, f.pi, 4000, refunds[0]!.id, "failed")).event,
@@ -581,7 +581,7 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
   it.each(["pending", "fresh partial", "fresh void"])(
     "withholds an initial receipt (%s) without submitting it",
     async (variant) => {
-      const f = await commit(() => fixture([10000], true));
+      const f = await commit(() => fixture([10_000], true));
 
       if (variant === "pending") {
         await files.readyFile(f.A.tenant, String(f.stage));
@@ -596,7 +596,7 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
       const refund = () =>
         commit(async () =>
           drain(
-            (await event(f.A, f.pi, variant === "fresh void" ? 10000 : 4000))
+            (await event(f.A, f.pi, variant === "fresh void" ? 10_000 : 4000))
               .event,
           ),
         );
@@ -665,11 +665,11 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
 
   it("parks more than one page of review cases without starving new evidence or admitting a direct retry", () =>
     inTx(db, async () => {
-      const f = await fixture([10000], true),
+      const f = await fixture([10_000], true),
         parked: string[] = [];
 
       for (let i = 0; i < 26; i++) {
-        const bad = await event(f.A, f.pi, 15000);
+        const bad = await event(f.A, f.pi, 15_000);
         await expect(drain(bad.event)).resolves.toMatchObject({
           outcome: "needs_review",
         });
@@ -748,7 +748,7 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
     "keeps the confirmed partial amount visible for manual posting with a matching finalized attempt=%s",
     (finalized) =>
       inTx(db, async () => {
-        const f = await fixture([10000], false),
+        const f = await fixture([10_000], false),
           admin = await staff(db, f.A, "admin"),
           finance = await staff(db, f.A, "finance");
 
@@ -829,7 +829,7 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
 
   it("posts the net amount only after the last deferred sibling settles", () =>
     inTx(db, async () => {
-      const f = await fixture([10000], false);
+      const f = await fixture([10_000], false);
 
       const a = await event(f.A, f.pi, 2000),
         b = await event(f.A, f.pi, 2500);
@@ -889,7 +889,7 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
         ).rows;
 
       await db.query("savepoint before_refund");
-      await drain((await event(f.A, f.pi, 10000)).event);
+      await drain((await event(f.A, f.pi, 10_000)).event);
       await expect(lines()).resolves.toEqual([{ cents: 0 }, { cents: 0 }]);
       await db.query("rollback to savepoint before_refund");
       await drain((await event(f.A, f.pi, 1000)).event);
@@ -916,13 +916,13 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
     }));
   it("an earlier failed refund cannot authorize a new receipt after another refund voids the gift", () =>
     inTx(db, async () => {
-      const f = await fixture([10000], true);
-      const first = await event(f.A, f.pi, 10000);
+      const f = await fixture([10_000], true);
+      const first = await event(f.A, f.pi, 10_000);
       await drain(first.event);
       await drain(
-        (await event(f.A, f.pi, 10000, first.refund, "failed")).event,
+        (await event(f.A, f.pi, 10_000, first.refund, "failed")).event,
       );
-      await drain((await event(f.A, f.pi, 10000)).event);
+      await drain((await event(f.A, f.pi, 10_000)).event);
 
       const result = await attempt(
         db,

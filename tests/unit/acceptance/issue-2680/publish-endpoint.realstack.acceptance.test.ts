@@ -640,7 +640,7 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
               publishSettled = true;
             });
 
-          const deadline = Date.now() + 5_000;
+          const deadline = Date.now() + 5000;
           let sawPending = false;
 
           while (!publishSettled && Date.now() < deadline) {

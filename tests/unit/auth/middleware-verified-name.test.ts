@@ -13,7 +13,7 @@ const TB = "00000000-0000-0000-0000-000000000002";
 const NAME = "x-asym-name-tenant";
 const SECRET = "unit-test-middleware-name-secret";
 
-let nextId = 0x600;
+let nextId = 0x6_00;
 
 function row(
   tenant: string,

@@ -127,7 +127,7 @@ describe("bun version guard", () => {
       );
       expect(result.stderr).toBe("");
     },
-    30000,
+    30_000,
   );
 
   itIfFakeBunCanShadowPath(
@@ -165,7 +165,7 @@ describe("bun version guard", () => {
         "installed (bun --version):              bun@1.3.4",
       );
     },
-    30000,
+    30_000,
   );
 
   itIfFakeBunCanShadowPath(
@@ -216,7 +216,7 @@ describe("bun version guard", () => {
       );
       expect(result.stderr).toBe("");
     },
-    30000,
+    30_000,
   );
 });
 

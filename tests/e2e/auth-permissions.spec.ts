@@ -22,14 +22,14 @@ test("permissions guard flow", async ({ page }) => {
   await page.getByRole("button", { name: "Sign In" }).click();
 
   await page.waitForURL((url) => !url.pathname.startsWith("/login"), {
-    timeout: 20000,
+    timeout: 20_000,
   });
   await expect
-    .poll(() => new URL(page.url()).pathname, { timeout: 20000 })
+    .poll(() => new URL(page.url()).pathname, { timeout: 20_000 })
     .toBe(expectedPostLoginPath!);
 
   await page.goto(protectedPath!, { waitUntil: "domcontentloaded" });
   await expect
-    .poll(() => new URL(page.url()).pathname, { timeout: 20000 })
+    .poll(() => new URL(page.url()).pathname, { timeout: 20_000 })
     .toBe(expectedProtectedPath!);
 });

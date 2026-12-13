@@ -1,6 +1,6 @@
 import { createServer } from "node:http";
 
-const port = Number(process.env.CONTENT_POLICY_ERROR_PORT ?? 24598);
+const port = Number(process.env.CONTENT_POLICY_ERROR_PORT ?? 24_598);
 const MAX_BYTES = 8 * 1024 * 1024;
 const ENVELOPE_PATH = /^\/api\/\d+\/envelope\/$/;
 const PROOF_MARKER = /content policy proof ([0-9a-f-]{36})/;

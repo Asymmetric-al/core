@@ -56,14 +56,14 @@ describe("F6: a row holds exactly one of page and href, and an href is a string 
   const paths = (items: unknown[]) =>
     navigationItemsRule({ merged: { items } }).map((item) => item.path);
 
-  it.each([12345, true, { url: "https://x.test" }, ["https://x.test"]])(
+  it.each([12_345, true, { url: "https://x.test" }, ["https://x.test"]])(
     "refuses a page beside an href of %j",
     (href) => {
       expect(paths([{ label: "a", page: "p", href }])).toEqual(["items.0"]);
     },
   );
 
-  it.each([12345, true, { url: "https://x.test" }, ["https://x.test"]])(
+  it.each([12_345, true, { url: "https://x.test" }, ["https://x.test"]])(
     "refuses an href of %j on its own",
     (href) => {
       expect(paths([{ label: "a", href }])).toEqual(["items.0.href"]);

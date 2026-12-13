@@ -332,10 +332,10 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
         await expect(due(ids)).resolves.toEqual([]);
         await expect(amounts(A)).resolves.toEqual({
           refunded: 7000,
-          posted: 10000,
+          posted: 10_000,
           entries: ["refund_reversal:-7000"],
-          facts: [10000, 3000],
-          deductible: [10000, 3000],
+          facts: [10_000, 3000],
+          deductible: [10_000, 3000],
         });
       }),
   );
@@ -383,10 +383,10 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
         expect((await post(stage)).outcome).toBe("posted");
         await expect(amounts(A)).resolves.toEqual({
           refunded: 0,
-          posted: 10000,
+          posted: 10_000,
           entries: [],
-          facts: [10000],
-          deductible: [10000],
+          facts: [10_000],
+          deductible: [10_000],
         });
       }),
   );

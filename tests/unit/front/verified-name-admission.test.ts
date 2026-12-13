@@ -20,7 +20,7 @@ const TB = "00000000-0000-0000-0000-000000000002";
 const NAME = "x-asym-name-tenant";
 const PAYLOAD_SECRET = "unit-test-name-admission-secret";
 
-let nextId = 0x500;
+let nextId = 0x5_00;
 
 function row(
   tenant: string,

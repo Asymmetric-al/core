@@ -29,7 +29,7 @@ export const NO_IDLE_CONNECTION = { connection: "close" };
 
 const STUB_CONTROL_LIMIT_MS = 15_000;
 const HYDRATION_LIMIT_MS = 90_000;
-const LOOK_AGAIN_MS = 1_000;
+const LOOK_AGAIN_MS = 1000;
 const DATABASE_CONFIGURATION_CARD = "Web Studio can’t open right now";
 
 function stubAccessToken(userId: string, expiresAt: number) {

@@ -341,7 +341,7 @@ describe.skipIf(!ADMIN_URL)(
         "full-width letters",
         (email: string) =>
           email.replace(/[!-~]/g, (c) =>
-            String.fromCharCode(c.charCodeAt(0) + 0xfee0),
+            String.fromCharCode(c.charCodeAt(0) + 0xfe_e0),
           ),
       ],
     ])(
@@ -501,7 +501,7 @@ describe.skipIf(!ADMIN_URL)(
         const s = await side("Deferral");
         const id = randomUUID();
         const lease = randomUUID();
-        const delay = 3_600;
+        const delay = 3600;
         await db.query(
           `INSERT INTO public.eve_notification_records
              (id, tenant_id, channel, destination_class, safe_envelope, dedupe_key,
@@ -568,8 +568,8 @@ describe.skipIf(!ADMIN_URL)(
             provider_response_class: "rate_limited",
           });
           const dueAt = new Date(deferred.next_attempt_at).getTime();
-          expect(dueAt).toBeGreaterThanOrEqual(before + delay * 1_000);
-          expect(dueAt).toBeLessThanOrEqual(after + delay * 1_000);
+          expect(dueAt).toBeGreaterThanOrEqual(before + delay * 1000);
+          expect(dueAt).toBeLessThanOrEqual(after + delay * 1000);
           expect(
             (
               await db.query(

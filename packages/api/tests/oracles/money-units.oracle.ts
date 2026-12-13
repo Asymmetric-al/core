@@ -150,7 +150,7 @@ oracleProperty({
   histories: {
     arbitrary: exactAmounts,
     runs: 100,
-    fixedSeeds: [20261204],
+    fixedSeeds: [20_261_204],
     states: [
       NO_UNITS,
       LARGEST_AMOUNT,
@@ -268,7 +268,7 @@ oracleProperty({
   histories: {
     arbitrary: wholeAmounts,
     runs: 100,
-    fixedSeeds: [20261204],
+    fixedSeeds: [20_261_204],
     states: [WHOLE_NUMBER_IN_THREE_DECIMALS, NEGATIVE_WHOLE_NUMBER],
     constructed: [
       {
@@ -377,7 +377,7 @@ oracleProperty({
   histories: {
     arbitrary: fractionalAmounts,
     runs: 100,
-    fixedSeeds: [20261204],
+    fixedSeeds: [20_261_204],
     states: [NEGATIVE_FRACTION, FRACTION_IN_THREE_DECIMALS, FRACTION_ALONE],
     fixed: [
       {
@@ -517,7 +517,7 @@ oracleProperty({
   histories: {
     arbitrary: finerAmounts,
     runs: 100,
-    fixedSeeds: [20261204],
+    fixedSeeds: [20_261_204],
     states: [
       ONE_DIGIT_TOO_FINE,
       ZEROS_THEN_A_DIGIT,
@@ -659,7 +659,7 @@ oracleProperty({
   histories: {
     arbitrary: unsafeAmounts,
     runs: 50,
-    fixedSeeds: [20261204],
+    fixedSeeds: [20_261_204],
     states: [ONE_PAST_THE_LIMIT, PAST_THE_NEGATIVE_LIMIT, ONE_BELOW_THE_LIMIT],
     constructed: [
       {
@@ -823,14 +823,14 @@ type InvalidValue = {
 const invalidValues: readonly InvalidValue[] = [
   { name: "an empty string", text: "" },
   { name: "words", text: "ten dollars" },
-  { name: "exponent notation", text: "1e3", exactUnits: 100000 },
-  { name: "a grouping separator", text: "1,000.00", exactUnits: 100000 },
+  { name: "exponent notation", text: "1e3", exactUnits: 100_000 },
+  { name: "a grouping separator", text: "1,000.00", exactUnits: 100_000 },
   { name: "a currency sign", text: "$1.00", exactUnits: 100 },
   { name: "a hexadecimal literal", text: "0x10", exactUnits: 1600 },
   { name: "two decimal points", text: "1.2.3" },
   { name: "two signs", text: "--1" },
-  { name: "digits outside ASCII", text: "١٢٣", exactUnits: 12300 },
-  { name: "a space inside the number", text: "1 000", exactUnits: 100000 },
+  { name: "digits outside ASCII", text: "١٢٣", exactUnits: 12_300 },
+  { name: "a space inside the number", text: "1 000", exactUnits: 100_000 },
   { name: "not a number", text: "", nonFinite: "nan" },
   { name: "positive infinity", text: "", nonFinite: "up" },
   { name: "negative infinity", text: "", nonFinite: "down" },
@@ -1004,7 +1004,7 @@ oracleProperty({
   histories: {
     arbitrary: decimalWidths,
     runs: 100,
-    fixedSeeds: [20261204],
+    fixedSeeds: [20_261_204],
     states: [SHORT_FRACTION, SURPLUS_ZEROS],
     constructed: [
       {
@@ -1013,7 +1013,7 @@ oracleProperty({
         build: (base): DecimalWidth => ({
           ...base,
           code: "USD",
-          coefficient: (base.coefficient % 10000) * 10 + 2,
+          coefficient: (base.coefficient % 10_000) * 10 + 2,
           offset: -1,
         }),
       },
@@ -1208,7 +1208,7 @@ oracleProperty({
   histories: {
     arbitrary: providerAmounts,
     runs: 100,
-    fixedSeeds: [20261204],
+    fixedSeeds: [20_261_204],
     states: [
       WIDER_PROVIDER_UNIT,
       LAST_DIGIT_RULE,
@@ -1374,7 +1374,7 @@ oracleProperty({
   histories: {
     arbitrary: providerAmounts,
     runs: 100,
-    fixedSeeds: [20261204],
+    fixedSeeds: [20_261_204],
     states: [WIDER_UNIT_READ, UNSENDABLE_AMOUNT, PAYOUT, FRACTION_OF_A_UNIT],
     constructed: [
       {

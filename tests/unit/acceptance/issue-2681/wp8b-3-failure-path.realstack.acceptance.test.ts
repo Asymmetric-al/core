@@ -30,7 +30,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 
 const TAX_ID = "99-0011223";
 const AUTO_POST = "SELECT public.auto_post_staged_gift($1::uuid) AS r";
-const PAUSE_KEY = 2681031;
+const PAUSE_KEY = 2_681_031;
 const DEADLINE_MS = 500;
 const LOCK_BOUND_MS = 3000;
 const STALL_MS = 8000;

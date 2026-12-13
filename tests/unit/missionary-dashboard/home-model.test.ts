@@ -66,7 +66,7 @@ const snapshot = (overrides: Record<string, unknown> = {}) =>
         id: "taylor",
         displayName: "Taylor Nguyen",
         lastGiftAt: "2026-11-05T09:00:00.000Z",
-        lastGiftAmountCents: 5_000,
+        lastGiftAmountCents: 5000,
         hasActivePledge: true,
       }),
       partner({
@@ -88,14 +88,14 @@ const snapshot = (overrides: Record<string, unknown> = {}) =>
         id: "old",
         displayName: "Casey Brooks",
         lastGiftAt: "2026-06-01T09:00:00.000Z",
-        lastGiftAmountCents: 2_500,
+        lastGiftAmountCents: 2500,
       }),
     ],
     recentGifts: [
       {
         id: "g3",
         donorId: null,
-        amountCents: 2_000,
+        amountCents: 2000,
         currency: "USD",
         date: "2026-11-08T09:00:00.000Z",
         type: "One-Time",
@@ -103,7 +103,7 @@ const snapshot = (overrides: Record<string, unknown> = {}) =>
       {
         id: "g1",
         donorId: "taylor",
-        amountCents: 5_000,
+        amountCents: 5000,
         currency: "USD",
         date: "2026-11-05T09:00:00.000Z",
         type: "One-Time",
@@ -111,7 +111,7 @@ const snapshot = (overrides: Record<string, unknown> = {}) =>
       {
         id: "g0",
         donorId: "taylor",
-        amountCents: 5_000,
+        amountCents: 5000,
         currency: "USD",
         date: "2026-10-05T09:00:00.000Z",
         type: "Recurring",
@@ -216,7 +216,7 @@ describe("buildNeedsYou", () => {
           {
             id: "t2",
             donorId: "taylor",
-            amountCents: 5_000,
+            amountCents: 5000,
             currency: "USD",
             date: "2026-11-05T09:00:00.000Z",
             type: "Recurring",
@@ -224,7 +224,7 @@ describe("buildNeedsYou", () => {
           {
             id: "t1",
             donorId: "taylor",
-            amountCents: 5_000,
+            amountCents: 5000,
             currency: "USD",
             date: "2026-10-05T09:00:00.000Z",
             type: "Recurring",
@@ -233,7 +233,7 @@ describe("buildNeedsYou", () => {
           {
             id: "c1",
             donorId: "old",
-            amountCents: 2_500,
+            amountCents: 2500,
             currency: "USD",
             date: "2026-11-08T09:00:00.000Z",
             type: "Recurring",
@@ -317,7 +317,7 @@ describe("recentGifts", () => {
         id: "g3",
         partnerId: null,
         name: "Anonymous partner",
-        amountCents: 2_000,
+        amountCents: 2000,
         currency: "USD",
         date: "2026-11-08T09:00:00.000Z",
         avatarUrl: null,
@@ -327,7 +327,7 @@ describe("recentGifts", () => {
         id: "g1",
         partnerId: "taylor",
         name: "Taylor Nguyen",
-        amountCents: 5_000,
+        amountCents: 5000,
         currency: "USD",
         date: "2026-11-05T09:00:00.000Z",
         avatarUrl: null,

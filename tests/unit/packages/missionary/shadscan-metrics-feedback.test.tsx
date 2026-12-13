@@ -86,7 +86,7 @@ it("shows no comparison instead of an invented percentage", async () => {
 
 it("keeps compact USD while exposing the exact original amount", () => {
   state.loading = false;
-  state.total = 3000000;
+  state.total = 3_000_000;
   render(<MetricTiles missionaryId="fixture" />);
   const amounts = screen.getAllByRole("heading", { name: "$30,000.00" });
   expect(amounts).toHaveLength(3);

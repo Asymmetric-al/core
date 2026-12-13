@@ -120,7 +120,7 @@ export async function lineIntake(
   side: Side,
   options: LineIntakeOptions = {},
 ) {
-  const lines = options.lines ?? [{ amount: 10300 }];
+  const lines = options.lines ?? [{ amount: 10_300 }];
   const amount = lines.reduce((sum, l) => sum + l.amount, 0);
   const donationId = randomUUID();
   await enterAs(db, "tenant_guard", side.tenant);
@@ -193,7 +193,7 @@ let clock = 1_790_000_000;
 
 export function eventPayload(side: Side, e: PaymentEvent, id: string) {
   const type = e.type ?? "payment_intent.succeeded";
-  const amount = e.amount ?? 10300;
+  const amount = e.amount ?? 10_300;
 
   const payload: Record<string, unknown> = {
     id,
@@ -438,7 +438,7 @@ export async function syncLease(db: pg.Client, side: Side) {
   ).rows[0]?.sync_lease_event_id as string | null;
 }
 
-export const succeeded = (pi: string, amount = 10300, metadata = {}) => ({
+export const succeeded = (pi: string, amount = 10_300, metadata = {}) => ({
   type: "payment_intent.succeeded",
   pi,
   amount,

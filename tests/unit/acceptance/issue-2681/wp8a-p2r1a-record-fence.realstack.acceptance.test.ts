@@ -157,12 +157,12 @@ describe.skipIf(!ADMIN_URL)(
         for (const [label, reason] of [
           [
             "a blank reason",
-            `  \t${String.fromCharCode(160)}${String.fromCharCode(65279)} `,
+            `  \t${String.fromCharCode(160)}${String.fromCharCode(65_279)} `,
           ],
           ["a reason of 2 characters", "ab"],
           [
             "a padded reason of 2 characters",
-            `${String.fromCharCode(12288)}ab${String.fromCharCode(8239)}`,
+            `${String.fromCharCode(12_288)}ab${String.fromCharCode(8239)}`,
           ],
           ["a reason of 501 characters", "x".repeat(501)],
         ] as const) {

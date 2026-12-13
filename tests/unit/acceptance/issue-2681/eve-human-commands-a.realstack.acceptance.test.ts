@@ -636,7 +636,7 @@ describe.skipIf(!ADMIN_URL)(
               });
               expect({
                 label,
-                waited: Math.max(viaForeign.ms, viaAbsent.ms) > 2_000,
+                waited: Math.max(viaForeign.ms, viaAbsent.ms) > 2000,
               }).toEqual({ label, waited: false });
             }
 

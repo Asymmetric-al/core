@@ -202,7 +202,7 @@ describe("admin/contribution-shared/effective-values", () => {
 const staged = {
   id: "allocation",
   line_number: 1,
-  amount: 25000,
+  amount: 25_000,
   fund_id: "fund-1",
   missionary_id: null,
   memo: null,
@@ -211,7 +211,7 @@ const staged = {
 const line = {
   line_number: 1,
   donation_id: "donation",
-  amount: 25000,
+  amount: 25_000,
   fund_id: "fund-1",
   missionary_id: "worker",
   worker_public_name: "Project",
@@ -241,7 +241,7 @@ it.each([0, 1, 2])(
         : Array.from({ length: count }, (_, index) => ({
             ...line,
             line_number: index + 1,
-            amount: 25000 / count,
+            amount: 25_000 / count,
           }));
 
     const result = deriveEffectiveContribution({

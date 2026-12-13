@@ -14,7 +14,7 @@ const LOGIN_PASSWORD = /^[\x21-\x7e]{32,72}$/;
 
 /** OWASP's Argon2id parameters: 19 MiB, two passes, one lane. */
 export const ARGON2ID_PARAMETERS = Object.freeze({
-  memory: 19456,
+  memory: 19_456,
   passes: 2,
   parallelism: 1,
   tagLength: 32,

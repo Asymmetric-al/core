@@ -37,7 +37,7 @@ function specialist(input: {
     },
     evalGate: {
       suiteId: `eve-${input.id}`,
-      minimumScoreBps: 9_000,
+      minimumScoreBps: 9000,
     },
     routingKeywords: input.keywords,
     workflowTypes: input.workflows,

@@ -62,7 +62,7 @@ describe("Eve operator notifications", () => {
 
     const input = {
       channel: "discord" as const,
-      dedupeWindowSeconds: 3_600,
+      dedupeWindowSeconds: 3600,
       destinationClass: "discord:ops-primary",
       envelope,
     };
@@ -169,7 +169,7 @@ describe("Eve operator notifications", () => {
         attemptCount: 9,
         maxAttempts: 20,
         outcome: { retryable: true, success: false },
-        retryBaseSeconds: 3_600,
+        retryBaseSeconds: 3600,
       }).retryDelaySeconds,
     ).toBe(86_400);
     expect(
@@ -198,7 +198,7 @@ describe("Eve operator notifications", () => {
     expect(minimal).not.toContain("checkId");
     expect(rich).toContain("checkId: 42");
     expect(rich).not.toContain("@core");
-    expect(rich.length).toBeLessThanOrEqual(2_000);
+    expect(rich.length).toBeLessThanOrEqual(2000);
   });
 
   it("rejects unsafe summaries before persistence or delivery", () => {
@@ -378,7 +378,7 @@ describe("Eve operator notifications", () => {
         deliveryExpiresAt: envelope.expiresAt,
         leaseToken: "55555555-5555-4555-8555-555555555555",
         deliveryWindow: {
-          secondsLeft: 3_600,
+          secondsLeft: 3600,
           measuredFromMs: performance.now(),
           answeredAtMs: performance.now(),
         },
@@ -950,7 +950,7 @@ describe("Eve operator notifications by email wait out the mail claim's window",
     });
     expect(Number.isInteger(deferred.p_delay_seconds)).toBe(true);
     expect(
-      run.at().getTime() + Number(deferred.p_delay_seconds) * 1_000,
+      run.at().getTime() + Number(deferred.p_delay_seconds) * 1000,
     ).toBeGreaterThan(Date.parse(NOW) + 10 * 60_000);
 
     run.advance(Number(deferred.p_delay_seconds) / 60);

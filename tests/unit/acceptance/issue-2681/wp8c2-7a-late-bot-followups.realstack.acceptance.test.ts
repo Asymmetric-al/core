@@ -194,6 +194,6 @@ describe.skipIf(!ADMIN_URL)("reviewed posted gift revisions", () => {
         await right.end();
       }
     },
-    20000,
+    20_000,
   );
 });

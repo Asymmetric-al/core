@@ -69,7 +69,7 @@ for (const theme of ["light", "dark"]) {
       await page.addScriptTag({ content: javascript });
       await expect(page.getByTestId("missionary-summary")).toBeVisible();
 
-      for (const balance of [0, -1234.56, 1234567890123.45]) {
+      for (const balance of [0, -1234.56, 1_234_567_890_123.45]) {
         const card = page.getByTestId(`balance-${balance}`);
         await expect(card.getByRole("heading")).toHaveText(
           `$${balance.toLocaleString("en-US")}`,

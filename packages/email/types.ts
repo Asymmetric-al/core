@@ -839,14 +839,14 @@ export type TransactionalEmailType = (typeof TRANSACTIONAL_EMAIL_TYPES)[number];
 export const DEFAULT_RATE_LIMIT_CONFIG: RateLimitConfig = {
   maxRequestsPerMinute: 300,
   maxRecipientsPerRequest: 50,
-  maxDailyEmails: 10000,
+  maxDailyEmails: 10_000,
   burstSize: 25,
 };
 
 export const DEFAULT_RETRY_CONFIG: RetryConfig = {
   maxRetries: 3,
   baseDelayMs: 1000,
-  maxDelayMs: 30000,
+  maxDelayMs: 30_000,
   jitterRatio: 0.2,
   retryableStatuses: [429, 500, 502, 503, 504],
   retryableErrors: ["ETIMEDOUT", "ECONNRESET", "ENOTFOUND"],

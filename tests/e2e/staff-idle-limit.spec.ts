@@ -122,7 +122,7 @@ test("an unattended tab with timers and prefetched links is signed out at 60 min
   await passTime(page, 25 * MINUTE);
   await expect(warning(page)).toBeVisible();
 
-  await passTime(page, 5 * MINUTE + 5_000);
+  await passTime(page, 5 * MINUTE + 5000);
   await expect(page).toHaveURL(/\/login(?:\?|$)/);
   await expect(
     page.getByRole("heading", { level: 1, name: "Sign in" }),
@@ -545,7 +545,7 @@ test("no frame paints the page between the session's end and sign-in", async ({
     const heldFrame = Math.max(frameBeforeEnd, postEndFrame);
     const heldSamples = postEndSamples;
     const sampled = Promise.withResolvers<void>();
-    const limit = AbortSignal.timeout(3_000);
+    const limit = AbortSignal.timeout(3000);
 
     const onAbort = () =>
       sampled.reject(

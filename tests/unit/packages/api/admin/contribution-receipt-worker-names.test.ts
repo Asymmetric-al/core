@@ -101,7 +101,7 @@ describe("contribution detail labels and retired snapshot guards", () => {
       idempotency_key: "key-3",
       status: "applied",
       adjustment_type: "amount_correction",
-      effective_values: { amountCents: 1_000 },
+      effective_values: { amountCents: 1000 },
       created_at: "2026-05-30T00:00:00.000Z",
     });
     await expect(correct(state, "pdf", "key-3")).rejects.toMatchObject({

@@ -77,7 +77,7 @@ export async function createMcpSession({
       break;
     } catch (error) {
       // A recognized modern rejection must never trigger a legacy handshake.
-      if (error instanceof McpRpcError && error.code === -32022) {
+      if (error instanceof McpRpcError && error.code === -32_022) {
         const supported = error.data?.supported;
 
         const next =
@@ -101,7 +101,7 @@ export async function createMcpSession({
       // HTTP authentication, network and server failures are not downgrade signals.
       if (
         error instanceof McpRpcError &&
-        [-32020, -32021].includes(error.code)
+        [-32_020, -32_021].includes(error.code)
       ) {
         throw error;
       }
@@ -110,7 +110,7 @@ export async function createMcpSession({
         (error instanceof McpHttpError && [400, 404].includes(error.status)) ||
         (error instanceof McpRpcError &&
           ([400, 404].includes(error.status) ||
-            ([-32601, -32602].includes(error.code) &&
+            ([-32_601, -32_602].includes(error.code) &&
               (error.status === undefined || error.status === 200))));
 
       if (transport !== "stdio" && !legacyHttp) {

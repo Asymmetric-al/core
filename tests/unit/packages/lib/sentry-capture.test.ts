@@ -10,7 +10,7 @@ import {
 import { getSentryCompatibilityOptions } from "../../../../packages/lib/monitoring/sentry-policy";
 
 afterEach(async () => {
-  await Sentry.close(1_000);
+  await Sentry.close(1000);
 });
 
 describe("shared Sentry capture with a local transport", () => {
@@ -35,10 +35,10 @@ describe("shared Sentry capture with a local transport", () => {
     captureError(new Error("fixture capture"), {
       requestId: "fixture-request",
     });
-    await Sentry.flush(1_000);
+    await Sentry.flush(1000);
     clearUserContext();
     captureMessage("fixture info");
-    await Sentry.flush(1_000);
+    await Sentry.flush(1000);
 
     const serialized = JSON.stringify(envelopes);
     expect(serialized).toContain("al-1965-fixture-release");

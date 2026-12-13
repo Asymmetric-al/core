@@ -18,7 +18,7 @@ export interface ChargeRefundReader {
 
 const pageSize = 100;
 const maxPages = 10;
-const readOptions = { maxNetworkRetries: 0, timeout: 5_000 };
+const readOptions = { maxNetworkRetries: 0, timeout: 5000 };
 
 export function getStripeObjectId(
   value: string | { id?: string | null } | null | undefined,

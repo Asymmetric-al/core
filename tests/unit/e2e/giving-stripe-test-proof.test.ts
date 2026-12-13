@@ -544,7 +544,7 @@ function harness(
     sweep: () => sweep,
     cliAccount: () => "acct_1Platform",
     accountRetryMs: 5,
-    readyTimeoutMs: 2_000,
+    readyTimeoutMs: 2000,
     stopDeadlineMs: 50,
     evidenceRoot,
   } satisfies Partial<ProofDeps>;
@@ -1009,7 +1009,7 @@ describe("AL-2681 M4: a stopped run leaves nothing behind", () => {
       const sweep = processSweep(undefined, 50);
       sweep.track(root.pid!);
       await new Promise((resolve) => setTimeout(resolve, 300));
-      const alive = await sweep.stopAll(2_000);
+      const alive = await sweep.stopAll(2000);
       expect(alive).toEqual([]);
     },
     20_000,
@@ -1065,13 +1065,13 @@ describe("AL-2681 M4: a stopped run leaves nothing behind", () => {
             ),
           { timeout: 60_000, interval: 250 },
         );
-        await new Promise((resolve) => setTimeout(resolve, 1_500));
+        await new Promise((resolve) => setTimeout(resolve, 1500));
         await proof.stop(30_000);
-        const alive = await sweep.stopAll(5_000);
+        const alive = await sweep.stopAll(5000);
         expect(alive).toEqual([]);
         await expect(portAnswering(port, ["127.0.0.1"])).resolves.toBe(false);
       } finally {
-        await sweep.stopAll(1_000);
+        await sweep.stopAll(1000);
         rmSync(dir, { recursive: true, force: true });
       }
     },
@@ -1274,7 +1274,7 @@ describe("AL-2681 first real runs N5: an account Stripe cannot read yet is waite
         : usual(url, init),
     );
     await expect(
-      main([], opted(), { ...h.deps, accountWaitMs: 5_000 }),
+      main([], opted(), { ...h.deps, accountWaitMs: 5000 }),
     ).resolves.toBe(0);
   });
 

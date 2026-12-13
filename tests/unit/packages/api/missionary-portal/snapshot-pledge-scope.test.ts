@@ -188,9 +188,9 @@ describe("missionary portal committed support", () => {
       ],
       donors: [donor("taylor"), donor("avery")],
       donor_pledges: [
-        pledge("taylor", MISSIONARY, 5_000),
+        pledge("taylor", MISSIONARY, 5000),
         // Avery also supports someone else; that commitment isn't Jordan's.
-        pledge("avery", "missionary-someone-else", 9_000),
+        pledge("avery", "missionary-someone-else", 9000),
       ],
       donations: [],
       missionary_tasks: [],
@@ -204,7 +204,7 @@ describe("missionary portal committed support", () => {
       tenantId: TENANT,
     });
 
-    expect(snapshot.support.recurringMonthlyCents).toBe(5_000);
+    expect(snapshot.support.recurringMonthlyCents).toBe(5000);
     // One count for every page: partners giving monthly to this missionary.
     expect(snapshot.support.monthlyPartnerCount).toBe(1);
 
@@ -218,7 +218,7 @@ describe("missionary portal committed support", () => {
   // Large ministries have more active pledges than one page holds; every one
   // counts toward committed support.
   it("counts every active pledge, past one page of rows", async () => {
-    const donors = Array.from({ length: 1_200 }, (_, i) => `partner-${i}`);
+    const donors = Array.from({ length: 1200 }, (_, i) => `partner-${i}`);
 
     const supabase = fakeDatabase({
       profiles: [{ id: PROFILE, tenant_id: TENANT, first_name: "Jordan" }],
@@ -226,7 +226,7 @@ describe("missionary portal committed support", () => {
         { id: MISSIONARY, profile_id: PROFILE, tenant_id: TENANT },
       ],
       donors: donors.map(donor),
-      donor_pledges: donors.map((id) => pledge(id, MISSIONARY, 1_000)),
+      donor_pledges: donors.map((id) => pledge(id, MISSIONARY, 1000)),
       donations: [],
       missionary_tasks: [],
       posts: [],
@@ -239,7 +239,7 @@ describe("missionary portal committed support", () => {
       tenantId: TENANT,
     });
 
-    expect(snapshot.support.monthlyPartnerCount).toBe(1_200);
+    expect(snapshot.support.monthlyPartnerCount).toBe(1200);
     expect(snapshot.support.recurringMonthlyCents).toBe(1_200_000);
   });
 
@@ -251,12 +251,12 @@ describe("missionary portal committed support", () => {
       ],
       donor_pledges: [
         {
-          ...pledge("partner", MISSIONARY, 1_000),
+          ...pledge("partner", MISSIONARY, 1000),
           id: "a-older",
           created_at: "2026-10-01T00:00:00.000Z",
         },
         {
-          ...pledge("partner", MISSIONARY, 2_000),
+          ...pledge("partner", MISSIONARY, 2000),
           id: "z-newer",
         },
       ],
@@ -270,12 +270,12 @@ describe("missionary portal committed support", () => {
     });
 
     expect(snapshot.support.monthlyPartnerCount).toBe(1);
-    expect(snapshot.support.recurringMonthlyCents).toBe(2_000);
+    expect(snapshot.support.recurringMonthlyCents).toBe(2000);
   });
 
   it("does not skip unread pledges when an earlier-page pledge is cancelled", async () => {
-    const pledges = Array.from({ length: 1_001 }, (_, index) =>
-      pledge(`partner-${String(index).padStart(4, "0")}`, MISSIONARY, 1_000),
+    const pledges = Array.from({ length: 1001 }, (_, index) =>
+      pledge(`partner-${String(index).padStart(4, "0")}`, MISSIONARY, 1000),
     );
 
     let pageCount = 0;
@@ -310,7 +310,7 @@ describe("missionary portal committed support", () => {
 
     // Already-read rows reflect their read time; an unrelated unread pledge
     // must still be included after the active set shrinks between requests.
-    expect(snapshot.support.monthlyPartnerCount).toBe(1_001);
+    expect(snapshot.support.monthlyPartnerCount).toBe(1001);
     expect(snapshot.support.recurringMonthlyCents).toBe(1_001_000);
   });
 });

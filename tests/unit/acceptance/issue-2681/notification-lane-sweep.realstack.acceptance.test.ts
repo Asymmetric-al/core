@@ -239,14 +239,14 @@ describe.skipIf(!ADMIN_URL)(
 
         for (let i = 0; i < 51; i += 1) {
           offRecords.push(
-            await laneRecord(db, off.tenant, { nextIn: -3_600 - i }),
+            await laneRecord(db, off.tenant, { nextIn: -3600 - i }),
           );
         }
 
         const pastDeadline = await laneRecord(db, old.tenant, {
-          createdIn: -8 * 3_600,
-          nextIn: -7 * 3_600,
-          deliveryIn: -2 * 3_600,
+          createdIn: -8 * 3600,
+          nextIn: -7 * 3600,
+          deliveryIn: -2 * 3600,
         });
 
         const aRecord = await laneRecord(db, a.tenant, { nextIn: -30 });
@@ -415,7 +415,7 @@ describe.skipIf(!ADMIN_URL)(
         for (const offset of [3_600_000, -3_600_000]) {
           const soon = await laneRecord(db, a.tenant, {
             nextIn: -30,
-            deliveryIn: 1_800,
+            deliveryIn: 1800,
           });
 
           await sweepAt(offset);
@@ -427,7 +427,7 @@ describe.skipIf(!ADMIN_URL)(
 
           const failing = await laneRecord(db, a.tenant, {
             nextIn: -30,
-            deliveryIn: 1_800,
+            deliveryIn: 1800,
           });
 
           await sweepAt(offset);
@@ -538,9 +538,7 @@ describe.skipIf(!ADMIN_URL)(
         const backlog: string[] = [];
 
         for (let i = 0; i < 51; i += 1) {
-          backlog.push(
-            await laneRecord(db, big.tenant, { nextIn: -3_600 - i }),
-          );
+          backlog.push(await laneRecord(db, big.tenant, { nextIn: -3600 - i }));
         }
 
         const newer = await laneRecord(db, small.tenant, {

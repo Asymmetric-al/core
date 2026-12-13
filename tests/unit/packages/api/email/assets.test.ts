@@ -90,17 +90,17 @@ const REAL_GIF = new Uint8Array(await sharp(pixelInput).gif().toBuffer());
 const REAL_WEBP = new Uint8Array(await sharp(pixelInput).webp().toBuffer());
 
 function crc32(bytes: Uint8Array): number {
-  let crc = 0xffffffff;
+  let crc = 0xff_ff_ff_ff;
 
   for (const byte of bytes) {
     crc ^= byte;
 
     for (let bit = 0; bit < 8; bit += 1) {
-      crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
+      crc = (crc >>> 1) ^ (crc & 1 ? 0xed_b8_83_20 : 0);
     }
   }
 
-  return (crc ^ 0xffffffff) >>> 0;
+  return (crc ^ 0xff_ff_ff_ff) >>> 0;
 }
 
 function pngBytesOfLength(size: number): Uint8Array {
@@ -307,7 +307,7 @@ describe("api/email/assets/upload", () => {
     envState.CLOUDINARY_API_SECRET = "abcd";
 
     vi.useFakeTimers();
-    vi.setSystemTime(new Date(1315060510 * 1000));
+    vi.setSystemTime(new Date(1_315_060_510 * 1000));
 
     const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(
       new Response(

@@ -96,7 +96,7 @@ describe.skipIf(!ADMIN_URL)(
         payment_account_binding_id: side.binding,
         provider_account_ref: side.account,
         livemode: false,
-        amount: 10300,
+        amount: 10_300,
         currency: "usd",
       };
 
@@ -640,7 +640,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const sealed: [string, unknown][] = [
           ["tenant_id", fx.B.tenant],
-          ["amount", 10301],
+          ["amount", 10_301],
           ["currency", "eur"],
           ["fund_id", randomUUID()],
           ["missionary_id", randomUUID()],

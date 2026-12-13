@@ -549,7 +549,7 @@ describe("admin/contribution-shared/row-inputs", () => {
         {
           id: "alloc-2",
           staged_gift_id: "staged-1",
-          amount: 1_000,
+          amount: 1000,
           fund_id: "fund-fee-cover",
           missionary_id: null,
           memo: null,

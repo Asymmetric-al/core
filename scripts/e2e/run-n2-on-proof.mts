@@ -31,7 +31,7 @@ export interface ProofPorts {
 }
 
 export function proofPorts(env: NodeJS.ProcessEnv = process.env): ProofPorts {
-  const front = Number(env.N2_ON_FRONT_PORT ?? 25410);
+  const front = Number(env.N2_ON_FRONT_PORT ?? 25_410);
 
   return {
     front,
@@ -687,7 +687,7 @@ export async function waitForServer(
       return;
     } catch {
       await new Promise((resolve) => {
-        setTimeout(resolve, 1_000);
+        setTimeout(resolve, 1000);
       });
     }
   }

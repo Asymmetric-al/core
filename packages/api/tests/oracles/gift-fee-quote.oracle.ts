@@ -157,7 +157,7 @@ type GiftRequest = { gift: number; method: GiftPaymentMethod };
 type QuoteRequest = GiftRequest & { coverFees: boolean };
 
 const giftCents = fc.oneof(
-  { arbitrary: fc.integer({ min: 1, max: 1_000 }), weight: 3 },
+  { arbitrary: fc.integer({ min: 1, max: 1000 }), weight: 3 },
   { arbitrary: fc.integer({ min: 1, max: 99_999_999 }), weight: 4 },
   { arbitrary: fc.integer({ min: 61_000, max: 63_000 }), weight: 2 },
   {
@@ -310,7 +310,7 @@ oracleProperty({
   histories: {
     arbitrary: quoteRequests,
     runs: 100,
-    fixedSeeds: [20261204],
+    fixedSeeds: [20_261_204],
     fixed: [
       ...METHODS.map((method) => ({
         name: `$100 by ${method}`,
@@ -494,7 +494,7 @@ oracleProperty({
   histories: {
     arbitrary: giftRequests,
     runs: 100,
-    fixedSeeds: [20261204],
+    fixedSeeds: [20_261_204],
     fixed: safeChargeEdges.map(({ name, gift, method }) => ({
       name,
       history: { gift, method },
@@ -655,7 +655,7 @@ oracleProperty({
   histories: {
     arbitrary: giftRequests,
     runs: 100,
-    fixedSeeds: [20261204],
+    fixedSeeds: [20_261_204],
     states: [
       ...safeChargeEdges.map((edge) => edge.name),
       ADR_FIGURE_COVERED,
@@ -684,7 +684,7 @@ oracleProperty({
         name: ACH_COVER_AT_THE_CAP,
         enters: [ACH_COVER_AT_THE_CAP],
         build: (generated): GiftRequest => ({
-          gift: 62_001 + (generated.gift % 1_000),
+          gift: 62_001 + (generated.gift % 1000),
           method: "ach",
         }),
       },
@@ -894,7 +894,7 @@ oracleProperty({
   histories: {
     arbitrary: cardOrWalletRequests,
     runs: 100,
-    fixedSeeds: [20261204],
+    fixedSeeds: [20_261_204],
     fixed: [
       {
         name: "a $100 card and wallet gift with cover",
@@ -1067,7 +1067,7 @@ oracleProperty({
   histories: {
     arbitrary: uncountedGifts,
     runs: 100,
-    fixedSeeds: [20261204],
+    fixedSeeds: [20_261_204],
     fixed: fixedUncountedGifts,
     states: uncountedCases.map(({ name }) => name),
     constructed: uncountedCases.map(({ name, build }) => ({

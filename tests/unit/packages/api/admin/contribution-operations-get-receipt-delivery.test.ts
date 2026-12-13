@@ -471,7 +471,7 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
       id: CURRENT_ADJUSTMENT_ID,
       adjustmentType: "amount_correction",
       status: "applied",
-      effectiveValues: { amountCents: 25000 },
+      effectiveValues: { amountCents: 25_000 },
       reason: "Correct amount",
       actorProfileId: "profile-1",
       sourceSurface: "contribution_hub",

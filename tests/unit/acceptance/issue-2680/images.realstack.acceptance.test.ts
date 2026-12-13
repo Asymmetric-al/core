@@ -343,7 +343,7 @@ describe.skipIf(!ADMIN_URL)(
 
         for (const [size, mime] of [
           [0, "image/png"],
-          [15728641, "image/png"],
+          [15_728_641, "image/png"],
           [1000, "image/gif"],
         ] as const) {
           const r = await act(missionary, startSql(id.TA, size, mime));

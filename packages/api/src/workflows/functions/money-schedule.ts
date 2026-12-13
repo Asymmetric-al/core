@@ -156,7 +156,7 @@ export async function sendCancelPayment(operationId: string) {
   await sendOneOperation(scheduleRuntime(), operationId);
 }
 
-export const REPEAT_READ_DEADLINE_MS = 5_000;
+export const REPEAT_READ_DEADLINE_MS = 5000;
 
 export async function paymentStateFor(
   input: { account: string; paymentIntentId: string },

@@ -341,7 +341,7 @@ async function expectRecords(
   }
 
   await vi.waitFor(() => expect(recorded()).toContain(screen), {
-    timeout: 3_000,
+    timeout: 3000,
   });
 }
 

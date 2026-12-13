@@ -90,7 +90,7 @@ function createFakeGpu() {
       lost.resolve({ reason: "destroyed", message: "" });
     }),
     createBuffer: vi.fn(({ usage }: { usage: number }) =>
-      usage & 0x0001 ? probe : { destroy: vi.fn() },
+      usage & 0x00_01 ? probe : { destroy: vi.fn() },
     ),
     createShaderModule: vi.fn(() => ({})),
     createRenderPipelineAsync: vi.fn(() =>

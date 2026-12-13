@@ -1052,7 +1052,7 @@ describe("applyContributionCorrection", () => {
       const error = await applyContributionCorrection({
         ...input,
         payload: {
-          amount: 20000,
+          amount: 20_000,
           receiptDelivery: {
             choice: "email",
           },

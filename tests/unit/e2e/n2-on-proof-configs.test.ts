@@ -130,7 +130,7 @@ describe("the runner", () => {
     expect(ports.mail).toBe(ports.front + 3);
     expect(
       proofPorts({ N2_ON_FRONT_PORT: "26000", N2_ON_MAIL_PORT: "26100" }).mail,
-    ).toBe(26100);
+    ).toBe(26_100);
     const secrets = freshSecrets();
     expect(secrets.mailEncryptionKey).not.toBe(
       freshSecrets().mailEncryptionKey,
@@ -337,7 +337,7 @@ describe("the runner never runs against a server it did not start (#2858 items 4
 
   it("ends the wait for a quiet machine at once when the run is interrupted or a server fails", async () => {
     const busy = () => 99;
-    const late = new Promise((resolve) => setTimeout(resolve, 2_000, "late"));
+    const late = new Promise((resolve) => setTimeout(resolve, 2000, "late"));
     const write = vi.spyOn(process.stdout, "write").mockReturnValue(true);
 
     try {
@@ -392,7 +392,7 @@ describe("the runner never runs against a server it did not start (#2858 items 4
 
     try {
       const never = new Promise(() => {});
-      const late = new Promise((resolve) => setTimeout(resolve, 1_000, "late"));
+      const late = new Promise((resolve) => setTimeout(resolve, 1000, "late"));
 
       const elsewhere = waitForQuietMachine(
         10,
@@ -426,7 +426,7 @@ describe("the runner never runs against a server it did not start (#2858 items 4
     ]);
 
     const interrupted = { signal: () => "SIGINT" as NodeJS.Signals };
-    const late = new Promise((resolve) => setTimeout(resolve, 1_000, "late"));
+    const late = new Promise((resolve) => setTimeout(resolve, 1000, "late"));
     await expect(
       Promise.race([waitForServers([1], watch, interrupted), late]),
     ).resolves.toBe(130);

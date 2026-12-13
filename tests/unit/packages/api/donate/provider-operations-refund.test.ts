@@ -68,7 +68,7 @@ async function run(
       transport: fake.transport,
     }),
     operationId: operation,
-    budgetMs: 45000,
+    budgetMs: 45_000,
   });
 
   return { requests: fake.requests(), result, rpc };
@@ -86,7 +86,7 @@ describe("connected refund dispatch", () => {
       key: claim.idempotency_key,
       body: { payment_intent: pi, amount: "7000", metadata },
     });
-    expect(requests[0]!.timeout).toBeLessThan(45000);
+    expect(requests[0]!.timeout).toBeLessThan(45_000);
     expect(rpc).toHaveBeenLastCalledWith("record_provider_operation_result", {
       p_operation_id: operation,
       p_attempt: 1,

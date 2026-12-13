@@ -845,7 +845,7 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
       await expect(
         resolveAsAnon(db, `${f.hostA}:${"4".repeat(300)}`),
       ).resolves.toEqual([]);
-      await expect(resolveAsAnon(db, "a".repeat(100000))).resolves.toEqual([]);
+      await expect(resolveAsAnon(db, "a".repeat(100_000))).resolves.toEqual([]);
     }));
 
   it("still resolves a closed tenant's ready name: status is the request path's", () =>

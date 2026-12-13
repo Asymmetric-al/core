@@ -65,7 +65,7 @@ beforeAll(async () => {
     await import("../../../../apps/donor/app/(dashboard)/donor-dashboard/pledges/page-client");
 
   RecurringGiftsPage = module.default;
-}, 20000);
+}, 20_000);
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
@@ -81,7 +81,7 @@ afterEach(() => {
 
 const gift = (overrides: Record<string, unknown>) => ({
   id: "gift",
-  amountCents: 5_000,
+  amountCents: 5000,
   amount: 50,
   currency: "usd",
   frequency: "monthly",
@@ -188,9 +188,9 @@ describe("Recurring gifts", () => {
   });
 
   it.each([
-    ["eur", 5_000, "€50.00 a month"],
-    ["JPY", 5_000, "¥5,000 a month"],
-    ["BHD", 1_234, "BHD 1.234 a month"],
+    ["eur", 5000, "€50.00 a month"],
+    ["JPY", 5000, "¥5,000 a month"],
+    ["BHD", 1234, "BHD 1.234 a month"],
   ])(
     "uses canonical %s minor units for each gift and its monthly total",
     (currency, amountCents, expected) => {
@@ -255,7 +255,7 @@ describe("Recurring gifts", () => {
     "includes %s gifts using 26 annual periods and explains their schedule",
     (frequency) => {
       state.gifts = [
-        gift({ currency: "EUR", frequency, amountCents: 1_200, amount: 12 }),
+        gift({ currency: "EUR", frequency, amountCents: 1200, amount: 12 }),
       ];
       render(<RecurringGiftsPage />);
 
@@ -330,7 +330,7 @@ describe("Recurring gifts", () => {
     state.gifts = [
       gift({
         id: "gift-jordan",
-        amountCents: 2_600,
+        amountCents: 2600,
         amount: 26,
         frequency: "biweekly",
       }),

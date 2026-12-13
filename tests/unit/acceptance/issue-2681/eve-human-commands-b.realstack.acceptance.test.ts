@@ -231,7 +231,7 @@ describe.skipIf(!ADMIN_URL)(
               minimum_severity: "high",
               rich_detail_enabled: false,
               destination_key: "platform-owners",
-              dedupe_window_seconds: 21600,
+              dedupe_window_seconds: 21_600,
               max_attempts: 3,
               retry_base_seconds: 60,
               policy_version: version,

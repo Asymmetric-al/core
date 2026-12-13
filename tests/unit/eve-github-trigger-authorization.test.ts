@@ -145,7 +145,7 @@ describe("Eve GitHub trigger authorization", () => {
   it("only accepts GitHub Actions check suites for automatic merge consideration", () => {
     expect(
       authorizeEveGithubCheckSuite({
-        appId: 15368,
+        appId: 15_368,
         appSlug: "github-actions",
         conclusion: "success",
       }),

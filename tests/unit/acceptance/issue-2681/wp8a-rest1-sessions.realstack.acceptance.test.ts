@@ -639,7 +639,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const s1 = await openSession();
         const s2 = await openSession();
-        const split = JSON.stringify([{ fund_id: fx.A.fund, amount: 10000 }]);
+        const split = JSON.stringify([{ fund_id: fx.A.fund, amount: 10_000 }]);
         await s1.query("BEGIN");
         await s1.query(
           `SELECT set_config('request.jwt.claims', $1, true),
@@ -1147,8 +1147,8 @@ describe.skipIf(!ADMIN_URL)(
 
         const s1 = await opened();
         const s2 = await opened();
-        await setIn(s1, 10000);
-        const second = settle(setIn(s2, 25000));
+        await setIn(s1, 10_000);
+        const second = settle(setIn(s2, 25_000));
         await waitsOn(pidOf(s2), pidOf(s1));
         await s1.query("COMMIT");
         const done = await second;

@@ -301,7 +301,7 @@ describe("CRM record drawer", () => {
               {
                 missionaryId: "m-1",
                 missionaryName: "Ruth Okafor",
-                amountCents: 5_000,
+                amountCents: 5000,
               },
               {
                 missionaryId: null,
@@ -360,7 +360,7 @@ describe("CRM record drawer", () => {
               {
                 missionaryId: "m-1",
                 missionaryName: "Ruth Okafor",
-                amountCents: 5_000,
+                amountCents: 5000,
               },
             ],
           },
@@ -437,13 +437,13 @@ describe("CRM record drawer", () => {
     hooks.detail.mockReturnValue(
       query(
         detailWith({
-          support: { ...detailWith().support, lifetimeGivingCents: 6_500 },
+          support: { ...detailWith().support, lifetimeGivingCents: 6500 },
           giftHistory: [
             {
               id: "posted-1",
               donationId: "posted-1",
               stagedGiftId: "staged-1",
-              amountCents: 6_500,
+              amountCents: 6500,
               currencyCode: "USD",
               giftDate: "2026-10-25T10:31:00.000Z",
               paymentStatus: "completed",
@@ -458,7 +458,7 @@ describe("CRM record drawer", () => {
               missionaryName: null,
               shared: {
                 donationId: "posted-1",
-                amountCents: 6_500,
+                amountCents: 6500,
                 amountNetOfRefunds: true,
                 currencyCode: "USD",
                 giftDate: "2026-10-25T10:31:00.000Z",
@@ -475,7 +475,7 @@ describe("CRM record drawer", () => {
                 crmPostStatus: "posted",
                 paymentStatus: "completed",
                 refundState: "partial_refund",
-                refundedAmountCents: 1_500,
+                refundedAmountCents: 1500,
                 correctionState: "none",
                 recurringLinkState: "none",
               },
@@ -1193,7 +1193,7 @@ describe("CRM record owner", () => {
       {
         missionaryId: "worker-b",
         missionaryName: "Gift Recipient",
-        amountCents: 14700,
+        amountCents: 14_700,
       },
     ]);
 

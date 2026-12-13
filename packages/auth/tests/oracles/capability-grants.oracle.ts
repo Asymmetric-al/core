@@ -431,7 +431,7 @@ oracleProperty({
   histories: {
     arbitrary: localHistories,
     runs: 40,
-    fixedSeeds: [20261204],
+    fixedSeeds: [20_261_204],
     states: [
       NO_SOURCES,
       MEMBER_ROW,
@@ -672,7 +672,7 @@ oracleProperty({
   histories: {
     arbitrary: foreignHistories,
     runs: 40,
-    fixedSeeds: [20261204],
+    fixedSeeds: [20_261_204],
     states: [
       FOREIGN_FIRST,
       FOREIGN_LAST,
@@ -885,7 +885,7 @@ oracleProperty({
   histories: {
     arbitrary: inactiveHistories,
     runs: 40,
-    fixedSeeds: [20261204],
+    fixedSeeds: [20_261_204],
     states: [
       INACTIVE_ROW,
       INACTIVE_GRANT,
@@ -1037,7 +1037,7 @@ oracleProperty({
   histories: {
     arbitrary: rowsHistories,
     runs: 40,
-    fixedSeeds: [20261204],
+    fixedSeeds: [20_261_204],
     states: [
       SAME_HAT_TWICE,
       STAFF_AND_MEMBER,

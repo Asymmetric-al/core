@@ -500,7 +500,7 @@ describe("shadcn upstream review gate", () => {
             expect(children[1].kill).toHaveBeenCalledTimes(1);
           }
 
-          await vi.advanceTimersByTimeAsync(2_000);
+          await vi.advanceTimersByTimeAsync(2000);
           expect(spawn).toHaveBeenCalledTimes(attempts);
           expect(vi.getTimerCount()).toBe(0);
         } finally {

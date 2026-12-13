@@ -43,7 +43,7 @@ export async function giftIntake(
   side: Side,
   options: GiftOptions = {},
 ) {
-  const lines = options.lines ?? [{ amount: 10300 }];
+  const lines = options.lines ?? [{ amount: 10_300 }];
   const amount = lines.reduce((sum, l) => sum + l.amount, 0);
   const donationId = randomUUID();
   await enterAs(db, "tenant_guard", side.tenant);

@@ -2007,7 +2007,7 @@ describe.skipIf(!ADMIN_URL)(
                 };
               });
 
-            const lockDeadline = Date.now() + 5_000;
+            const lockDeadline = Date.now() + 5000;
             let waitEventType: string | null = null;
 
             while (Date.now() < lockDeadline && !settled) {

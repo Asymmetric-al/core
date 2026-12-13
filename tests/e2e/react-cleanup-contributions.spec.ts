@@ -31,7 +31,7 @@ test.beforeAll(async () => {
       "tests/e2e/fixtures/build-react-cleanup.ts",
       temporaryDirectory,
     ],
-    { cwd: root, stdio: "pipe", timeout: 30000 },
+    { cwd: root, stdio: "pipe", timeout: 30_000 },
   );
   javascript = readFileSync(
     path.join(temporaryDirectory, "react-cleanup-contributions.js"),

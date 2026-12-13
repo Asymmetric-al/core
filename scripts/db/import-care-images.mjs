@@ -563,7 +563,7 @@ export async function readCareOriginal({
   if (
     !Number.isSafeInteger(length) ||
     length <= 0 ||
-    length > 4000000 ||
+    length > 4_000_000 ||
     !metadata?.eTag ||
     !["image/jpeg", "image/png", "image/webp"].includes(metadata.mimetype)
   ) {

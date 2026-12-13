@@ -127,7 +127,7 @@ describe("Audit 3 H5: Missionary Home, Analytics, and Staff Reports agree on cor
         fund_id: "fund-1",
         missionary_id: WORKER,
         amount: 10_000,
-        refund_amount: 3_250,
+        refund_amount: 3250,
         currency: "usd",
         status: "completed",
         donation_type: "one_time",
@@ -143,8 +143,8 @@ describe("Audit 3 H5: Missionary Home, Analytics, and Staff Reports agree on cor
         donor_id: "donor-named",
         fund_id: "fund-1",
         missionary_id: WORKER,
-        amount: 8_000,
-        refund_amount: 8_000,
+        amount: 8000,
+        refund_amount: 8000,
         currency: "usd",
         status: "completed",
         donation_type: "one_time",
@@ -236,7 +236,7 @@ describe("Audit 3 H5: Missionary Home, Analytics, and Staff Reports agree on cor
     const homeGifts = recentGifts(snapshot, 10);
 
     expect(homeGifts.map((g) => [g.id, g.amountCents, g.name])).toEqual([
-      ["gift-partial-refund", 6_750, "Anonymous partner"],
+      ["gift-partial-refund", 6750, "Anonymous partner"],
       ["gift-corrected", 15_075, "Ada Lovelace"],
     ]);
     expect(homeGifts.find((g) => g.id === "gift-full-refund")).toBeUndefined();
@@ -258,7 +258,7 @@ describe("Audit 3 H5: Missionary Home, Analytics, and Staff Reports agree on cor
 
     expect(analyticsSettled.map((g) => [g.id, g.amount])).toEqual([
       ["gift-corrected", 15_075],
-      ["gift-partial-refund", 6_750],
+      ["gift-partial-refund", 6750],
     ]);
     expect(
       analytics.donations.find((g) => g.id === "gift-full-refund")?.status,
@@ -274,7 +274,7 @@ describe("Audit 3 H5: Missionary Home, Analytics, and Staff Reports agree on cor
     });
 
     const workerRow = report.rows.find((row) => row.id === WORKER);
-    expect(workerRow?.amountCents).toBe(15_075 + 6_750);
+    expect(workerRow?.amountCents).toBe(15_075 + 6750);
     expect(workerRow?.giftCount).toBe(2);
   });
 });
@@ -287,7 +287,7 @@ describe("Audit C1 F2: a corrected currency reaches Missionary Home and Analytic
       donor_id: donorId,
       fund_id: "fund-1",
       missionary_id: WORKER,
-      amount: id === "gift-recurrency" ? 10_000 : 5_000,
+      amount: id === "gift-recurrency" ? 10_000 : 5000,
       refund_amount: 0,
       currency: "usd",
       status: "completed",
@@ -353,7 +353,7 @@ describe("Audit C1 F2: a corrected currency reaches Missionary Home and Analytic
           tenant_id: TENANT,
           donation_id: "gift-recurrency",
           status: "applied",
-          effective_values: { amountCents: 8_000, currency: "eur" },
+          effective_values: { amountCents: 8000, currency: "eur" },
           created_at: "2026-08-12T00:00:00.000Z",
         },
       ],
@@ -408,16 +408,16 @@ describe("Audit C1 F2: a corrected currency reaches Missionary Home and Analytic
       ]),
     );
 
-    expect(reports.get("donor-corrected")).toEqual([8_000, "EUR"]);
-    expect(home.get("gift-recurrency")).toEqual([8_000, "EUR"]);
-    expect(analytics.get("gift-recurrency")).toEqual([8_000, "EUR"]);
+    expect(reports.get("donor-corrected")).toEqual([8000, "EUR"]);
+    expect(home.get("gift-recurrency")).toEqual([8000, "EUR"]);
+    expect(analytics.get("gift-recurrency")).toEqual([8000, "EUR"]);
 
-    expect(reports.get("donor-plain")).toEqual([5_000, "USD"]);
-    expect(home.get("gift-plain")).toEqual([5_000, "USD"]);
-    expect(analytics.get("gift-plain")).toEqual([5_000, "USD"]);
+    expect(reports.get("donor-plain")).toEqual([5000, "USD"]);
+    expect(home.get("gift-plain")).toEqual([5000, "USD"]);
+    expect(analytics.get("gift-plain")).toEqual([5000, "USD"]);
 
     const stored = {
-      amount: 5_000,
+      amount: 5000,
       currency: "Usd",
       status: "completed",
       missionary_id: WORKER,
@@ -432,13 +432,13 @@ describe("Audit C1 F2: a corrected currency reaches Missionary Home and Analytic
             id: "adj-amount",
             donation_id: "gift-stored",
             status: "applied",
-            effective_values: { amountCents: 4_000 },
+            effective_values: { amountCents: 4000 },
             created_at: "2026-08-12T00:00:00.000Z",
           }),
         ],
         WORKER,
       ),
-    ).toMatchObject({ amount: 4_000, currency: "Usd" });
+    ).toMatchObject({ amount: 4000, currency: "Usd" });
   });
 });
 

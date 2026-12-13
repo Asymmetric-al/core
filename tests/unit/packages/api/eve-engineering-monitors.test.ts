@@ -116,7 +116,7 @@ function evidence(
         resetAt: "2026-07-18T09:00:00.000Z",
         scope: "core",
         status: "exhausted",
-        total: 5_000,
+        total: 5000,
       };
   }
 }

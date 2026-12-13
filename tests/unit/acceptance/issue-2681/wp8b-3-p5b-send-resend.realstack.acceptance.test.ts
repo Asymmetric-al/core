@@ -70,7 +70,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
       await db.query("ROLLBACK");
       throw err;
     }
-  }, 120000);
+  }, 120_000);
   afterAll(async () => {
     await db?.end();
     await replay?.close();

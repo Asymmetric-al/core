@@ -18,7 +18,7 @@ const team = { id: "m-team", name: "Field Team 1", avatarUrl: null };
 const donation = (overrides: Record<string, unknown>) => ({
   id: "d",
   date: "2026-11-05T15:00:00.000Z",
-  amountCents: 5_000,
+  amountCents: 5000,
   amount: 50,
   currency: "usd",
   status: "Paid",
@@ -38,7 +38,7 @@ const donation = (overrides: Record<string, unknown>) => ({
 
 const recurring = (overrides: Record<string, unknown>) => ({
   id: "r",
-  amountCents: 5_000,
+  amountCents: 5000,
   amount: 50,
   currency: "usd",
   frequency: "monthly",
@@ -80,14 +80,14 @@ const snapshot = (overrides: Record<string, unknown> = {}) =>
           avatarUrl: null,
         },
         amount: 30,
-        amountCents: 3_000,
+        amountCents: 3000,
       }),
       donation({
         id: "d1",
         date: "2026-03-01T15:00:00.000Z",
         status: "Processing",
         amount: 20,
-        amountCents: 2_000,
+        amountCents: 2000,
       }),
       donation({ id: "d0", date: "2025-12-01T15:00:00.000Z" }),
     ],
@@ -98,7 +98,7 @@ const snapshot = (overrides: Record<string, unknown> = {}) =>
         missionary: team,
         nextChargeAt: "2026-11-20",
         amount: 30,
-        amountCents: 3_000,
+        amountCents: 3000,
       }),
       recurring({ id: "r3", status: "cancelled", nextChargeAt: "2026-11-12" }),
     ],
@@ -420,7 +420,7 @@ describe("givenThisYear refunds", () => {
           donation({
             id: "b",
             amount: 30,
-            amountCents: 3_000,
+            amountCents: 3000,
             refundedAmount: 30,
           }),
         ],

@@ -100,7 +100,7 @@ describe.skipIf(!ADMIN_URL)(
         const rows: Record<string, unknown>[] = [];
 
         for (const [method, lines] of [
-          [null, [{ amount: 10000 }, { fund: fee, fee: true, amount: 300 }]],
+          [null, [{ amount: 10_000 }, { fund: fee, fee: true, amount: 300 }]],
           ["card", [{ amount: 5000 }]],
           ["ach", [{ amount: 2500 }, { amount: 2500 }]],
           ["wallet", [{ amount: 700 }]],
@@ -147,7 +147,7 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         expect(rows.map((r) => r.request_params)).toEqual([
-          expectedParams(rows[0]!, 10300, 10000, 300),
+          expectedParams(rows[0]!, 10_300, 10_000, 300),
           expectedParams(rows[1]!, 5000, 5000, 0),
           expectedParams(rows[2]!, 5000, 5000, 0),
           expectedParams(rows[3]!, 700, 700, 0),

@@ -201,7 +201,7 @@ export async function deployHostedPreview({
         throw new Error("Hosted preview build timed out");
       }
 
-      await sleep(5_000);
+      await sleep(5000);
     }
   } finally {
     if (!owned) {

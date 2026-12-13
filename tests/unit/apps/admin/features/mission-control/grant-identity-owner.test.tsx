@@ -257,7 +257,7 @@ describe("an unconfirmed grant kept in the browser belongs to the login and the 
     pressGrant(
       "model",
       SCOPE,
-      asking("Outage cover", 5, new Date(Date.now() - 1_000).toISOString()),
+      asking("Outage cover", 5, new Date(Date.now() - 1000).toISOString()),
     );
 
     expect(shownNow()).toEqual([]);

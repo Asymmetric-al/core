@@ -13,7 +13,7 @@ const GEN = {
   "x-asym-scope-generation": "7",
 } as const;
 
-let next = 0x700;
+let next = 0x7_00;
 
 function row(
   tenant: string,

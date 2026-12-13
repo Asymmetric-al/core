@@ -78,14 +78,14 @@ describe.skipIf(!ADMIN_URL)(
         expect(r).toMatchObject({
           outcome: "created",
           tenant_id: w.A.tenant,
-          amount: 10330,
+          amount: 10_330,
           currency: "usd",
           provider_account: w.A.account,
         });
         await expect(intake(r.donation_id)).resolves.toEqual({
           intake_format: "line_based",
           status: "pending",
-          amount: 10330,
+          amount: 10_330,
           currency: "usd",
           donor_id: null,
           site_id: w.hostsA.siteId,
@@ -137,7 +137,7 @@ describe.skipIf(!ADMIN_URL)(
           kind: "provider_request",
           request_kind: "create_payment",
           status: "queued",
-          amount: 10330,
+          amount: 10_330,
           donor_id: null,
           missionary_id: null,
           fund_id: null,
@@ -147,7 +147,7 @@ describe.skipIf(!ADMIN_URL)(
         });
         const params = requests[0]!.request_params as Record<string, unknown>;
         expect(params).toMatchObject({
-          amount: 10330,
+          amount: 10_330,
           currency: "usd",
           payment_method_types: ["card"],
           metadata: {

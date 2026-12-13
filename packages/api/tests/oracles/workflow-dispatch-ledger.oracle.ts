@@ -304,7 +304,7 @@ const declared = [
 const dispatchHistories = {
   arbitrary: histories,
   runs: 20,
-  fixedSeeds: [20261204],
+  fixedSeeds: [20_261_204],
   states: [
     ...declared,
     RIVAL_BEFORE_OUTCOME,
@@ -1329,7 +1329,7 @@ const payloadHistories = {
     payload: fc.constantFrom(...payloads),
   }),
   runs: 20,
-  fixedSeeds: [20261204],
+  fixedSeeds: [20_261_204],
   fixed: [
     ...payloads.filter(forbidden).map((payload) => ({
       name: "reject " + payload + " before and after storage",
@@ -1950,7 +1950,7 @@ const recoveryEdges = [
 const recoveryHistories = {
   arbitrary: recoveryCases,
   runs: 20,
-  fixedSeeds: [20261204],
+  fixedSeeds: [20_261_204],
   states: [
     ...recoveryEdges,
     "pending after throw",
@@ -2428,7 +2428,7 @@ const TAKEN_OVER =
 const reportHistories = {
   arbitrary: reportCases,
   runs: 20,
-  fixedSeeds: [20261204],
+  fixedSeeds: [20_261_204],
   fixed: [
     {
       name: "a waiting message reaches a throwing sender without a new arrival",

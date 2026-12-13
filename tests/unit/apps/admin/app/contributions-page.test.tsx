@@ -192,7 +192,7 @@ function makeDetailPayload(donationId: string, donorName: string) {
       revision: "2026-05-26T00:00:00.000Z#0",
       shared: {
         donationId,
-        amountCents: 10000,
+        amountCents: 10_000,
         currencyCode: "USD",
         giftDate: "2026-05-26T00:00:00.000Z",
         donorId: "donor_1",
@@ -230,8 +230,8 @@ function makeDetailPayload(donationId: string, donorName: string) {
         pledgeId: null,
       },
       amount: {
-        value: 10000,
-        gross: 10000,
+        value: 10_000,
+        gross: 10_000,
         net: null,
         fee: null,
         taxDeductible: null,
@@ -272,7 +272,7 @@ function makeDetailPayload(donationId: string, donorName: string) {
       // Original donation truth — the refund shell derives its figures from
       // this basis, never the adjusted effective amount (#265).
       original: {
-        amountCents: 10000,
+        amountCents: 10_000,
         fundId: "fund_1",
         missionaryId: null,
         paymentStatus: "completed",
@@ -282,7 +282,7 @@ function makeDetailPayload(donationId: string, donorName: string) {
       donorVisible: {
         status: "Succeeded",
         historyUpdatedImmediately: true,
-        amount: 10000,
+        amount: 10_000,
         currency: "USD",
       },
     },
@@ -329,7 +329,7 @@ function makeHubContribution(input: {
   return {
     shared: {
       donationId: input.id,
-      amountCents: 10000,
+      amountCents: 10_000,
       currencyCode: "USD",
       giftDate: "2026-05-30T00:00:00.000Z",
       donorId: `donor_${input.id}`,
@@ -359,8 +359,8 @@ function makeHubContribution(input: {
     donorPhone: null,
     donorLocation: null,
     organizationName: null,
-    amount: 10000,
-    amountGross: 10000,
+    amount: 10_000,
+    amountGross: 10_000,
     amountNet: null,
     amountFee: null,
     amountTaxDeductible: null,
@@ -972,7 +972,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
           id: "00000000-0000-4000-8000-000000000123",
           shared: {
             donationId: "00000000-0000-4000-8000-000000000123",
-            amountCents: 10000,
+            amountCents: 10_000,
             currencyCode: "USD",
             giftDate: "2026-05-26T00:00:00.000Z",
             donorId: "donor_1",
@@ -1010,8 +1010,8 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
             pledgeId: null,
           },
           amount: {
-            value: 10000,
-            gross: 10000,
+            value: 10_000,
+            gross: 10_000,
             net: null,
             fee: null,
             taxDeductible: null,
@@ -1072,7 +1072,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
           donorVisible: {
             status: "Succeeded",
             historyUpdatedImmediately: true,
-            amount: 10000,
+            amount: 10_000,
             currency: "USD",
           },
         },
@@ -1113,7 +1113,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
           id: "00000000-0000-4000-8000-000000000124",
           shared: {
             donationId: "00000000-0000-4000-8000-000000000124",
-            amountCents: 10000,
+            amountCents: 10_000,
             currencyCode: "USD",
             giftDate: "2026-05-26T00:00:00.000Z",
             donorId: "donor_1",
@@ -1151,8 +1151,8 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
             pledgeId: null,
           },
           amount: {
-            value: 10000,
-            gross: 10000,
+            value: 10_000,
+            gross: 10_000,
             net: null,
             fee: null,
             taxDeductible: null,
@@ -1202,7 +1202,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
           donorVisible: {
             status: "Succeeded",
             historyUpdatedImmediately: true,
-            amount: 10000,
+            amount: 10_000,
             currency: "USD",
           },
         },
@@ -1983,7 +1983,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
           shared: {
             paymentStatus: "refunded",
             refundState: "refunded",
-            refundedAmountCents: 10000,
+            refundedAmountCents: 10_000,
           },
         }),
         makeHubContribution({ id: "carl", donorName: "Carl Clean" }),
@@ -2103,7 +2103,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
       currencies: ["usd"],
       completeness: {
         complete: true,
-        donationLimit: 50000,
+        donationLimit: 50_000,
         includedGiftCount: 6,
       },
     };

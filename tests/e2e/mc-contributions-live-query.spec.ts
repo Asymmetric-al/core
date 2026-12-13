@@ -210,7 +210,7 @@ test("adopts only when staff allocations equal the verified partial capture", as
                 generation: 1,
                 requestKind: "create_payment",
                 createdAt: "2027-01-01T01:00:00Z",
-                amount: 10300,
+                amount: 10_300,
                 currency: "usd",
                 collectedAmount: 7800,
                 collectedCurrency: "usd",
@@ -291,7 +291,7 @@ test("retires a dead-lettered cancel when the signed payment succeeded", async (
   await page.getByRole("button", { name: "Review parked payments" }).click();
   await page
     .getByRole("button", { name: "Abandon operation" })
-    .click({ timeout: 10000 });
+    .click({ timeout: 10_000 });
   await page
     .getByLabel("Decision reason")
     .fill("Payment succeeded before cancellation");

@@ -772,7 +772,7 @@ describe.skipIf(!ADMIN_URL)(
       let seed = 2671;
 
       const next = (bound: number) => {
-        seed = (seed * 1103515245 + 12345) % 2147483648;
+        seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648;
 
         return seed % bound;
       };

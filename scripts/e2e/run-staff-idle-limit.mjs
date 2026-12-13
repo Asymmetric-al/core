@@ -15,8 +15,8 @@ const TASKKILL_NOT_FOUND = 128;
 
 export function runnerPorts(env = process.env) {
   return {
-    stub: Number(env.STAFF_IDLE_E2E_STUB_PORT || 24397),
-    admin: Number(env.STAFF_IDLE_E2E_ADMIN_PORT || 24452),
+    stub: Number(env.STAFF_IDLE_E2E_STUB_PORT || 24_397),
+    admin: Number(env.STAFF_IDLE_E2E_ADMIN_PORT || 24_452),
   };
 }
 
@@ -152,7 +152,7 @@ async function answers(url, child) {
 
       return true;
     } catch {
-      await new Promise((resolve) => setTimeout(resolve, 1_000));
+      await new Promise((resolve) => setTimeout(resolve, 1000));
     }
   }
 

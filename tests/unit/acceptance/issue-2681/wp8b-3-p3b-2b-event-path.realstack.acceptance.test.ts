@@ -310,7 +310,7 @@ describe.skipIf(!ADMIN_URL)("inbound mail settings on PostgreSQL", () => {
     const shared = [
       { ...row(mine, domain), to: null },
       row(theirs, otherDomain),
-      row(old, domain, new Date(Date.now() - 31 * 86400000).toISOString()),
+      row(old, domain, new Date(Date.now() - 31 * 86_400_000).toISOString()),
     ];
 
     const separateAccount = [row(separate, domain)];

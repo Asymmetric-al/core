@@ -9,7 +9,7 @@ import type { StagedGiftRow } from "../../../../packages/api/src/giving/staged-g
 
 const gift: StagedGiftRow = {
   allocationStatus: "single_allocation",
-  amount: 12345,
+  amount: 12_345,
   crmOutboundJobId: null,
   crmPostStatus: "not_required",
   currency: "usd",

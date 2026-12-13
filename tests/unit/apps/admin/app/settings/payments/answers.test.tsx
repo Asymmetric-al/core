@@ -253,7 +253,7 @@ describe("a payment account write whose outcome is unknown is never offered agai
         json(
           onboarding({
             intent: { id: onboardingIntent.intent_id, replayed: false },
-            expiresAt: 1893456000,
+            expiresAt: 1_893_456_000,
           }),
         ),
     ],

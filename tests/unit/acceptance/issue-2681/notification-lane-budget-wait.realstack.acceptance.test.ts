@@ -174,7 +174,7 @@ describe.skipIf(!ADMIN_URL)(
         severity: "high",
         createdIn: -900,
         nextIn: -500,
-        deliveryIn: 3_000,
+        deliveryIn: 3000,
       });
 
       await spend(a.tenant, 0);

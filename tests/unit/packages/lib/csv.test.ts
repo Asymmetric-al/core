@@ -55,7 +55,7 @@ describe("csvSafeCell — formula injection neutralization", () => {
 
   it("prefixes negative numbers per OWASP guidance but leaves positives intact", () => {
     expect(csvSafeCell(-5)).toBe(`"'-5"`);
-    expect(csvSafeCell(12500)).toBe(`"12500"`);
+    expect(csvSafeCell(12_500)).toBe(`"12500"`);
   });
 });
 
@@ -92,7 +92,7 @@ describe("csvSafeCell — RFC 4180 quoting", () => {
 describe("CSV constants", () => {
   it("exposes a single-character UTF-8 BOM", () => {
     expect(CSV_UTF8_BOM).toHaveLength(1);
-    expect(CSV_UTF8_BOM.charCodeAt(0)).toBe(0xfeff);
+    expect(CSV_UTF8_BOM.charCodeAt(0)).toBe(0xfe_ff);
   });
 
   it("exposes a CRLF record separator", () => {

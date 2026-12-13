@@ -935,7 +935,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("replays the amount at the stored cutoff between two corrections in the same millisecond", async () => {
       const s = await side("MicrosecondCutoff");
-      const second = new Date(Date.now() - 180000).toISOString().split(".")[0];
+      const second = new Date(Date.now() - 180_000).toISOString().split(".")[0];
       const stamp = (fraction: string) => second + "." + fraction + "Z";
 
       const correctAt = async (cents: number, time: string) => {
@@ -1047,7 +1047,7 @@ describe.skipIf(!ADMIN_URL)(
       const out = await priorBuildSend(
         s,
         mailDeps(replay.url, p.send, {
-          now: () => new Date(Date.now() - 3600000),
+          now: () => new Date(Date.now() - 3_600_000),
         }),
       );
 
@@ -1340,8 +1340,8 @@ describe.skipIf(!ADMIN_URL)(
       const sql = serviceClient(replay.url);
       let adjustment: string | undefined;
       const recorder = provider();
-      const start = new Date(Date.now() - 10000);
-      const end = new Date(Date.now() + 10000);
+      const start = new Date(Date.now() - 10_000);
+      const end = new Date(Date.now() + 10_000);
 
       const result = await priorBuildSend(
         gift,

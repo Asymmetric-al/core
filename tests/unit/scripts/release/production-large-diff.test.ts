@@ -200,7 +200,7 @@ describe("production release large diff handling", () => {
     const longSegment = "segment-".repeat(16);
 
     const archivedPaths = Array.from(
-      { length: 8_000 },
+      { length: 8000 },
       (_, index) =>
         `docs/large-release/${longSegment}/file-${String(index).padStart(5, "0")}.txt`,
     );

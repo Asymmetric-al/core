@@ -344,7 +344,7 @@ describe("parseAttemptCount", () => {
     ["", 3],
     ["1", 1],
     ["03", 3],
-    ["1000000", 1000000],
+    ["1000000", 1_000_000],
     ["9007199254740991", Number.MAX_SAFE_INTEGER],
   ])("accepts %j as %i", (raw, count) => {
     expect(parseAttemptCount(raw)).toBe(count);

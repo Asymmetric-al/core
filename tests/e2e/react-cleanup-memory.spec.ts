@@ -32,7 +32,7 @@ test.beforeAll(async () => {
       temporaryDirectory,
       path.join(root, "tests/e2e/fixtures/react-cleanup-memory.tsx"),
     ],
-    { cwd: root, stdio: "pipe", timeout: 30000 },
+    { cwd: root, stdio: "pipe", timeout: 30_000 },
   );
   javascript = await readFile(bundle, "utf-8");
   const stylesheet = path.join(root, "packages/ui/styles/globals.css");

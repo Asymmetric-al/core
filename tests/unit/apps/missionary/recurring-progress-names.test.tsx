@@ -24,7 +24,7 @@ vi.mock("../../../../apps/missionary/app/donors/use-donors-page-view", () => ({
       selected: {
         recurring_donations: [
           gift("monthly", 5000, "Monthly"),
-          gift("yearly", 120000, "Annually"),
+          gift("yearly", 120_000, "Annually"),
         ],
       },
     },

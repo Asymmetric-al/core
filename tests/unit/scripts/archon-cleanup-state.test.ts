@@ -19,7 +19,7 @@ const cleanup = {
   receiptReference: {
     path: "/round/cleanup-state.json",
     sha256: hash,
-    bytes: 70000,
+    bytes: 70_000,
     labels,
   },
 };

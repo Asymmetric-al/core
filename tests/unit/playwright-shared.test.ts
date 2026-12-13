@@ -153,7 +153,7 @@ describe("defineBoneyardConfig", () => {
   // route's first compile says so with its own timeout in the spec.
   it("sets an explicit assertion timeout for every surface", () => {
     for (const surface of [ADMIN_SURFACE, DONOR_SURFACE, MISSIONARY_SURFACE]) {
-      expect(defineBoneyardConfig(surface, {}).expect?.timeout).toBe(5_000);
+      expect(defineBoneyardConfig(surface, {}).expect?.timeout).toBe(5000);
     }
   });
 

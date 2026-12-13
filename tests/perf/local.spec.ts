@@ -39,7 +39,7 @@ test("the directory meets its budgets before and after withdrawal with one admis
         "--duration-seconds",
         "20",
       ],
-      { encoding: "utf-8", timeout: 90000 },
+      { encoding: "utf-8", timeout: 90_000 },
     );
 
     process.stdout.write(live.stdout ?? "");
@@ -64,7 +64,7 @@ test("the directory meets its budgets before and after withdrawal with one admis
     const result = spawnSync("bun", ["tests/perf/local-proof.ts"], {
       input: JSON.stringify(world),
       encoding: "utf-8",
-      timeout: 90000,
+      timeout: 90_000,
     });
 
     process.stdout.write(result.stdout ?? "");

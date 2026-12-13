@@ -772,7 +772,7 @@ describe(suite, () => {
     "a verifier child that does not return is stopped by its own limit, because no Vitest timer fires while spawnSync waits (PR 3028 review, note 5)",
     () => {
       const started = Date.now();
-      const result = runVerifier("hang", undefined, false, {}, [], 2_000);
+      const result = runVerifier("hang", undefined, false, {}, [], 2000);
       expect(String(result.error)).toContain("ETIMEDOUT");
       expect(result.signal).toBe("SIGKILL");
       expect(Date.now() - started).toBeLessThan(20_000);

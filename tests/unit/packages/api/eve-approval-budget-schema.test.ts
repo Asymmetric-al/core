@@ -36,7 +36,7 @@ describe("Eve approval and budget route schema", () => {
         additionalUsdMicros: 0,
         additionalInputTokens: 0,
         additionalOutputTokens: 0,
-        expiresAt: new Date(Date.now() + 3600000).toISOString(),
+        expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
         reason: "No increase",
       }).success,
     ).toBe(false);
@@ -52,7 +52,7 @@ describe("Eve approval and budget route schema", () => {
       additionalUsdMicros: 0,
       additionalInputTokens: 0,
       additionalOutputTokens: 0,
-      expiresAt: new Date(Date.now() + 3600000).toISOString(),
+      expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
       reason: "One-hour emergency allowance.",
     };
 

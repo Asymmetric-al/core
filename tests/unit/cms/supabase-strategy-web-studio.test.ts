@@ -27,7 +27,7 @@ const USER = "00000000-0000-4000-8000-0000000000c1";
 const TA = "00000000-0000-0000-0000-000000000001";
 const TB = "00000000-0000-0000-0000-000000000002";
 
-let nextId = 0x300;
+let nextId = 0x3_00;
 
 function row(
   tenant: string,

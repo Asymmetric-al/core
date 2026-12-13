@@ -19,7 +19,7 @@ const year = new Date().getFullYear();
 const donations = ["Jordan", "Casey", "Riley", "Morgan"].map((name) => ({
   id: `home-layout-gift-${name}`,
   date: `${year}-01-10T12:00:00`,
-  amountCents: 5_000,
+  amountCents: 5000,
   amount: 50,
   currency: "USD",
   status: "Paid",

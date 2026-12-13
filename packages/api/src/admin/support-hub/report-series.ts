@@ -766,7 +766,8 @@ export async function buildServerSupportReportSeries(
           minutes: Math.max(
             0,
             Math.round(
-              (nowMs - new Date(c.last_customer_message_at!).getTime()) / 60000,
+              (nowMs - new Date(c.last_customer_message_at!).getTime()) /
+                60_000,
             ),
           ),
         }));
@@ -794,7 +795,7 @@ export async function buildServerSupportReportSeries(
             Math.round(
               (new Date(c.first_responded_at!).getTime() -
                 new Date(c.first_message_at ?? c.created_at).getTime()) /
-                60000,
+                60_000,
             ),
           ),
         }));
@@ -822,7 +823,7 @@ export async function buildServerSupportReportSeries(
             Math.round(
               (new Date(c.resolved_at!).getTime() -
                 new Date(c.first_message_at ?? c.created_at).getTime()) /
-                60000,
+                60_000,
             ),
           ),
         }));

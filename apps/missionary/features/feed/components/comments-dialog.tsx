@@ -91,7 +91,7 @@ export function CommentsDialog({
       return res.json();
     },
     enabled: open,
-    staleTime: 30000,
+    staleTime: 30_000,
   });
 
   const addComment = useMutation({

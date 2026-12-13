@@ -99,8 +99,8 @@ export function formatCurrencyFromCents(
     return exact;
   }
 
-  if (currency?.trim().toUpperCase() === "USD" && minorUnits >= 100000) {
-    const thousands = minorUnits / 100000;
+  if (currency?.trim().toUpperCase() === "USD" && minorUnits >= 100_000) {
+    const thousands = minorUnits / 100_000;
 
     return `$${thousands.toFixed(Number.isInteger(thousands) ? 0 : 1)}k`;
   }

@@ -213,7 +213,7 @@ describe("runtime connection-string check (WP1 exit)", () => {
       if (args[1] === "/v1/env") {
         return JSON.stringify({
           data: [],
-          pagination: { count: 20, next: 1700000000000, prev: null },
+          pagination: { count: 20, next: 1_700_000_000_000, prev: null },
         });
       }
 
@@ -228,7 +228,7 @@ describe("runtime connection-string check (WP1 exit)", () => {
               type: "sensitive",
             },
           ],
-          pagination: { count: 1, next: null, prev: 1700000000000 },
+          pagination: { count: 1, next: null, prev: 1_700_000_000_000 },
         });
       }
 
@@ -269,7 +269,7 @@ describe("runtime connection-string check (WP1 exit)", () => {
       if (args[1]?.startsWith("/v1/env")) {
         return JSON.stringify({
           data: [],
-          pagination: { count: 20, next: 1700000000000, prev: null },
+          pagination: { count: 20, next: 1_700_000_000_000, prev: null },
         });
       }
 
@@ -287,21 +287,21 @@ describe("runtime connection-string check (WP1 exit)", () => {
       if (args[1] === "/v1/env") {
         return JSON.stringify({
           data: [],
-          pagination: { count: 20, next: 1700000000000, prev: null },
+          pagination: { count: 20, next: 1_700_000_000_000, prev: null },
         });
       }
 
       if (args[1] === "/v1/env?until=1700000000000") {
         return JSON.stringify({
           data: [],
-          pagination: { count: 20, next: 1699999990000, prev: null },
+          pagination: { count: 20, next: 1_699_999_990_000, prev: null },
         });
       }
 
       if (args[1] === "/v1/env?until=1699999990000") {
         return JSON.stringify({
           data: [],
-          pagination: { count: 20, next: 1700000000000, prev: null },
+          pagination: { count: 20, next: 1_700_000_000_000, prev: null },
         });
       }
 
@@ -315,7 +315,7 @@ describe("runtime connection-string check (WP1 exit)", () => {
       }),
     ).toThrow(/repeated cursor|did not advance/i);
 
-    let counter = 1700000000000;
+    let counter = 1_700_000_000_000;
     let sharedCalls = 0;
 
     const unboundedRun = vi.fn((_command: string, args: string[]) => {
@@ -450,7 +450,7 @@ describe("runtime connection-string check (WP1 exit)", () => {
               decrypted: decryptedMarker,
             },
           ],
-          pagination: { count: 1, next: 1700000000000, prev: null },
+          pagination: { count: 1, next: 1_700_000_000_000, prev: null },
         });
       }
 
@@ -624,7 +624,11 @@ process.exit(7);
               projectId: [adminId],
             },
           ],
-          pagination: { count: 1, prev: 1700000000000, next: 1700000000000 },
+          pagination: {
+            count: 1,
+            prev: 1_700_000_000_000,
+            next: 1_700_000_000_000,
+          },
         });
       }
 
@@ -794,7 +798,7 @@ process.exit(7);
         "non-null pagination.next",
         {
           envs: [],
-          pagination: { count: 20, next: 1700000000000, prev: null },
+          pagination: { count: 20, next: 1_700_000_000_000, prev: null },
         },
         /truncated project variables for admin.*pagination\.next/i,
       ],
@@ -911,7 +915,7 @@ process.exit(7);
               target: ["production"],
             },
           ],
-          pagination: { count: 1, next: null, prev: 1700000000000 },
+          pagination: { count: 1, next: null, prev: 1_700_000_000_000 },
         },
       ],
     ];

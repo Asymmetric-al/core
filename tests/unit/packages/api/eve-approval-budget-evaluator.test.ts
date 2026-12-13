@@ -23,7 +23,7 @@ const budget: EveBudgetRecord = {
   scopeId: "policy-tracer",
   maxRequests: 3,
   maxUsdMicros: 10_000,
-  maxInputTokens: 1_000,
+  maxInputTokens: 1000,
   maxOutputTokens: 500,
   windowSeconds: 3600,
   usedRequests: 0,

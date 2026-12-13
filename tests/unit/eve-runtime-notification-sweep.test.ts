@@ -89,7 +89,7 @@ function notificationConfig(
     minimumSeverity: "high",
     richDetailEnabled: false,
     destinationKey: "discord:ops-primary",
-    dedupeWindowSeconds: 3_600,
+    dedupeWindowSeconds: 3600,
     maxAttempts: 3,
     retryBaseSeconds: 60,
     policyVersion: 7,

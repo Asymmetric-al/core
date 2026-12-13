@@ -832,7 +832,7 @@ describe("a grant asked for once is applied at most once: until a read shows it 
             additionalInputTokens: 0,
             additionalOutputTokens: 0,
             additionalRequests: 10,
-            expiresAt: new Date(Date.now() + 1_500).toISOString(),
+            expiresAt: new Date(Date.now() + 1500).toISOString(),
             reason: "Outage cover",
           }),
         ).overrideId;
@@ -841,7 +841,7 @@ describe("a grant asked for once is applied at most once: until a read shows it 
 
       await waitFor(
         () => expect(screen.queryByText(NOT_CONFIRMED)).toBeNull(),
-        { timeout: 4_000 },
+        { timeout: 4000 },
       );
       expect(
         storedNow().filter(([key]) =>
@@ -900,7 +900,7 @@ describe("the model-policy allowance form acts on what it showed, and the allowa
 
     show(EveModelPolicyPanel);
     await screen.findByLabelText("Reason");
-    seedAllowance(1_500);
+    seedAllowance(1500);
     await expect(screen.findByText(NOT_CONFIRMED)).resolves.toBeTruthy();
     fireEvent.click(
       screen.getByRole("button", { name: "Review emergency override" }),
@@ -908,7 +908,7 @@ describe("the model-policy allowance form acts on what it showed, and the allowa
     await expect(screen.findByRole("alertdialog")).resolves.toBeTruthy();
 
     await waitFor(() => expect(screen.queryByText(NOT_CONFIRMED)).toBeNull(), {
-      timeout: 4_000,
+      timeout: 4000,
     });
     fireEvent.click(
       screen.getByRole("button", { name: "Confirm bounded override" }),
@@ -993,7 +993,7 @@ describe("the model-policy allowance form acts on what it showed, and the allowa
   it("shows an allowance under one cent as what it is, never as 0.00 USD", async () => {
     grantRoute(
       path,
-      () => policyView([{ ...storedOverride, additionalUsdMicros: 1_000 }]),
+      () => policyView([{ ...storedOverride, additionalUsdMicros: 1000 }]),
       () => ({ body: policyView([]) }),
     );
     show(EveModelPolicyPanel);

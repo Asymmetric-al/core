@@ -644,7 +644,7 @@ describe("runCheck records a receipt", () => {
     });
 
     expect(receipts(checksDir)[0].stdout).toBe(
-      "a".repeat(5_536) + "b".repeat(60_000),
+      "a".repeat(5536) + "b".repeat(60_000),
     );
   });
 
@@ -659,7 +659,7 @@ describe("runCheck records a receipt", () => {
       execute: passing({ stdout }),
     });
 
-    expect(result.text.split("\n")[5]).toBe("b".repeat(6_000));
+    expect(result.text.split("\n")[5]).toBe("b".repeat(6000));
   });
 
   it("truncates the recorded reason to 400 characters", async () => {
@@ -776,7 +776,7 @@ describe("runCheck check slots", () => {
     }).toEqual({
       isError: false,
       executed: 1,
-      waited: 6_000,
+      waited: 6000,
     });
   });
 
@@ -1452,7 +1452,7 @@ describe("serve", () => {
       {
         jsonrpc: "2.0",
         id: 3,
-        error: { code: -32601, message: "Method not found" },
+        error: { code: -32_601, message: "Method not found" },
       },
     ]);
   });
@@ -1471,7 +1471,7 @@ describe("serve", () => {
       {
         jsonrpc: "2.0",
         id: 4,
-        error: { code: -32602, message: "Unknown tool" },
+        error: { code: -32_602, message: "Unknown tool" },
       },
     ]);
   });

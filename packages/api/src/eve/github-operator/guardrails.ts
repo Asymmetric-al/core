@@ -7,7 +7,7 @@ import { hasBlockingSandboxFinding, scanEveSandboxWrite } from "../sandbox";
 
 import type { EveGithubOperatorInput, EveGithubOperatorRequest } from "./types";
 
-const textSchema = z.string().trim().min(1).max(8_000);
+const textSchema = z.string().trim().min(1).max(8000);
 
 const branchSchema = z
   .string()

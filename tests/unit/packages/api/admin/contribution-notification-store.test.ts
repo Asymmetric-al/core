@@ -252,16 +252,16 @@ describe("buildContributionCorrectionNotificationMergeValues", () => {
     const values = buildContributionCorrectionNotificationMergeValues({
       detail: {
         id: "contribution_1",
-        amount: { value: 12000, currency: "USD" },
+        amount: { value: 12_000, currency: "USD" },
         donor: { id: "donor_1", name: "Donor One", email: "donor@example.com" },
         donorVisible: { status: "Corrected" },
         gift: { date: "2026-05-01T00:00:00.000Z" },
         refund: { amount: 0, status: "none" },
         shared: { designationSummary: { fundName: "Fallback Fund" } },
       } as never,
-      beforeSummary: { amount: 10000, designationName: "General Fund" },
+      beforeSummary: { amount: 10_000, designationName: "General Fund" },
       afterSummary: {
-        amount: 12000,
+        amount: 12_000,
         designationName: "Clean Water Initiative",
       },
       orgName: "Give Hope",
@@ -281,7 +281,7 @@ describe("buildContributionCorrectionNotificationMergeValues", () => {
     const values = buildContributionCorrectionNotificationMergeValues({
       detail: {
         id: "contribution_1",
-        amount: { value: 12000, currency: "USD" },
+        amount: { value: 12_000, currency: "USD" },
         donor: null,
         donorVisible: { status: "Corrected" },
         gift: { date: "2026-05-01T00:00:00.000Z" },

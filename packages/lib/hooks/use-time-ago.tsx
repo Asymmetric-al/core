@@ -23,7 +23,7 @@ function calculateTimeAgo(
 ): string {
   const date = new Date(dateString);
   const diffMs = nowMs - date.getTime();
-  const diffMins = Math.floor(diffMs / 60000);
+  const diffMins = Math.floor(diffMs / 60_000);
   const diffHours = Math.floor(diffMins / 60);
   const diffDays = Math.floor(diffHours / 24);
 

@@ -671,7 +671,7 @@ describe("edit hook runs and time budget", () => {
     const late = hook(
       (command) => {
         started.push(command.tool);
-        now = HOOK_BUDGET_MS - 1_000;
+        now = HOOK_BUDGET_MS - 1000;
 
         return ok;
       },

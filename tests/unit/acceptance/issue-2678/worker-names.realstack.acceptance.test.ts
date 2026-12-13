@@ -24,27 +24,27 @@ const ALIAS_DIFFERS =
   "a restricted or high-risk worker's public alias must differ from the legal name";
 
 const NEW_SINGLES = [
-  0x115f, 0x1160, 0x3164, 0xffa0, 0x2800, 0xe0001, 0x180f, 0x17b4, 0x17b5,
-  0x2065, 0xe0000, 0x13441, 0x13442, 0x1d159, 0x070f,
+  0x11_5f, 0x11_60, 0x31_64, 0xff_a0, 0x28_00, 0xe_00_01, 0x18_0f, 0x17_b4,
+  0x17_b5, 0x20_65, 0xe_00_00, 0x1_34_41, 0x1_34_42, 0x1_d1_59, 0x07_0f,
 ];
 
 const NEW_RANGES: [number, number][] = [
-  [0xfe00, 0xfe0f],
-  [0xe0100, 0xe01ef],
-  [0xe0020, 0xe007f],
-  [0xfff9, 0xfffb],
-  [0x0001, 0x0008],
-  [0x000e, 0x001f],
-  [0x007f, 0x0084],
-  [0x0086, 0x009f],
-  [0x180b, 0x180d],
-  [0x1bca0, 0x1bca3],
-  [0x1d173, 0x1d17a],
-  [0x13430, 0x1343f],
-  [0xfff0, 0xfff8],
-  [0xe0002, 0xe001f],
-  [0xe0080, 0xe00ff],
-  [0xe01f0, 0xe0fff],
+  [0xfe_00, 0xfe_0f],
+  [0xe_01_00, 0xe_01_ef],
+  [0xe_00_20, 0xe_00_7f],
+  [0xff_f9, 0xff_fb],
+  [0x00_01, 0x00_08],
+  [0x00_0e, 0x00_1f],
+  [0x00_7f, 0x00_84],
+  [0x00_86, 0x00_9f],
+  [0x18_0b, 0x18_0d],
+  [0x1_bc_a0, 0x1_bc_a3],
+  [0x1_d1_73, 0x1_d1_7a],
+  [0x1_34_30, 0x1_34_3f],
+  [0xff_f0, 0xff_f8],
+  [0xe_00_02, 0xe_00_1f],
+  [0xe_00_80, 0xe_00_ff],
+  [0xe_01_f0, 0xe_0f_ff],
 ];
 
 const NEW_REMOVED = [
@@ -58,7 +58,7 @@ const hex = (c: number) =>
   `U+${c
     .toString(16)
     .toUpperCase()
-    .padStart(c > 0xffff ? 5 : 4, "0")}`;
+    .padStart(c > 0xff_ff ? 5 : 4, "0")}`;
 
 const GUARDS: [string, string, string][] = [
   ["a visible Arabic format mark U+0601", "'Al' || chr(1537) || 'ice'", ""],
@@ -334,11 +334,11 @@ describe.skipIf(!ADMIN_URL)(
                   public.worker_public_display_name('Al' || chr(c) || 'ice', null, null) as a,
                   public.worker_public_display_name(null, 'Al' || chr(c) || 'ice', null) as p
              from unnest($1::int[]) as c order by c`,
-          [[...NEW_REMOVED, 0x00ad, 0x200b, 0xfeff]],
+          [[...NEW_REMOVED, 0x00_ad, 0x20_0b, 0xfe_ff]],
         );
 
         expect(r.rows.map((row) => [hex(row.c), row.n, row.a, row.p])).toEqual(
-          [...NEW_REMOVED, 0x00ad, 0x200b, 0xfeff]
+          [...NEW_REMOVED, 0x00_ad, 0x20_0b, 0xfe_ff]
             .sort((x, y) => x - y)
             .map((c) => [hex(c), "Alice", "Alice", "Alice"]),
         );

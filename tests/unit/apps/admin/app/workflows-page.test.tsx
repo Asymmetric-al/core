@@ -315,7 +315,7 @@ describe("Workflow runs page", () => {
         new Promise<never>((_, reject) => {
           timer = setTimeout(
             () => reject(new Error("Retry did not appear within 5 s")),
-            5_000,
+            5000,
           );
         }),
       ]);

@@ -83,10 +83,10 @@ function makeDatabase(amount: number, refunded: number) {
 
 describe("Contributions Hub refund basis (D-18, AL-2681: the fake answers .or, the filter that leaves unpaid line-based intakes out of the list)", () => {
   it.each([
-    [7_500, 7_500, "partial_refund", "completed"],
-    [7_500, 8_000, "partial_refund", "completed"],
+    [7500, 7500, "partial_refund", "completed"],
+    [7500, 8000, "partial_refund", "completed"],
     [15_000, 10_000, "refunded", "refunded"],
-    [7_500, 0, "none", "completed"],
+    [7500, 0, "none", "completed"],
   ] as const)(
     "preserves the original charge through Hub list assembly with corrected %i and refunded %i",
     async (amount, refunded, refundState, paymentStatus) => {

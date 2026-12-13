@@ -27,7 +27,7 @@ async function get(
   headers: Record<string, string> = {},
   html = false,
 ) {
-  const signal = AbortSignal.timeout(15000);
+  const signal = AbortSignal.timeout(15_000);
   const start = performance.now();
 
   try {

@@ -330,7 +330,7 @@ describe.skipIf(!ADMIN_URL)(
             s1,
             org,
             [PASS_REFUSALS],
-            new Date(Date.parse(later) - 1_000).toISOString(),
+            new Date(Date.parse(later) - 1000).toISOString(),
           ),
         ),
       ).resolves.toBe("23514");
@@ -339,7 +339,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("the database's back-dating floor is DATABASE_RECORD_FLOOR_MS, which the check's deadline and its record's bound add up to: a failed refusals check five seconds past it is refused as back-dated, five seconds inside it is recorded", async () => {
       const org = await w.seedClaimedAndAttached("floor");
-      const floorSeconds = DATABASE_RECORD_FLOOR_MS / 1_000;
+      const floorSeconds = DATABASE_RECORD_FLOOR_MS / 1000;
 
       const refusalOf = async (seconds: number) => {
         try {
@@ -473,7 +473,7 @@ describe.skipIf(!ADMIN_URL)(
       await recordThroughHttps(org);
       const older = await w.clock();
       await w.record(s1, org, [PASS_REFUSALS], older, true);
-      const newer = new Date(Date.parse(older) + 1_000).toISOString();
+      const newer = new Date(Date.parse(older) + 1000).toISOString();
       await observer.query("select pg_sleep(1.1)");
       const pending = codeOf(w.record(s2, org, [FAIL_REFUSALS], newer));
       await w.waitForBlocker(w.pids.s2, w.pids.s1);
@@ -494,7 +494,7 @@ describe.skipIf(!ADMIN_URL)(
       const first = await Promise.race([
         pending,
         new Promise<string>((resolve) =>
-          setTimeout(() => resolve("still waiting"), 9_000),
+          setTimeout(() => resolve("still waiting"), 9000),
         ),
       ]);
 
@@ -502,7 +502,7 @@ describe.skipIf(!ADMIN_URL)(
       await s1.query("rollback");
       await pending;
       expect(first).toBe("55P03");
-      expect(waited).toBeGreaterThanOrEqual(4_500);
+      expect(waited).toBeGreaterThanOrEqual(4500);
       expect(waited).toBeLessThan(RECORD_DEADLINE_MS);
       expect((await w.domainRow(org)).sign_in_ready_at).toBeNull();
       expect(

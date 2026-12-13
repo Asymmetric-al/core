@@ -91,7 +91,7 @@ describe.skipIf(!ADMIN_URL)("parked payment decisions on PostgreSQL", () => {
   const success = (f: Work, pi: string, received = 7800) =>
     storeEvent(db, f.A, {
       pi,
-      amount: 10300,
+      amount: 10_300,
       received,
       metadata: { asym_operation: f.id, asym_intake: f.donationId },
     });
@@ -324,7 +324,7 @@ describe.skipIf(!ADMIN_URL)("parked payment decisions on PostgreSQL", () => {
             f,
             "adopt",
             independent.id,
-            10300,
+            10_300,
             "event_case",
             separate,
           )
@@ -339,7 +339,7 @@ describe.skipIf(!ADMIN_URL)("parked payment decisions on PostgreSQL", () => {
         expect((await decide(f, "abandon")).ok).toBe(true);
 
         const deliver = async (pi: string) => {
-          const event = await success(f, pi, 10300),
+          const event = await success(f, pi, 10_300),
             lease = await claimEvent(db, event.id);
 
           const result = await apply(db, event.id, Number(lease.attempt));
@@ -379,7 +379,7 @@ describe.skipIf(!ADMIN_URL)("parked payment decisions on PostgreSQL", () => {
               f,
               "adopt",
               first.event.id,
-              10300,
+              10_300,
               "event_case",
               first.caseId,
             )

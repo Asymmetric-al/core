@@ -747,7 +747,7 @@ describe.skipIf(!ADMIN_URL)(
               await step(db, { fund: w.A.fund }, "begin", {
                 giver: g,
                 lines,
-                fee: 100000,
+                fee: 100_000,
               }),
             ),
           ).toBe("22023 fee_cover_out_of_range");

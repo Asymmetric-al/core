@@ -61,7 +61,7 @@ function makeReport(
     },
     completeness: {
       complete: true,
-      donationLimit: 50000,
+      donationLimit: 50_000,
       includedGiftCount: totals.giftCount,
     },
     filters: { dateFrom: null, dateTo: null, search: null },
@@ -81,7 +81,7 @@ describe("Mission Control Reports currency and lastGiftAt accuracy", () => {
           {
             id: "row-1",
             label: "Europe Ministry",
-            amountCents: 10000,
+            amountCents: 10_000,
             giftCount: 1,
             donorCount: 1,
             lastGiftAt: "2026-04-01T00:00:00.000Z",
@@ -110,7 +110,7 @@ describe("Mission Control Reports currency and lastGiftAt accuracy", () => {
           },
         ],
         {
-          amountCents: 15000,
+          amountCents: 15_000,
           giftCount: 2,
           donorCount: 2,
           rowCount: 2,
@@ -217,7 +217,7 @@ describe("Mission Control Reports currency and lastGiftAt accuracy", () => {
           {
             id: "row-mixed",
             label: "Global Partner",
-            amountCents: 20000,
+            amountCents: 20_000,
             giftCount: 2,
             donorCount: 1,
             lastGiftAt: "2026-05-01T00:00:00.000Z",
@@ -231,7 +231,7 @@ describe("Mission Control Reports currency and lastGiftAt accuracy", () => {
           },
         ],
         {
-          amountCents: 20000,
+          amountCents: 20_000,
           giftCount: 2,
           donorCount: 1,
           rowCount: 1,
@@ -260,7 +260,7 @@ describe("Mission Control Reports currency and lastGiftAt accuracy", () => {
         {
           id: "row-unknown",
           label: "Legacy Fund",
-          amountCents: 10000,
+          amountCents: 10_000,
           giftCount: 1,
           donorCount: 1,
           lastGiftAt: "2026-05-01T00:00:00.000Z",
@@ -274,7 +274,7 @@ describe("Mission Control Reports currency and lastGiftAt accuracy", () => {
         },
       ],
       {
-        amountCents: 10000,
+        amountCents: 10_000,
         giftCount: 1,
         donorCount: 1,
         rowCount: 1,
@@ -332,7 +332,7 @@ describe("Mission Control Reports currency and lastGiftAt accuracy", () => {
         {
           id: "fund-backdated",
           label: "Backdated Fund",
-          amountCents: 20000,
+          amountCents: 20_000,
           giftCount: 1,
           donorCount: 1,
           lastGiftAt: "2026-01-15T00:00:00.000Z",
@@ -351,7 +351,7 @@ describe("Mission Control Reports currency and lastGiftAt accuracy", () => {
         },
       ],
       {
-        amountCents: 25000,
+        amountCents: 25_000,
         giftCount: 2,
         donorCount: 2,
         rowCount: 2,

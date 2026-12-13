@@ -1339,7 +1339,7 @@ describe.skipIf(!ADMIN_URL)(
             await expect(launchState(w.A)).resolves.toEqual(before);
             await expect(governance()).resolves.toEqual(governed);
           }),
-        30000,
+        30_000,
       );
 
       it("writes one current instant for a fresh activation and starts its full canary window there", () =>
@@ -1451,7 +1451,7 @@ describe.skipIf(!ADMIN_URL)(
               status: "rolled_back",
             });
           }),
-        30000,
+        30_000,
       );
 
       it("only the service key attests a runtime, and only a well-formed target", () =>
@@ -2366,7 +2366,7 @@ describe.skipIf(!ADMIN_URL)(
             throw error;
           }
         }
-      }, 30000);
+      }, 30_000);
     });
 
     describe("the service key", () => {

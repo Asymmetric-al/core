@@ -897,7 +897,7 @@ describe.skipIf(!ADMIN_URL)(
 
           const ev = await storeEvent(db, fx.A, {
             pi,
-            amount: 10000,
+            amount: 10_000,
             metadata: {
               asym_operation: intake.operation_id,
               asym_intake: intake.donation_id,
@@ -926,7 +926,7 @@ describe.skipIf(!ADMIN_URL)(
             [
               fx.A.tenant,
               staged.id,
-              JSON.stringify([{ fund_id: fundX.id, amount: 10000 }]),
+              JSON.stringify([{ fund_id: fundX.id, amount: 10_000 }]),
               await readUpd(),
               `Attempt raising ${mode} fund from 5000 to 10000`,
             ],
@@ -1086,7 +1086,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const ev = await storeEvent(db, fx.A, {
           pi,
-          amount: 10000,
+          amount: 10_000,
           metadata: {
             asym_operation: intake.operation_id,
             asym_intake: intake.donation_id,
@@ -1166,7 +1166,7 @@ describe.skipIf(!ADMIN_URL)(
             [
               fx.A.tenant,
               staged.id,
-              JSON.stringify([{ fund_id: fundB.id, amount: 10000 }]),
+              JSON.stringify([{ fund_id: fundB.id, amount: 10_000 }]),
               await readUpd(),
               "First review moves all $100 to B",
             ],

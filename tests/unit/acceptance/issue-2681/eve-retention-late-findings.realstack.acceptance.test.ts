@@ -646,7 +646,7 @@ describe.skipIf(!ADMIN_URL)(
           const answer = await Promise.race([
             ask(),
             new Promise<"waited">((resolve) =>
-              setTimeout(() => resolve("waited"), 4_000),
+              setTimeout(() => resolve("waited"), 4000),
             ),
           ]);
 

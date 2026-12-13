@@ -40,7 +40,7 @@ describe("front stamp signing and verification", () => {
       verifyFrontStamp(ORIGIN, "/admin", stamp, { key }, NOW + 60_000),
     ).resolves.toBe(true);
     await expect(
-      verifyFrontStamp(ORIGIN, "/admin", stamp, { key }, NOW - 5_000),
+      verifyFrontStamp(ORIGIN, "/admin", stamp, { key }, NOW - 5000),
     ).resolves.toBe(true);
   });
 
@@ -180,7 +180,7 @@ describe("front stamp signing and verification", () => {
       verifyFrontStamp(ORIGIN, "/admin", stamp, { key }, NOW + 61_000),
     ).resolves.toBe(false);
     await expect(
-      verifyFrontStamp(ORIGIN, "/admin", stamp, { key }, NOW - 6_000),
+      verifyFrontStamp(ORIGIN, "/admin", stamp, { key }, NOW - 6000),
     ).resolves.toBe(false);
   });
 

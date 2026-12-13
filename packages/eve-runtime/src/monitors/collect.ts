@@ -103,9 +103,7 @@ async function collectStalePullRequests(
   const configured = config.threshold.ageSeconds;
 
   const thresholdSeconds =
-    typeof configured === "number" && configured >= 3_600
-      ? configured
-      : 604_800;
+    typeof configured === "number" && configured >= 3600 ? configured : 604_800;
 
   return pulls.flatMap((pull) => {
     if (
@@ -113,7 +111,7 @@ async function collectStalePullRequests(
       !pull.head?.sha ||
       !pull.html_url ||
       !pull.updated_at ||
-      now.getTime() - Date.parse(pull.updated_at) < thresholdSeconds * 1_000
+      now.getTime() - Date.parse(pull.updated_at) < thresholdSeconds * 1000
     ) {
       return [];
     }
@@ -346,7 +344,7 @@ async function collectRateLimit(
         observedAt: now.toISOString(),
         remaining,
         repository: "Asymmetric-al/core",
-        resetAt: new Date(reset * 1_000).toISOString(),
+        resetAt: new Date(reset * 1000).toISOString(),
         safeUrl: "https://github.com/settings/apps",
         scope,
         status: remaining === 0 ? "exhausted" : "near_limit",

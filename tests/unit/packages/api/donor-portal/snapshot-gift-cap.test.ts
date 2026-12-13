@@ -230,7 +230,7 @@ describe("donor portal snapshot recurring gifts (D-18, AL-2681: the fake answers
 describe("donor portal snapshot refunds (D-18, AL-2681: the fake answers .or, the filter that keeps the person's own and counted gifts, and the read of the login's gifts without a donor, none (fix round F2))", () => {
   it("carries each gift's refunded amount", async () => {
     const { client } = fakeAdmin([
-      { ...gifts(1)[0], id: "g-r", amount: 10000, refund_amount: 4000 },
+      { ...gifts(1)[0], id: "g-r", amount: 10_000, refund_amount: 4000 },
     ]);
 
     const snapshot = await getDonorPortalSnapshot({
@@ -240,7 +240,7 @@ describe("donor portal snapshot refunds (D-18, AL-2681: the fake answers .or, th
     });
 
     expect(snapshot.donations[0]).toMatchObject({
-      amountCents: 10000,
+      amountCents: 10_000,
       refundedAmountCents: 4000,
       refundedAmount: 40,
     });
@@ -521,7 +521,7 @@ describe("the donor gift detail snapshot", () => {
     ...gifts(1)[0],
     id: "gift",
     intake_format: "line_based",
-    amount: 10000,
+    amount: 10_000,
     refund_amount: 3000,
   };
 
@@ -543,7 +543,7 @@ describe("the donor gift detail snapshot", () => {
     const { client } = fakeAdmin(
       rows,
       [],
-      [{ ...posted, effective_amount_cents: 10000 }],
+      [{ ...posted, effective_amount_cents: 10_000 }],
     );
 
     const db = client as { rpc: (name: string, args: Row) => unknown };
@@ -588,7 +588,7 @@ describe("the donor gift detail snapshot", () => {
 
     expect(snapshot.donations[0]).toMatchObject({
       id: "gift",
-      amountCents: 10000,
+      amountCents: 10_000,
       refundedAmountCents: 3000,
     });
   });

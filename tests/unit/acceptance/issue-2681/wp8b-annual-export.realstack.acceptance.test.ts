@@ -168,12 +168,12 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
         gifts
           .filter((row) => row.currency === "JPY")
           .reduce((sum, row) => sum + row.gross, 0),
-      ).toBe(124875);
+      ).toBe(124_875);
       expect(
         gifts
           .filter((row) => row.currency === "USD")
           .reduce((sum, row) => sum + row.gross, 0),
-      ).toBe(13000);
+      ).toBe(13_000);
       expect(gifts.find((row) => row.id === posted)).toMatchObject({
         gross: 1000,
         refunded: 0,
@@ -181,7 +181,7 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
         source: "posted",
       });
       expect(gifts.find((row) => row.id === imported)).toMatchObject({
-        gross: 12000,
+        gross: 12_000,
         refunded: 1900,
         currency: "USD",
         source: "previous_system",
@@ -798,7 +798,7 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
 
       const partialDispute = await postGift(A, owner.donor, {
         date: "2024-01-10",
-        amount: 10000,
+        amount: 10_000,
       });
 
       await addEntry(
@@ -872,7 +872,7 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
 
       const combined = await postGift(A, owner.donor, {
         date: "2024-06-10",
-        amount: 10000,
+        amount: 10_000,
       });
 
       const feeCovered = await postGift(A, owner.donor, {
@@ -1124,7 +1124,7 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
 
       expect(
         afterWin.find((g) => g.id === partialDispute.giftId),
-      ).toMatchObject({ gross: 10000, refunded: 3500 });
+      ).toMatchObject({ gross: 10_000, refunded: 3500 });
       expect(afterWin.find((g) => g.id === fullDispute.giftId)).toMatchObject({
         gross: 8000,
         refunded: 8000,
@@ -1177,7 +1177,7 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
         0,
       );
 
-      expect(annualNet).toBe(38950);
+      expect(annualNet).toBe(38_950);
       expect(annualNet).toBe(afterTotals.lifetimeCents);
       expect(annualNet).toBe(afterTotals.effectiveCents);
 

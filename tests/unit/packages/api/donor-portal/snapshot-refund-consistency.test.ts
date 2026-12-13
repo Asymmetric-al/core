@@ -254,7 +254,7 @@ function giftPageRows(
 function refundLandsAfterFirstPostedRead() {
   const recent = donation("don-recent", "2026-12-06", {
     intake_format: "line_based",
-    amount: 10000,
+    amount: 10_000,
   });
 
   const offPage = donation("don-off-page", "2026-11-20", {
@@ -267,7 +267,7 @@ function refundLandsAfterFirstPostedRead() {
 
   const recentLine = {
     ...postedLine("pg-recent", "don-recent", "2026-12-06"),
-    effective_amount_cents: 10000,
+    effective_amount_cents: 10_000,
   };
 
   const offPageLine = {
@@ -287,7 +287,7 @@ function refundLandsAfterFirstPostedRead() {
         missionary_id: null,
         worker_public_name: null,
         is_fee_cover: false,
-        amount: 10000,
+        amount: 10_000,
       },
     ],
   };
@@ -420,13 +420,13 @@ function racingLedger(input: {
 
   const gift = donation("don-raced", date, {
     intake_format: input.legacy ? "legacy_header" : "line_based",
-    amount: 10000,
+    amount: 10_000,
     ...(input.offPage ? { outside_page_filter: true } : {}),
   });
 
   const line = {
     ...postedLine("pg-raced", "don-raced", date),
-    effective_amount_cents: 10000,
+    effective_amount_cents: 10_000,
   };
 
   const entries: Row[] = [
@@ -456,7 +456,7 @@ function racingLedger(input: {
 
       gift.refund_amount = cents;
       gift.refunded_at = at;
-      line.effective_amount_cents = 10000 - cents;
+      line.effective_amount_cents = 10_000 - cents;
     },
     addOtherTenantRefundEntry(kind = "refund_reversal") {
       entries.push({
@@ -510,7 +510,7 @@ function racingLedger(input: {
         missionary_id: null,
         worker_public_name: null,
         is_fee_cover: false,
-        amount: 10000,
+        amount: 10_000,
       },
     ],
   };
@@ -641,7 +641,7 @@ describe("donor portal snapshot: posted amounts and refunds from one consistent 
     const byId = new Map(snapshot.donations.map((gift) => [gift.id, gift]));
     expect(byId.has("don-off-page")).toBe(false);
     expect(byId.get("don-recent")).toMatchObject({
-      amountCents: 10000,
+      amountCents: 10_000,
       refundedAmountCents: 2000,
     });
     expect(byId.get("pg-off-page")).toMatchObject({
@@ -670,9 +670,9 @@ describe("donor portal snapshot: posted amounts and refunds from one consistent 
 
     const snapshot = await snapshotOf(client);
     const gift = snapshot.donations.find((row) => row.id === "don-raced");
-    expect(gift?.amountCents).not.toBe(12000);
+    expect(gift?.amountCents).not.toBe(12_000);
     expect(gift).toMatchObject({
-      amountCents: 10000,
+      amountCents: 10_000,
       refundedAmountCents: 2000,
     });
   });
@@ -696,10 +696,10 @@ describe("donor portal snapshot: posted amounts and refunds from one consistent 
     expect(
       snapshot.donations.find((row) => row.id === "don-raced"),
     ).toMatchObject({
-      amountCents: 10000,
+      amountCents: 10_000,
       refundedAmountCents: 0,
     });
-    expect(snapshot.summary.lifetimeGivenCents).toBe(10000);
+    expect(snapshot.summary.lifetimeGivenCents).toBe(10_000);
   });
 
   it("returns the same legacy refund in the recent gift and lifetime when it commits just after the page read", async () => {
@@ -716,7 +716,7 @@ describe("donor portal snapshot: posted amounts and refunds from one consistent 
     expect(snapshot.summary.lifetimeGivenCents).toBe(8000);
     expect(snapshot.donations).toHaveLength(1);
     expect(snapshot.donations[0]).toMatchObject({
-      amountCents: 10000,
+      amountCents: 10_000,
       refundedAmountCents: 2000,
     });
   });
@@ -733,7 +733,7 @@ describe("donor portal snapshot: posted amounts and refunds from one consistent 
     const snapshot = await snapshotOf(client);
     const gift = snapshot.donations.find((row) => row.id === "don-raced");
     expect(gift).toMatchObject({
-      amountCents: 10000,
+      amountCents: 10_000,
       refundedAmountCents: 2000,
     });
     expect(snapshot.summary.lifetimeGivenCents).toBe(8000);
@@ -770,7 +770,7 @@ describe("donor portal snapshot: posted amounts and refunds from one consistent 
       snapshot.donations.find((row) => row.id === "pg-raced"),
     ).toMatchObject({
       date: expect.stringContaining("2026-01-02"),
-      amountCents: 10000,
+      amountCents: 10_000,
       refundedAmountCents: 1000,
     });
   });
@@ -788,7 +788,7 @@ describe("donor portal snapshot: posted amounts and refunds from one consistent 
     expect(
       snapshot.donations.find((row) => row.id === "don-raced"),
     ).toMatchObject({
-      amountCents: 10000,
+      amountCents: 10_000,
       refundedAmountCents: 0,
     });
     expect(calls.refundRead).toBe(2);

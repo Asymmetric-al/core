@@ -72,7 +72,7 @@ function expectLockTimeout(sql: string) {
   expect(m![2], "unit is lower case, as Postgres requires").toMatch(/^(ms|s)$/);
   const ms = Number(m![1]) * (m![2] === "s" ? 1000 : 1);
   expect(ms, "lock_timeout ms").toBeGreaterThanOrEqual(1000);
-  expect(ms, "lock_timeout ms").toBeLessThanOrEqual(10000);
+  expect(ms, "lock_timeout ms").toBeLessThanOrEqual(10_000);
 }
 
 describe("#2255 forward migration text", () => {

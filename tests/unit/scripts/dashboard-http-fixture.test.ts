@@ -167,7 +167,7 @@ describe("round13 local dashboard HTTP fixture", () => {
       ],
       {
         cwd: fileURLToPath(new URL("../../../", import.meta.url)),
-        timeout: 15000,
+        timeout: 15_000,
         maxBuffer: 1024 * 1024,
         env: {
           PATH: process.env.PATH,
@@ -189,7 +189,7 @@ describe("round13 local dashboard HTTP fixture", () => {
       runId: fixture.proof.runId,
       dataSha256: fixture.proof.dataSha256,
       sessionClient: "explicit-loopback",
-      stats: { crmRecordCount: 48, revenueThisMonthCents: 25000 },
+      stats: { crmRecordCount: 48, revenueThisMonthCents: 25_000 },
     });
     expect(probe.stats.givingTrend.months).toHaveLength(13);
     expect(fixture.requests).toHaveLength(8);
@@ -251,7 +251,7 @@ describe("round13 local dashboard HTTP fixture", () => {
     await expect(gifts.json()).resolves.toEqual([
       {
         id: CORRECTED_GIFT_ID,
-        amount: 10000,
+        amount: 10_000,
         refund_amount: 1000,
         currency: "USD",
         status: "completed",
@@ -385,7 +385,7 @@ describe("round13 local dashboard HTTP fixture", () => {
       expect(response.headers.get("allow")).toBe("GET, HEAD");
       await expect(
         (await fixtureRequest(fixture, giftPath(36, 1))).json(),
-      ).resolves.toMatchObject([{ amount: 10000, refund_amount: 1000 }]);
+      ).resolves.toMatchObject([{ amount: 10_000, refund_amount: 1000 }]);
     },
   );
 
@@ -462,7 +462,7 @@ describe("round13 local dashboard HTTP fixture", () => {
     { port: -1 },
     { asOf: "not-a-date" },
     { asOf: "2026-11-12T12:00:00+00:00" },
-    { lifetimeMs: 900001 },
+    { lifetimeMs: 900_001 },
     { maxRequests: 1025 },
     { scenario: "mixed-with-hidden-writes" },
   ])("rejects unsafe startup options %j before binding", async (options) => {
@@ -502,7 +502,7 @@ describe("round13 local dashboard HTTP fixture", () => {
       month: "2027-01",
       soFar: true,
       giftCount: 4,
-      netCents: 25000,
+      netCents: 25_000,
     });
   });
 

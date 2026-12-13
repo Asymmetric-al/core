@@ -96,7 +96,7 @@ describe("admin/contribution-operations route contract", () => {
       actionType: "refund",
       reason: "Donor requested a refund",
       confirmationToken: "confirm-refund",
-      payload: { amount: 5_000 },
+      payload: { amount: 5000 },
     });
 
     expect(parsed.success).toBe(true);

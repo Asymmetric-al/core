@@ -300,7 +300,7 @@ describe("chooseOrganization", () => {
     expect(choice.settled).toBe(false);
 
     chooser.showFailureCard();
-    vi.advanceTimersByTime(1_000);
+    vi.advanceTimersByTime(1000);
     await flush();
     expect(choice).toEqual({ settled: true, error: null });
     expect(chooser.pendingCalls()).toBe(0);

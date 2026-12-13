@@ -244,7 +244,7 @@ describe("api/reads/dashboard-stats", () => {
   it.each(["pending", "processing", "failed"])(
     "includes a raw %s gift corrected to completed",
     async (status) => {
-      const page = giftPage([gift(10000, { status, refund: 1000 })]);
+      const page = giftPage([gift(10_000, { status, refund: 1000 })]);
       mockClient([page], {}, [
         adjustmentPage([adjustment({ paymentStatus: "completed" })]),
       ]);
@@ -326,7 +326,7 @@ describe("api/reads/dashboard-stats", () => {
   });
 
   it("applies the canonical corrected amount before subtracting refunds in both the month and trend", async () => {
-    mockClient([giftPage([gift(10000, { refund: 1000 })])], {}, [
+    mockClient([giftPage([gift(10_000, { refund: 1000 })])], {}, [
       adjustmentPage([adjustment({ amountCents: 8000 })]),
     ]);
 
@@ -352,7 +352,7 @@ describe("api/reads/dashboard-stats", () => {
   ])(
     "excludes effective %s gifts from settled monthly totals and counts",
     async (paymentStatus) => {
-      mockClient([giftPage([gift(10000)])], {}, [
+      mockClient([giftPage([gift(10_000)])], {}, [
         adjustmentPage([
           {
             ...adjustment({ paymentStatus }),
@@ -375,7 +375,7 @@ describe("api/reads/dashboard-stats", () => {
   it.each(["completed", "succeeded", "success", " Succeeded "])(
     "retains corrected net money for effective settled status %s",
     async (paymentStatus) => {
-      mockClient([giftPage([gift(10000, { refund: 1000 })])], {}, [
+      mockClient([giftPage([gift(10_000, { refund: 1000 })])], {}, [
         adjustmentPage([
           {
             ...adjustment({ amountCents: 8000, paymentStatus }),
@@ -399,7 +399,7 @@ describe("api/reads/dashboard-stats", () => {
     mockClient(
       [
         giftPage([
-          gift(10000, { id: "prior-gift", at: "2026-10-31T23:59:59Z" }),
+          gift(10_000, { id: "prior-gift", at: "2026-10-31T23:59:59Z" }),
           gift(4000, { refund: 1000 }),
         ]),
       ],
@@ -433,7 +433,7 @@ describe("api/reads/dashboard-stats", () => {
   });
 
   it("uses the latest applied payment status and ignores a reversed failure correction", async () => {
-    mockClient([giftPage([gift(10000, { refund: 1000 })])], {}, [
+    mockClient([giftPage([gift(10_000, { refund: 1000 })])], {}, [
       adjustmentPage([
         adjustment(
           { paymentStatus: "completed", amountCents: 8000 },
@@ -458,7 +458,7 @@ describe("api/reads/dashboard-stats", () => {
   });
 
   it("uses an applied currency correction for the trend and monthly figure without converting cents or rewriting the gift", async () => {
-    const original = Object.freeze(gift(10000, { refund: 1000 }));
+    const original = Object.freeze(gift(10_000, { refund: 1000 }));
     mockClient(
       [giftPage([original, gift(2000, { id: "gift-2", currency: "cad" })])],
       {},
@@ -472,7 +472,7 @@ describe("api/reads/dashboard-stats", () => {
     expect(stats.revenueThisMonthCents).toBe(9000);
     expect(stats.givingTrend.months.at(-1)?.netCents).toBe(9000);
     expect(original).toMatchObject({
-      amount: 10000,
+      amount: 10_000,
       refund_amount: 1000,
       currency: "usd",
     });
@@ -480,7 +480,7 @@ describe("api/reads/dashboard-stats", () => {
 
   it("keeps original amount and currency when the scoped adjustment read is empty", async () => {
     const missing = adjustmentPage();
-    mockClient([giftPage([gift(10000, { refund: 1000 })])], {}, [missing]);
+    mockClient([giftPage([gift(10_000, { refund: 1000 })])], {}, [missing]);
 
     const stats = await getDashboardStats(activeClient, "tenant-1");
 
@@ -496,8 +496,8 @@ describe("api/reads/dashboard-stats", () => {
     mockClient(
       [
         giftPage([
-          gift(10000, { refund: 1000 }),
-          gift(10000, {
+          gift(10_000, { refund: 1000 }),
+          gift(10_000, {
             id: "gift-2",
             currency: "cad",
             refund: 1000,
@@ -595,7 +595,7 @@ describe("api/reads/dashboard-stats", () => {
       });
 
       mockClient(
-        [giftPage([gift(10000, { refund: 1000 })])],
+        [giftPage([gift(10_000, { refund: 1000 })])],
         {},
         hasEarlierPage
           ? [adjustmentPage([adjustment({ amountCents: 8000 })]), failed]
@@ -627,7 +627,7 @@ describe("api/reads/dashboard-stats", () => {
     ]);
 
     const end = adjustmentPage();
-    mockClient([giftPage([gift(10000, { refund: 1000 })])], {}, [
+    mockClient([giftPage([gift(10_000, { refund: 1000 })])], {}, [
       first,
       last,
       end,
@@ -659,7 +659,7 @@ describe("api/reads/dashboard-stats", () => {
       gift(100, { id: `gift-${index}` }),
     );
 
-    gifts[150] = gift(10000, { id: "gift-150", refund: 1000 });
+    gifts[150] = gift(10_000, { id: "gift-150", refund: 1000 });
     const first = adjustmentPage();
 
     const second = adjustmentPage([
@@ -671,8 +671,8 @@ describe("api/reads/dashboard-stats", () => {
 
     const stats = await getDashboardStats(activeClient, "tenant-1");
 
-    expect(stats.revenueThisMonthCents).toBe(22000);
-    expect(stats.givingTrend.months.at(-1)?.netCents).toBe(22000);
+    expect(stats.revenueThisMonthCents).toBe(22_000);
+    expect(stats.givingTrend.months.at(-1)?.netCents).toBe(22_000);
     expect(first.in).toHaveBeenCalledWith(
       "donation_id",
       gifts.slice(0, 150).map((row) => row.id),
@@ -687,7 +687,7 @@ describe("api/reads/dashboard-stats", () => {
   it.each([8000.5, Number.MAX_SAFE_INTEGER + 1])(
     "rejects corrected money that is not safe integer cents (%s)",
     async (amountCents) => {
-      mockClient([giftPage([gift(10000)])], {}, [
+      mockClient([giftPage([gift(10_000)])], {}, [
         adjustmentPage([adjustment({ amountCents })]),
       ]);
 
@@ -719,7 +719,7 @@ describe("api/reads/dashboard-stats", () => {
     });
 
     const stats = await getDashboardStats(activeClient, "tenant-1");
-    expect(stats.revenueThisMonthCents).toBe(100400);
+    expect(stats.revenueThisMonthCents).toBe(100_400);
 
     for (const page of [firstPage, secondPage]) {
       expect(page.select).toHaveBeenCalledWith(
@@ -746,7 +746,7 @@ describe("api/reads/dashboard-stats", () => {
       ),
     );
 
-    const last = giftPage([gift(10000, { id: "gift-1000", refund: 1000 })]);
+    const last = giftPage([gift(10_000, { id: "gift-1000", refund: 1000 })]);
     mockClient([first, last], {}, [
       ...Array.from({ length: 6 }, () => adjustmentPage()),
       adjustmentPage([
@@ -757,9 +757,9 @@ describe("api/reads/dashboard-stats", () => {
 
     const stats = await getDashboardStats(activeClient, "tenant-1");
 
-    expect(stats.revenueThisMonthCents).toBe(107000);
+    expect(stats.revenueThisMonthCents).toBe(107_000);
     expect(stats.givingTrend.months.at(-1)).toMatchObject({
-      netCents: 107000,
+      netCents: 107_000,
       giftCount: 1001,
     });
     expect(last.eq).toHaveBeenCalledWith("tenant_id", "tenant-1");
@@ -816,7 +816,7 @@ describe("api/reads/dashboard-stats", () => {
     );
     expect(
       (await getDashboardStats(activeClient, "tenant-1")).revenueThisMonthCents,
-    ).toBe(100000);
+    ).toBe(100_000);
     expect(emptyPage.range).toHaveBeenCalledWith(1000, 1999);
   });
 

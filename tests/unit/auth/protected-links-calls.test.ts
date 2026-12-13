@@ -479,7 +479,7 @@ describe("AL-2671 N4 2b (invariant 12): the invitation's calls", () => {
         selector: SELECTOR,
         verifierDigest: FRESH,
         sealedCredential: Buffer.from("sealed"),
-        lifetimeSeconds: 86400,
+        lifetimeSeconds: 86_400,
       }),
     ).resolves.toEqual({
       host: "a.example.test",
@@ -489,7 +489,7 @@ describe("AL-2671 N4 2b (invariant 12): the invitation's calls", () => {
     expect(admin.calls[0]![1]).toMatchObject({
       p_invitation_selector: "i".repeat(43),
       p_recipient_user_id: null,
-      p_lifetime_seconds: 86400,
+      p_lifetime_seconds: 86_400,
     });
   });
 

@@ -324,7 +324,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("the Down refuses without changing the helper or any policy when a newer migration is recorded, the ledger is empty, or the ledger is missing", async () => {
       const before = await rows(POLICIES);
-      const newer = String(BigInt(version()) + 10000n);
+      const newer = String(BigInt(version()) + 10_000n);
       await db.query("begin");
 
       try {

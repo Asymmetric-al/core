@@ -45,7 +45,7 @@ async function readJson(
 
       length += value.byteLength;
 
-      if (length > 262144) {
+      if (length > 262_144) {
         await reader.cancel();
         throw new Error("RDAP response too large");
       }
@@ -109,7 +109,7 @@ export async function registrationExpiry(
     }
 
     const expiry = Math.min(...dates);
-    const days = (expiry - now) / 86400000;
+    const days = (expiry - now) / 86_400_000;
     const status = days <= 7 ? "critical" : days <= 30 ? "warning" : "ok";
 
     return { status, expiresAt: new Date(expiry).toISOString() };

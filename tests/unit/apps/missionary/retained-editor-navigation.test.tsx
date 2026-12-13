@@ -221,7 +221,7 @@ it("does not autosave on rights regain after eviction, but rearms after an expli
   view.rerender(<AccessView away />);
   view.rerender(<AccessView />);
   await act(async () => {
-    await vi.advanceTimersByTimeAsync(31000);
+    await vi.advanceTimersByTimeAsync(31_000);
   });
   expect(feed.postContent).toBe("Retained edit");
   expect(
@@ -231,7 +231,7 @@ it("does not autosave on rights regain after eviction, but rearms after an expli
     target: { value: "Explicit edit" },
   });
   await act(async () => {
-    await vi.advanceTimersByTimeAsync(31000);
+    await vi.advanceTimersByTimeAsync(31_000);
   });
   expect(
     fetchMock.mock.calls.filter(([, init]) => init?.method === "PATCH"),
@@ -423,7 +423,7 @@ it("does not dispatch a queued publish after the composer is discarded", async (
   vi.useFakeTimers();
   act(() => feed.setPostContent("Ready to publish"));
   await act(async () => {
-    await vi.advanceTimersByTimeAsync(31000);
+    await vi.advanceTimersByTimeAsync(31_000);
   });
   expect(patches).toHaveLength(1);
   let publishing!: Promise<void>;

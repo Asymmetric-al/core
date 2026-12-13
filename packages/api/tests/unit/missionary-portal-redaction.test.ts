@@ -208,9 +208,9 @@ const donorRel = {
   avatarUrl: "https://cdn/x.png",
   location: "Chiang Mai",
   status: "active",
-  totalGivenCents: 50000,
+  totalGivenCents: 50_000,
   lastGiftAt: "2026-07-01",
-  lastGiftAmountCents: 10000,
+  lastGiftAmountCents: 10_000,
   giftCount: 5,
   frequency: "monthly",
   tags: ["major-donor"],
@@ -233,7 +233,7 @@ describe("redactDonorRelationshipForMissionary", () => {
     expect(out.location).toBeNull();
     expect(out.tags).toEqual([]);
     // Aggregate support stats stay visible (§7.2 allows amount/date/frequency).
-    expect(out.totalGivenCents).toBe(50000);
+    expect(out.totalGivenCents).toBe(50_000);
     expect(out.giftCount).toBe(5);
     expect(out.frequency).toBe("monthly");
     // No raw PII anywhere in the serialized payload.

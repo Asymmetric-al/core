@@ -353,7 +353,7 @@ describe("useAdminContributionsInfiniteGrid", () => {
       donorName: "Grace Hopper",
       status: "processing",
       paymentMethod: "Bank Transfer",
-      amount: 15000,
+      amount: 15_000,
       createdAt: null,
       updatedAt: null,
       settlementDate: null,
@@ -374,7 +374,7 @@ describe("useAdminContributionsInfiniteGrid", () => {
             json: async () => ({
               totalReceived: 0,
               successfulCount: 0,
-              pendingAmount: 15000,
+              pendingAmount: 15_000,
               pendingCount: 1,
               averageGift: 0,
               recurringCount: 0,

@@ -60,7 +60,7 @@ function refundableDetailAnswer() {
       shared: {
         ...base.shared,
         refundState: "partial_refund" as const,
-        refundedAmountCents: 5_000,
+        refundedAmountCents: 5000,
       },
       actionAvailability: [
         {

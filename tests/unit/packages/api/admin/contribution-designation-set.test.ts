@@ -74,7 +74,7 @@ describe("admin/contribution-shared/designation-set", () => {
         },
         {
           id: "alloc-3",
-          amount: 5_000,
+          amount: 5000,
           fund_id: "fund-3",
           missionary_id: null,
           memo: null,
@@ -322,7 +322,7 @@ describe("admin/contribution-shared/designation-set", () => {
         },
         {
           id: "alloc-fee",
-          amount: 1_000,
+          amount: 1000,
           fund_id: "fund-fee-cover",
           missionary_id: null,
           memo: null,
@@ -407,7 +407,7 @@ describe("admin/contribution-shared/designation-set", () => {
         id: "other-2",
         name: "Explicit Other Fund",
         missionary_id: null,
-        goal_amount: 50000,
+        goal_amount: 50_000,
         start_date: "2026-01-01",
         end_date: null,
         fund_kind: "other",

@@ -620,23 +620,23 @@ function rewriteSql(text, replace, from = 0, limit = text.length) {
 }
 
 function codePoint(value, pending) {
-  if (value >= 0xd800 && value <= 0xdbff) {
+  if (value >= 0xd8_00 && value <= 0xdb_ff) {
     return pending === null ? { high: value } : null;
   }
 
-  if (value >= 0xdc00 && value <= 0xdfff) {
+  if (value >= 0xdc_00 && value <= 0xdf_ff) {
     if (pending === null) {
       return null;
     }
 
     return {
       text: String.fromCodePoint(
-        0x10000 + ((pending - 0xd800) << 10) + (value - 0xdc00),
+        0x1_00_00 + ((pending - 0xd8_00) << 10) + (value - 0xdc_00),
       ),
     };
   }
 
-  if (pending !== null || value === 0 || value > 0x10ffff) {
+  if (pending !== null || value === 0 || value > 0x10_ff_ff) {
     return null;
   }
 

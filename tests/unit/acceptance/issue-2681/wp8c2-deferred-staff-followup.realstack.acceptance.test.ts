@@ -171,7 +171,7 @@ async function intake(side: Side) {
   await existingDonor(db, side, { name: "Ada Giver", email });
 
   return giftIntake(db, side, {
-    lines: [{ amount: 10000 }],
+    lines: [{ amount: 10_000 }],
     contact: { email, first: "Ada", last: "Giver" },
   });
 }
@@ -666,7 +666,7 @@ describe.skipIf(!ADMIN_URL)(
                   ],
               {
                 chargeId,
-                created: truncated ? 1800000100 : 1800000000,
+                created: truncated ? 1_800_000_100 : 1_800_000_000,
                 more: truncated,
                 total: truncated ? 4000 : 8000,
               },
@@ -849,7 +849,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const prior = await versions();
         expect(prior).toHaveLength(1);
-        await work(db, (await storeEvent(db, A, { pi, amount: 10000 })).id);
+        await work(db, (await storeEvent(db, A, { pi, amount: 10_000 })).id);
         await expect(versions()).resolves.toEqual(prior);
         expect((await read(who)).items).toMatchObject([
           {
@@ -898,7 +898,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const before = await history();
         expect(before).toHaveLength(3);
-        await work(db, (await storeEvent(db, A, { pi, amount: 10000 })).id);
+        await work(db, (await storeEvent(db, A, { pi, amount: 10_000 })).id);
         await expect(history()).resolves.toEqual(before);
         expect((await read(who)).items).toEqual([]);
       }));
@@ -923,7 +923,7 @@ describe.skipIf(!ADMIN_URL)(
             ),
           },
         ]);
-        await work(db, (await storeEvent(db, A, { pi, amount: 10000 })).id);
+        await work(db, (await storeEvent(db, A, { pi, amount: 10_000 })).id);
         await reduce(event);
         expect((await read(who)).items).toMatchObject([
           {

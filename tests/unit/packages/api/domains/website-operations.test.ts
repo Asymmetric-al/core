@@ -116,7 +116,7 @@ it.each([
   [7, "critical"],
   [-1, "critical"],
 ] as const)("classifies expiry at %d days", async (days, status) => {
-  const expiresAt = new Date(now + days * 86400000).toISOString();
+  const expiresAt = new Date(now + days * 86_400_000).toISOString();
 
   const get = vi.fn(async (url: string) =>
     url.includes("iana.org/rdap")

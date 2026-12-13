@@ -166,7 +166,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const beforeA = await laneRow(db, recordA);
       const beforeB = await laneRow(db, recordB);
-      const later = 3_600;
+      const later = 3600;
 
       await sameRefusal(
         "SELECT tenant_guard.defer_eve_notification_attempt($1, $2, $3, $4, 'rate_limited') AS res",
@@ -270,7 +270,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("a claim tests the due record on the database's clock and leases it for the seconds given from that clock", async () => {
       const record = await laneRecord(db, a.tenant, { nextIn: -1 });
-      const notYet = await laneRecord(db, a.tenant, { nextIn: 3_600 });
+      const notYet = await laneRecord(db, a.tenant, { nextIn: 3600 });
 
       const later = await service(
         "SELECT public.claim_eve_notification_record($1, 120) AS res",

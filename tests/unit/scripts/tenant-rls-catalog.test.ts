@@ -717,7 +717,7 @@ describe("evaluateTenantRlsCatalog: SECURITY DEFINER hygiene (AL-2674, plan 5.4)
       ]);
     }
 
-    for (const bad of ["2027014201", "latest", "", 20270142010000]) {
+    for (const bad of ["2027014201", "latest", "", 20_270_142_010_000]) {
       expect(() => through(bad as string), String(bad)).toThrow(
         /14-digit migration version/,
       );

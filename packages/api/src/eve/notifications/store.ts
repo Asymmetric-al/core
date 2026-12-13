@@ -582,7 +582,7 @@ const expireAnswerSchema = z.union([
 
 export const EVE_NOTIFICATION_EXPIRY_BUDGET_MS = 20_000;
 
-const EVE_NOTIFICATION_EXPIRY_PAGE_MAX = 1_999;
+const EVE_NOTIFICATION_EXPIRY_PAGE_MAX = 1999;
 
 type RpcAnswer = {
   data: unknown;

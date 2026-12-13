@@ -79,9 +79,9 @@ function fakeClient(calls: string[]) {
       },
     ],
     legacy_gifts: [
-      legacyGift("gift-moved-in", null, null, 7_000, 0, "10"),
-      legacyGift("gift-own", "donor-1", WORKER, 2_000, 0, "11"),
-      legacyGift("gift-split", "donor-1", WORKER, 6_001, 200, "12"),
+      legacyGift("gift-moved-in", null, null, 7000, 0, "10"),
+      legacyGift("gift-own", "donor-1", WORKER, 2000, 0, "11"),
+      legacyGift("gift-split", "donor-1", WORKER, 6001, 200, "12"),
     ],
     adjustments: [
       {
@@ -99,13 +99,13 @@ function fakeClient(calls: string[]) {
           designationLines: [
             {
               id: "line-own",
-              amountCents: 6_000,
+              amountCents: 6000,
               fundId: "fund-1",
               missionaryId: WORKER,
             },
             {
               id: "line-other",
-              amountCents: 4_000,
+              amountCents: 4000,
               fundId: null,
               missionaryId: null,
             },
@@ -252,9 +252,9 @@ describe("a legacy gift moved onto a worker (AL-2671 lane A4, audit C1 #4; fix r
     expect(
       recentGifts(snapshot, 10).map((g) => [g.id, g.amountCents, g.name]),
     ).toEqual([
-      ["gift-split", 5_801, "Ada Lovelace"],
-      ["gift-own", 2_000, "Ada Lovelace"],
-      ["gift-moved-in", 7_000, "Anonymous partner"],
+      ["gift-split", 5801, "Ada Lovelace"],
+      ["gift-own", 2000, "Ada Lovelace"],
+      ["gift-moved-in", 7000, "Anonymous partner"],
     ]);
     expect(calls).toContain("rpc:missionary_own_legacy_gifts");
     expect(calls).not.toContain("rpc:missionary_own_legacy_adjustments");
@@ -275,9 +275,9 @@ describe("a legacy gift moved onto a worker (AL-2671 lane A4, audit C1 #4; fix r
     expect(
       donations.map((g) => [g.id, g.amount, g.status, g.donor_id]),
     ).toEqual([
-      ["gift-moved-in", 7_000, "completed", null],
-      ["gift-own", 2_000, "completed", "donor-1"],
-      ["gift-split", 5_801, "completed", "donor-1"],
+      ["gift-moved-in", 7000, "completed", null],
+      ["gift-own", 2000, "completed", "donor-1"],
+      ["gift-split", 5801, "completed", "donor-1"],
     ]);
     expect(calls).toContain("rpc:missionary_own_legacy_gifts");
     expect(calls).not.toContain("rpc:missionary_own_legacy_adjustments");

@@ -86,7 +86,7 @@ afterEach(async () => {
   capturedEnvelopes.length = 0;
   clearPendingInviteFragment();
   Sentry.getCurrentScope().clearBreadcrumbs();
-  await Sentry.close(1_000);
+  await Sentry.close(1000);
   window.history.replaceState({}, "", originalUrl);
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
@@ -120,7 +120,7 @@ describe("real Sentry browser HTTP context under Core's collection policy", () =
     });
 
     Sentry.captureMessage("local browser privacy fixture");
-    await Sentry.flush(1_000);
+    await Sentry.flush(1000);
 
     const events = envelopes.flatMap((envelope) => {
       const [, items] = envelope as [
@@ -182,7 +182,7 @@ describe("real Sentry browser HTTP context under Core's collection policy", () =
       message: `GET https://api.stripe.com/v1/payment_intents/pi_3Fix?client_secret=${secret}`,
     });
     Sentry.captureMessage("local client secret fixture");
-    await Sentry.flush(1_000);
+    await Sentry.flush(1000);
     expect(envelopes).not.toEqual([]);
     expect(JSON.stringify(envelopes)).not.toContain(secret);
     expect(fetch).not.toHaveBeenCalled();
@@ -299,7 +299,7 @@ describe("real Sentry browser HTTP context under Core's collection policy", () =
         await replay.flush();
       }
 
-      await Sentry.flush(1_000);
+      await Sentry.flush(1000);
 
       expect(capturedEnvelopes.length).toBeGreaterThan(0);
       const serialized = JSON.stringify(capturedEnvelopes);

@@ -17,7 +17,7 @@ const pathSchema = z
 
 const reviewOutputSchema = z
   .object({
-    summary: z.string().trim().min(1).max(8_000),
+    summary: z.string().trim().min(1).max(8000),
     findings: z
       .array(
         z
@@ -26,7 +26,7 @@ const reviewOutputSchema = z
             line: z.number().int().positive(),
             side: z.enum(["LEFT", "RIGHT"]),
             severity: z.enum(["blocker", "high", "medium", "low"]),
-            body: z.string().trim().min(1).max(2_000),
+            body: z.string().trim().min(1).max(2000),
           })
           .strict(),
       )

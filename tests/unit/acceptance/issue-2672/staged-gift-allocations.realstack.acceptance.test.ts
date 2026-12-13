@@ -39,8 +39,8 @@ interface Fixture {
 const ORIGINAL_SPLIT = [{ amount: 10_000, memo: "original" }];
 
 const NEW_SPLIT = [
-  { amount: 6_000, memo: "new A" },
-  { amount: 4_000, memo: "new B" },
+  { amount: 6000, memo: "new A" },
+  { amount: 4000, memo: "new B" },
 ];
 
 describe.skipIf(!ADMIN_URL)(

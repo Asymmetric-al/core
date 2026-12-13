@@ -30,7 +30,7 @@ import { ensureInstall, runInIssueRepo } from "../pack/.shared/round.mjs";
 const posix = path.posix;
 const number = Number(process.argv[2]);
 
-if (!Number.isSafeInteger(number) || number < 900000) {
+if (!Number.isSafeInteger(number) || number < 900_000) {
   throw new Error("Use a synthetic workspace number >= 900000");
 }
 
@@ -213,7 +213,7 @@ const push = await step("pre-push-preflight", async () =>
         outbox: true,
         env: { ...FULL_PREFLIGHT_ENV },
         timeoutMs: 110 * 60_000,
-        memoryMb: 32768,
+        memoryMb: 32_768,
         cpus: 16,
       },
     ),

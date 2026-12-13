@@ -36,7 +36,7 @@ function fund(
     restrictionClass: "unrestricted",
     publicVisibility: "hidden",
     shortcutRank: null,
-    netGivingCents: 12345,
+    netGivingCents: 12_345,
     currencies: ["usd"],
     giftCount: 3,
     donorCount: 2,
@@ -110,7 +110,7 @@ describe("AL-2681 WP8d PR 2: organization fund shortcuts", () => {
           fund("general-id", {
             name: "General Fund",
             shortcutRank: 1,
-            netGivingCents: 850000,
+            netGivingCents: 850_000,
             restrictionClass: "purpose_restricted",
             awaitingReview: {
               giftCount: 1,

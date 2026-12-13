@@ -6,7 +6,7 @@
  */
 
 /** UTF-8 byte order mark. Prefix CSV payloads so Excel renders non-ASCII text. */
-export const CSV_UTF8_BOM = String.fromCharCode(0xfeff);
+export const CSV_UTF8_BOM = String.fromCharCode(0xfe_ff);
 
 /** RFC 4180 record separator (CRLF). */
 export const CSV_RECORD_SEPARATOR = "\r\n";

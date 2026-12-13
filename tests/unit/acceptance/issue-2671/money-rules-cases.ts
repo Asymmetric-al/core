@@ -13,7 +13,7 @@ import type {
   ReviewState,
 } from "./money-rules-rows";
 
-export const SEED = 20261204;
+export const SEED = 20_261_204;
 export const GIFT_RUNS = 400;
 export const REVIEW_RUNS = 120;
 export const CONSTRUCTED_GIFTS = 54;
@@ -246,8 +246,8 @@ export const rawGift = fc.record({
   anchor: fc.constantFrom<"gift" | "charged">("gift", "charged"),
   cents: weighted<number>(
     [fc.constantFrom(...EDGES), 3],
-    [fc.integer({ min: 1, max: 2_000 }), 2],
-    [fc.integer({ min: 1, max: MOST + 1_000 }), 3],
+    [fc.integer({ min: 1, max: 2000 }), 2],
+    [fc.integer({ min: 1, max: MOST + 1000 }), 3],
   ),
   feeKind: fc.constantFrom<FeeKind>(
     "none",
@@ -256,8 +256,8 @@ export const rawGift = fc.record({
     "above",
     "arbitrary",
   ),
-  arbitraryFee: fc.integer({ min: 0, max: 6_000 }),
-  weights: fc.array(fc.integer({ min: 1, max: 1_000 }), {
+  arbitraryFee: fc.integer({ min: 0, max: 6000 }),
+  weights: fc.array(fc.integer({ min: 1, max: 1000 }), {
     minLength: 1,
     maxLength: 5,
   }),
@@ -401,7 +401,7 @@ export function constructedGifts(world: World): GiftCase[] {
       feeKind: "none" as const,
     })),
     ...EDGES.map((charge) => {
-      const fee = charge <= LEAST + 1 ? 10 : 1_000;
+      const fee = charge <= LEAST + 1 ? 10 : 1000;
 
       return {
         label: `amount charged ${charge} with fee cover`,
@@ -416,8 +416,8 @@ export function constructedGifts(world: World): GiftCase[] {
     {
       label: "lines of two legal entities, everything else within the rules",
       lines: [
-        { target: fund!, amount: 6_000 },
-        { target: secondWorker!, amount: 4_000 },
+        { target: fund!, amount: 6000 },
+        { target: secondWorker!, amount: 4000 },
       ],
       fee: 330,
       feeKind: "quoted",
@@ -425,8 +425,8 @@ export function constructedGifts(world: World): GiftCase[] {
     {
       label: "lines of two legal entities, the second entity's fund first",
       lines: [
-        { target: secondFund!, amount: 2_500 },
-        { target: workerFund!, amount: 2_500 },
+        { target: secondFund!, amount: 2500 },
+        { target: workerFund!, amount: 2500 },
       ],
       fee: 0,
       feeKind: "none",
@@ -434,17 +434,17 @@ export function constructedGifts(world: World): GiftCase[] {
     {
       label: "every line on the second legal entity",
       lines: [
-        { target: secondFund!, amount: 2_500 },
-        { target: secondWorkerFund!, amount: 2_500 },
-        { target: secondWorker!, amount: 1_050 },
+        { target: secondFund!, amount: 2500 },
+        { target: secondWorkerFund!, amount: 2500 },
+        { target: secondWorker!, amount: 1050 },
       ],
-      fee: quotedFee(6_050),
+      fee: quotedFee(6050),
       feeKind: "quoted",
     },
     {
       label: "a line of zero cents",
       lines: [
-        { target: fund!, amount: 5_000 },
+        { target: fund!, amount: 5000 },
         { target: listed!, amount: 0 },
       ],
       fee: 0,
@@ -468,7 +468,7 @@ export function constructedGifts(world: World): GiftCase[] {
 }
 
 const reviewCents = weighted<number>(
-  [fc.integer({ min: LEAST, max: 5_000 }), 2],
+  [fc.integer({ min: LEAST, max: 5000 }), 2],
   [fc.integer({ min: LEAST, max: 20_000_000 }), 2],
 );
 
@@ -476,7 +476,7 @@ export const rawReview = fc.record({
   cents: reviewCents,
   covered: fc.boolean(),
   entity: fc.constantFrom<Entity>("first", "second"),
-  weights: fc.array(fc.integer({ min: 1, max: 1_000 }), {
+  weights: fc.array(fc.integer({ min: 1, max: 1000 }), {
     minLength: 1,
     maxLength: 4,
   }),
@@ -496,14 +496,14 @@ export const rawReview = fc.record({
       7,
     ],
   ),
-  newWeights: fc.array(fc.integer({ min: 1, max: 1_000 }), {
+  newWeights: fc.array(fc.integer({ min: 1, max: 1000 }), {
     minLength: 1,
     maxLength: 5,
   }),
   newPicks: fc.array(fc.nat({ max: 99 }), { minLength: 5, maxLength: 5 }),
   delta: weighted<number>(
     [fc.constant(1), 3],
-    [fc.integer({ min: 2, max: 5_000 }), 2],
+    [fc.integer({ min: 2, max: 5000 }), 2],
   ),
   feeAt: fc.nat({ max: 5 }),
   stray: fc.nat({ max: 4 }),
@@ -513,10 +513,10 @@ type RawReview = typeof rawReview extends fc.Arbitrary<infer T> ? T : never;
 
 export const REVIEW_EDGES = [
   { edit: "fee_changed", delta: 50, covered: true, donor: 1, fees: [81] },
-  { edit: "fee_changed", delta: 5_000, covered: true, donor: 1, fees: [81] },
+  { edit: "fee_changed", delta: 5000, covered: true, donor: 1, fees: [81] },
   { edit: "fee_changed", delta: 31, covered: true, donor: 81, fees: [1] },
-  { edit: "fee_added", delta: 5_000, covered: false, donor: 1, fees: [49] },
-  { edit: "sum_low", delta: 5_000, covered: true, donor: 1, fees: [32] },
+  { edit: "fee_added", delta: 5000, covered: false, donor: 1, fees: [49] },
+  { edit: "sum_low", delta: 5000, covered: true, donor: 1, fees: [32] },
 ] as const;
 
 export function edgeReview(edge: (typeof REVIEW_EDGES)[number]): RawReview {
@@ -527,7 +527,7 @@ export function edgeReview(edge: (typeof REVIEW_EDGES)[number]): RawReview {
     weights: [1],
     picks: [0, 0, 0, 0, 0],
     edit: edge.edit,
-    newWeights: edge.delta === 5_000 ? [1, 2, 3, 4, 5] : [1],
+    newWeights: edge.delta === 5000 ? [1, 2, 3, 4, 5] : [1],
     newPicks: [1, 0, 2, 3, 1],
     delta: edge.delta,
     feeAt: 1,

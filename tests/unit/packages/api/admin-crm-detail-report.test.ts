@@ -236,7 +236,7 @@ const baseTables: Record<string, Row[]> = {
   ],
   donations: [
     {
-      amount: 12500,
+      amount: 12_500,
       created_at: "2026-05-10T00:00:00.000Z",
       currency: "usd",
       donation_type: "one_time",
@@ -290,7 +290,7 @@ const baseTables: Record<string, Row[]> = {
       profile_id: "profile-1",
       status: "active",
       tenant_id: "tenant-1",
-      total_given: 12500,
+      total_given: 12_500,
       type: "individual",
     },
   ],
@@ -366,7 +366,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
     expect(detail.support).toMatchObject({
       activeRecurringCommitments: 1,
       atRiskCommitments: 1,
-      lifetimeGivingCents: 12500,
+      lifetimeGivingCents: 12_500,
     });
     expect(detail.privacy.missionaryContactDataExposed).toBe(false);
     expect(detail.reconciliation).toEqual({
@@ -475,7 +475,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
           gift("ok", "Succeeded"),
           gift("failed", "failed"),
           gift("pending", null),
-          gift("refunded", "refunded", { refund_amount: 12500 }),
+          gift("refunded", "refunded", { refund_amount: 12_500 }),
         ],
       }) as never,
       tenantId: "tenant-1",
@@ -752,7 +752,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
 
     expect(report.rows).toEqual([
       expect.objectContaining({
-        amountCents: 12500,
+        amountCents: 12_500,
         donorCount: 1,
         giftCount: 1,
         label: "General Fund",

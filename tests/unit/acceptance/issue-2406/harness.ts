@@ -27,7 +27,7 @@ export const REALSTACK = `${DIR}/profiles-storage.realstack.acceptance.test.ts`;
 
 /** packages/auth/constants.ts DEMO_TENANT_ID (asserted equal in the static suite). */
 export const DEMO = "00000000-0000-0000-0000-000000000001";
-export const LIMIT = 5242880;
+export const LIMIT = 5_242_880;
 export const TYPES = ["image/gif", "image/jpeg", "image/png", "image/webp"];
 
 /** Stand-in for recorded hosted limits (criterion 10): non-NULL, unlike §1.4. */

@@ -389,7 +389,7 @@ describe.skipIf(!ready)(
             last: "Donor",
           },
           lines: [
-            { missionary: ids.workerA, amount: 10000 },
+            { missionary: ids.workerA, amount: 10_000 },
             { fund: feeId, amount: 300, fee: true },
           ],
         });
@@ -1244,11 +1244,11 @@ describe.skipIf(!ready)(
       });
       expect(byId.get(ids.postedNamedGift!)).toMatchObject({
         status: "Paid",
-        amountCents: 10300,
+        amountCents: 10_300,
         refundedAmountCents: 0,
       });
-      expect(snapA.summary.yearToDateCents).toBe(12800);
-      expect(snapA.summary.lifetimeGivenCents).toBe(12800);
+      expect(snapA.summary.yearToDateCents).toBe(12_800);
+      expect(snapA.summary.lifetimeGivenCents).toBe(12_800);
       expect(snapA.summary.giftCount).toBe(2);
 
       const snapB = await getDonorPortalSnapshot({
@@ -1269,12 +1269,12 @@ describe.skipIf(!ready)(
         fx.A.tenant,
       );
 
-      expect(statsA.revenueThisMonthCents).toBe(17500);
+      expect(statsA.revenueThisMonthCents).toBe(17_500);
       expect(statsA.totalDonationsThisMonth).toBe(3);
       const currentMonth = statsA.givingTrend.months.find((m) => m.soFar);
       expect(currentMonth).toMatchObject({
         giftCount: 3,
-        netCents: 17500,
+        netCents: 17_500,
       });
 
       const statsB = await getDashboardStats(
@@ -1305,7 +1305,7 @@ describe.skipIf(!ready)(
         donorId: ids.namedDonor,
       });
       expect(giftsById.get(ids.posted_named_id!)).toMatchObject({
-        amountCents: 10000,
+        amountCents: 10_000,
         donorId: ids.namedDonor,
       });
       expect(giftsById.get(ids.posted_anon_id!)).toMatchObject({
@@ -1346,7 +1346,7 @@ describe.skipIf(!ready)(
           }))
           .sort((a, b) => b.amount - a.amount),
       ).toEqual([
-        { id: ids.posted_named_id, amount: 10000, donor: ids.namedDonor },
+        { id: ids.posted_named_id, amount: 10_000, donor: ids.namedDonor },
         { id: ids.posted_anon_id, amount: 5000, donor: null },
         { id: ids.legacyGift, amount: 2500, donor: ids.namedDonor },
       ]);
@@ -1361,7 +1361,7 @@ describe.skipIf(!ready)(
       expect(staffHistoryA.error).toBeNull();
       expect(
         (staffHistoryA.data ?? []).reduce((sum, row) => sum + row.amount, 0),
-      ).toBe(17500);
+      ).toBe(17_500);
       expect(staffHistoryA.data).toHaveLength(3);
 
       const staffHistoryB = await readMissionaryGiftHistory(
@@ -1385,13 +1385,13 @@ describe.skipIf(!ready)(
       });
 
       expect(missionaryReportA.totals).toMatchObject({
-        amountCents: 17500,
+        amountCents: 17_500,
         giftCount: 3,
       });
       expect(
         missionaryReportA.rows.find((row) => row.id === ids.workerA),
       ).toMatchObject({
-        amountCents: 17500,
+        amountCents: 17_500,
         giftCount: 3,
       });
 
@@ -1404,13 +1404,13 @@ describe.skipIf(!ready)(
       });
 
       expect(donorReportA.totals).toMatchObject({
-        amountCents: 17500,
+        amountCents: 17_500,
         giftCount: 3,
       });
       expect(
         donorReportA.rows.find((row) => row.id === ids.namedDonor),
       ).toMatchObject({
-        amountCents: 12500,
+        amountCents: 12_500,
         giftCount: 2,
       });
       expect(
@@ -1465,14 +1465,14 @@ describe.skipIf(!ready)(
         isTenantAdministrator: false,
       });
 
-      expect(detailA.support.lifetimeGivingCents).toBe(12500);
+      expect(detailA.support.lifetimeGivingCents).toBe(12_500);
       expect(
         detailA.support.byMissionary.find(
           (row) => row.missionaryId === ids.workerA,
         ),
       ).toMatchObject({
         missionaryId: ids.workerA,
-        amountCents: 12500,
+        amountCents: 12_500,
       });
 
       const listA = await listAdminCrmRecords(
@@ -1489,7 +1489,7 @@ describe.skipIf(!ready)(
           lifetimeGiving: row.lifetimeGiving,
         })),
       ).toEqual([
-        { id: ids.namedDonor, lifetimeGiving: 12500 },
+        { id: ids.namedDonor, lifetimeGiving: 12_500 },
         { id: ids.anonDonor, lifetimeGiving: 5000 },
       ]);
 
@@ -1610,7 +1610,7 @@ describe.skipIf(!ready)(
         expect(
           holderBefore.donations.some((d) => d.id === heldDonationId),
         ).toBe(false);
-        expect(holderBefore.summary.lifetimeGivenCents).toBe(12800);
+        expect(holderBefore.summary.lifetimeGivenCents).toBe(12_800);
         expect(spouseBefore.donations).toEqual([]);
         expect(spouseBefore.summary.lifetimeGivenCents).toBe(0);
 
@@ -1670,7 +1670,7 @@ describe.skipIf(!ready)(
         expect(holderAfter.donations.some((d) => d.id === heldDonationId)).toBe(
           false,
         );
-        expect(holderAfter.summary.lifetimeGivenCents).toBe(12800);
+        expect(holderAfter.summary.lifetimeGivenCents).toBe(12_800);
         expect(spouseAfter.donations.map((d) => d.id)).toEqual([
           heldDonationId,
         ]);

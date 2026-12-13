@@ -42,7 +42,7 @@ const ACCOUNT = "acct_1ProviderFake0001";
 const KEY = `gift:${INTAKE}:create_payment`;
 
 const request = (): ProviderRequest => ({
-  amount: 10300,
+  amount: 10_300,
   currency: "usd",
   metadata: {
     asym_operation: OPERATION,
@@ -60,7 +60,7 @@ const intentBody = (over: Record<string, unknown> = {}) => ({
   id: "pi_3ProviderFakeObject0001",
   object: "payment_intent",
   livemode: false,
-  amount: 10300,
+  amount: 10_300,
   currency: "usd",
   metadata: { asym_operation: OPERATION, asym_intake: INTAKE },
   status: "requires_payment_method",
@@ -90,7 +90,7 @@ afterEach(() => {
 
 async function sendOnce(
   behaviours: FakeBehaviour[],
-  timeoutMs = 5_000,
+  timeoutMs = 5000,
   options: { wait?: (ms: number) => Promise<void> } = {},
 ) {
   const fake = createStripeProviderFake({
@@ -128,7 +128,7 @@ describe("WP8a part 2 R1b: the Stripe adapter over the fake provider (index sect
       account: ACCOUNT,
       idempotencyKey: KEY,
       params: request(),
-      timeoutMs: 5_000,
+      timeoutMs: 5000,
     };
 
     const first = await adapter.createPayment(input);
@@ -146,7 +146,7 @@ describe("WP8a part 2 R1b: the Stripe adapter over the fake provider (index sect
     [
       "A2",
       "row 2: a 200 PaymentIntent of another amount",
-      answer({ status: 200, body: intentBody({ amount: 10301 }) }),
+      answer({ status: 200, body: intentBody({ amount: 10_301 }) }),
       { result: "unknown", errorCode: "stripe_unexpected_object" },
     ],
     [
@@ -270,7 +270,7 @@ describe("WP8a part 2 R1b: the Stripe adapter over the fake provider (index sect
   );
 
   it("A13 row 13: a reset after the provider acted is unknown stripe_connection_lost; the SDK's resend after 500 ms meets the one-send refusal, so the transport is called once", async () => {
-    const { fake, result } = await sendOnce([loseAfterActing()], 3_000);
+    const { fake, result } = await sendOnce([loseAfterActing()], 3000);
     expect(result).toEqual({
       result: "unknown",
       errorCode: "stripe_connection_lost",
@@ -488,7 +488,7 @@ describe("WP8a part 2 R1b: the Stripe adapter over the fake provider (index sect
 
   it("A18 one send: a 500, a reset and a 307 each reach the transport once (no SDK retry, no redirect followed)", async () => {
     for (const behaviour of [serverError(), loseAfterActing(), redirect()]) {
-      const { fake } = await sendOnce([behaviour], 3_000);
+      const { fake } = await sendOnce([behaviour], 3000);
       expect(fake.calls()).toBe(1);
       expect(fake.requests()).toHaveLength(1);
     }
@@ -522,7 +522,7 @@ describe("WP8a part 2 R1b: the Stripe adapter over the fake provider (index sect
   });
 
   it("A19: the call is POST /v1/payment_intents with the key, the account, Stripe-Version and a body decoding to the request exactly, its timeout the integer timeoutMs", async () => {
-    const { fake, result } = await sendOnce([succeed()], 4_321);
+    const { fake, result } = await sendOnce([succeed()], 4321);
     expect(result.result).toBe("succeeded");
     const [sent] = fake.requests();
     expect(sent).toMatchObject({
@@ -531,7 +531,7 @@ describe("WP8a part 2 R1b: the Stripe adapter over the fake provider (index sect
       key: KEY,
       account: ACCOUNT,
       version: STRIPE_API_VERSION,
-      timeout: 4_321,
+      timeout: 4321,
     });
     expect(sent?.body).toEqual(formValues(request()));
   });
@@ -555,7 +555,7 @@ describe("WP8a part 2 R1b: the Stripe adapter over the fake provider (index sect
       account: ACCOUNT,
       idempotencyKey: KEY,
       params: request(),
-      timeoutMs: 5_000,
+      timeoutMs: 5000,
     });
 
     expect(result).toEqual({
@@ -585,7 +585,7 @@ describe("WP8a part 2 R1b: the Stripe adapter over the fake provider (index sect
       account: ACCOUNT,
       idempotencyKey: KEY,
       params: request(),
-      timeoutMs: 5_000,
+      timeoutMs: 5000,
     });
 
     expect(result.result).toBe("unknown");
@@ -593,8 +593,8 @@ describe("WP8a part 2 R1b: the Stripe adapter over the fake provider (index sect
   });
 
   it("A20 timers: a fractional timeoutMs reaches the transport as its floor, never 80,000", async () => {
-    const { fake } = await sendOnce([succeed()], 1_500.9);
-    expect(fake.requests()[0]?.timeout).toBe(1_500);
+    const { fake } = await sendOnce([succeed()], 1500.9);
+    expect(fake.requests()[0]?.timeout).toBe(1500);
   });
 
   it("A20 timers: a non-finite or below-1 timeoutMs throws before any transport call", async () => {
@@ -656,7 +656,7 @@ describe("WP8a part 2 R1b: the Stripe adapter over the fake provider (index sect
 
     const elapsed = performance.now() - started;
     expect(result).toEqual({ result: "unknown", errorCode: "stripe_timeout" });
-    expect(elapsed).toBeLessThan(1_300);
+    expect(elapsed).toBeLessThan(1300);
     expect(signal?.aborted).toBe(true);
   });
 
@@ -668,7 +668,7 @@ describe("WP8a part 2 R1b: the Stripe adapter over the fake provider (index sect
         result: "unknown",
         errorCode: "stripe_timeout",
       });
-      expect(performance.now() - started).toBeLessThan(1_250);
+      expect(performance.now() - started).toBeLessThan(1250);
     }
   });
 
@@ -756,13 +756,13 @@ describe("WP8a part 2 R1b: the Stripe adapter over the fake provider (index sect
 
         const { fake, result } = await sendOnce(
           [answer({ status, rawBody })],
-          5_000,
+          5000,
         );
 
         const elapsed = performance.now() - started;
         await new Promise((done) => setTimeout(done, 50));
         got.push(
-          `${label}: ${result.result} ${"errorCode" in result ? result.errorCode : "-"}, ${fake.calls()} send, ${elapsed < 2_000 ? "at once" : "by the timer"}, ${unhandled.length} unhandled`,
+          `${label}: ${result.result} ${"errorCode" in result ? result.errorCode : "-"}, ${fake.calls()} send, ${elapsed < 2000 ? "at once" : "by the timer"}, ${unhandled.length} unhandled`,
         );
       } finally {
         process.off("unhandledRejection", listener);
@@ -885,7 +885,7 @@ describe("WP8a part 2 R1b: the Stripe adapter over the fake provider (index sect
       account: ACCOUNT,
       idempotencyKey: KEY,
       params: request(),
-      timeoutMs: 1_000,
+      timeoutMs: 1000,
     };
 
     await expect(adapter.createPayment(input)).resolves.toEqual({
@@ -986,7 +986,7 @@ describe("WP8a part 2 R1b: the Stripe adapter over the fake provider (index sect
         account: ACCOUNT,
         idempotencyKey: KEY,
         params: request(),
-        timeoutMs: 5_000,
+        timeoutMs: 5000,
       }),
     ).resolves.toEqual({ result: "unknown", errorCode: "stripe_unclassified" });
     expect(calls).toBe(1);
@@ -1009,7 +1009,7 @@ describe("WP8a part 2 R1b: the Stripe adapter over the fake provider (index sect
     };
 
     await expect(
-      adapter.createPayment({ ...base, remainingMs: () => 9_999.9 }),
+      adapter.createPayment({ ...base, remainingMs: () => 9999.9 }),
     ).resolves.toEqual({
       result: "not_performed",
       errorCode: "lease_budget_spent",
@@ -1035,7 +1035,7 @@ describe("WP8a part 2 R1b: the Stripe adapter over the fake provider (index sect
         account,
         idempotencyKey: key,
         params: request(),
-        timeoutMs: 3_000,
+        timeoutMs: 3000,
       });
 
     const first = send(ACCOUNT, KEY);

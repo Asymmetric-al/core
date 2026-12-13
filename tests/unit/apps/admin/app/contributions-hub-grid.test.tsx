@@ -452,8 +452,8 @@ describe("Contributions hub grid", () => {
       makeMobileContribution({
         id: "large",
         donorName: "Large Gift",
-        amount: 90000,
-        shared: { ...shared, amountCents: 90000 },
+        amount: 90_000,
+        shared: { ...shared, amountCents: 90_000 },
       }),
     ]);
     const grid = screen.getByRole("region", { name: "Gifts" });

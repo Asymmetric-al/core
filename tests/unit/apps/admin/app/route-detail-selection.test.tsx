@@ -714,7 +714,7 @@ describe("route-owned detail selection", () => {
       );
 
       freshDetail.donor.phone = "+1 555 0100";
-      freshDetail.support.lifetimeGivingCents = 12500;
+      freshDetail.support.lifetimeGivingCents = 12_500;
       queries.detail.mockReturnValue({
         data: freshDetail,
         dataUpdatedAt: 2000,

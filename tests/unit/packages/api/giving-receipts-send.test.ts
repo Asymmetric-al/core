@@ -915,9 +915,9 @@ describe("AL-2681 WP8b PR 2b Addendum 1 A6: sendStagedGiftReceipt refuses unpost
   });
 
   it.each([
-    ["usd", 10000, "$100.00"],
-    ["jpy", 10000, "¥10,000"],
-    ["kwd", 10000, "KWD\u00a010.000"],
+    ["usd", 10_000, "$100.00"],
+    ["jpy", 10_000, "¥10,000"],
+    ["kwd", 10_000, "KWD\u00a010.000"],
   ] as const)(
     "formats posted %s minor units %i in receipt emails using ISO-4217 exponents (%s)",
     async (currency, totalAmountMinorUnits, expected) => {

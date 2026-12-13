@@ -48,14 +48,14 @@ function fnv1a32(input: string, seed: number): string {
 
   for (let i = 0; i < input.length; i += 1) {
     hash ^= input.charCodeAt(i);
-    hash = Math.imul(hash, 0x01000193) >>> 0;
+    hash = Math.imul(hash, 0x01_00_01_93) >>> 0;
   }
 
   return hash.toString(16).padStart(8, "0");
 }
 
 export function opaqueReloadAddressKey(href: string): string {
-  return `h:${fnv1a32(href, 0x811c9dc5)}${fnv1a32(`${href.length}:${href}`, 0x01000193)}`;
+  return `h:${fnv1a32(href, 0x81_1c_9d_c5)}${fnv1a32(`${href.length}:${href}`, 0x01_00_01_93)}`;
 }
 
 function readClaims(key: string, now: number): Record<string, number> {

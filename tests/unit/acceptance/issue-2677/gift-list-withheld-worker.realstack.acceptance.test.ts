@@ -535,16 +535,16 @@ describe.skipIf(!ADMIN_URL)(
       const gifts: [string, DonorKey, WorkerKey, number][] = [
         ...[...PUBLISHABLE_A, ...WITHHELD].map(
           (key, index) =>
-            [gift.self[key], "self", key, 1_050 + index * 1_001] as [
+            [gift.self[key], "self", key, 1050 + index * 1001] as [
               string,
               DonorKey,
               WorkerKey,
               number,
             ],
         ),
-        [gift.sameTenantToRestricted, "sameTenant", "restricted", 2_575],
-        [gift.sameTenantToStandard, "sameTenant", "standard", 3_125],
-        [gift.tenantB, "tenantB", "tenantB", 4_480],
+        [gift.sameTenantToRestricted, "sameTenant", "restricted", 2575],
+        [gift.sameTenantToStandard, "sameTenant", "standard", 3125],
+        [gift.tenantB, "tenantB", "tenantB", 4480],
       ];
 
       for (const [giftId, who, key, cents] of gifts) {

@@ -1463,7 +1463,7 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
 
     const timer = setTimeout(() => {
       void autosaveDraft();
-    }, 30000);
+    }, 30_000);
 
     return () => clearTimeout(timer);
   }, [

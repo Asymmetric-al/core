@@ -208,7 +208,7 @@ function decodeHtmlEntities(value: string): string {
           ? parseInt(code.slice(2), 16)
           : Number(code.slice(1));
 
-      return point > 0 && point <= 0x10ffff
+      return point > 0 && point <= 0x10_ff_ff
         ? String.fromCodePoint(point)
         : "\uFFFD";
     },

@@ -838,7 +838,7 @@ describe.skipIf(!ADMIN_URL)(
         const imported = await gift(
           {
             date: "2024-04-03",
-            amount: 12000,
+            amount: 12_000,
             kind: "import",
             outside: true,
           },

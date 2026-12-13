@@ -200,7 +200,7 @@ describe("ownApiDownload", () => {
       await vi.advanceTimersByTimeAsync(59_000);
       expect(files.revokeObjectURL).not.toHaveBeenCalled();
 
-      await vi.advanceTimersByTimeAsync(1_000);
+      await vi.advanceTimersByTimeAsync(1000);
       expect(files.revokeObjectURL).toHaveBeenCalledWith("blob:own-api-1");
       files.restore();
     });
@@ -211,7 +211,7 @@ describe("ownApiDownload", () => {
       const files = stubFiles();
 
       await ownApiDownload("/api/donor/statements/2026");
-      await vi.advanceTimersByTimeAsync(5_000);
+      await vi.advanceTimersByTimeAsync(5000);
       expect(files.revokeObjectURL).not.toHaveBeenCalled();
 
       await ownApiDownload("/api/donor/statements/2025");

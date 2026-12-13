@@ -1933,7 +1933,7 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows,
         ).toEqual([
-          { public: false, limit: 2097152, types: ["application/pdf"] },
+          { public: false, limit: 2_097_152, types: ["application/pdf"] },
         ]);
         expect(
           (
@@ -2013,7 +2013,7 @@ describe.skipIf(!ADMIN_URL)(
         );
         rollbackDb = new pg.Client({ connectionString: replay.url });
         await rollbackDb.connect();
-      }, 120000);
+      }, 120_000);
       afterAll(async () => {
         await rollbackDb?.end();
         await replay?.close();

@@ -20,7 +20,7 @@ function assertLocalDockerEndpoint(endpoint) {
 }
 
 async function inspectLocalSupabaseContainers(projectId) {
-  const options = { encoding: "utf-8", timeout: 4_000, maxBuffer: 1024 * 1024 };
+  const options = { encoding: "utf-8", timeout: 4000, maxBuffer: 1024 * 1024 };
   let endpoint = process.env.DOCKER_HOST;
 
   if (!endpoint) {

@@ -631,10 +631,10 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
       expect((await post(stage)).outcome).toBe("posted");
       await expect(amounts(A)).resolves.toEqual({
         refunded: 0,
-        posted: 10000,
+        posted: 10_000,
         entries: [],
-        facts: [10000],
-        deductible: [10000],
+        facts: [10_000],
+        deductible: [10_000],
       });
     }));
   it("folds pre-existing duplicate tasks into one case and recovers both stored refunds", () =>
@@ -673,7 +673,7 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
       await drain(first);
       await expect(amounts(A)).resolves.toMatchObject({
         refunded: 8000,
-        posted: 10000,
+        posted: 10_000,
         entries: ["refund_reversal:-4000", "refund_reversal:-4000"],
       });
       await expect(cases(A)).resolves.toMatchObject([

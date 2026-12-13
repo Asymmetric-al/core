@@ -204,7 +204,7 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
   it("pins the bound: one deadline of 60 seconds from before the start is asked, which leaves the record a full minute under the two-minute floor and covers the bounded requests (signed probe and the four refusals, each a lookup and a request of 8 seconds)", () => {
     expect(CHECK_DEADLINE_MS).toBe(60_000);
     expect(RECORD_FLOOR_MS - CHECK_DEADLINE_MS).toBeGreaterThanOrEqual(60_000);
-    expect(PROBE_TIMEOUT_MS).toBe(8_000);
+    expect(PROBE_TIMEOUT_MS).toBe(8000);
     const signedProbe = 2 * PROBE_TIMEOUT_MS;
     const refusalsTogether = 2 * PROBE_TIMEOUT_MS;
     expect(signedProbe + refusalsTogether).toBeLessThan(CHECK_DEADLINE_MS);
@@ -304,7 +304,7 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
     const start = Date.now();
     const clock = vi.spyOn(Date, "now");
     vi.mocked(ports.dns.resolveAddress).mockImplementation(async () => {
-      clock.mockReturnValue(start + CHECK_DEADLINE_MS + 1_000);
+      clock.mockReturnValue(start + CHECK_DEADLINE_MS + 1000);
 
       return { a: ["76.76.21.21"], aaaa: [], cname: [] };
     });
@@ -345,10 +345,10 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
       now: Date.now(),
     });
 
-    h.sign.mockImplementation(() => after(CHECK_DEADLINE_MS - 1_000, signed));
+    h.sign.mockImplementation(() => after(CHECK_DEADLINE_MS - 1000, signed));
     const run = check();
     await calledOnce(h.sign);
-    await vi.advanceTimersByTimeAsync(CHECK_DEADLINE_MS - 1_000);
+    await vi.advanceTimersByTimeAsync(CHECK_DEADLINE_MS - 1000);
     await expect(run.outcome).resolves.toMatchObject({
       ok: true,
       phase: "ready",

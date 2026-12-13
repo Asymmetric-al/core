@@ -159,7 +159,7 @@ describe.skipIf(!ADMIN_URL)(
           ["created as text", (p) => ({ ...p, created: String(p.created) })],
           ["not a PaymentIntent", (p) => ((pio(p).object = "charge"), p)],
           ["id not pi_", (p) => ((pio(p).id = "ch_1234"), p)],
-          ["amount 10300.5", (p) => ((pio(p).amount = 10300.5), p)],
+          ["amount 10300.5", (p) => ((pio(p).amount = 10_300.5), p)],
           ["amount as text", (p) => ((pio(p).amount = "10300"), p)],
           ["received as text", (p) => ((pio(p).amount_received = "10300"), p)],
           ["received missing", (p) => (delete pio(p).amount_received, p)],

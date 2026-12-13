@@ -74,7 +74,7 @@ beforeEach(() => {
       type: "Individual",
       status: "Active",
       // Partner money arrives from the API as integer cents.
-      total_given: 20050,
+      total_given: 20_050,
       last_gift_date: null,
       last_gift_amount: null,
       frequency: "One-time",
@@ -93,7 +93,7 @@ beforeEach(() => {
           title: "Bank gift fixture",
           date: "2026-03-11T12:00:00Z",
           gift_type: "Bank Transfer",
-          amount: 12550,
+          amount: 12_550,
           currency: "USD",
           status: "Failed",
         },

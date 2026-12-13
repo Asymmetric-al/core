@@ -122,7 +122,7 @@ describe.skipIf(!ADMIN_URL)(
       db = new pg.Client({ connectionString: replay.url });
       await db.connect();
       files = receiptFiles(db);
-    }, 120000);
+    }, 120_000);
 
     afterAll(async () => {
       vi.unstubAllGlobals();

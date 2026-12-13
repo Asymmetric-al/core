@@ -30,7 +30,7 @@ vi.mock("../../../../../packages/api/src/identity/sign-in-limits", () => ({
 vi.mock(
   "../../../../../packages/api/src/admin/contribution-operations/store",
   () => ({
-    REFUND_CLAIM_SWEEP_MIN_AGE_MS: 900000,
+    REFUND_CLAIM_SWEEP_MIN_AGE_MS: 900_000,
     listLegacyRefundsForReview: state.page,
     adoptLegacyRefundForReview: state.adopt,
   }),
@@ -205,7 +205,7 @@ describe("a bounded legacy refund sweep per tick", () => {
     let clock = 1_000_000;
     vi.spyOn(Date, "now").mockImplementation(() => clock);
     state.adopt.mockImplementation(async () => {
-      clock += 1_000;
+      clock += 1000;
 
       return true;
     });

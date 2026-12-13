@@ -157,7 +157,7 @@ const storedEmail = {
   minimum_severity: "low",
   rich_detail_enabled: false,
   destination_key: "platform-owners",
-  dedupe_window_seconds: 21600,
+  dedupe_window_seconds: 21_600,
   max_attempts: 3,
   retry_base_seconds: 60,
   policy_version: 2,
@@ -531,7 +531,7 @@ describe("Eve notification settings run as the caller's own command (AL-2681, B)
   });
 
   it("pages tenant_member_directory past 1,000 rows so no eligible admin recipient is dropped", async () => {
-    const manyAdmins = Array.from({ length: 1_050 }, (_, index) => {
+    const manyAdmins = Array.from({ length: 1050 }, (_, index) => {
       const hex = (index + 1).toString(16).padStart(12, "0");
 
       return {
@@ -556,8 +556,8 @@ describe("Eve notification settings run as the caller's own command (AL-2681, B)
       recipients: { profileId: string; email: string }[];
     };
 
-    expect(body.recipients).toHaveLength(1_050);
-    expect(body.recipients[1_049]?.email).toBe("admin-1050@example.test");
+    expect(body.recipients).toHaveLength(1050);
+    expect(body.recipients[1049]?.email).toBe("admin-1050@example.test");
   });
 });
 

@@ -47,7 +47,7 @@ const envelopeSchema = z
     sourceId: z.string().trim().min(1).max(300),
     targetId: z.string().trim().min(1).max(300),
     occurredAt: z.string().datetime({ offset: true }),
-    decisionSummary: z.string().trim().min(1).max(1_000),
+    decisionSummary: z.string().trim().min(1).max(1000),
     safeReference: z.string().url().optional(),
     allowedDetails: z.record(
       z.string(),
@@ -185,7 +185,7 @@ export function prepareEveNotificationEnvelope(input: {
     allowedDetails: selectAllowedDetails(input.finding.safeEvidence),
     policyVersion: input.finding.policyVersion,
     redactionVersion: "eve-notification-redaction-v1",
-    expiresAt: new Date(Date.parse(now) + ttlSeconds * 1_000).toISOString(),
+    expiresAt: new Date(Date.parse(now) + ttlSeconds * 1000).toISOString(),
   } as const;
 
   return envelopeSchema.parse(envelope);
@@ -215,7 +215,7 @@ export function createEveNotificationDedupeKey(input: {
     .parse(input.dedupeWindowSeconds);
 
   const bucket = Math.floor(
-    Date.parse(input.envelope.occurredAt) / (window * 1_000),
+    Date.parse(input.envelope.occurredAt) / (window * 1000),
   );
 
   return createHash("sha256")
@@ -282,5 +282,5 @@ export function renderEveDiscordNotification(input: {
     }
   }
 
-  return { text: lines.join("\n").slice(0, 2_000) };
+  return { text: lines.join("\n").slice(0, 2000) };
 }

@@ -65,14 +65,14 @@ function boundedDelaySeconds(seconds: number) {
 type DeliveryWindow = NonNullable<EveNotificationRecord["deliveryWindow"]>;
 
 function deliveryMsLeft(window: DeliveryWindow, nowMs = performance.now()) {
-  return window.secondsLeft * 1_000 - (nowMs - window.measuredFromMs);
+  return window.secondsLeft * 1000 - (nowMs - window.measuredFromMs);
 }
 
 function msUntilSurelyClosed(
   window: DeliveryWindow,
   nowMs = performance.now(),
 ) {
-  return window.secondsLeft * 1_000 - (nowMs - window.answeredAtMs);
+  return window.secondsLeft * 1000 - (nowMs - window.answeredAtMs);
 }
 
 export class EveNotificationDeliveredUnrecorded extends Error {
@@ -263,7 +263,7 @@ export async function enqueueEveEngineeringFindingNotifications(input: {
   });
 
   const deliverySeconds = Math.round(
-    (Date.parse(envelope.expiresAt) - Date.parse(preparedAt)) / 1_000,
+    (Date.parse(envelope.expiresAt) - Date.parse(preparedAt)) / 1000,
   );
 
   const identity = notificationIdentity({

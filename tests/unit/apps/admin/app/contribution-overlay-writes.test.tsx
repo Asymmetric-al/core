@@ -423,7 +423,7 @@ describe("The contribution overlay's writes read their route's answer (rule A)",
   it("while a refund's outcome is unknown, the refunded figure says Not confirmed instead of the old figure (red: the old figure shown as current)", async () => {
     const view = renderWithHoldElsewhere("refund", (contribution) => ({
       ...contribution,
-      shared: { ...contribution.shared, refundedAmountCents: 5_000 },
+      shared: { ...contribution.shared, refundedAmountCents: 5000 },
     }));
 
     await expect(view.findByText("Refunded $50.00")).resolves.toBeTruthy();

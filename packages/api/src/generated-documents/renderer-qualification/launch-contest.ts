@@ -561,7 +561,7 @@ export const PHASE_18_EVIDENCE_RULES: EvidenceRules = {
   redaction_policy:
     "synthetic data and PII-safe diagnostics only; neutral candidate IDs during visual and accessibility review",
   retention_owner: "phase-18-evidence-owner",
-  retention_days: 2_555,
+  retention_days: 2555,
   validator_warning_policy: {
     retain_all_warnings: true,
     adjudicate_warnings_individually: true,

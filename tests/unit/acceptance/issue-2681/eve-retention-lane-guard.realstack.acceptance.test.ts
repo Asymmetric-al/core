@@ -771,7 +771,7 @@ describe.skipIf(!ADMIN_URL)(
             now() - interval '50 minutes', $5, now() - interval '40 minutes')`,
         [o.tenant, manifest, o.profile, byActivation, byClose],
       );
-      const next = await auditEvent(db, o.tenant, { expiresIn: -3_600 });
+      const next = await auditEvent(db, o.tenant, { expiresIn: -3600 });
 
       const ids = await listed(
         "SELECT public.expired_eve_retention_records(2000) AS res",
@@ -885,7 +885,7 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(channelRows).toEqual(
         [
-          ["discord", "high", "discord:ops-primary", 3_600],
+          ["discord", "high", "discord:ops-primary", 3600],
           ["email", "medium", "platform-owners", 21_600],
         ].map(([channel, severity, destination, window]) => ({
           tenant_id: a.tenant,
@@ -1241,7 +1241,7 @@ describe.skipIf(!ADMIN_URL)(
             "SELECT public.expire_eve_unowned_retention_records(2000) AS res",
           ),
           new Promise<"waited">((resolve) =>
-            setTimeout(() => resolve("waited"), 4_000),
+            setTimeout(() => resolve("waited"), 4000),
           ),
         ]);
 
@@ -1380,7 +1380,7 @@ describe.skipIf(!ADMIN_URL)(
           const answer = await Promise.race([
             service(sql, [id]),
             new Promise<"waited">((resolve) =>
-              setTimeout(() => resolve("waited"), 4_000),
+              setTimeout(() => resolve("waited"), 4000),
             ),
           ]);
 

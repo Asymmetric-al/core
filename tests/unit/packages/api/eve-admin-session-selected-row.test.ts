@@ -5,7 +5,7 @@ const TA = "00000000-0000-4000-8000-00000000000a";
 const TB = "00000000-0000-4000-8000-00000000000b";
 const NOT_THEIRS = "00000000-0000-4000-8000-0000000000ff";
 
-let next = 0x200;
+let next = 0x2_00;
 
 function row(
   tenant: string,

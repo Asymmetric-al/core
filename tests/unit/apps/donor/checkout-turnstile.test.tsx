@@ -19,7 +19,7 @@ type Fake = {
   remove: ReturnType<typeof vi.fn>;
 };
 
-const RETRY_MS = 2_000;
+const RETRY_MS = 2000;
 
 const fakeTurnstile = (): Fake => ({
   render: vi.fn(() => "widget-1"),

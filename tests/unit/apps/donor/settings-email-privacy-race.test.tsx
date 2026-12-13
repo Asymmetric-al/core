@@ -95,7 +95,7 @@ beforeAll(async () => {
     await import("../../../../apps/donor/app/(dashboard)/donor-dashboard/settings/page-client");
 
   DonorSettingsPage = module.default;
-}, 20000);
+}, 20_000);
 
 afterEach(() => {
   cleanup();

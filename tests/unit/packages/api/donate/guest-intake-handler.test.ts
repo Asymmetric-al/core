@@ -31,7 +31,7 @@ const CREATED = {
   donation_id: INTAKE,
   operation_id: OPERATION,
   tenant_id: "55555555-5555-4555-8555-555555555555",
-  amount: 10330,
+  amount: 10_330,
   currency: "usd",
   provider_account: "acct_alpha1",
   payment_intent: null,
@@ -105,7 +105,7 @@ function setup(
           donation_id: INTAKE,
           operation_id: OPERATION,
           tenant_id: "55555555-5555-4555-8555-555555555555",
-          amount: 10330,
+          amount: 10_330,
           currency: "usd",
           provider_account: "acct_alpha1",
           payment_intent: null,
@@ -296,7 +296,7 @@ describe("AL-2681 PR 2a: the guest intake handler (tested directly; not mounted 
       intakeId: INTAKE,
       clientSecret: "pi_first1_secret_abc",
       connectedAccountId: "acct_alpha1",
-      amountCents: 10330,
+      amountCents: 10_330,
     });
     expect(s.sendFirst).toHaveBeenCalledWith(OPERATION);
     expect(s.clientSecret).toHaveBeenCalledWith({
@@ -313,7 +313,7 @@ describe("AL-2681 PR 2a: the guest intake handler (tested directly; not mounted 
           donation_id: INTAKE,
           operation_id: OPERATION,
           tenant_id: "55555555-5555-4555-8555-555555555555",
-          amount: 10330,
+          amount: 10_330,
           currency: "usd",
           provider_account: "acct_alpha1",
           payment_intent: "pi_first1",
@@ -613,7 +613,7 @@ describe("AL-2681 PR 2a: the guest intake handler (tested directly; not mounted 
           donation_id: INTAKE,
           operation_id: OPERATION,
           tenant_id: "55555555-5555-4555-8555-555555555555",
-          amount: 10330,
+          amount: 10_330,
           currency: "usd",
           provider_account: "acct_alpha1",
           payment_intent: null,
@@ -1091,7 +1091,7 @@ describe("AL-2681 issue 2857 item 61: a signed-in gift is checked against the lo
         state: "paid",
         priorAmountCents: 6000,
         minutesAgo: 5,
-        amountCents: 10000,
+        amountCents: 10_000,
       },
     });
     expect(fns(s.calls)).toEqual(["check_signed_in_repeat_gift"]);
@@ -1115,7 +1115,7 @@ describe("AL-2681 issue 2857 item 61: a signed-in gift is checked against the lo
 
     const res = await s.handler(signedIn());
     await expect(res.json()).resolves.toEqual({
-      repeatCheck: { state: "unavailable", amountCents: 10000 },
+      repeatCheck: { state: "unavailable", amountCents: 10_000 },
     });
   });
 
@@ -1216,7 +1216,7 @@ describe("AL-2681 issue 2857 item 61: a signed-in gift is checked against the lo
         "check_signed_in_repeat_gift",
       ]);
       await expect(res.json()).resolves.toEqual({
-        repeatCheck: { state: "unavailable", amountCents: 10000 },
+        repeatCheck: { state: "unavailable", amountCents: 10_000 },
       });
     }
 

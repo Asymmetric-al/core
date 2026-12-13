@@ -410,8 +410,8 @@ function options() {
 
   return {
     name,
-    pgPort: Number(process.env.API_CONTRACT_PG_PORT || 54400),
-    restPort: Number(process.env.API_CONTRACT_REST_PORT || 54401),
+    pgPort: Number(process.env.API_CONTRACT_PG_PORT || 54_400),
+    restPort: Number(process.env.API_CONTRACT_REST_PORT || 54_401),
     stateFile:
       process.env.API_CONTRACT_STATE_FILE?.trim() ||
       defaultStateFile({

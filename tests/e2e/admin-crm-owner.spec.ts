@@ -23,7 +23,7 @@ const row = {
   location: "Austin, TX",
   lifecycleStatus: "active",
   lastGiftAt: earlier,
-  lifetimeGiving: 14700,
+  lifetimeGiving: 14_700,
   fundsGivenToSummary: null,
   lastTouchAt: earlier,
   nextTaskSummary: null,
@@ -75,7 +75,7 @@ const cleared = {
       {
         missionaryId: row.ownerAssignmentId,
         missionaryName: "Gift Recipient",
-        amountCents: 14700,
+        amountCents: 14_700,
       },
     ],
   },
@@ -163,7 +163,7 @@ for (const width of [375, 1024, 1920]) {
     );
     await page.goto(crm.href, { waitUntil: "domcontentloaded" });
     const owner = page.getByTitle(unavailable, { exact: true });
-    await expect(owner).toBeVisible({ timeout: 90000 });
+    await expect(owner).toBeVisible({ timeout: 90_000 });
     const header = page.getByRole("columnheader", { name: "Owner" });
 
     if (width === 1920) {

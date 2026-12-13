@@ -557,7 +557,7 @@ const GATE_APPLICATION_NAME = "document-cutover-gate";
  * server-side statement_timeout, so a server that stops replying can't hold a
  * read open even where the gate's own deadlines don't reach.
  */
-const READER_QUERY_TIMEOUT_MS = DOCUMENT_CUTOVER_DETECTOR_TIMEOUT_MS + 5_000;
+const READER_QUERY_TIMEOUT_MS = DOCUMENT_CUTOVER_DETECTOR_TIMEOUT_MS + 5000;
 
 /**
  * Supabase's shared session/transaction pooler hosts,
@@ -1053,11 +1053,9 @@ function serialReader(client: PgClient): ReaderClient {
 }
 
 async function closeReader(client: ReaderClient): Promise<void> {
-  await withDeadline(
-    client.end(),
-    "closing the reader connection",
-    5_000,
-  ).catch(() => undefined);
+  await withDeadline(client.end(), "closing the reader connection", 5000).catch(
+    () => undefined,
+  );
 }
 
 /**

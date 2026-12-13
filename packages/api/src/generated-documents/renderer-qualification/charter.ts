@@ -334,7 +334,7 @@ function parseExplicitOffsetTimestamp(
   const offsetMilliseconds =
     zone === "Z" ? 0 : direction * (offsetHour * 60 + offsetMinute) * 60_000;
 
-  const epochSeconds = (localDate.getTime() - offsetMilliseconds) / 1_000;
+  const epochSeconds = (localDate.getTime() - offsetMilliseconds) / 1000;
 
   if (!Number.isFinite(epochSeconds)) {
     return undefined;

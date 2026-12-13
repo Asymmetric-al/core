@@ -292,11 +292,11 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
     inTx(db, async () => {
       const { A } = await seedTwoTenants(db);
       const s = await stage(A, "Unposted");
-      const id = await change(s, "refund", 10000, "succeeded");
+      const id = await change(s, "refund", 10_000, "succeeded");
 
       for (const status of ["refunded", "needs_review"]) {
         if (status === "needs_review") {
-          await change(s, "refund", 10000, "failed", id);
+          await change(s, "refund", 10_000, "failed", id);
         }
 
         expect((await giftOf(db, s.donation))?.status).toBe(status);
@@ -371,11 +371,11 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
   it("08 requires the booked win and the exact void-to-successor evidence", () =>
     inTx(db, async () => {
       const f = await fixture();
-      const id = await change(f, "dispute", 10000, "lost");
+      const id = await change(f, "dispute", 10_000, "lost");
       await expect(source(f.A.tenant, f.gift)).resolves.toEqual(
         withheld("withdrawn"),
       );
-      await change(f, "dispute", 10000, "won", id);
+      await change(f, "dispute", 10_000, "won", id);
       await current(f, 3, "dispute", gross);
       await replica(
         db,
@@ -390,14 +390,14 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
   it("09 keeps only the proved refund restoration despite duplicate and stale success", () =>
     inTx(db, async () => {
       const f = await fixture();
-      const id = await change(f, "refund", 10000, "succeeded");
-      await change(f, "refund", 10000, "succeeded", id);
+      const id = await change(f, "refund", 10_000, "succeeded");
+      await change(f, "refund", 10_000, "succeeded", id);
       await expect(source(f.A.tenant, f.gift)).resolves.toEqual(
         withheld("withdrawn"),
       );
-      await change(f, "refund", 10000, "failed", id);
+      await change(f, "refund", 10_000, "failed", id);
       const restored = await current(f, 3, "refund", gross);
-      await change(f, "refund", 10000, "succeeded", id);
+      await change(f, "refund", 10_000, "succeeded", id);
       await expect(current(f, 3, "refund", gross)).resolves.toBe(restored);
       await replica(
         db,
@@ -637,7 +637,7 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
       );
 
       expect(result).toMatchObject({ ok: false, code: "22023" });
-      await change(f, "refund", 10000, "succeeded");
+      await change(f, "refund", 10_000, "succeeded");
       await copyInitial(f, { facts_version: 3 });
       await expect(source(f.A.tenant, f.gift)).resolves.toEqual(
         withheld("inconsistent"),
@@ -792,7 +792,7 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
         { issuer_tax_id: "changed" },
         { currency: "eur" },
         { receipt_number: 99 },
-        { total_amount_cents: 10001 },
+        { total_amount_cents: 10_001 },
         { tax_deductible_amount_cents: 9999 },
         { lines_snapshot: [{ ...lines[0], label: null }, lines[1], lines[2]] },
         {

@@ -386,6 +386,6 @@ describe("the stub keeps each staff session's last activity, on a clock of its o
     const { body } = await advance(0);
     expect(
       Math.abs(Date.parse((body as { now: string }).now) - Date.now()),
-    ).toBeLessThan(5_000);
+    ).toBeLessThan(5000);
   });
 });

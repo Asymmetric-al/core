@@ -32,7 +32,7 @@ describe("Eve specialist catalog", () => {
       expect(specialist.budget.maxRequestsPerMinute).toBeGreaterThan(0);
       expect(specialist.budget.maxUsdMicros).toBeGreaterThan(0);
       expect(specialist.evalGate.suiteId).toBe(`eve-${specialist.id}`);
-      expect(specialist.evalGate.minimumScoreBps).toBeGreaterThanOrEqual(9_000);
+      expect(specialist.evalGate.minimumScoreBps).toBeGreaterThanOrEqual(9000);
     }
   });
 

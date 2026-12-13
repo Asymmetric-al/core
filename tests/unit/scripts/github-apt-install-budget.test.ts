@@ -428,7 +428,9 @@ describeLinux.each(installCases)(
         installStatuses: [137, 0],
         timeoutAdvances: ["auto-grace", 180, 95],
         sleepAdvancesClock: true,
-        dateEpochs: [1700001000, 1700000820, 1700000820, 1700000820],
+        dateEpochs: [
+          1_700_001_000, 1_700_000_820, 1_700_000_820, 1_700_000_820,
+        ],
       });
 
       expect({

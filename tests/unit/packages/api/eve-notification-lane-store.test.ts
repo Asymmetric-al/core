@@ -488,7 +488,7 @@ describe("the operator-notification lane's store calls (AL-2681)", () => {
   });
 
   it("AL-2681 late findings 3 and 20: on a controlled monotonic clock, a claim keeps the seconds the database answered as left, the time its ask was sent (the countdown's start) and the time its answer came (when the deadline has surely passed), for one claim and for the claims of a run", async () => {
-    let clock = 1_000;
+    let clock = 1000;
     const now = vi.spyOn(performance, "now").mockImplementation(() => clock);
 
     const answer = {
@@ -504,7 +504,7 @@ describe("the operator-notification lane's store calls (AL-2681)", () => {
         return { data: [{ id: R1, tenant_id: T1 }], error: null };
       }
 
-      clock += 3_000;
+      clock += 3000;
 
       return { data: answer, error: null };
     });
@@ -524,13 +524,13 @@ describe("the operator-notification lane's store calls (AL-2681)", () => {
 
       expect(record?.deliveryWindow).toEqual({
         secondsLeft: 2,
-        measuredFromMs: 1_000,
-        answeredAtMs: 4_000,
+        measuredFromMs: 1000,
+        answeredAtMs: 4000,
       });
       expect(run.records[0]?.deliveryWindow).toEqual({
         secondsLeft: 2,
-        measuredFromMs: 4_000,
-        answeredAtMs: 7_000,
+        measuredFromMs: 4000,
+        answeredAtMs: 7000,
       });
     } finally {
       now.mockRestore();
@@ -769,14 +769,14 @@ describe("the operator-notification lane's store calls (AL-2681)", () => {
       }),
     });
 
-    const times = [0, 400, 1_000, 1_200];
+    const times = [0, 400, 1000, 1200];
 
     await expect(
       expireEveNotificationRecords({
         limit: 100,
         supabaseAdmin,
-        budgetMs: 1_000,
-        now: () => times.shift() ?? 9_999,
+        budgetMs: 1000,
+        now: () => times.shift() ?? 9999,
       }),
     ).resolves.toMatchObject({
       listed: 3,

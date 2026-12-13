@@ -14,7 +14,7 @@ export const TC = id(0xc);
 export const U1 = id(0x1);
 export const U2 = id(0x2);
 
-let next = 0x100;
+let next = 0x1_00;
 
 export function row(
   tenant: string,

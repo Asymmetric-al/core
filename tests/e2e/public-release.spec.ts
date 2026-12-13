@@ -38,7 +38,7 @@ import {
 } from "./helpers/public-release";
 import type { ReleaseWorld } from "./helpers/public-release";
 
-const RESTRICTION_BOUND_MS = 2_000;
+const RESTRICTION_BOUND_MS = 2000;
 const DB_URL = process.env.PUBLIC_RELEASE_E2E_DB_URL ?? "";
 const SITE_NAME = "Harbor Light Mission";
 const MENU_LABEL = "Where we serve";

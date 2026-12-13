@@ -2044,7 +2044,7 @@ describe("Eve retention controls", () => {
     expect(released.releasedArtifacts).toBe(1);
     expect(releaseStarts).toEqual([STARTED, STARTED, STARTED]);
 
-    let now = 1_000;
+    let now = 1000;
     const perfSpy = vi.spyOn(performance, "now").mockImplementation(() => now);
     const budgetStarts: unknown[] = [];
 

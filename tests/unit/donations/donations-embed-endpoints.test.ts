@@ -295,7 +295,7 @@ describe("#2269 REST /api/donations (U)", () => {
 
     expect(cappedRes.status).toBe(200);
     expect(s.rpcBodies.at(-1)?.body).toEqual({
-      p_limit: 2147483647,
+      p_limit: 2_147_483_647,
       p_offset: 5,
     });
 

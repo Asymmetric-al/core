@@ -81,12 +81,12 @@ describe("Phase 2 canonical currency amounts", () => {
 
   it("parses exact decimal units at the safe integer boundary", () => {
     expect(parseMoneyToMinorUnits("90071992547409.91", "USD")).toBe(
-      9007199254740991,
+      9_007_199_254_740_991,
     );
     expect(() => parseMoneyToMinorUnits("90071992547409.92", "USD")).toThrow();
   });
 
-  it.each([1.5, NaN, Infinity, 9007199254740992])(
+  it.each([1.5, NaN, Infinity, 9_007_199_254_740_992])(
     "rejects unchecked minor units %s during formatting",
     (minor) => {
       expect(() => formatMoney(minor, "USD", "en-US")).toThrow();

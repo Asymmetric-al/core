@@ -189,7 +189,7 @@ function makeAdminStub(options: {
             {
               donation_id: DONATION_ID,
               line_number: 1,
-              amount: 10000,
+              amount: 10_000,
               fund_id: FUND_ID,
               fund_name: "General",
               missionary_id: null,

@@ -22,7 +22,7 @@ it("finds the fixture Site after a single connection reset", async () => {
     response.end(JSON.stringify({ docs: [{ id: "fixture-site" }] }));
   });
 
-  const context = await request.newContext({ timeout: 5_000 });
+  const context = await request.newContext({ timeout: 5000 });
 
   try {
     server.listen(0, "127.0.0.1");

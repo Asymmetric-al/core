@@ -89,7 +89,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
               ).rows[0].id,
             },
           ]
-        : [{ amount: 10000, fund: workerFund }];
+        : [{ amount: 10_000, fund: workerFund }];
 
     const intake = await giftIntake(db, A, {
       lines,
@@ -244,7 +244,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
       const nextLogin = await linkLogin(f.A.tenant, next);
       const visible = await portal(f.A.tenant, f.donor, login);
       expect(visible).toMatchObject([
-        { donation: { id: f.id, lines: [{ amount: 10000 }] } },
+        { donation: { id: f.id, lines: [{ amount: 10_000 }] } },
       ]);
 
       const revision = (
@@ -265,7 +265,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
       await expect(portal(f.A.tenant, f.donor, login)).resolves.toEqual([]);
       await expect(portal(f.A.tenant, next, login)).resolves.toEqual([]);
       await expect(portal(f.A.tenant, next, nextLogin)).resolves.toMatchObject([
-        { donation: { id: f.id, lines: [{ amount: 10000 }] } },
+        { donation: { id: f.id, lines: [{ amount: 10_000 }] } },
       ]);
       expect(
         (
@@ -482,10 +482,10 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
         expect(
           Number(rows[0].donation.refund_amount ?? 0) +
             rows[0].posted_lines[0].effective_amount_cents,
-        ).toBe(10000);
+        ).toBe(10_000);
       };
 
-      await amount(10000, 0);
+      await amount(10_000, 0);
       expect(
         (
           await deliver(f, "refund.updated", {
@@ -574,7 +574,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
             f,
             "dp_" + randomUUID().replaceAll("-", ""),
             "lost",
-            10000,
+            10_000,
           )
         ).outcome,
       ).toBe("applied");
@@ -591,8 +591,8 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
         {
           gift_key: "i:" + f.id,
           posted_lines: [
-            { effective_amount_cents: 0, reversed_amount_cents: 10000 },
-            { effective_amount_cents: 0, reversed_amount_cents: 10000 },
+            { effective_amount_cents: 0, reversed_amount_cents: 10_000 },
+            { effective_amount_cents: 0, reversed_amount_cents: 10_000 },
           ],
         },
       ]);
@@ -876,7 +876,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
         "needs_review",
       );
       await expect(available(f)).resolves.toBe(0);
-      await expect(available(other)).resolves.toBe(10000);
+      await expect(available(other)).resolves.toBe(10_000);
       await expect(
         machine(
           "select to_jsonb(v) r from public.contribution_refund_attempts a cross join lateral public.finalize_contribution_refund_attempt_locked(a.tenant_id,a.idempotency_key,a.updated_at,$2::jsonb,null) v where a.idempotency_key=$1",
@@ -885,7 +885,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
       ).resolves.toMatchObject({ applied: true });
       await expect(available(f)).resolves.toBe(3000);
       expect((await dispute(f, id, "prevented", 7000)).outcome).toBe("applied");
-      await expect(available(f)).resolves.toBe(10000);
+      await expect(available(f)).resolves.toBe(10_000);
     }));
   it("reserves a reviewed loss until a matching win, even after a warning closure", () =>
     inTx(db, async () => {
@@ -906,7 +906,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
         "select to_jsonb(a) r from public.claim_contribution_refund_attempt_locked($1,$2,3500,$3) a",
         [f.A.tenant, f.id, key],
       );
-      const loss = await event("lost", 1700000000);
+      const loss = await event("lost", 1_700_000_000);
       expect(loss.outcome).toBe("needs_review");
 
       const state = async () =>
@@ -934,14 +934,14 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
 
       await role(db, null);
       expect(excess).toMatchObject({ ok: false, code: "23514" });
-      expect((await event("warning_closed", 1700000010)).outcome).toBe(
+      expect((await event("warning_closed", 1_700_000_010)).outcome).toBe(
         "applied",
       );
       await expect(state()).resolves.toBe("deferred");
       await expect(available(f)).resolves.toBe(3000);
-      expect((await event("won", 1700000020)).outcome).toBe("applied");
+      expect((await event("won", 1_700_000_020)).outcome).toBe("applied");
       await expect(state()).resolves.toBe("processed");
-      await expect(available(f)).resolves.toBe(10000);
+      await expect(available(f)).resolves.toBe(10_000);
     }));
   it("reserves only the excess of conflicting loss evidence over an already booked loss", () =>
     inTx(db, async () => {
@@ -1134,7 +1134,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
           ).toBe(1);
         }
 
-        const total = mode === "fully refunded" ? 10000 : 3000;
+        const total = mode === "fully refunded" ? 10_000 : 3000;
 
         const refunds = [1000, total - 1000].map((amount) => ({
           id: "re_" + randomUUID().replaceAll("-", ""),
@@ -1275,12 +1275,12 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
           payment_intent: f.pi,
         };
 
-        await deliver(f, "refund.updated", base, 1700000000);
+        await deliver(f, "refund.updated", base, 1_700_000_000);
         await deliver(
           f,
           "refund.failed",
           { ...base, status: "failed" },
-          1700000100,
+          1_700_000_100,
         );
 
         const prior = {
@@ -1306,7 +1306,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
               id: "re_" + randomUUID().replaceAll("-", ""),
               amount: 2500,
             },
-            1700000200,
+            1_700_000_200,
           );
         }
 
@@ -1318,7 +1318,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
           otherCash;
 
         if (mixed) {
-          await deliver(f, "refund.updated", prior, 1699999990);
+          await deliver(f, "refund.updated", prior, 1_699_999_990);
         }
 
         const complete =
@@ -1378,7 +1378,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
               data,
             },
           },
-          mode === "later snapshot" ? 1700000200 : 1700000050,
+          mode === "later snapshot" ? 1_700_000_200 : 1_700_000_050,
         );
 
         expect(old.outcome).toBe(complete ? "applied" : "waiting_for_evidence");

@@ -60,7 +60,7 @@ describe("release job: Vercel steps", () => {
       const longSegment = "segment-".repeat(16);
 
       const docsPaths = Array.from(
-        { length: 8_000 },
+        { length: 8000 },
         (_, index) =>
           `docs/large-release/${longSegment}/file-${String(index).padStart(5, "0")}.txt`,
       );

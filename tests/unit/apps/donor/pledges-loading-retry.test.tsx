@@ -58,7 +58,7 @@ beforeAll(async () => {
     await import("../../../../apps/donor/app/(dashboard)/donor-dashboard/pledges/page-client");
 
   RecurringGiftsPage = module.default;
-}, 20000);
+}, 20_000);
 
 function deferred<T>() {
   let resolve!: (value: T) => void;

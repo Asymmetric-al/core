@@ -13,7 +13,7 @@ import { FixtureControl, createFixtureState } from "./fixtures/factory-fixture";
 import type { FireHook } from "./fixtures/factory-fixture";
 import { seedScale } from "./fixtures/scale-fixture";
 
-const PORT = 39994;
+const PORT = 39_994;
 
 function build() {
   const engine = createEngine();

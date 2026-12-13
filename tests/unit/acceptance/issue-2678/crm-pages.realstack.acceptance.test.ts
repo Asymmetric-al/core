@@ -198,7 +198,7 @@ describe.skipIf(!ADMIN_URL)(
           fields.id ?? randomUUID(),
           id.T,
           fields.donor ?? null,
-          fields.amount ?? 12000,
+          fields.amount ?? 12_000,
           "frequency" in fields ? fields.frequency : "monthly",
           fields.currency ?? "usd",
           "status" in fields ? fields.status : "active",
@@ -290,7 +290,7 @@ describe.skipIf(!ADMIN_URL)(
           "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'invitation')",
           [id.T, id.staff, party],
         );
-        await pledge({ id: key("pledge"), donor: jordan, amount: 25000 });
+        await pledge({ id: key("pledge"), donor: jordan, amount: 25_000 });
 
         const page = await relationships("staff");
 
@@ -368,7 +368,7 @@ describe.skipIf(!ADMIN_URL)(
           displayName: "Jordan Lee pledge",
           domain: "pledges",
           donorId: jordan,
-          commitmentAmountCents: 25000,
+          commitmentAmountCents: 25_000,
           commitmentCurrency: "usd",
           commitmentFrequency: "monthly",
           primaryContactName: "Jordan Lee",
@@ -516,16 +516,16 @@ describe.skipIf(!ADMIN_URL)(
     it("counts only active pledges toward commitments whatever the status spelling, states each as a monthly equivalent, counts unknown frequencies and keeps currencies apart, ordered by currency", () =>
       tx(async () => {
         for (const [status, amount, frequency, currency] of [
-          ["active", 10000, "monthly", "usd"],
-          ["Active", 30000, "quarterly", "usd"],
-          [" ACTIVE ", 120000, "Annually", "usd"],
+          ["active", 10_000, "monthly", "usd"],
+          ["Active", 30_000, "quarterly", "usd"],
+          [" ACTIVE ", 120_000, "Annually", "usd"],
           ["active", 1200, "weekly", "usd"],
-          ["active", 50000, "one_time", "usd"],
-          ["active", 50000, null, "usd"],
+          ["active", 50_000, "one_time", "usd"],
+          ["active", 50_000, null, "usd"],
           ["active", 5000, "Semi-Annual", "CAD"],
-          ["paused", 99999, "monthly", "usd"],
-          ["cancelled", 99999, "monthly", "usd"],
-          [null, 99999, "monthly", "usd"],
+          ["paused", 99_999, "monthly", "usd"],
+          ["cancelled", 99_999, "monthly", "usd"],
+          [null, 99_999, "monthly", "usd"],
         ] as const) {
           await pledge({ status, amount, frequency, currency });
         }
@@ -536,7 +536,7 @@ describe.skipIf(!ADMIN_URL)(
             { currency: "CAD", monthlyCents: 833, pledgeCount: 1 },
             {
               currency: "USD",
-              monthlyCents: 10000 + 10000 + 10000 + 5200,
+              monthlyCents: 10_000 + 10_000 + 10_000 + 5200,
               pledgeCount: 4,
             },
           ],
@@ -567,12 +567,12 @@ describe.skipIf(!ADMIN_URL)(
     it("states an annual pledge that does not divide by twelve as the removed TypeScript did, to the cent: 12,006 a year is 1,001 a month (fix round F15; red: 1,000, from a truncated one-twelfth)", () =>
       tx(async () => {
         await pledge({
-          amount: 12006,
+          amount: 12_006,
           frequency: "annually",
           status: "active",
         });
         const page = await relationships("staff");
-        expect(Math.round(12006 * (1 / 12))).toBe(1001);
+        expect(Math.round(12_006 * (1 / 12))).toBe(1001);
         expect(page.report!.activeCommitments).toMatchObject({
           monthlyByCurrency: [
             { currency: "USD", monthlyCents: 1001, pledgeCount: 1 },
@@ -588,10 +588,10 @@ describe.skipIf(!ADMIN_URL)(
           [id.T],
         );
         const whole = await relationships("staff");
-        const far = await relationships("staff", { offset: 2147483647 });
+        const far = await relationships("staff", { offset: 2_147_483_647 });
         expect(far.rows).toEqual([]);
         expect(far.totalCount).toBe(whole.totalCount);
-        const farNotes = await notes("staff", { offset: 2147483647 });
+        const farNotes = await notes("staff", { offset: 2_147_483_647 });
         expect(farNotes.rows).toEqual([]);
         expect(farNotes.totalCount).toBe(1);
       }));

@@ -79,8 +79,8 @@ function makeSnapshot(): DonorPortalSnapshot {
       stripeCustomerConfigured: false,
     },
     summary: {
-      yearToDateCents: 10000,
-      lifetimeGivenCents: 30000,
+      yearToDateCents: 10_000,
+      lifetimeGivenCents: 30_000,
       giftCount: 3,
       activeRecurringGiftCount: 1,
       supportedDesignationCount: 1,

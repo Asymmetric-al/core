@@ -223,7 +223,7 @@ describe("api/admin/contributions/model", () => {
       error_message: null,
       stripe_charge_id: "ch_900",
       refunded_at: null,
-      refund_amount: 5_000,
+      refund_amount: 5000,
       source: "online",
       created_at: "2026-05-01T08:00:00.000Z",
       updated_at: "2026-05-01T08:30:00.000Z",
@@ -293,7 +293,7 @@ describe("api/admin/contributions/model", () => {
       donor_id: "donor-1",
       missionary_id: null,
       fund_id: "fund-1",
-      amount: 6_500,
+      amount: 6500,
       currency: "usd",
       status: "completed",
       donation_type: "one_time",
@@ -312,7 +312,7 @@ describe("api/admin/contributions/model", () => {
       error_message: null,
       stripe_charge_id: "ch_posted",
       refunded_at: "2026-05-02T09:00:00.000Z",
-      refund_amount: 1_500,
+      refund_amount: 1500,
       source: "online",
       intake_format: "line_based",
       created_at: "2026-05-01T08:00:00.000Z",
@@ -337,10 +337,10 @@ describe("api/admin/contributions/model", () => {
       amountNetOfRefunds: true,
     });
 
-    expect(row.amount).toBe(6_500);
+    expect(row.amount).toBe(6500);
     expect(row.amountGross).toBe(10_000);
     expect(row.shared.amountNetOfRefunds).toBe(true);
     expect(row.shared.refundState).toBe("partial_refund");
-    expect(row.shared.refundedAmountCents).toBe(1_500);
+    expect(row.shared.refundedAmountCents).toBe(1500);
   });
 });

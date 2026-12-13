@@ -1589,10 +1589,10 @@ describe.skipIf(!ADMIN_URL)(
           fallbacks: [],
           reasoning: "high",
           budget: {
-            maxInputTokens: 200000,
-            maxOutputTokens: 50000,
+            maxInputTokens: 200_000,
+            maxOutputTokens: 50_000,
             maxRequestsPerMinute: 20,
-            maxUsdMicros: 5000000,
+            maxUsdMicros: 5_000_000,
           },
           evalGate: { suiteId: "eve-core", minimumScoreBps: 9000 },
         };

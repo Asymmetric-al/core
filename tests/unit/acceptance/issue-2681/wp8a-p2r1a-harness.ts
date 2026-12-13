@@ -371,7 +371,7 @@ export async function guardIntake(
   side: Side,
   options: IntakeOptions = {},
 ): Promise<Intake> {
-  const amount = options.amount ?? 10300;
+  const amount = options.amount ?? 10_300;
   const donationId = randomUUID();
   const operationId = randomUUID();
 

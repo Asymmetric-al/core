@@ -195,7 +195,13 @@ describe.skipIf(!ADMIN_URL)(
             [open.operationId],
           ),
         );
-        const changed = requestParams(open.operationId, open.donationId, 10400);
+
+        const changed = requestParams(
+          open.operationId,
+          open.donationId,
+          10_400,
+        );
+
         got["4 amount changed with a matching digest"] = refusal(
           await guardUpdate(
             db,

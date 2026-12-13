@@ -15,10 +15,10 @@ const OTHER_DONOR = "00000000-0000-4000-8000-0000000000b3";
 type Row = Record<string, unknown>;
 
 const gift = (n: number) =>
-  `00000000-0000-4000-8000-${String(200000 + n).padStart(12, "0")}`;
+  `00000000-0000-4000-8000-${String(200_000 + n).padStart(12, "0")}`;
 
 const factsId = (n: number, version = 1) =>
-  `00000000-0000-4000-8000-${String(300000 + n * 10 + version).padStart(12, "0")}`;
+  `00000000-0000-4000-8000-${String(300_000 + n * 10 + version).padStart(12, "0")}`;
 
 function facts(
   n: number,

@@ -520,7 +520,7 @@ const MIXED_DONATIONS: Row[] = [
     donor_id: DONOR,
     fund_id: null,
     missionary_id: WORKER_1,
-    amount: 10300,
+    amount: 10_300,
     refund_amount: 0,
     currency: "usd",
     status: "completed",
@@ -607,7 +607,7 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
       {
         actor_gifts_without_donor: () => [],
         donor_portal_login_lifetime: () => [
-          { given_cents: 23000, gift_count: 4 },
+          { given_cents: 23_000, gift_count: 4 },
         ],
         line_based_gift_lines: () => [
           {
@@ -656,14 +656,14 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
     expect(byId.get("don-in-review")?.status).toBe("Received");
     expect(byId.get("don-posted")).toMatchObject({
       status: "Paid",
-      amountCents: 10000,
+      amountCents: 10_000,
     });
     expect(byId.get("pg-import")).toMatchObject({
       status: "Paid",
       amountCents: 7500,
     });
-    expect(snapshot.summary.yearToDateCents).toBe(23000);
-    expect(snapshot.summary.lifetimeGivenCents).toBe(23000);
+    expect(snapshot.summary.yearToDateCents).toBe(23_000);
+    expect(snapshot.summary.lifetimeGivenCents).toBe(23_000);
     expect(snapshot.summary.giftCount).toBe(4);
   });
 
@@ -1001,10 +1001,10 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
       const stats = await getDashboardStats(client as never, TENANT);
 
       expect(stats.totalDonationsThisMonth).toBe(4);
-      expect(stats.revenueThisMonthCents).toBe(23000);
+      expect(stats.revenueThisMonthCents).toBe(23_000);
       expect(stats.givingTrend.months.at(-1)).toMatchObject({
         giftCount: 4,
-        netCents: 23000,
+        netCents: 23_000,
       });
     } finally {
       vi.useRealTimers();
@@ -1070,7 +1070,7 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
     });
 
     expect(fundReport.totals.giftCount).toBe(4);
-    expect(fundReport.totals.amountCents).toBe(23000);
+    expect(fundReport.totals.amountCents).toBe(23_000);
     expect(fundReport.rows.find((row) => row.id === FUND_A)?.amountCents).toBe(
       8500,
     );
@@ -1088,7 +1088,7 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
     });
 
     expect(donorReport.totals.giftCount).toBe(4);
-    expect(donorReport.totals.amountCents).toBe(23000);
+    expect(donorReport.totals.amountCents).toBe(23_000);
   });
 
   it("CRM donor detail support summary excludes unposted line-based gifts and sums posted lines once alongside legacy gifts", async () => {
@@ -1156,7 +1156,7 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
       isTenantAdministrator: false,
     });
 
-    expect(detail.support.lifetimeGivingCents).toBe(23000);
+    expect(detail.support.lifetimeGivingCents).toBe(23_000);
     expect(
       detail.support.byFund.find((row) => row.fundId === FUND_A)?.amountCents,
     ).toBe(8500);
@@ -1405,7 +1405,7 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
       donor_id: DONOR,
       fund_id: null,
       missionary_id: null,
-      amount: 10300,
+      amount: 10_300,
       refund_amount: 0,
       currency: "usd",
       status: "completed",
@@ -1436,7 +1436,7 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
         missionary_id: WORKER_1,
         worker_public_name: "Jordan Hale",
         is_fee_cover: false,
-        amount: 10000,
+        amount: 10_000,
       },
       {
         donation_id: giftId,
@@ -1507,7 +1507,7 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
     expect(donorBefore.donations[0]).toMatchObject({
       id: giftId,
       status: "Received",
-      amountCents: 10300,
+      amountCents: 10_300,
       amount: 103,
     });
     expect(donorBefore.summary.yearToDateCents).toBe(0);
@@ -1524,7 +1524,7 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
       is_anonymous: false,
       gift_date: "2026-11-20",
       currency: "usd",
-      effective_amount_cents: 10000,
+      effective_amount_cents: 10_000,
       fee_cover_amount_cents: 300,
       recorded_outside_asym: false,
       posted_at: "2026-11-20T12:00:00.000Z",
@@ -1572,7 +1572,7 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
       {
         actor_gifts_without_donor: () => [],
         donor_portal_login_lifetime: () => [
-          { given_cents: 10300, gift_count: 1 },
+          { given_cents: 10_300, gift_count: 1 },
         ],
         line_based_gift_lines: () => giftLines,
         posted_gift_effective_lines_for_tenant: (args) =>
@@ -1590,12 +1590,12 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
     expect(donorAfter.donations[0]).toMatchObject({
       id: giftId,
       status: "Paid",
-      amountCents: 10300,
+      amountCents: 10_300,
       amount: 103,
       refundedAmountCents: 0,
     });
-    expect(donorAfter.summary.yearToDateCents).toBe(10300);
-    expect(donorAfter.summary.lifetimeGivenCents).toBe(10300);
+    expect(donorAfter.summary.yearToDateCents).toBe(10_300);
+    expect(donorAfter.summary.lifetimeGivenCents).toBe(10_300);
 
     const missionaryAfter = await getMissionaryPortalSnapshot({
       sessionClient: afterClient,
@@ -1605,7 +1605,7 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
     });
 
     expect(missionaryAfter.recentGifts).toHaveLength(1);
-    expect(missionaryAfter.recentGifts[0]?.amountCents).toBe(10000);
+    expect(missionaryAfter.recentGifts[0]?.amountCents).toBe(10_000);
 
     const metricsAfter = await readMissionaryGiftHistory(
       afterClient,
@@ -1615,6 +1615,8 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
     );
 
     expect(metricsAfter.error).toBeNull();
-    expect((metricsAfter.data ?? []).map((row) => row.amount)).toEqual([10000]);
+    expect((metricsAfter.data ?? []).map((row) => row.amount)).toEqual([
+      10_000,
+    ]);
   });
 });

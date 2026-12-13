@@ -7,7 +7,7 @@ export const eveAdminMemoryCategorySchema = z.enum(EVE_ADMIN_MEMORY_CATEGORIES);
 export const createEveAdminMemorySchema = z
   .object({
     category: eveAdminMemoryCategorySchema,
-    content: z.string().trim().min(1).max(4_000),
+    content: z.string().trim().min(1).max(4000),
     scopeType: z.literal("admin_private").default("admin_private"),
     source: z.enum(["manual", "auto_save"]).default("manual"),
     title: z.string().trim().min(1).max(120),
@@ -19,7 +19,7 @@ export const updateEveAdminMemorySchema = z.discriminatedUnion("action", [
     .object({
       action: z.literal("edit"),
       category: eveAdminMemoryCategorySchema,
-      content: z.string().trim().min(1).max(4_000),
+      content: z.string().trim().min(1).max(4000),
       entryId: z.string().uuid(),
       expectedVersion: z.number().int().positive(),
       title: z.string().trim().min(1).max(120),

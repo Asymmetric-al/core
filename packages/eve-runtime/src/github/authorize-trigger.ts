@@ -1,7 +1,7 @@
 /** Authorization for a signature-verified GitHub event, before Eve starts a turn. */
 const CORE = "/repos/Asymmetric-al/core";
 const WRITE_ROLES = new Set(["write", "maintain", "admin"]);
-const GITHUB_ACTIONS_APP_ID = 15368;
+const GITHUB_ACTIONS_APP_ID = 15_368;
 
 // Numeric GitHub bot accounts for the installed Cursor, Codex Connector, and
 // Eve Apps.

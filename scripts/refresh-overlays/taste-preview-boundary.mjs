@@ -23,7 +23,7 @@ export function sceneScreenshotName(sceneIndex, viewport) {
   if (
     !Number.isSafeInteger(sceneIndex) ||
     sceneIndex < 0 ||
-    sceneIndex > 1000000 ||
+    sceneIndex > 1_000_000 ||
     !["desktop", "phone"].includes(viewport)
   ) {
     throw new Error("Invalid scene screenshot identity");

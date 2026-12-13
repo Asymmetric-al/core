@@ -2017,7 +2017,7 @@ describe("legacy charge refund evidence", () => {
 
   const snapshot = (overrides: Row = {}) =>
     expandedCharge({
-      amount: 10000,
+      amount: 10_000,
       amount_refunded: 7000,
       currency: "usd",
       livemode: false,
@@ -2026,7 +2026,7 @@ describe("legacy charge refund evidence", () => {
     });
 
   function setup() {
-    const donation = donationRow({ amount: 10000 });
+    const donation = donationRow({ amount: 10_000 });
     const stagedGift = readyToPostStagedGift();
     const db = createSupabaseStub({ donation, stagedGift });
 

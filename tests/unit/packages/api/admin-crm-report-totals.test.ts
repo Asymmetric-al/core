@@ -251,7 +251,7 @@ function donation(overrides: Row): Row {
   donationSeq += 1;
 
   return {
-    amount: 10000,
+    amount: 10_000,
     created_at: `2026-05-01T00:00:${String(donationSeq % 60).padStart(2, "0")}.000Z`,
     currency: "usd",
     donor_id: "donor-1",
@@ -357,7 +357,7 @@ describe("CRM giving report totals", () => {
     const result = await report("funds", { donations });
 
     expect(result.totals.giftCount).toBe(2500);
-    expect(result.totals.amountCents).toBe(2500 * 10000);
+    expect(result.totals.amountCents).toBe(2500 * 10_000);
     expect(result.completeness).toEqual({
       complete: true,
       donationLimit: expect.any(Number),
@@ -392,12 +392,12 @@ describe("CRM giving report totals", () => {
     const result = await report("funds", { donations });
 
     expect(result.totals.giftCount).toBe(4);
-    expect(result.totals.amountCents).toBe(40000);
+    expect(result.totals.amountCents).toBe(40_000);
   });
 
   it("subtracts refunds so giving is net of money returned", async () => {
     const donations = [
-      donation({ amount: 10000, refund_amount: 2500 }),
+      donation({ amount: 10_000, refund_amount: 2500 }),
       // Fully refunded but still marked completed: no money kept, no gift.
       donation({ amount: 5000, refund_amount: 5000 }),
     ];
@@ -409,7 +409,7 @@ describe("CRM giving report totals", () => {
   });
 
   it("applies approved corrections to the amount and the fund", async () => {
-    const corrected = donation({ amount: 10000, fund_id: "fund-1" });
+    const corrected = donation({ amount: 10_000, fund_id: "fund-1" });
     const reversed = donation({ amount: 4000, fund_id: "fund-1" });
 
     const result = await report("funds", {
@@ -452,7 +452,7 @@ describe("CRM giving report totals", () => {
       ["Building Fund", 8000, 1],
       ["General Fund", 4000, 1],
     ]);
-    expect(result.totals.amountCents).toBe(12000);
+    expect(result.totals.amountCents).toBe(12_000);
   });
 
   it("decides settled gifts by their corrected payment state, not the stored status", async () => {
@@ -491,7 +491,7 @@ describe("CRM giving report totals", () => {
   });
 
   it("splits a reallocated gift across its corrected funds", async () => {
-    const split = donation({ amount: 10000, fund_id: "fund-1" });
+    const split = donation({ amount: 10_000, fund_id: "fund-1" });
 
     const result = await report("funds", {
       contribution_adjustments: [
@@ -531,7 +531,7 @@ describe("CRM giving report totals", () => {
     ]);
     // One gift, even though it lands in two funds.
     expect(result.totals.giftCount).toBe(1);
-    expect(result.totals.amountCents).toBe(10000);
+    expect(result.totals.amountCents).toBe(10_000);
   });
 
   it("counts each donor once when they gave to several funds", async () => {
@@ -568,7 +568,7 @@ describe("CRM giving report totals", () => {
 
     expect(result.rows.map((row) => row.label)).toEqual(["Building Fund"]);
     expect(result.totals).toMatchObject({
-      amountCents: 10000,
+      amountCents: 10_000,
       donorCount: 1,
       giftCount: 1,
       rowCount: 1,
@@ -578,12 +578,12 @@ describe("CRM giving report totals", () => {
   it("never counts another organization's gifts", async () => {
     const donations = [
       donation({}),
-      donation({ tenant_id: "tenant-2", amount: 99999 }),
+      donation({ tenant_id: "tenant-2", amount: 99_999 }),
     ];
 
     const result = await report("funds", { donations });
 
-    expect(result.totals.amountCents).toBe(10000);
+    expect(result.totals.amountCents).toBe(10_000);
   });
 });
 
@@ -625,7 +625,7 @@ describe("CRM report period", () => {
     });
 
     const legacyOld = donation({
-      amount: 16000,
+      amount: 16_000,
       gift_date: null,
       created_at: "2025-06-01T10:00:00.000Z",
     });
@@ -657,7 +657,7 @@ describe("CRM report period", () => {
 
   it("carries canonical gift_date into lastGiftAt and falls back to created_at only when gift_date is absent", async () => {
     const backdatedFundA = donation({
-      amount: 10000,
+      amount: 10_000,
       fund_id: "fund-1",
       gift_date: "2026-01-15",
       created_at: "2026-03-20T12:00:00.000Z",
@@ -720,7 +720,7 @@ describe("CRM giving report currency qualification across all groupings", () => 
         donors,
         donations: [
           donation({
-            amount: 10000,
+            amount: 10_000,
             currency: "eur",
             donor_id: "donor-1",
             fund_id: "fund-1",
@@ -737,7 +737,7 @@ describe("CRM giving report currency qualification across all groupings", () => 
       });
 
       expect(result.totals).toMatchObject({
-        amountCents: 15000,
+        amountCents: 15_000,
         giftCount: 2,
         donorCount: 2,
         currency: "EUR",
@@ -764,14 +764,14 @@ describe("CRM giving report currency qualification across all groupings", () => 
         donors,
         donations: [
           donation({
-            amount: 10000,
+            amount: 10_000,
             currency: "usd",
             donor_id: "donor-1",
             fund_id: "fund-1",
             missionary_id: "missionary-1",
           }),
           donation({
-            amount: 10000,
+            amount: 10_000,
             currency: "eur",
             donor_id: "donor-1",
             fund_id: "fund-1",
@@ -804,7 +804,7 @@ describe("CRM giving report currency qualification across all groupings", () => 
         donors,
         donations: [
           donation({
-            amount: 10000,
+            amount: 10_000,
             currency: null,
             donor_id: "donor-1",
             fund_id: "fund-1",

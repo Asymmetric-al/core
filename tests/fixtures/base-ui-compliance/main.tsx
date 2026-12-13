@@ -80,7 +80,12 @@ function App() {
     <main id="main-content" className="app-root" style={{ padding: 24 }}>
       <div
         data-testid="high-z-app-child"
-        style={{ position: "fixed", zIndex: 999999, inset: 0, display: "none" }}
+        style={{
+          position: "fixed",
+          zIndex: 999_999,
+          inset: 0,
+          display: "none",
+        }}
       />
       <DisplayContracts />
       <SupportSuggestionContracts />

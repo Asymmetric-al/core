@@ -184,7 +184,7 @@ describe("useAdminContributions", () => {
     const { result } = renderListHook();
 
     await waitFor(() => expect(result.current.isError).toBe(true), {
-      timeout: 5_000,
+      timeout: 5000,
     });
     expect(result.current.error?.message).toBe(
       "Contributions are unavailable.",
@@ -206,7 +206,7 @@ describe("useAdminContributions", () => {
     const { result } = renderListHook();
 
     await waitFor(() => expect(result.current.loadIssue).not.toBeNull(), {
-      timeout: 5_000,
+      timeout: 5000,
     });
     // An older page failing is not a failed workspace.
     expect(result.current.isError).toBe(false);
@@ -254,7 +254,7 @@ describe("useAdminContributions", () => {
       const { result } = renderListHook();
 
       await waitFor(() => expect(result.current.isError).toBe(true), {
-        timeout: 5_000,
+        timeout: 5000,
       });
       expect(result.current.error?.message).toBe(
         "The contributions couldn’t be read.",
@@ -273,7 +273,7 @@ describe("useAdminContributions", () => {
     const { result } = renderListHook();
 
     await waitFor(() => expect(result.current.loadIssue).not.toBeNull(), {
-      timeout: 5_000,
+      timeout: 5000,
     });
     expect(result.current.data?.map((row) => row.id)).toEqual(["g1", "g2"]);
     expect(result.current.loadIssue?.kind).toBe("older");
@@ -298,7 +298,7 @@ describe("useAdminContributions", () => {
     await waitFor(
       () => expect(result.current.loadIssue?.kind).toBe("refresh"),
       {
-        timeout: 5_000,
+        timeout: 5000,
       },
     );
     expect(result.current.isError).toBe(false);

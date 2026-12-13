@@ -267,10 +267,10 @@ describe("Eve engineering monitor collectors", () => {
       config: config("budget_rate_limit"),
       github: async () => ({
         resources: {
-          core: { limit: 5_000, remaining: 0, reset: 1_768_736_400 },
+          core: { limit: 5000, remaining: 0, reset: 1_768_736_400 },
           graphql: {
-            limit: 5_000,
-            remaining: 4_000,
+            limit: 5000,
+            remaining: 4000,
             reset: 1_768_736_400,
           },
         },

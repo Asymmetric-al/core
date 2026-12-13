@@ -329,7 +329,7 @@ describe.skipIf(!ADMIN_URL)(
     let s2Pid = 0;
 
     async function waitsOn(waiterPid: number, holderPid: number) {
-      const deadline = Date.now() + 5_000;
+      const deadline = Date.now() + 5000;
 
       while (Date.now() < deadline) {
         const res = await admin.query<{ blocked: boolean }>(

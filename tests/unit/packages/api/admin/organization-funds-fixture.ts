@@ -320,7 +320,7 @@ function donation(row: Row): Row {
     tenant_id: TENANT,
     donor_id: "donor-1",
     missionary_id: null,
-    amount: 10000,
+    amount: 10_000,
     refund_amount: 0,
     currency: "usd",
     status: "completed",
@@ -353,7 +353,7 @@ export const LEGACY_CLOSED = donation({
 export const OTHER_TENANT_GIFT = donation({
   tenant_id: OTHER_TENANT,
   fund_id: OTHER_ORG_FUND,
-  amount: 99900,
+  amount: 99_900,
 });
 
 export const ADJUSTMENTS: Row[] = [
@@ -443,7 +443,7 @@ export const POSTED_LINES: Row[] = [
     tenant_id: OTHER_TENANT,
     posted_gift_id: "eeeeeeee-0000-4000-8000-000000000099",
     fund_id: OTHER_ORG_FUND,
-    effective_amount_cents: 77700,
+    effective_amount_cents: 77_700,
   }),
 ];
 

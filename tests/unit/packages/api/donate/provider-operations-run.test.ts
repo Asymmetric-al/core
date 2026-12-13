@@ -33,7 +33,7 @@ const KEY = `gift:${INTAKE}:create_payment`;
 const request = (): Record<string, unknown> & {
   metadata: Record<string, unknown>;
 } => ({
-  amount: 10300,
+  amount: 10_300,
   currency: "usd",
   metadata: {
     asym_operation: OPERATION,
@@ -356,7 +356,7 @@ describe("WP8a part 2 R1b: runProviderOperation, one request from claim to repor
       [
         "a fractional amount",
         withRequest((r) => {
-          r.amount = 10300.5;
+          r.amount = 10_300.5;
         }),
       ],
       [
@@ -683,7 +683,7 @@ describe("WP8a part 2 R1b: runProviderOperation, one request from claim to repor
       get: () => {
         reads += 1;
 
-        return reads === 1 ? 10300 : 999;
+        return reads === 1 ? 10_300 : 999;
       },
     });
     const { rpc } = claimedRpc({ request: shifting });
@@ -703,7 +703,7 @@ describe("WP8a part 2 R1b: runProviderOperation, one request from claim to repor
     };
 
     await runProviderOperation({ rpc, adapter, operationId: OPERATION });
-    expect(seen).toEqual([10300, true]);
+    expect(seen).toEqual([10_300, true]);
   });
 
   it("B3 (bot round): a log callback that throws changes nothing the run returns: the object id and the report's error still come back, and nothing is retried", async () => {
@@ -780,7 +780,7 @@ describe("AL-2681 PR 2b, issue 2857 item 34: a provider operation keeps inside i
       providerObjectId: "pi_3Stub0002",
     });
 
-    const clock = { monotonicMs: () => 1_000 };
+    const clock = { monotonicMs: () => 1000 };
     await runProviderOperation({
       rpc,
       adapter,
@@ -804,7 +804,7 @@ describe("AL-2681 PR 2b, issue 2857 item 34: a provider operation keeps inside i
       providerObjectId: "pi_3Stub0003",
     });
 
-    const clock = { monotonicMs: () => 1_000 };
+    const clock = { monotonicMs: () => 1000 };
 
     const run = await runProviderOperation({
       rpc,

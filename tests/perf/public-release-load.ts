@@ -67,8 +67,8 @@ async function main() {
 
   const db = new pg.Client({
     connectionString,
-    connectionTimeoutMillis: 15000,
-    query_timeout: 15000,
+    connectionTimeoutMillis: 15_000,
+    query_timeout: 15_000,
   });
 
   await db.connect();

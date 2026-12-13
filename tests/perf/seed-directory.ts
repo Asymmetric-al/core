@@ -63,7 +63,7 @@ export async function seedDirectory(db: pg.Client) {
     const response = await fetch(new URL(objectKey, storage), {
       method: "POST",
       redirect: "error",
-      signal: AbortSignal.timeout(15000),
+      signal: AbortSignal.timeout(15_000),
       headers: {
         apikey: key,
         Authorization: `Bearer ${key}`,

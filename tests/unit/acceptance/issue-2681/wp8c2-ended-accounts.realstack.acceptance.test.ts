@@ -192,7 +192,7 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
           const event = await storeEvent(db, side, {
             pi: reference,
             amount: 1200,
-            created: Math.floor(Date.now() / 1000) - 60 * 86400,
+            created: Math.floor(Date.now() / 1000) - 60 * 86_400,
           });
 
           await enterAs(db, "tenant_guard", side.tenant);
@@ -771,7 +771,7 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
         const ev = await storeEvent(db, A, {
           pi,
           amount: 1200,
-          created: Math.floor(Date.now() / 1000) - 60 * 86400,
+          created: Math.floor(Date.now() / 1000) - 60 * 86_400,
         });
 
         await enterAs(db, "tenant_guard", A.tenant);
@@ -846,7 +846,7 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
         amount: 1200,
         received: 0,
         metadata,
-        created: Math.floor(Date.now() / 1000) - 60 * 86400,
+        created: Math.floor(Date.now() / 1000) - 60 * 86_400,
       });
 
       await expect(work(db, event.id)).resolves.toMatchObject({

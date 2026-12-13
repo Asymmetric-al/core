@@ -91,7 +91,7 @@ const rel = (p) => relative(process.cwd(), p).split("\\").join("/");
 
 async function run(label, vp) {
   const page = await browser.newPage(vp);
-  await page.goto(url, { timeoutMs: 40000, settleMs: 1200 });
+  await page.goto(url, { timeoutMs: 40_000, settleMs: 1200 });
   await page.eval("document.fonts.ready.then(() => true)").catch(() => {});
   await sleep(500);
   const scenes = await page.eval(SCENES);
@@ -188,7 +188,7 @@ try {
     reducedMotion: true,
   });
 
-  await rp.goto(url, { timeoutMs: 40000, settleMs: 1200 });
+  await rp.goto(url, { timeoutMs: 40_000, settleMs: 1200 });
   const h = await rp.eval("document.documentElement.scrollHeight");
 
   const frames = [],

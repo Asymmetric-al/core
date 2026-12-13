@@ -34,7 +34,7 @@ it("reads a bigint amount in cents and rejects a missing or null line amount", (
   };
 
   expect(storedLines([{ ...line, amount: "10300" }])).toEqual([
-    { ...line, amount: 10300 },
+    { ...line, amount: 10_300 },
   ]);
 
   for (const invalid of [line, { ...line, amount: null }]) {
@@ -308,7 +308,7 @@ describe.skipIf(!ADMIN_URL)(
 
         for (const [cents, arbitraryFee] of [
           [40, 10],
-          [99_999_000, 1_000],
+          [99_999_000, 1000],
         ] as const) {
           const c = generatedGift(
             world,
@@ -369,9 +369,9 @@ describe.skipIf(!ADMIN_URL)(
             [39, 10, null],
             [40, 10, 50],
             [41, 10, 51],
-            [99_998_998, 1_000, 99_999_998],
-            [99_998_999, 1_000, 99_999_999],
-            [99_999_000, 1_000, null],
+            [99_998_998, 1000, 99_999_998],
+            [99_998_999, 1000, 99_999_999],
+            [99_999_000, 1000, null],
           ] as const) {
             const why = `${caller}: ${designation} designated plus ${fee} cover`;
 

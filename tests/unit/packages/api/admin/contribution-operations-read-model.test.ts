@@ -55,7 +55,7 @@ function adjustmentInput(
     id: "adj_test",
     adjustmentType: "amount_correction",
     status: "applied",
-    effectiveValues: { amountCents: 9_000 },
+    effectiveValues: { amountCents: 9000 },
     reason: "test correction",
     actorProfileId: "profile_1",
     sourceSurface: "contribution_hub",
@@ -101,7 +101,7 @@ describe("contribution operations detail read model", () => {
         missionary_id: null,
         worker_public_name: null,
         is_fee_cover: false,
-        amount: 12000,
+        amount: 12_000,
       },
     ];
 
@@ -114,7 +114,7 @@ describe("contribution operations detail read model", () => {
       allocations: [
         {
           id: "staged",
-          amount: 10000,
+          amount: 10_000,
           fund_id: "fund_1",
           missionary_id: null,
           memo: null,
@@ -122,16 +122,16 @@ describe("contribution operations detail read model", () => {
       ],
     });
 
-    expect(detail.shared.amountCents).toBe(12000);
+    expect(detail.shared.amountCents).toBe(12_000);
     expect(detail.shared.designationSummary).toMatchObject({
       fundId: "fund_2",
       fundName: "Field support — current designation",
     });
     expect(detail.designations.lines).toMatchObject([
-      { amountCents: 12000, fundId: "fund_2" },
+      { amountCents: 12_000, fundId: "fund_2" },
     ]);
-    expect(detail.effective.amountCents).toBe(12000);
-    expect(detail.original.amountCents).toBe(10000);
+    expect(detail.effective.amountCents).toBe(12_000);
+    expect(detail.original.amountCents).toBe(10_000);
   });
   it("does not mark an unchanged posted allocation as a correction", () => {
     const donation = donationInput({
@@ -151,13 +151,13 @@ describe("contribution operations detail read model", () => {
           missionary_id: null,
           worker_public_name: null,
           is_fee_cover: false,
-          amount: 10000,
+          amount: 10_000,
         },
       ],
       allocations: [
         {
           id: "staged",
-          amount: 10000,
+          amount: 10_000,
           fund_id: "fund_2",
           missionary_id: null,
           memo: "Original note",
@@ -184,7 +184,7 @@ describe("contribution operations detail read model", () => {
           missionary_id: null,
           worker_public_name: null,
           is_fee_cover: false,
-          amount: 10000,
+          amount: 10_000,
         },
       ],
     });
@@ -221,7 +221,7 @@ describe("contribution operations detail read model", () => {
         donorId: "donor_1",
         missionaryId: "missionary_1",
         fundId: "fund_1",
-        amount: 12000,
+        amount: 12_000,
         currency: "usd",
         status: "refunded",
         donationType: "recurring",
@@ -240,7 +240,7 @@ describe("contribution operations detail read model", () => {
         errorCode: null,
         errorMessage: null,
         refundedAt: "2026-05-02T00:00:00.000Z",
-        refundAmount: 12000,
+        refundAmount: 12_000,
         source: "online",
         createdAt: "2026-05-01T00:00:00.000Z",
         updatedAt: "2026-05-02T00:00:00.000Z",
@@ -288,7 +288,7 @@ describe("contribution operations detail read model", () => {
     expect(detail.payment.stripe.paymentIntentId).toBe("pi_123");
     expect(detail.payment.stripe.chargeId).toBe("ch_123");
     expect(detail.refund.status).toBe("refunded");
-    expect(detail.refund.amount).toBe(12000);
+    expect(detail.refund.amount).toBe(12_000);
     expect(detail.receipt.status).toBe("sent");
     expect(detail.recurring.isRecurring).toBe(true);
     expect(detail.crm.postStatus).toBe("posted");
@@ -320,7 +320,7 @@ describe("contribution operations detail read model", () => {
         donorId: "donor_1",
         missionaryId: null,
         fundId: null,
-        amount: 12000,
+        amount: 12_000,
         currency: "usd",
         status: "completed",
         donationType: "one_time",
@@ -456,7 +456,7 @@ describe("contribution operations detail read model", () => {
         donorId: "donor_1",
         missionaryId: null,
         fundId: null,
-        amount: 7_500,
+        amount: 7500,
         currency: "usd",
         status: "completed",
         donationType: "one_time",
@@ -492,7 +492,7 @@ describe("contribution operations detail read model", () => {
     });
 
     expect(detail.stagedGift).toBeNull();
-    expect(detail.shared.amountCents).toBe(7_500);
+    expect(detail.shared.amountCents).toBe(7500);
     expect(detail.shared.designationSummary.fundName).toBe("General Fund");
     // Receipt state stays a normal workflow state, not an error: without a
     // staged gift the receipt has simply not been produced yet (#258).
@@ -838,7 +838,7 @@ describe("contribution operations detail read model", () => {
       donorId: "donor_1",
       missionaryId: null,
       fundId: null,
-      amount: 5_000,
+      amount: 5000,
       currency: "usd",
       status: "completed",
       donationType: "recurring",
@@ -871,7 +871,7 @@ describe("contribution operations detail read model", () => {
         id: "pledge_1",
         status: "active",
         frequency: "monthly",
-        amountCents: 5_000,
+        amountCents: 5000,
         currencyCode: "USD",
         fundId: "fund_1",
         fundName: "General Fund",
@@ -970,7 +970,7 @@ describe("contribution operations detail read model", () => {
       id: "pledge_1",
       status: "active",
       frequency: "monthly",
-      amountCents: 5_000,
+      amountCents: 5000,
       currencyCode: "USD",
       fundId: null,
       fundName: null,
@@ -1149,8 +1149,8 @@ describe("contribution operations detail read model", () => {
   it.each([
     {
       scenario: "a refund equal to a downward correction leaves charge balance",
-      correctedAmountCents: 7_500,
-      refundedAmountCents: 7_500,
+      correctedAmountCents: 7500,
+      refundedAmountCents: 7500,
       refundStatus: "partial_refund",
       sharedPaymentStatus: "completed",
       donorVisibleStatus: "Partially Refunded",
@@ -1159,8 +1159,8 @@ describe("contribution operations detail read model", () => {
     {
       scenario:
         "a refund exceeding a downward correction leaves charge balance",
-      correctedAmountCents: 7_500,
-      refundedAmountCents: 8_000,
+      correctedAmountCents: 7500,
+      refundedAmountCents: 8000,
       refundStatus: "partial_refund",
       sharedPaymentStatus: "completed",
       donorVisibleStatus: "Partially Refunded",
@@ -1178,7 +1178,7 @@ describe("contribution operations detail read model", () => {
     },
     {
       scenario: "a corrected gift without refunds remains refundable",
-      correctedAmountCents: 7_500,
+      correctedAmountCents: 7500,
       refundedAmountCents: 0,
       refundStatus: "none",
       sharedPaymentStatus: "completed",
@@ -1330,7 +1330,7 @@ describe("contribution operations detail read model", () => {
 
     const adjustment = adjustmentInput({
       id: "adj_same_count",
-      effectiveValues: { amountCents: 8_000 },
+      effectiveValues: { amountCents: 8000 },
     });
 
     const applied = buildContributionDetail({

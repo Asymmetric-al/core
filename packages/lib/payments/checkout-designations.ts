@@ -381,7 +381,7 @@ function readLinkForm(link: string): LinkForm {
 
   const plain = PLAIN_AUTHORITY_RE.exec(authority);
 
-  if (!plain || Number(plain[1] ?? "0") > 65535) {
+  if (!plain || Number(plain[1] ?? "0") > 65_535) {
     return "unreadable";
   }
 

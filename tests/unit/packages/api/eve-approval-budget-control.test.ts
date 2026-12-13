@@ -186,7 +186,7 @@ describe("Eve approval and budget controls", () => {
         additionalUsdMicros: 0,
         additionalInputTokens: 0,
         additionalOutputTokens: 0,
-        expiresAt: new Date(Date.now() + 3600000).toISOString(),
+        expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
         reason: "Critical tracer proof",
         sessionClient: { rpc } as unknown as RequestSessionClient,
       }),

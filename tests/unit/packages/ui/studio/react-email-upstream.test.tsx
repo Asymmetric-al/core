@@ -50,7 +50,9 @@ describe("native React Email upstream contract", () => {
         <ReactEmailEditor ref={ref} initialDesign={design} onReady={onReady} />
       </Suspense>,
     );
-    await waitFor(() => expect(onReady).toHaveBeenCalled(), { timeout: 10000 });
+    await waitFor(() => expect(onReady).toHaveBeenCalled(), {
+      timeout: 10_000,
+    });
 
     expect(
       screen

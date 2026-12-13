@@ -150,7 +150,7 @@ describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
               tenant_id: TENANT,
               worker_public_profile: null,
               mission_field: "Field",
-              funding_goal: 10000,
+              funding_goal: 10_000,
               current_funding: 0,
               location: "City",
               phone: null,

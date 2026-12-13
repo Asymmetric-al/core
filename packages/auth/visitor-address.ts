@@ -114,7 +114,7 @@ function clientKey(entry: string): string | null {
     number,
   ];
 
-  if (mark === 0xffff && groups.slice(0, 5).every((group) => group === 0)) {
+  if (mark === 0xff_ff && groups.slice(0, 5).every((group) => group === 0)) {
     return [high >> 8, high & 255, low >> 8, low & 255].join(".");
   }
 

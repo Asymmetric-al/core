@@ -1214,7 +1214,7 @@ describe("ContributionDetailSheet recurring agreement context", () => {
     id: "pledge-1",
     status: "active",
     frequency: "monthly",
-    amountCents: 5_000,
+    amountCents: 5000,
     currencyCode: "USD",
     fundName: "Monthly Support",
     missionaryName: "John Martinez",

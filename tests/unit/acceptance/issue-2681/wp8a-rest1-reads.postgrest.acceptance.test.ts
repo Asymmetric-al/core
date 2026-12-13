@@ -253,7 +253,7 @@ describe.skipIf(!ready)(
         const paid = await giftIntake(db, fx.A, {
           actor,
           anonymous: true,
-          lines: [{ missionary: ids.worker, amount: 10000 }],
+          lines: [{ missionary: ids.worker, amount: 10_000 }],
         });
 
         ids.paid = paid.donationId;
@@ -429,7 +429,7 @@ describe.skipIf(!ready)(
 
         const feeCovered = await giftIntake(db, fx.A, {
           lines: [
-            { amount: 10000 },
+            { amount: 10_000 },
             { fund: ids.feeFund, fee: true, amount: 300 },
           ],
         });
@@ -838,7 +838,7 @@ describe.skipIf(!ready)(
 
       await expect(
         review([
-          { fund_id: fx.A.fund, amount: 10100 },
+          { fund_id: fx.A.fund, amount: 10_100 },
           { fund_id: ids.feeFund, amount: 200 },
         ]),
       ).resolves.toMatchObject({
@@ -846,7 +846,7 @@ describe.skipIf(!ready)(
         body: { error: expect.stringContaining("staged_gift_fee_line_fixed") },
       });
       await expect(
-        review([{ fund_id: fx.A.fund, amount: 10300 }]),
+        review([{ fund_id: fx.A.fund, amount: 10_300 }]),
       ).resolves.toMatchObject({
         status: 409,
         body: { error: expect.stringContaining("staged_gift_fee_line_fixed") },
@@ -856,7 +856,7 @@ describe.skipIf(!ready)(
       expect(
         (
           await review([
-            { fund_id: fx.A.fund, amount: 10000, memo: "reviewed" },
+            { fund_id: fx.A.fund, amount: 10_000, memo: "reviewed" },
             { fund_id: ids.feeFund!.toUpperCase(), amount: 300 },
           ])
         ).status,
@@ -864,7 +864,7 @@ describe.skipIf(!ready)(
       await expect(allocationsOf()).resolves.toEqual([
         {
           fund_id: fx.A.fund,
-          amount: 10000,
+          amount: 10_000,
           missionary_id: null,
           memo: "reviewed",
           is_fee_cover: false,

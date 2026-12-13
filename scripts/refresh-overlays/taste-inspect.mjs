@@ -222,7 +222,7 @@ try {
         source: MOTION_RECORDER,
       })
       .catch(() => {});
-    const how = await page.goto(url, { timeoutMs: 30000, settleMs: 600 });
+    const how = await page.goto(url, { timeoutMs: 30_000, settleMs: 600 });
     await sleep(600); // about 1.2s after the load event: is the title there to read yet?
     const early = await page.eval(TITLE_SEEN).catch(() => null);
     await page.eval("document.fonts.ready.then(() => true)").catch(() => {});
@@ -659,7 +659,7 @@ try {
     });
 
     try {
-      await rp.goto(url, { timeoutMs: 30000, settleMs: 1500 });
+      await rp.goto(url, { timeoutMs: 30_000, settleMs: 1500 });
 
       const hidden = await rp
         .eval(

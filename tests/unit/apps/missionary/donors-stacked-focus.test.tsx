@@ -53,7 +53,7 @@ function partner(id: string, name: string): Donor {
     initials: name.slice(0, 2).toUpperCase(),
     type: "Individual",
     status: "Active",
-    total_given: 20400,
+    total_given: 20_400,
     last_gift_date: null,
     last_gift_amount: null,
     frequency: "One-time",

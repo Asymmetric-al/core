@@ -252,7 +252,7 @@ describe("AL-2681 PR 2b: the checkout's words (the coordinator's approved senten
         status: 400,
         error: "amount_out_of_range",
         minCents: 100,
-        maxCents: 2_000,
+        maxCents: 2000,
         currency: "cad",
       }),
     ).toBe(
@@ -263,7 +263,7 @@ describe("AL-2681 PR 2b: the checkout's words (the coordinator's approved senten
         status: 400,
         error: "amount_out_of_range",
         minCents: 100,
-        maxCents: 2_000,
+        maxCents: 2000,
       }),
     ).toBe(CHECKOUT_WORDS.detailsRefused);
   });
@@ -337,9 +337,9 @@ describe("AL-2681 PR 2b, the inventory ruling 6 and fix round X4: one key for ea
     const shared = memory();
     let n = 0;
     const next = () => `key-${(n += 1)}`;
-    const first = await giftKeyFor(inputs(), shared, 1_000, next);
+    const first = await giftKeyFor(inputs(), shared, 1000, next);
     expect(first).toEqual({ key: "key-1", reused: false });
-    await expect(giftKeyFor(inputs(), shared, 2_000, next)).resolves.toEqual({
+    await expect(giftKeyFor(inputs(), shared, 2000, next)).resolves.toEqual({
       key: "key-1",
       reused: true,
     });
@@ -347,7 +347,7 @@ describe("AL-2681 PR 2b, the inventory ruling 6 and fix round X4: one key for ea
     const amount = await giftKeyFor(
       inputs({ lines: [{ fundId: FUND, amountCents: 3000 }] }),
       shared,
-      3_000,
+      3000,
       next,
     );
 
@@ -358,7 +358,7 @@ describe("AL-2681 PR 2b, the inventory ruling 6 and fix round X4: one key for ea
     const shared = memory();
     let n = 0;
     const next = () => `key-${(n += 1)}`;
-    const base = (await giftKeyFor(inputs(), shared, 1_000, next)).key;
+    const base = (await giftKeyFor(inputs(), shared, 1000, next)).key;
 
     const same = await giftKeyFor(
       inputs({
@@ -369,7 +369,7 @@ describe("AL-2681 PR 2b, the inventory ruling 6 and fix round X4: one key for ea
         },
       }),
       shared,
-      1_000,
+      1000,
       next,
     );
 
@@ -381,7 +381,7 @@ describe("AL-2681 PR 2b, the inventory ruling 6 and fix round X4: one key for ea
       inputs({ mode: "signed_in" }),
       inputs({ sourceSiteId: SITE }),
     ]) {
-      expect((await giftKeyFor(changed, shared, 1_000, next)).key).not.toBe(
+      expect((await giftKeyFor(changed, shared, 1000, next)).key).not.toBe(
         base,
       );
     }
@@ -391,19 +391,19 @@ describe("AL-2681 PR 2b, the inventory ruling 6 and fix round X4: one key for ea
     const shared = memory();
     let n = 0;
     const next = () => `key-${(n += 1)}`;
-    const first = (await giftKeyFor(inputs(), shared, 1_000, next)).key;
+    const first = (await giftKeyFor(inputs(), shared, 1000, next)).key;
 
     const other = (
       await giftKeyFor(
         inputs({ lines: [{ missionaryId: WORKER, amountCents: 2500 }] }),
         shared,
-        2_000,
+        2000,
         next,
       )
     ).key;
 
     expect(other).not.toBe(first);
-    expect((await giftKeyFor(inputs(), shared, 3_000, next)).key).toBe(first);
+    expect((await giftKeyFor(inputs(), shared, 3000, next)).key).toBe(first);
   });
 
   it("forgetting a key removes only that key; nothing personal is stored", async () => {
@@ -411,19 +411,19 @@ describe("AL-2681 PR 2b, the inventory ruling 6 and fix round X4: one key for ea
     const tab = memory();
     let n = 0;
     const next = () => `key-${(n += 1)}`;
-    const first = (await giftKeyFor(inputs(), shared, 1_000, next)).key;
+    const first = (await giftKeyFor(inputs(), shared, 1000, next)).key;
 
     const other = (
       await giftKeyFor(
         inputs({ lines: [{ missionaryId: WORKER, amountCents: 2500 }] }),
         shared,
-        1_000,
+        1000,
         next,
       )
     ).key;
 
     forgetGiftKey(shared, first);
-    expect((await giftKeyFor(inputs(), shared, 1_000, next)).key).not.toBe(
+    expect((await giftKeyFor(inputs(), shared, 1000, next)).key).not.toBe(
       first,
     );
     expect(
@@ -431,7 +431,7 @@ describe("AL-2681 PR 2b, the inventory ruling 6 and fix round X4: one key for ea
         await giftKeyFor(
           inputs({ lines: [{ missionaryId: WORKER, amountCents: 2500 }] }),
           shared,
-          1_000,
+          1000,
           next,
         )
       ).key,
@@ -460,11 +460,11 @@ describe("AL-2681 part C item 51: a gift's key is kept until its outcome is know
     const shared = memory();
     let n = 0;
     const next = () => `key-${(n += 1)}`;
-    const first = (await giftKeyFor(inputs(), shared, 1_000, next)).key;
+    const first = (await giftKeyFor(inputs(), shared, 1000, next)).key;
 
     for (const later of [31 * 60 * 1000, 6 * HOUR, 3 * 24 * HOUR]) {
       await expect(
-        giftKeyFor(inputs(), shared, 1_000 + later, next),
+        giftKeyFor(inputs(), shared, 1000 + later, next),
       ).resolves.toEqual({
         key: first,
         reused: true,
@@ -483,19 +483,19 @@ describe("AL-2681 part C item 51: a gift's key is kept until its outcome is know
 
     let n = 0;
     const next = () => `key-${(n += 1)}`;
-    const first = (await giftKeyFor(inputs(), shared, 1_000, next)).key;
+    const first = (await giftKeyFor(inputs(), shared, 1000, next)).key;
 
     const other = inputs({
       lines: [{ missionaryId: WORKER, amountCents: 2500 }],
     });
 
-    const second = (await giftKeyFor(other, secondTab, 1_000, next)).key;
+    const second = (await giftKeyFor(other, secondTab, 1000, next)).key;
     expect(second).not.toBe(first);
-    await expect(giftKeyFor(inputs(), shared, 2_000, next)).resolves.toEqual({
+    await expect(giftKeyFor(inputs(), shared, 2000, next)).resolves.toEqual({
       key: first,
       reused: true,
     });
-    await expect(giftKeyFor(other, shared, 2_000, next)).resolves.toEqual({
+    await expect(giftKeyFor(other, shared, 2000, next)).resolves.toEqual({
       key: second,
       reused: true,
     });
@@ -1346,7 +1346,7 @@ describe("AL-2681 closing round Q6(a): an amount typed with a comma is never ano
     ["50,", null],
     ["12,345,678.9", 1_234_567_890],
     ["$1,000", 100_000],
-    ["50.50", 5_050],
+    ["50.50", 5050],
     ["0", null],
   ] as const)("%s reads as %s cents", (text, cents) => {
     expect(parseTypedAmount(text)).toBe(cents);

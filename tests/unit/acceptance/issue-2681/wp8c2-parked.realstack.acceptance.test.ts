@@ -111,7 +111,7 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
     op: string,
     pi = paymentIntent(),
     type = "payment_intent.succeeded",
-    amount = 10300,
+    amount = 10_300,
     received?: number,
   ) {
     const owner = (
@@ -158,7 +158,7 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
           op.id,
           pi,
           "payment_intent.succeeded",
-          10300,
+          10_300,
           7800,
         );
 
@@ -401,7 +401,7 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
         op.id,
         pi,
         "payment_intent.succeeded",
-        10300,
+        10_300,
         7800,
       );
 
@@ -484,7 +484,7 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
           op.id,
           id,
           "payment_intent.succeeded",
-          10300,
+          10_300,
           7800,
         );
 
@@ -593,7 +593,7 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
 
       const result = await resolve(db, f, op.id, "adopt", {
         proof: paid.id,
-        lines: [{ fund_id: A.fund, amount: 10300 }],
+        lines: [{ fund_id: A.fund, amount: 10_300 }],
       });
 
       expect(result.ok, result.message).toBe(true);
@@ -703,7 +703,7 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
       const paid = await storeEvent(db, A, {
         pi: paymentIntent(),
         currency: "usd",
-        amount: 10300,
+        amount: 10_300,
         received: 7800,
         metadata: { asym_operation: op.id, asym_intake: op.gift.donationId },
       });
@@ -765,8 +765,8 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
           pi,
           type: "payment_intent." + status,
           metadata: {},
-          amount: 10300,
-          received: status === "succeeded" ? 10300 : 0,
+          amount: 10_300,
+          received: status === "succeeded" ? 10_300 : 0,
         });
 
         const result = await resolve(db, f, op, action, { proof: proof.id });
@@ -789,7 +789,7 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
         op.id,
         paymentIntent(),
         "payment_intent.succeeded",
-        10300,
+        10_300,
         7800,
       );
 
@@ -1065,7 +1065,7 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
           op.id,
           paymentIntent(),
           "payment_intent.succeeded",
-          10300,
+          10_300,
           9000,
         ),
         lease = await claimEvent(db, paid.id);
@@ -1124,7 +1124,7 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
           op.id,
           pi,
           "payment_intent.succeeded",
-          10300,
+          10_300,
           8200,
         );
 
@@ -1140,7 +1140,7 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
       );
 
       expect(item).toMatchObject({
-        amount: 10300,
+        amount: 10_300,
         collectedAmount: 8200,
         collectedCurrency: "usd",
         requiresLines: true,
@@ -1298,7 +1298,7 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
       const result = await resolve(db, f, String(original.case_id), "adopt", {
         kind: "event_case",
         generation: 0,
-        lines: [{ fund_id: A.fund, amount: 10300 }],
+        lines: [{ fund_id: A.fund, amount: 10_300 }],
       });
 
       expect(result.ok, result.message).toBe(true);
@@ -1329,7 +1329,7 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
         (
           await resolve(db, f, op.id, "adopt", {
             proof: e.id,
-            lines: [{ fund_id: A.fund, amount: 10300 }],
+            lines: [{ fund_id: A.fund, amount: 10_300 }],
           })
         ).code,
       ).toBe("55000");
@@ -1389,7 +1389,7 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
 
       expect(facts.rows).toEqual([
         {
-          requested: 10300,
+          requested: 10_300,
           active_source: null,
           evidence: paid.id,
           collected: pi,
@@ -1414,7 +1414,7 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
           op.id,
           paymentIntent(),
           "payment_intent.succeeded",
-          10300,
+          10_300,
           7800,
         );
 

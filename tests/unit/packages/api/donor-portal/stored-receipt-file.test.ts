@@ -69,7 +69,7 @@ const row = (
   over: Partial<DonorPortalDonationRow>,
 ): DonorPortalDonationRow => ({
   id: "g1",
-  amount: 10300,
+  amount: 10_300,
   currency: "usd",
   status: "completed",
   donation_type: null,
@@ -90,7 +90,7 @@ const row = (
 const line = (
   postedGiftId: string,
   donationId: string | null,
-  cents = 10300,
+  cents = 10_300,
 ): PostedEffectiveLineForTenant => ({
   tenant_id: donor.tenant_id,
   donor_id: donor.id,

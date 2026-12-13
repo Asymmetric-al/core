@@ -158,7 +158,7 @@ describe.skipIf(!ADMIN_URL)(
         const intake = await giftIntake(db, fx.A, {
           contact: { email, first: "Pat", last: "Donor" },
           lines: [
-            { missionary: workerAId, amount: 10000 },
+            { missionary: workerAId, amount: 10_000 },
             { fund: fx.A.fund, amount: 5000 },
             { fund: feeId, amount: 450, fee: true },
           ],
@@ -529,7 +529,7 @@ describe.skipIf(!ADMIN_URL)(
         const intake = await giftIntake(db, fx.A, {
           contact: { email, first: "Split", last: "Donor" },
           lines: [
-            { fund: fx.A.fund, amount: 10000 },
+            { fund: fx.A.fund, amount: 10_000 },
             { fund: feeId, amount: 300, fee: true },
           ],
         });
@@ -886,14 +886,14 @@ describe.skipIf(!ADMIN_URL)(
 
         const inReview = await giftIntake(db, fx.A, {
           contact: { email: emailA, first: "Alpha", last: "Donor R3" },
-          lines: [{ amount: 99900 }],
+          lines: [{ amount: 99_900 }],
         });
 
         await pay(db, inReview);
 
         const postedIntake = await giftIntake(db, fx.A, {
           contact: { email: emailA, first: "Alpha", last: "Donor R3" },
-          lines: [{ amount: 10000 }],
+          lines: [{ amount: 10_000 }],
         });
 
         await pay(db, postedIntake);
@@ -1007,7 +1007,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const postedA = await giftIntake(db, fx.A, {
           contact: { email: emailA, first: "Alpha", last: "A8" },
-          lines: [{ amount: 10000 }],
+          lines: [{ amount: 10_000 }],
         });
 
         await pay(db, postedA);
@@ -1255,7 +1255,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const namedIntake = await giftIntake(db, fx.A, {
           contact: { email: namedEmail, first: "Named", last: "Donor" },
-          lines: [{ missionary: workerId, amount: 10000 }],
+          lines: [{ missionary: workerId, amount: 10_000 }],
         });
 
         await pay(db, namedIntake);
@@ -1293,7 +1293,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(byDonor.get(reviewDonor)).toBe(0);
         expect(byDonor.get(anonDonor)).toBe(0);
-        expect(byDonor.get(namedDonor)).toBe(10000);
+        expect(byDonor.get(namedDonor)).toBe(10_000);
       }));
 
     it("A5: missionary_workspace_follower_requests marks donor_total_given > 0 only for named posted gifts designated to THIS missionary (two-missionary case)", () =>
@@ -1418,7 +1418,7 @@ describe.skipIf(!ADMIN_URL)(
 
         await postGift(donorOnlyB.email, "Donor", "OnlyB", {
           missionary: workerB.workerId,
-          amount: 12000,
+          amount: 12_000,
         });
         await postGift(donorOnlyFund.email, "Donor", "OnlyFund", {
           fund: fx.A.fund,
@@ -1433,7 +1433,7 @@ describe.skipIf(!ADMIN_URL)(
         );
         await postGift(donorNamedA.email, "Donor", "NamedA", {
           missionary: workerA.workerId,
-          amount: 10000,
+          amount: 10_000,
         });
 
         const inReviewIntake = await giftIntake(db, fx.A, {
@@ -1477,8 +1477,8 @@ describe.skipIf(!ADMIN_URL)(
         expect(mapA.get(donorOnlyFund.id)).toBe(0);
         expect(mapA.get(donorAnonA.id)).toBe(0);
         expect(mapA.get(donorInReviewA.id)).toBe(0);
-        expect(mapA.get(donorNamedA.id)).toBe(10000);
-        expect(mapB.get(donorOnlyB.id)).toBe(12000);
+        expect(mapA.get(donorNamedA.id)).toBe(10_000);
+        expect(mapB.get(donorOnlyB.id)).toBe(12_000);
       }));
 
     it("R7: donor_portal_login_lifetime and posted_gift_effective_lines_for_tenant include the remaining fee cover while posted_gift_effective_lines view and admin_contributions_summary stay designated-only", () =>
@@ -1509,7 +1509,7 @@ describe.skipIf(!ADMIN_URL)(
           actor: { user: loginId, email, confirmed: true },
           contact: { email, first: "Covered", last: "Fee" },
           lines: [
-            { missionary: workerAId, amount: 10000 },
+            { missionary: workerAId, amount: 10_000 },
             { fund: feeId, amount: 300, fee: true },
           ],
         });
@@ -2609,7 +2609,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const intake = await giftIntake(db, fx.A, {
           contact: { email, first: "A123", last: "Donor" },
-          lines: [{ fund: fx.A.fund, amount: 10000 }],
+          lines: [{ fund: fx.A.fund, amount: 10_000 }],
         });
 
         await pay(db, intake);
@@ -2751,7 +2751,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const intake = await giftIntake(db, fx.A, {
           contact: { email, first: "A11", last: "Donor" },
-          lines: [{ fund: fx.A.fund, amount: 10000 }],
+          lines: [{ fund: fx.A.fund, amount: 10_000 }],
         });
 
         await pay(db, intake);
@@ -2851,7 +2851,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const intake = await giftIntake(db, fx.A, {
           contact: { email, first: "A12", last: "Donor" },
-          lines: [{ fund: fx.A.fund, amount: 10000 }],
+          lines: [{ fund: fx.A.fund, amount: 10_000 }],
         });
 
         await pay(db, intake);
@@ -4214,7 +4214,7 @@ describe.skipIf(!ADMIN_URL)(
                 giftDate: "2026-11-10",
                 currencyCode: "USD",
                 effective: {
-                  amountCents: 20000,
+                  amountCents: 20_000,
                   fundId: fx.A.fund,
                   missionaryId: null,
                   paymentStatus: "completed",

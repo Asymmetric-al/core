@@ -66,7 +66,7 @@ describe.skipIf(!ADMIN_URL)(
     beforeAll(() => db.connect());
     afterAll(() => db.end());
 
-    async function requested(side: Side, amount = 10300) {
+    async function requested(side: Side, amount = 10_300) {
       const intake = await lineIntake(db, side, { lines: [{ amount }] });
       const r = await enqueue(db, side, intake.donationId);
 
@@ -370,13 +370,13 @@ describe.skipIf(!ADMIN_URL)(
         const s1 = await sent();
         await check(
           "amount",
-          byMatch(s1, { amount: 10299 }),
+          byMatch(s1, { amount: 10_299 }),
           "amount_mismatch",
         );
         const s2 = await sent();
         await check(
           "received",
-          byMatch(s2, { received: 10299 }),
+          byMatch(s2, { received: 10_299 }),
           "amount_mismatch",
         );
         const s3 = await sent("retry_wait");

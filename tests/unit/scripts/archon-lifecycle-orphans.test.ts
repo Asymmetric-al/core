@@ -98,7 +98,7 @@ describe("orphaned factory runs", () => {
     });
 
     const result = await reapOrphans({
-      port: 39190,
+      port: 39_190,
       fetchImpl,
       removeContainers,
       dockerExecutable: "/usr/bin/docker",
@@ -163,7 +163,7 @@ describe("orphaned factory runs", () => {
       });
 
       const result = await reapOrphans({
-        port: 39190,
+        port: 39_190,
         fetchImpl,
         removeContainers,
         dockerExecutable: "/usr/bin/docker",
@@ -190,7 +190,7 @@ describe("orphaned factory runs", () => {
 
     await expect(
       reapOrphans({
-        port: 39190,
+        port: 39_190,
         fetchImpl,
         removeContainers: async () => ({ ok: true }),
         dockerExecutable: "/usr/bin/docker",
@@ -208,7 +208,7 @@ describe("orphaned factory runs", () => {
     const unit = systemdUnits({
       archon: "/opt/archon/archon",
       node: "/opt/node/bin/node",
-      port: 39190,
+      port: 39_190,
       hostId: "core-dev",
       root: "/srv/core-factory",
       control: "/control",

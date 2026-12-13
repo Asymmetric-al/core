@@ -84,7 +84,7 @@ function buildMailPayloadClient(giftDate: unknown) {
         donor_legal_name: "Foreign Tenant Donor",
         currency: "eur",
         gift_date: "1999-01-01",
-        total_amount_cents: 99999,
+        total_amount_cents: 99_999,
         lines_snapshot: [{ line_number: 1 }],
       },
       {

@@ -420,7 +420,7 @@ describe("the bounded reload", () => {
       expect(screen.queryByRole("button", { name: "Reload" })).toBeNull();
 
       act(() => {
-        vi.advanceTimersByTime(6_000);
+        vi.advanceTimersByTime(6000);
       });
       expect(screen.getByRole("button", { name: "Reload" })).toBeTruthy();
     } finally {
@@ -669,7 +669,7 @@ describe("AL-2671 N6 part 3f: scope retirement clears scoped storage keys and Se
     signInBrowserAs(PERSON_A);
     const mod = await load();
     const here = mod.opaqueReloadAddressKey(window.location.href);
-    const reloadedAt = Date.now() - 1_000;
+    const reloadedAt = Date.now() - 1000;
     window.sessionStorage.setItem(
       "asym:document-reload-refused",
       JSON.stringify({

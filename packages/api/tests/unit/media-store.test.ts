@@ -951,10 +951,10 @@ async function createTextured25MpJpeg(): Promise<Buffer> {
   const tileW = 250;
   const tileH = 250;
   const tile = Buffer.alloc(tileW * tileH * 3);
-  let state = 0x13572468;
+  let state = 0x13_57_24_68;
 
   for (let i = 0; i < tile.byteLength; i += 1) {
-    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    state = (Math.imul(state, 1_664_525) + 1_013_904_223) >>> 0;
     tile[i] = (state >>> 24) & 0xff;
   }
 

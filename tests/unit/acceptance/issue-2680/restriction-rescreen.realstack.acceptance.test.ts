@@ -100,7 +100,7 @@ it("discards the warmup and tolerates one scheduler stall per size while disting
   for (const large of [400, 1600]) {
     const samples = new Map([
       [27, [900, 100, 9000, 100]],
-      [108, [12000, 8000, large, large]],
+      [108, [12_000, 8000, large, large]],
     ]);
 
     const result = await restrictionTimings(async (size) =>
@@ -197,8 +197,8 @@ describe.skipIf(!ADMIN_URL)(
 
       const measured = `27 heads: ${duration(small)}, 108 heads: ${duration(large)}`;
       console.info(measured);
-      expect.soft(small, measured).toBeLessThanOrEqual(2_000);
-      expect.soft(large, measured).toBeLessThanOrEqual(4_000);
+      expect.soft(small, measured).toBeLessThanOrEqual(2000);
+      expect.soft(large, measured).toBeLessThanOrEqual(4000);
       expect(large, measured).toBeLessThanOrEqual(6 * small);
     }, 360_000);
   },

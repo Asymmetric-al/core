@@ -62,7 +62,7 @@ export function Console(props: ConsoleProps) {
         defaultOptions: {
           queries: {
             retry: false,
-            staleTime: 5_000,
+            staleTime: 5000,
             gcTime: 300_000,
             refetchOnWindowFocus: true,
           },

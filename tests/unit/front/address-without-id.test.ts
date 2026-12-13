@@ -29,7 +29,7 @@ const NAME_GEN = "x-asym-name-generation";
 const PREFIX = "x-asym-address-prefix";
 const PAYLOAD_SECRET = "unit-test-address-without-id-secret";
 
-let nextId = 0xe00;
+let nextId = 0xe_00;
 
 function row(
   tenant: string,

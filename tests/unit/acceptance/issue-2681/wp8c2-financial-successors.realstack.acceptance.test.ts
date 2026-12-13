@@ -481,7 +481,7 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
 
       const result = await write(
         "amount_correction",
-        { amountCents: 500000000001 },
+        { amountCents: 500_000_000_001 },
         0,
         randomUUID(),
         id,

@@ -76,14 +76,14 @@ const BMP = "N";
 const SUPPLEMENTARY = "\u{20000}";
 
 const NOT_TRIMMED = [
-  0x001c, 0x0085, 0x180e, 0x200b, 0x200c, 0x200d, 0x2060, 0x3164,
+  0x00_1c, 0x00_85, 0x18_0e, 0x20_0b, 0x20_0c, 0x20_0d, 0x20_60, 0x31_64,
 ];
 
 function codePointsJavaScriptTrims() {
   const trimmed: number[] = [];
 
-  for (let cp = 0; cp <= 0x10ffff; cp += 1) {
-    if (cp >= 0xd800 && cp <= 0xdfff) {
+  for (let cp = 0; cp <= 0x10_ff_ff; cp += 1) {
+    if (cp >= 0xd8_00 && cp <= 0xdf_ff) {
       continue;
     }
 

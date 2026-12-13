@@ -75,8 +75,8 @@ describe("Eve admin cookie authentication", () => {
     const cookieSession = Buffer.from(
       JSON.stringify({
         access_token: "cookie-access-token",
-        expires_at: Math.floor(Date.now() / 1000) + 3_600,
-        expires_in: 3_600,
+        expires_at: Math.floor(Date.now() / 1000) + 3600,
+        expires_in: 3600,
         refresh_token: "cookie-refresh-token",
         token_type: "bearer",
         user: {

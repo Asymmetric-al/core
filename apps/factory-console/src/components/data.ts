@@ -207,7 +207,7 @@ export function useChat(
     queryKey: keys.chat(scope),
     queryFn: () => api<ChatView>("chat"),
     refetchInterval: (query) =>
-      paused || idle ? false : fast(query.state.data) ? 4_000 : 20_000,
+      paused || idle ? false : fast(query.state.data) ? 4000 : 20_000,
     refetchOnWindowFocus: !paused && !idle,
     refetchOnReconnect: !paused,
   });
@@ -225,7 +225,7 @@ export function useConversation(
         `chat/${encodeURIComponent(id ?? "")}`,
       ),
     enabled: Boolean(id) && poll,
-    refetchInterval: poll ? 3_000 : false,
+    refetchInterval: poll ? 3000 : false,
   });
 }
 

@@ -18,7 +18,7 @@ describe("admin/contribution-shared/effective-values adjustment status", () => {
       id: "adj-1",
       adjustment_type: "amount_correction",
       status: "applied",
-      effective_values: { amountCents: 7_500 },
+      effective_values: { amountCents: 7500 },
       created_at: "2026-06-01T00:00:00.000Z",
     });
 
@@ -29,7 +29,7 @@ describe("admin/contribution-shared/effective-values adjustment status", () => {
       adjustments: [adjustment],
     });
 
-    expect(result.effective.amountCents).toBe(7_500);
+    expect(result.effective.amountCents).toBe(7500);
     expect(result.materiallyDiffers).toBe(true);
   });
 

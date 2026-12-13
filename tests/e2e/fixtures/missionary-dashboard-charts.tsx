@@ -12,7 +12,7 @@ createRoot(document.getElementById("root")!).render(
         <YearOverYearChart
           currency={document.body.dataset.comparisonCurrency}
           data={[
-            { label: "Nov", thisYear: 74123, lastYear: 12000 },
+            { label: "Nov", thisYear: 74_123, lastYear: 12_000 },
             { label: "Dec", thisYear: 0, lastYear: 0 },
           ]}
         />

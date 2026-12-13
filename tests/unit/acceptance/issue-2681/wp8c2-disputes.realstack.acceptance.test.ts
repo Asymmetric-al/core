@@ -381,7 +381,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
       const id = disputeId();
 
       const change = async (status: string) =>
-        drain(db, (await defer(f.A, f.pi, id, status, 10000)).id);
+        drain(db, (await defer(f.A, f.pi, id, status, 10_000)).id);
 
       await change("lost");
       await change("lost");
@@ -395,15 +395,15 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
         ).rows;
 
       await expect(ledger()).resolves.toEqual([
-        { entry_kind: "dispute_reversal", cents: -10000, n: 3 },
+        { entry_kind: "dispute_reversal", cents: -10_000, n: 3 },
       ]);
       await change("won");
       await change("needs_response");
       await change("lost");
       await change("won");
       await expect(ledger()).resolves.toEqual([
-        { entry_kind: "dispute_reinstatement", cents: 10000, n: 3 },
-        { entry_kind: "dispute_reversal", cents: -10000, n: 3 },
+        { entry_kind: "dispute_reinstatement", cents: 10_000, n: 3 },
+        { entry_kind: "dispute_reversal", cents: -10_000, n: 3 },
       ]);
       await expectDisputeLines(f.A.tenant, f.donation, [6000, 3900, 100]);
       expect(
@@ -414,9 +414,9 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
           )
         ).rows,
       ).toEqual([
-        { fact_reason: "initial", cents: 10000 },
+        { fact_reason: "initial", cents: 10_000 },
         { fact_reason: "void", cents: 0 },
-        { fact_reason: "dispute", cents: 10000 },
+        { fact_reason: "dispute", cents: 10_000 },
       ]);
       expect((await db.query(read, [f.donation])).rows[0]).toMatchObject({
         status: "won",
@@ -796,7 +796,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
     inTx(db, async () => {
       const f = await gift(),
         id = disputeId(),
-        created = 1736000000;
+        created = 1_736_000_000;
 
       const change = async (status: string, time = created) =>
         drain(
@@ -1330,7 +1330,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
   it("parks disputed exposure that needs finance review without a timer reclaim or a repeated direct attempt", () =>
     inTx(db, async () => {
       const f = await gift(),
-        e = await defer(f.A, f.pi, disputeId(), "under_review", 11000);
+        e = await defer(f.A, f.pi, disputeId(), "under_review", 11_000);
 
       await expect(drain(db, e.id)).resolves.toMatchObject({
         outcome: "needs_review",
@@ -1399,7 +1399,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
         [f.A.tenant],
       );
 
-      expect(facts.rows.map((r) => r.cents)).toEqual([10000, 6500, 10000]);
+      expect(facts.rows.map((r) => r.cents)).toEqual([10_000, 6500, 10_000]);
       await expectDisputeLines(f.A.tenant, f.donation, [2100, 1365, 35]);
     }));
   it.each(["refund", "dispute"] as const)(
