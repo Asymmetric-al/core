@@ -107,7 +107,7 @@ otherwise rewrite the upstream code samples.
 4. Reconcile the upstream diff into `docs/ai/skills/ui-sdk/`, preserving the
    description, Core note, marked overlay and notices. Run `bun run skills:sync`
    and copy back any reference lines it annotates. Re-copy `LICENSE` if it
-   changed. Then run `bunx prettier --write docs/ai/skills/ui-sdk/SKILL.md`.
+   changed. Then run `bun run format docs/ai/skills/ui-sdk/SKILL.md`.
 5. Update the commit, version, hashes and dates above, the upstream file table,
    and the `ui-sdk` entry in `skills-lock.json`. Publish them together with the
    tree.

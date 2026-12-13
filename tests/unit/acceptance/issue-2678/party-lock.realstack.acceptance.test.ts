@@ -173,7 +173,9 @@ async function session(
   user?: string,
   tenant?: string,
   isolation:
-    "read committed" | "repeatable read" | "serializable" = "read committed",
+    | "read committed"
+    | "repeatable read"
+    | "serializable" = "read committed",
 ) {
   const c = new pg.Client({ connectionString: ADMIN_URL });
   await c.connect();

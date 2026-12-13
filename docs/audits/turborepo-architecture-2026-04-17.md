@@ -33,8 +33,8 @@ before they become harder to undo:
   needs. This blurs the "root should be repo-management only" rule and
   inflates installs for every CI job.
 - Several headline scripts bypass the Turbo task graph: `bun run
-test:unit` (root `vitest run`), `bun run test:e2e*`, `bun run
-format:check`, and `bun run cms:*` / `bun run legal:*` use
+  test:unit` (root `vitest run`), `bun run test:e2e*`, `bun run
+  format:check`, and `bun run cms:*` / `bun run legal:*` use
   `bun run --cwd <app> ...` instead of `turbo run <task> --filter=...`.
   This produces uncached, repeated work in CI and breaks Turbo's
   affected/changed-only execution model. CI also runs `bun run test:unit`
@@ -923,7 +923,7 @@ Use this prompt to drive the smallest safe fix in a follow-up PR:
 >
 > Do not refactor app code. Do not rename packages. After the change,
 > run `bun install --frozen-lockfile`, `bunx turbo run lint typecheck
-build --dry-run`, and `bun run check`. Verify there are no new
+> build --dry-run`, and `bun run check`. Verify there are no new
 > errors and that `turbo run build --filter=@asym/donor` succeeds.
 
 ---

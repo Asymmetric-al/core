@@ -82,7 +82,7 @@ Preservation tests were run before and after each repair; red-green where the be
    - Test, new `use-support-stats.test.tsx` (real `QueryProvider`, rows seeded in the cache, fetch stub that fails
      if called, fake Date and interval). Counts past-due at the clock time and uses a supplied `now`: pass before and
      after. "Moves a conversation into Past due as the inbox clock passes its target": red before (`expected 1 to be
-2`), green after.
+     2`), green after.
 4. **`history/page-content.tsx:329`.** Cause: `new Date().getMonth()` in `YearSummaryCard`. Change:
    `const [thisMonth] = useState(() => new Date().getMonth())`. Test: new `history-current-month.test.tsx`
    (`next/dynamic` stand-in that shows `currentMonth`; fake Date 20 May 2026) asserts `4` for the current year and

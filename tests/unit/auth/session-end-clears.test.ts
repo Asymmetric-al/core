@@ -9,9 +9,7 @@ vi.mock("@supabase/ssr", async (importOriginal) => {
   const real = await importOriginal<typeof import("@supabase/ssr")>();
   return {
     ...real,
-    createServerClient: (
-      ...args: Parameters<typeof real.createServerClient>
-    ) =>
+    createServerClient: (...args: Parameters<typeof real.createServerClient>) =>
       state.mockClient
         ? ({
             auth: {

@@ -4,7 +4,10 @@ const DAY_MS = 24 * HOUR_MS;
 const MORNING_HOUR = 8;
 
 export type SupportSnoozeOptionKey =
-  "in-1-hour" | "in-4-hours" | "tomorrow-morning" | "in-7-days";
+  | "in-1-hour"
+  | "in-4-hours"
+  | "tomorrow-morning"
+  | "in-7-days";
 
 export const SUPPORT_SNOOZE_OPTIONS: ReadonlyArray<{
   key: SupportSnoozeOptionKey;

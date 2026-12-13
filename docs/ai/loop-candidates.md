@@ -74,7 +74,7 @@ discriminator belong here.
   and both docs were corrected in this run: `overview.md` version rows → 16.2.6 /
   6.0.3, package count → "eleven", and `api`/`graphql`/`missionary`/`mock-data`
   added to its directory tree; `monorepo-architecture.md` → `packages/mock-data →
-@asym/mock-data` added to the tree and Packages list.
+  @asym/mock-data` added to the tree and Packages list.
 - **Evidence already checked.** Direct version/count comparison against manifests
   (see repo-groundtruth §6/§7); post-edit `prettier --check` and `git diff --check`.
 - **Missing evidence.** None.

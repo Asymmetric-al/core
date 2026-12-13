@@ -40,7 +40,7 @@
 3. **Run focused tests, then applicable Core checks**
    - Run the focused tests that prove the change.
    - `bun run format:check`
-   - If formatting fails on in-scope files, run `bunx prettier --write <touched-files>` instead of formatting the whole repo.
+   - If formatting fails on in-scope files, run `bun run format <touched-files>` instead of formatting the whole repo.
    - Run changed tests, the tests naming changed files, the affected browser specs and pins, and the migration checks where applicable. Finish with `bun run ci:preflight -- --fast`.
 
 4. **Verify and review**

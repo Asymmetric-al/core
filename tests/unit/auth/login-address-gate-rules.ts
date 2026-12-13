@@ -27,7 +27,12 @@ export interface Sources {
 }
 
 type Form =
-  "import" | "default" | "namespace" | "re-export" | "dynamic" | "require";
+  | "import"
+  | "default"
+  | "namespace"
+  | "re-export"
+  | "dynamic"
+  | "require";
 
 interface Reference {
   from: string;

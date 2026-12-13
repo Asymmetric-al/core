@@ -465,7 +465,7 @@ this same split so neither implementation can claim ambiguous ownership.
 ## Required program-document state
 
 - `roadmap.md` and `phase-map.md`: `PRD exists (epic #873 + #874–#905;
-groomed-not-dispatched)` for Phase 17.
+  groomed-not-dispatched)` for Phase 17.
 - `README.md`: Phase 17 entry after Phase 16, naming D1–D20 and planning-only
   posture.
 - `parity-matrix.md`: distinguish real Email Studio/Resend foundation from the

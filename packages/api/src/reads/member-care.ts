@@ -9,7 +9,10 @@ export const MEMBER_CARE_DIRECTORY_LIMIT = 250;
 export type MemberCareSignal = number | null;
 
 export type MemberCarePriority =
-  "Healthy" | "Needs Attention" | "At Risk" | "Crisis";
+  | "Healthy"
+  | "Needs Attention"
+  | "At Risk"
+  | "Crisis";
 
 export type MemberCareActivityType =
   | "Video Call"

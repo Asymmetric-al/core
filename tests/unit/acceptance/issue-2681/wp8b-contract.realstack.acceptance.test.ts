@@ -218,7 +218,8 @@ describe.skipIf(!ADMIN_URL)(
             [pid],
           )
         ).rows[0] as
-          { wait_event: string | null; blockers: number } | undefined;
+          | { wait_event: string | null; blockers: number }
+          | undefined;
         if (r && (r.wait_event === "PgSleep" || r.blockers > 0)) return true;
         await new Promise((resolve) => setTimeout(resolve, 25));
       }

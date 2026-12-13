@@ -85,11 +85,10 @@ afterEach(() => {
 });
 
 const saveRefused = () =>
-  boundary.fetch.mockImplementation(
-    async (_path: string, init?: RequestInit) =>
-      (init?.method ?? "GET") === "GET"
-        ? Response.json({ donors: [], hasMore: false })
-        : Response.json(NOT_SET_UP, { status: 409 }),
+  boundary.fetch.mockImplementation(async (_path: string, init?: RequestInit) =>
+    (init?.method ?? "GET") === "GET"
+      ? Response.json({ donors: [], hasMore: false })
+      : Response.json(NOT_SET_UP, { status: 409 }),
   );
 
 it("2884 F5: a save refused as not set up hands the answer to the page with no toast; under the notice the dialog is gone, and when the page comes back it shows what was typed for the same task (red: the dialog closed itself, so the page could not bring it back)", async () => {

@@ -310,7 +310,7 @@ changes state until the consequence-led final button is pressed.
   combobox pattern and shared Base UI primitives.
 - A row uses one simple accessible name: full display name followed by a short,
   source-authorized qualifier when needed, such as `Amélie Dubois — French
-editor`. Avatar, color and initials are supplementary only.
+  editor`. Avatar, color and initials are supplementary only.
 - Search is Unicode-aware, diacritic-tolerant where the shared people-search
   contract supports it, and does not assume Western given/family name order.
 - It does not accept arbitrary email, paste, free-form IDs, teams, roles,
@@ -693,7 +693,7 @@ The eventual design needs, names notwithstanding:
 - Source transition and projection intent share a transaction boundary.
 - Historical Party/actor attribution survives profile deactivation or deletion
   through the repository's governed identity/tombstone pattern; `ON DELETE SET
-NULL` must not erase business attribution.
+  NULL` must not erase business attribution.
 - Mutable title, description, task status, assignee, queue, comment or event
   JSON cannot substitute for these relationships.
 

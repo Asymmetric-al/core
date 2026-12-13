@@ -513,19 +513,19 @@ owned, re-proved action.
   alias for Ministry Updates. It never names a second feed, copied post model,
   route authority, or independently releasable content source.
 - **D12:** One prospective tenant Response Profile defaults to **`Like + I
-prayed`** for logged-in, purpose-authorized supporters _(amended 2026-11-30 by
+  prayed`** for logged-in, purpose-authorized supporters _(amended 2026-11-30 by
   founder ruling; anonymous public pages remain strictly read-only)_ and
   prospectively chooses `Responses off`, `Like + I prayed`, or `Like + I prayed
   - comments`. It is a ceiling over
-exact supporter-release Engagement Spaces: an Update may narrow or close its
-space, and reopening preserves evidence and uses D4/D5 release authority.
-Responses require authentication and current access to the exact supporter
-release. Idempotency is scoped to the full Engagement Space: Tenant, Legal
-Entity, environment, purpose, Update and revision, Supporter Release
-Projection/version, audience, safety/auth epochs, Response Profile, and
-operation generation.
-Comments are bounded plain text with safe links and one reply level; enabling
-them also chooses one `Right away, with reporting`or`After review` posture
+    exact supporter-release Engagement Spaces: an Update may narrow or close its
+    space, and reopening preserves evidence and uses D4/D5 release authority.
+    Responses require authentication and current access to the exact supporter
+    release. Idempotency is scoped to the full Engagement Space: Tenant, Legal
+    Entity, environment, purpose, Update and revision, Supporter Release
+    Projection/version, audience, safety/auth epochs, Response Profile, and
+    operation generation.
+    Comments are bounded plain text with safe links and one reply level; enabling
+    them also chooses one `Right away, with reporting`or`After review` posture
     and one existing authorized moderation group. Moderation is append-only and
     current-source authorized. Anonymous public projections disclose no protected
     counts, identities, or response corpus.
@@ -583,7 +583,7 @@ them also chooses one `Right away, with reporting`or`After review` posture
   for one action. The closed launch catalog is `Start from guided answers`,
   `Fix spelling & grammar`, `Improve clarity`, `Shorten`, `Add detail` only from
   selected or newly supplied facts, exactly `Warm and personal`, `Clear and
-direct`, or `Professional`, one length-bounded Page-Family-specific same-source
+  direct`, or `Professional`, one length-bounded Page-Family-specific same-source
   action under `More`, and `Translate to English` for a certified
   source-language → exact
   Phase-24 English BCP 47 locale pair. Suggestions are quarantined from
@@ -699,14 +699,14 @@ direct`, or `Professional`, one length-bounded Page-Family-specific same-source
   Infrastructure backup/export does not satisfy this product portability path.
 - **D23:** Setup and settings store no duplicate settings object. First setup
   asks only `Who can find new Missionary pages?`, `Who can find new Project
-pages?`, and `Should staff review contributor changes?`, while clearly
+  pages?`, and `Should staff review contributor changes?`, while clearly
   distinguishing safe fallbacks (`Safe fallback — not yet chosen: Not public`
   for unconfigured D2 reach) and built-in defaults (`Built-in default: Publish
-after checks` for uncustomized D4 non-restricted publishing; `Built-in
-default: Like + I prayed` for uncustomized D12 logged-in supporter responses)
+  after checks` for uncustomized D4 non-restricted publishing; `Built-in
+  default: Like + I prayed` for uncustomized D12 logged-in supporter responses)
   from saved organization choices _(amended 2026-11-30)_. Ongoing settings use
   the exact four groups `Visibility and publishing`, `Page appearance and
-discovery`, `Optional features`, and `Chosen on each page`, as calm derived
+  discovery`, `Optional features`, and `Chosen on each page`, as calm derived
   summaries of current source-owned profile versions. D7, D8, D9, D14, D17,
   D18, D19, D21, and D22 remain per-item, automatic, or separately owned rather
   than becoming D23 settings. Each edit uses one owner-specific consequence
@@ -717,7 +717,7 @@ discovery`, `Optional features`, and `Chosen on each page`, as calm derived
   notification-safe, contributor-visible reason is required only when a staff
   revision supersedes unsuperseded contributor work. If the coherent head advanced, the exceptional recovery
   choice is exactly `Continue from latest draft` (recommended) or `Start from
-submitted version`; either appends from and CAS-advances the current head while
+  submitted version`; either appends from and CAS-advances the current head while
   preserving the selected source. Existing candidates and releases remain
   intact. There is no silent takeover, privileged mutable override, branching,
   merge UI, or separate staff content channel.
@@ -739,13 +739,13 @@ submitted version`; either appends from and CAS-advances the current head while
 - **D26:** The actual actor's existing Submit or Publish action records one calm
   Public Content Sharing Attestation for the exact immutable Page or Ministry
   Update candidate. For a Page, the action-adjacent copy is exactly `By
-submitting, you confirm you’re allowed to share the words and images on this
-page publicly.` or `By publishing, you confirm you’re allowed to share the
-words and images on this page publicly.` For a Ministry Update, the same
+  submitting, you confirm you’re allowed to share the words and images on this
+  page publicly.` or `By publishing, you confirm you’re allowed to share the
+  words and images on this page publicly.` For a Ministry Update, the same
   sentence uses `in this update publicly`, `in this update with authorized
-supporters`, or `in this update publicly and with authorized supporters`
+  supporters`, or `in this update publicly and with authorized supporters`
   according to the exact requested D11 `Public page`, `Supporters`, or `Public
-page and supporters` audience selection. At Submit or Publish, the candidate,
+  page and supporters` audience selection. At Submit or Publish, the candidate,
   requested audience selection where applicable, exact statement identifier and
   version, actor, tenant, legal entity, environment, Site, family or Update
   identity, locale, normalized digest, action, and server time bind atomically.
@@ -769,7 +769,7 @@ page and supporters` audience selection. At Submit or Publish, the candidate,
   complete release-head-set digest. Incompatible or migration-
   requiring changes create ordinary successor revisions and releases instead
   of mutating content. The UI separates family-wide `Page design — all
-languages` from per-locale `Content — this language`.
+  languages` from per-locale `Content — this language`.
 
 ### Product surfaces and interaction contract
 

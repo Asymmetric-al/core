@@ -32,7 +32,8 @@ const KIND = "account_claim";
 const TITLE = "Add your giving history";
 
 type Route =
-  { to: "refused" } | { to: "claim"; recipientUserId: string; sealed: Buffer };
+  | { to: "refused" }
+  | { to: "claim"; recipientUserId: string; sealed: Buffer };
 
 const claimPath = () => `${appBasePath()}/auth/claim`;
 

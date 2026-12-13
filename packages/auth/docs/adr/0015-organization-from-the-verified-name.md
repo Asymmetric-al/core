@@ -25,7 +25,7 @@ counted the person's rows in every organization they hold one in.
 ### The lookup
 
 1. **One lookup per stamped request, never cached.** `lookUpVerifiedName(host,
-surface)` in `verified-name.ts` calls `resolve_verified_host` with the
+   surface)` in `verified-name.ts` calls `resolve_verified_host` with the
    stamped origin's host (port kept), never a client's `x-forwarded-host` or the
    request URL. Each call makes its own client from `getSupabasePublicConfig()`
    with no session persistence and no person's token; it never uses the

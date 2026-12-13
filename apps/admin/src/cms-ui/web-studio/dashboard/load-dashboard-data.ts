@@ -19,7 +19,10 @@ export type WebStudioDashboardCollection = {
 };
 
 export type WebStudioDocumentStatus =
-  "changed" | "draft" | "published" | "unknown";
+  | "changed"
+  | "draft"
+  | "published"
+  | "unknown";
 
 export type WebStudioDashboardRecent = {
   id: string;

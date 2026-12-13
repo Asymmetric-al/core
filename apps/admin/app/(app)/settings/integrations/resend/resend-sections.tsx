@@ -80,7 +80,11 @@ import type {
 } from "@asym/email/types";
 
 type ConnectionStatus =
-  "disconnected" | "connecting" | "connected" | "error" | "unread";
+  | "disconnected"
+  | "connecting"
+  | "connected"
+  | "error"
+  | "unread";
 type TestEmailStatus = "idle" | "sending" | "success" | "error" | "unknown";
 
 const CONNECTION_NOTICE_TITLES: Partial<Record<ConnectionStatus, string>> = {

@@ -485,8 +485,8 @@ alter another Tenant/assignment.
 Preference invariants:
 
 - identity is the exact `(tenant, active_tenant_assignment, party,
-registered_role_surface, contract_family, email_channel,
-preference.access_request_responsibility_email@1)` tuple for purpose
+  registered_role_surface, contract_family, email_channel,
+  preference.access_request_responsibility_email@1)` tuple for purpose
   `access_request_attention`;
 - assignment end makes the preference inert and removes user access; a recreated
   assignment does not inherit it;

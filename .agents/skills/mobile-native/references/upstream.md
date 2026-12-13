@@ -28,7 +28,7 @@ Canonical copy in this repo: `docs/ai/skills/mobile-native/`, mirrored to
    `npx skills add emilkowalski/skills --skill mobile-native -y`.
    Do **not** run `npx skills add emilkowalski/skills -y`.
 2. Run the matching `bun run skills:refresh-*` / `skills:refresh-upstream
---only=emilkowalski/skills` command so marked Core overlays and this provenance
+   --only=emilkowalski/skills` command so marked Core overlays and this provenance
    file are preserved.
 3. Review newly added or removed upstream files against Core's Base UI,
    `base-maia`, and routing constraints.

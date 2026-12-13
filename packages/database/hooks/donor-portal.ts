@@ -442,7 +442,8 @@ export type DonorWallet =
   | { status: "unavailable"; methods: [] };
 
 export type DonorBillingPortalSession =
-  { url: string; stripeManaged: true } | { status: "unavailable" };
+  | { url: string; stripeManaged: true }
+  | { status: "unavailable" };
 
 function isBillingUnavailable(error: unknown): boolean {
   return (

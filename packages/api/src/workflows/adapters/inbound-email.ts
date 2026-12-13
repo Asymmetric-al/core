@@ -235,7 +235,8 @@ const ALLOWED_PROVIDER_ERROR_CODES = new Set([
 function classifyProviderErrorCode(
   raw: string | null | undefined,
   fallback:
-    "inbound_body_provider_error" | "inbound_attachments_provider_error",
+    | "inbound_body_provider_error"
+    | "inbound_attachments_provider_error",
 ): string {
   const trimmed = (raw ?? "").trim();
   return ALLOWED_PROVIDER_ERROR_CODES.has(trimmed) ? trimmed : fallback;

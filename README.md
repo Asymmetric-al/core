@@ -189,7 +189,7 @@ directories only for tools that require app-local env files.
 | Command                          | Use                                                                                               |
 | -------------------------------- | ------------------------------------------------------------------------------------------------- |
 | `bun run check`                  | Whole-suite code gate: lint, typecheck, unit tests (CI runs it on a same-repository pull request) |
-| `bun run format:check`           | Prettier check over the repository                                                                |
+| `bun run format:check`           | Oxfmt check over the repository                                                                   |
 | `bun run ci:preflight`           | Full profile: mirrors the blocking CI stages (a release push and the factory run it)              |
 | `bun run ci:preflight -- --fast` | Fast profile that `git push` runs: changed-file format, affected lint/typecheck                   |
 | `bun run ci:preflight -- --full` | Full QA or release checkpoint, including compilation of all apps                                  |
@@ -201,7 +201,13 @@ required CI runs the whole suites on every push to a same-repository pull
 request, so local checks are sized by the change
 (`docs/ai/rules/general.md`, CI gate).
 
-Husky runs `lint-staged` on commit, and the fast profile
+Run `bun run format <paths>` to format selected files with Oxfmt. With no paths,
+`bun run format` writes the entire repository. Use `bun run format:check` to
+check without writing. Both commands use the root configuration.
+
+Husky runs read-only checks on commit. Stage complete files or set aside
+unstaged edits to them. Run `bun run lint:ui --fix <paths>` for fixable ESLint
+findings, review the changes and stage again. Husky runs the fast profile
 (`bun run ci:preflight -- --fast`) on push; a push that targets `production`
 runs `bun run ci:preflight -- --full`. Agent harnesses format and lint each
 edited file through `scripts/agent-hooks/after-edit.mjs`.

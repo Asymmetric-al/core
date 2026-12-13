@@ -3,7 +3,12 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { LOOPBACK_DATABASE_HOSTS } from "../../env/src/database-url.mjs";
 
 type DemoRole =
-  "admin" | "missionary" | "donor" | "delivery" | "ticketing" | "machinery";
+  | "admin"
+  | "missionary"
+  | "donor"
+  | "delivery"
+  | "ticketing"
+  | "machinery";
 
 type SeedSummaryStatus = "created" | "updated" | "skipped";
 

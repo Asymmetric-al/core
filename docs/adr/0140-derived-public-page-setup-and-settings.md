@@ -45,7 +45,7 @@ Adopt the exact founder-ratified Phase 22 D23 C-prime-R formulation:
 > locale, or publication-path dimensions; read and change capabilities;
 > owner-supplied consequences and effective/through-time; and one literal
 > owner action. The projection distinguishes `Organization choice`, `Built-in
-default`, `Safe fallback — not yet chosen`, `Default for new items`, `Off`,
+> default`, `Safe fallback — not yet chosen`, `Default for new items`, `Off`,
 > `Unavailable`, `Partial`, `Unknown`, and `Not applicable` rather than
 > collapsing them into a value. It cannot define or inherit a policy, infer a
 > tenant choice from absence, copy a profile, reinterpret an owner default, or
@@ -56,14 +56,14 @@ default`, `Safe fallback — not yet chosen`, `Default for new items`, `Off`,
 > environment, Site, and locale context visible and URL-addressable and
 > foregrounds only the deliberate
 > choices needed to begin safely: `Who can find new Missionary pages?`, `Who
-can find new Project pages?`, and `Should staff review contributor changes?`.
+> can find new Project pages?`, and `Should staff review contributor changes?`.
 > Missing D2 choices say that new release requests remain Not public (`Safe
-fallback — not yet chosen: Not public`). Under the 2026-11-30 founder
+> fallback — not yet chosen: Not public`). Under the 2026-11-30 founder
 > amendment, uncustomized D4 review posture displays honestly as `Built-in
-default: Publish after checks` for non-restricted missionaries (while
+> default: Publish after checks` for non-restricted missionaries (while
 > sensitive/restricted workers always remain staff-gated/capped under Phase 10,
 > and an unreadable or invalid profile still fails closed to `Review before
-publishing`), and uncustomized D12 supporter responses display honestly as
+> publishing`), and uncustomized D12 supporter responses display honestly as
 > `Built-in default: Like + I prayed` for logged-in supporters (anonymous public
 > pages stay read-only; comments stay Off until deliberately enabled). Neither
 > a safe fallback nor a built-in default is presented as a saved organization
@@ -72,10 +72,10 @@ publishing`), and uncustomized D12 supporter responses display honestly as
 > a completion percentage, success wall, or forced tour. Ongoing use keeps the
 > same scope-first surface and four calm groups: `Visibility and publishing`,
 > `Page appearance and discovery`, `Optional features`, and `Chosen on each
-page`. Each row states `Current choice`, `Source`, `Applies to`, `What this
-changes`, `What this does not change`, `Existing content`, and authorized
+> page`. Each row states `Current choice`, `Source`, `Applies to`, `What this
+> changes`, `What this does not change`, `Existing content`, and authorized
 > last-change evidence, followed by one uniquely named action such as `Change
-Project page reach`. D6 and D11 seeds are labelled for new items only; final
+> Project page reach`. D6 and D11 seeds are labelled for new items only; final
 > D6 progress, D7 Giving, D11 audience where deliberately changed per Update,
 > D17 subject, and D19 people and access remain explicitly page- or
 > Update-owned.**

@@ -228,6 +228,34 @@ describe("the delete-comments command", () => {
     );
   });
 
+  it("formats only eligible original paths with the root settings", async () => {
+    const source = "// gone\nexport const   value='text'\n";
+
+    const root = repository({
+      ".prettierignore": "packages/api/ignored.ts\n",
+      "packages/api/.prettierrc": '{"semi":false}',
+      "packages/api/ignored.ts": source,
+      "packages/api/file.gen.ts": source,
+      "packages/api/dist/file.ts": source,
+      "packages/api/file.ts": source,
+    });
+
+    const result = await run(root, "strip", "packages/api");
+
+    expect(result.status).toBe(0);
+    expect(result.output).toContain("4 comments from 4 file(s).");
+
+    for (const file of ["ignored.ts", "file.gen.ts", "dist/file.ts"]) {
+      expect(read(root, `packages/api/${file}`)).toBe(
+        "export const   value='text'\n",
+      );
+    }
+
+    expect(read(root, "packages/api/file.ts")).toBe(
+      'export const value = "text";\n',
+    );
+  });
+
   it("leaves a file alone when its code would change", async () => {
     const source = "export const A = () => <p>a {/* note */} b</p>;\n";
     const root = repository({ "apps/admin/a.tsx": source });

@@ -242,8 +242,8 @@ Classification: **Confirmed** for repo-visible deployment config; platform state
 supported by ≥2 examples or an explicit repo rule:
 
 - **Merge-PR-into-`develop` model.** e.g. `Merge pull request #788 from
-Asymmetric-al/codex/AL-787-agent-skills`, `Merge pull request #453 from
-Asymmetric-al/feature/AL-265-shared-refund-workflow`. Corroborated by the
+  Asymmetric-al/codex/AL-787-agent-skills`, `Merge pull request #453 from
+  Asymmetric-al/feature/AL-265-shared-refund-workflow`. Corroborated by the
   `develop`-as-default-branch policy.
 - **Conventional commits.** e.g. `fix: converge pending refund lifecycle`,
   `feat(skills): add Emil and unknowns skill packs`, `docs(statement-studio): …`.

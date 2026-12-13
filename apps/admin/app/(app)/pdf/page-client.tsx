@@ -1256,7 +1256,8 @@ async function sendTemplateSave(
 }
 
 type SaveTemplateResult =
-  { ok: true; templateId: string } | { ok: false; error: Error };
+  | { ok: true; templateId: string }
+  | { ok: false; error: Error };
 
 async function runSaveTemplate(options: {
   editor: LegacyUnlayerDocumentEditorHandle;

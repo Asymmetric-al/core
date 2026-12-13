@@ -23,7 +23,8 @@ export function getSupportHubRequestTenantId(): string | undefined {
 }
 
 export function getSupportHubRequestSessionClient():
-  RequestSessionClient | undefined {
+  | RequestSessionClient
+  | undefined {
   return supportHubRequestStorage.getStore()?.sessionClient;
 }
 

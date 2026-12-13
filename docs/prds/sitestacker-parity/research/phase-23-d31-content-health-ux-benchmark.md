@@ -356,7 +356,7 @@ the introduction stays dismissed per user and can be reopened from Help.
 7. Preserve source title/path as authorized secondary context. Hide source
    internal IDs and technical mappings behind a support disclosure.
 8. A concise completion summary says, for example, `Imported content checks
-complete: 4 release blockers, 12 items to review, 126 checks passed.` It does
+   complete: 4 release blockers, 12 items to review, 126 checks passed.` It does
    not turn passed checks into the main workspace.
 
 ### Staff migration mental-model guardrails
@@ -505,7 +505,7 @@ tenant staff link.
 
 1. A Page publish completes, but its search projection is not yet visible.
 2. The Page shows one subdued sentence: `Page is live. Search is updating
-automatically.` The direct public link remains clear.
+   automatically.` The direct public link remains clear.
 3. Content Health lists the issue under **Updating automatically**; the landing
    **Needs action** view remains quiet.
 4. No email, push, or assertive alert fires while the work is within its
@@ -525,7 +525,7 @@ automatically.` The direct public link remains clear.
    item and links to the canonical issue.
 3. The issue says `Visitors selecting “Pray” reach a missing Page`, names the
    affected Site/locale, and states `A navigation editor must choose a live Page
-or remove this item.`
+   or remove this item.`
 4. If authorized, the primary action is **Edit navigation item**. It deep-links
    to the exact source field and leaves Content Health.
 5. The editor makes the correction through Payload's source-owned form and
@@ -586,7 +586,7 @@ or remove this item.`
 3. Expected-version/current-state validation rejects the stale action without
    changing content.
 4. The page refreshes in place and says `This issue changed while you were
-viewing it. Luis corrected the Navigation at 10:32 AM.`
+   viewing it. Luis corrected the Navigation at 10:32 AM.`
 5. Focus moves to the updated summary only if Maya submitted an action and must
    understand the result; passive background changes use polite status without
    focus movement.
@@ -597,7 +597,7 @@ viewing it. Luis corrected the Navigation at 10:32 AM.`
 2. The issue may remain visible only to the extent current read permission
    allows; the typed command reauthorizes and refuses the mutation.
 3. Copy says `Your access changed before this action completed. No new change
-was made.`
+   was made.`
 4. Any locally entered note remains recoverable if policy allows, but protected
    issue/source data is cleared on scope loss.
 5. The next step is request access or contact the named staff role—not sign in

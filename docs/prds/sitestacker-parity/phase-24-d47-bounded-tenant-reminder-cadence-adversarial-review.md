@@ -153,7 +153,7 @@ instead of a speculative reminder engine.
 > withdrawal, lawful keep/remove, or no-longer-applicable transitions end work.
 >
 > Source cardinality is one per exact `(Tenant, environment, D43 request
-episode, stable courtesy-reminder class)`. Policy revision and reminder
+> episode, stable courtesy-reminder class)`. Policy revision and reminder
 > contract/render version are immutable inputs and part of semantic input hash/
 > audit, but **not** occurrence uniqueness; changing a version can never mint
 > another reminder for the same episode. The zero-to-three D44 personal recipients
@@ -1076,7 +1076,7 @@ current shipped behavior. D47 currently adds no runtime.
 ### Lifecycle, concurrency, idempotency, cancellation, and claims
 
 - **D47-AC051:** Future source cardinality is zero-or-one for exact `(tenant,
-environment, D43 request episode, stable courtesy-reminder class)` and is
+  environment, D43 request episode, stable courtesy-reminder class)` and is
   independent of policy/reminder contract/render versions, D44 members,
   channels, retries, deployments, and restores.
 - **D47-AC052:** A source transaction persists the complete proved temporal

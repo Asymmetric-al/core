@@ -1,5 +1,10 @@
 export declare const DATABASE_URL_ROUTING_KEYS: readonly (
-  "host" | "hostaddr" | "port" | "dbname" | "user" | "service"
+  | "host"
+  | "hostaddr"
+  | "port"
+  | "dbname"
+  | "user"
+  | "service"
 )[];
 
 export declare function databaseUrlRoutingOverrides(
@@ -51,7 +56,9 @@ export declare function libpqUrlMismatch(
 ): string | null;
 
 export declare const LOOPBACK_DATABASE_HOSTS: readonly (
-  "127.0.0.1" | "localhost" | "[::1]"
+  | "127.0.0.1"
+  | "localhost"
+  | "[::1]"
 )[];
 
 export declare function isLoopbackDatabaseUrl(

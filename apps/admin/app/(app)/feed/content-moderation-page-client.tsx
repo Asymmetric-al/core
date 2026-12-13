@@ -88,7 +88,11 @@ const POST_STATUSES: Record<
   {
     label: string;
     variant:
-      "success" | "warning" | "destructive-subtle" | "secondary" | "outline";
+      | "success"
+      | "warning"
+      | "destructive-subtle"
+      | "secondary"
+      | "outline";
   }
 > = {
   published: { label: "Published", variant: "success" },

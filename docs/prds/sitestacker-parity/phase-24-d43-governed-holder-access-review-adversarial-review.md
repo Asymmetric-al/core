@@ -486,13 +486,13 @@ explicitly authorizes such presentation.
 Terminal holder copy is exactly one of:
 
 - **Withdrawn** — `This request was withdrawn. Your access did not
-change.`
+  change.`
 - **Direct access kept** — holder-safe keep explanation follows; current access is
   reloaded.
 - **Direct access removed** — followed by the safe post-resolution sentence
   about whether access remains another way.
 - **Direct access ended before review** — `This direct access ended before the
-review was completed.` The current-access consequence follows without
+  review was completed.` The current-access consequence follows without
   exposing a D42-withheld source.
 
 After `resolved_removed` or `no_longer_applicable`, the direct source is no
@@ -592,11 +592,11 @@ Recommended structural constraints include:
 - a server-enforced check that this request kind's requester assignment equals
   subject assignment;
 - a partial unique current-pending index on `(tenant_id,
-subject_assignment_id, direct_grant_source_id, request_kind)` where state is
+  subject_assignment_id, direct_grant_source_id, request_kind)` where state is
   `pending_review`;
 - unique immutable event sequence/head and semantic receipt keys;
 - indexes for holder history `(tenant_id, subject_assignment_id, created_at,
-id)`, reviewer lane `(tenant_id, state, created_at, id)`, direct-source
+  id)`, reviewer lane `(tenant_id, state, created_at, id)`, direct-source
   reconciliation `(tenant_id, direct_grant_source_id, state)`, and outbox
   claims; and
 - `ON DELETE RESTRICT`/archival for assignments, grants, requests, events,
@@ -946,7 +946,7 @@ amendments above, the disposition remains **Accept with required amendments**.
 ### Request boundary and holder experience
 
 - **D43-AC001:** Exactly one registered `request_kind =
-holder_direct_grant_review` with separate `request_contract_version = 1`
+  holder_direct_grant_review` with separate `request_contract_version = 1`
   and requested effect
   `review_for_removal`, implements D43 through Phase 12's
   `permission_change_request` domain.

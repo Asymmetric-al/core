@@ -28,7 +28,7 @@ Canonical copy in this repo: `docs/ai/skills/design-taste-frontend/`, mirrored t
    `npx skills add leonxlnx/taste-skill --skill design-taste-frontend -y`.
    Do **not** run `npx skills add emilkowalski/skills -y`.
 2. Run the matching `bun run skills:refresh-*` / `skills:refresh-upstream
---only=leonxlnx/taste-skill` command so marked Core overlays and this provenance
+   --only=leonxlnx/taste-skill` command so marked Core overlays and this provenance
    file are preserved.
 3. Review newly added or removed upstream files against Core's Base UI,
    `base-maia`, and routing constraints.

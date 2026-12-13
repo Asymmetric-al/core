@@ -34,7 +34,8 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 
 type Ctx = { userId: string; tenantId: string; assignmentId: string };
 type Outcome<T> =
-  { ok: true; rows: T[] } | { ok: false; code?: string; message: string };
+  | { ok: true; rows: T[] }
+  | { ok: false; code?: string; message: string };
 type Json = Record<string, unknown>;
 
 type WorkerSpec = {

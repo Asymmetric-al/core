@@ -58,7 +58,8 @@ export function linkOrigin(host: string): string {
 }
 
 export type OrganizationAnchor =
-  { readonly site: string } | { readonly membership: string };
+  | { readonly site: string }
+  | { readonly membership: string };
 
 export interface LinkRequest {
   email: string;
