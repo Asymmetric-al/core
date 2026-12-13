@@ -30,10 +30,7 @@ export function DataTableViewOptions<TData extends RowData>({
 }: DataTableViewOptionsProps<TData>) {
   const columns = table
     .getAllColumns()
-    .filter(
-      (column) =>
-        typeof column.accessorFn !== "undefined" && column.getCanHide(),
-    );
+    .filter((column) => column.accessorFn !== undefined && column.getCanHide());
 
   return (
     <DropdownMenu>

@@ -2923,12 +2923,6 @@
     "count": 75
   },
   {
-    "rule": "unicorn/no-typeof-undefined",
-    "workspace": "packages/ui",
-    "task": "RS-packages-ui",
-    "count": 2
-  },
-  {
     "rule": "unicorn/no-unreadable-array-destructuring",
     "task": "RS-unicorn",
     "count": 6

@@ -195,10 +195,7 @@ function DataTableToolbarActions<TData extends RowData>({
 
   const columns = table
     .getAllColumns()
-    .filter(
-      (column) =>
-        typeof column.accessorFn !== "undefined" && column.getCanHide(),
-    );
+    .filter((column) => column.accessorFn !== undefined && column.getCanHide());
 
   return (
     <div className="flex items-center gap-2 ml-auto">
