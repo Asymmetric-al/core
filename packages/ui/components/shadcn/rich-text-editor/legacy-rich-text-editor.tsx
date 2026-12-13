@@ -55,7 +55,7 @@ export function LegacyRichTextEditor({
 }: LegacyRichTextEditorProps) {
   const onImageUpload = React.useMemo(() => {
     if (onImageClick || !imagePurpose) {
-      return undefined;
+      return;
     }
 
     if (imagePurpose === "feed") {

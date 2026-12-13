@@ -257,7 +257,7 @@ export function useDataTableWithLiveQuery<
     table,
     data: filteredData,
     isLoading,
-    error: error as Error | null,
+    error,
     rowSelection,
     setRowSelection,
     sorting,

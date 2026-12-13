@@ -327,7 +327,7 @@ function PDFStudioSetupPanel({ config, status }: PDFStudioSetupPanelProps) {
                             aria-label={`Copy ${step.title} setting`}
                             disabled={copyingStep !== null}
                             aria-busy={copyingStep === step.step}
-                            onClick={() => handleCopy(step.code!, step.step)}
+                            onClick={() => handleCopy(step.code, step.step)}
                           >
                             {copiedStep === step.step ? (
                               <Check className="size-3.5 text-success" />
@@ -411,7 +411,7 @@ function PDFStudioSetupPanel({ config, status }: PDFStudioSetupPanelProps) {
                               disabled={copyingStep !== null}
                               aria-busy={copyingStep === step.step + 10}
                               onClick={() =>
-                                handleCopy(step.code!, step.step + 10)
+                                handleCopy(step.code, step.step + 10)
                               }
                             >
                               {copiedStep === step.step + 10 ? (

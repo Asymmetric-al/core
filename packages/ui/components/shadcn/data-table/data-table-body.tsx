@@ -164,9 +164,7 @@ export function DataTableBody<TData extends RowData, TValue>({
   tableClassName,
   emptyState,
   toolbar,
-  initialState = EMPTY_DATA_TABLE_INITIAL_STATE as NonNullable<
-    DataTableBodyShellProps<TData, TValue>["initialState"]
-  >,
+  initialState = EMPTY_DATA_TABLE_INITIAL_STATE,
   devtoolsKey,
 }: DataTableBodyShellProps<TData, TValue>) {
   const toolbarSearchColumnId = searchColumnId ?? searchKey;
@@ -233,9 +231,7 @@ export function DataTableBodyWithUrl<TData extends RowData, TValue>({
   tableClassName,
   emptyState,
   toolbar,
-  initialState = EMPTY_DATA_TABLE_INITIAL_STATE as NonNullable<
-    DataTableBodyShellProps<TData, TValue>["initialState"]
-  >,
+  initialState = EMPTY_DATA_TABLE_INITIAL_STATE,
   devtoolsKey,
   urlState,
 }: DataTableBodyShellProps<TData, TValue> & {
@@ -453,7 +449,7 @@ function DataTableBodyTableFrame<TData extends RowData>({
                     )}
                   </>
                 ) : (
-                  rows.map((row) => renderRow(row as Row<TData>))
+                  rows.map((row) => renderRow(row))
                 )
               ) : (
                 <TableRow>

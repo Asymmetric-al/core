@@ -42,7 +42,7 @@ import {
 import type { UseDataTableKeyboardReturn } from "./hooks/use-data-table-keyboard";
 
 import type { UseDataTableStateReturn } from "./hooks/use-data-table-state";
-import type { DataTableConfig, DataTableFilterField } from "./types";
+import type { DataTableConfig } from "./types";
 
 type DataTableResponsiveBodyProps<TData extends RowData, TValue> = Omit<
   DataTableResponsiveProps<TData, TValue>,
@@ -225,7 +225,7 @@ export function DataTableResponsiveInner<TData extends RowData, TValue>({
   columns,
   data,
   label,
-  filterFields = EMPTY_RESPONSIVE_FILTER_FIELDS as DataTableFilterField<TData>[],
+  filterFields = EMPTY_RESPONSIVE_FILTER_FIELDS,
   advancedFilterFields = EMPTY_ADVANCED_FILTER_FIELDS,
   searchKey,
   searchColumnId,
@@ -250,9 +250,7 @@ export function DataTableResponsiveInner<TData extends RowData, TValue>({
   emptyState,
   toolbar,
   devtoolsKey,
-  initialState = EMPTY_RESPONSIVE_INITIAL_STATE as NonNullable<
-    DataTableResponsiveProps<TData, TValue>["initialState"]
-  >,
+  initialState = EMPTY_RESPONSIVE_INITIAL_STATE,
 }: DataTableResponsiveBodyProps<TData, TValue> & {
   tableState: UseDataTableStateReturn;
 }) {
@@ -350,7 +348,7 @@ export function DataTableResponsiveInner<TData extends RowData, TValue>({
 
   const advancedFilterFn = React.useMemo(() => {
     if (!enableAdvancedFilters || advancedFilter.conditions.length === 0) {
-      return undefined;
+      return;
     }
 
     return createAdvancedFilterFn<TData>(advancedFilter);

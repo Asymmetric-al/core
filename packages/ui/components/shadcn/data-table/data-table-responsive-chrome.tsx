@@ -240,7 +240,7 @@ export function DataTableResponsiveTableView<TData extends RowData>({
     }
 
     if (isVirtualized) {
-      const lastVisibleIndex = virtualRows[virtualRows.length - 1]?.index ?? -1;
+      const lastVisibleIndex = virtualRows.at(-1)?.index ?? -1;
 
       if (lastVisibleIndex < rows.length - 1 - infiniteThreshold) {
         return;
@@ -355,7 +355,7 @@ export function DataTableResponsiveTableView<TData extends RowData>({
 
   return (
     <div
-      ref={keyboard.containerRef as React.RefObject<HTMLDivElement>}
+      ref={keyboard.containerRef}
       className={cn(
         "rounded-2xl border border-border bg-card overflow-hidden shadow-sm",
         tableClassName,

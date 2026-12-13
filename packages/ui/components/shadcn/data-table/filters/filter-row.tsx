@@ -111,7 +111,7 @@ export function FilterRow({
       )}
     >
       <Select
-        items={[...fields.map((f) => ({ value: f.id, label: f.label }))]}
+        items={fields.map((f) => ({ value: f.id, label: f.label }))}
         value={condition.field}
         onValueChange={(newFieldId) => {
           if (newFieldId === null) {
@@ -134,12 +134,10 @@ export function FilterRow({
       </Select>
 
       <Select
-        items={[
-          ...availableOperators.map((op) => ({
-            value: op,
-            label: OPERATOR_LABELS[op],
-          })),
-        ]}
+        items={availableOperators.map((op) => ({
+          value: op,
+          label: OPERATOR_LABELS[op],
+        }))}
         value={condition.operator}
         onValueChange={(newOperator) => {
           if (newOperator === null) {

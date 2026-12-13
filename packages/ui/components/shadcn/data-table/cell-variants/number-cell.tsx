@@ -46,7 +46,9 @@ function NumberCellEditor<TData extends RowData>({
     (e: React.KeyboardEvent) => {
       if (e.key === "Enter") {
         e.preventDefault();
-        const numValue = localValue === "" ? null : parseFloat(localValue);
+
+        const numValue =
+          localValue === "" ? null : Number.parseFloat(localValue);
 
         if (numValue !== null && !isNaN(numValue)) {
           const clampedValue = Math.max(
@@ -65,12 +67,12 @@ function NumberCellEditor<TData extends RowData>({
         onEditCancel?.();
       } else if (e.key === "ArrowUp") {
         e.preventDefault();
-        const current = parseFloat(localValue) || 0;
+        const current = Number.parseFloat(localValue) || 0;
         const newValue = Math.min(max ?? Infinity, current + step);
         setLocalValue(newValue.toString());
       } else if (e.key === "ArrowDown") {
         e.preventDefault();
-        const current = parseFloat(localValue) || 0;
+        const current = Number.parseFloat(localValue) || 0;
         const newValue = Math.max(min ?? -Infinity, current - step);
         setLocalValue(newValue.toString());
       }
@@ -79,7 +81,7 @@ function NumberCellEditor<TData extends RowData>({
   );
 
   const handleCommitNumberDraft = useCallback(() => {
-    const numValue = localValue === "" ? null : parseFloat(localValue);
+    const numValue = localValue === "" ? null : Number.parseFloat(localValue);
 
     if (numValue !== null && !isNaN(numValue)) {
       const clampedValue = Math.max(

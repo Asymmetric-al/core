@@ -158,7 +158,7 @@ export function parseHex(hex: string): RgbColor {
   }
 
   const channel = (offset: number) =>
-    parseInt(digits.slice(offset, offset + 2), 16) / 255;
+    Number.parseInt(digits.slice(offset, offset + 2), 16) / 255;
 
   return [channel(0), channel(2), channel(4)];
 }

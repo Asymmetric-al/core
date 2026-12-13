@@ -353,7 +353,7 @@ function DataTableToolbarActiveFilters({
 
 export function DataTableToolbarResponsive<TData extends RowData>({
   table,
-  filterFields = EMPTY_FILTER_FIELDS as DataTableFilterField<TData>[],
+  filterFields = EMPTY_FILTER_FIELDS,
   advancedFilterFields = EMPTY_ADVANCED_FILTER_FIELDS,
   advancedFilter,
   onAdvancedFilterChange,
@@ -408,11 +408,11 @@ export function DataTableToolbarResponsive<TData extends RowData>({
         actionWillDisappear &&
         document.activeElement === pendingAction.button
       ) {
-        const visible = Array.from(
-          toolbar.querySelectorAll<HTMLElement>(
+        const visible = [
+          ...toolbar.querySelectorAll<HTMLElement>(
             'input[data-table-search]:enabled, button:enabled:not([aria-disabled="true"])',
           ),
-        ).filter((control) => control.offsetWidth > 0);
+        ].filter((control) => control.offsetWidth > 0);
 
         const searchInput = visible.find(
           (control) => control.tagName === "INPUT",

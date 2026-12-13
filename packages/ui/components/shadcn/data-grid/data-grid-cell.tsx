@@ -272,7 +272,7 @@ function DataGridEditingInput({
       onChange={(e) => {
         const newValue =
           cellType === "number"
-            ? parseFloat(e.target.value) || 0
+            ? Number.parseFloat(e.target.value) || 0
             : e.target.value;
 
         onChange(newValue);

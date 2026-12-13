@@ -159,9 +159,8 @@ export function useColumnResizing(
 
         const handleMove = (moveEvent: MouseEvent | TouchEvent) => {
           const currentX =
-            "touches" in moveEvent &&
-            (moveEvent as TouchEvent).touches.length > 0
-              ? ((moveEvent as TouchEvent).touches[0]?.clientX ?? 0)
+            "touches" in moveEvent && moveEvent.touches.length > 0
+              ? (moveEvent.touches[0]?.clientX ?? 0)
               : (moveEvent as MouseEvent).clientX;
 
           const delta = currentX - startX;

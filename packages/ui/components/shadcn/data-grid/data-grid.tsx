@@ -402,7 +402,7 @@ async function pasteClipboardIntoGrid<TData extends Record<string, unknown>>({
 
           const newValue =
             targetCol.cellType === "number"
-              ? parseFloat(value) || 0
+              ? Number.parseFloat(value) || 0
               : targetCol.cellType === "checkbox"
                 ? value.toLowerCase() === "true"
                 : value;
@@ -410,7 +410,7 @@ async function pasteClipboardIntoGrid<TData extends Record<string, unknown>>({
           newData[targetRowIndex] = {
             ...existingRow,
             [columnId]: newValue,
-          } as TData;
+          };
         });
       });
 
@@ -622,7 +622,7 @@ export function DataGrid<TData extends Record<string, unknown>>({
         const existingRow = newData[rowIndex];
 
         if (existingRow) {
-          newData[rowIndex] = { ...existingRow, [columnId]: value } as TData;
+          newData[rowIndex] = { ...existingRow, [columnId]: value };
         }
 
         return newData;
@@ -647,7 +647,7 @@ export function DataGrid<TData extends Record<string, unknown>>({
     }
 
     saveToUndo();
-    const indices = Array.from(selectedRows).sort((a, b) => b - a);
+    const indices = [...selectedRows].sort((a, b) => b - a);
     setGridData((prev) => prev.filter((_, i) => !selectedRows.has(i)));
     onRowDelete?.(indices);
     setSelectedRows(new Set());
@@ -882,7 +882,7 @@ function useDataGridHistory<TData extends Record<string, unknown>>({
 
   const handleUndo = React.useCallback(() => {
     if (undoStack.length > 0) {
-      const previousState = undoStack[undoStack.length - 1];
+      const previousState = undoStack.at(-1);
 
       if (previousState) {
         setRedoStack((prev) => [...prev, [...gridData]]);
@@ -894,7 +894,7 @@ function useDataGridHistory<TData extends Record<string, unknown>>({
 
   const handleRedo = React.useCallback(() => {
     if (redoStack.length > 0) {
-      const nextState = redoStack[redoStack.length - 1];
+      const nextState = redoStack.at(-1);
 
       if (nextState) {
         setUndoStack((prev) => [...prev, [...gridData]]);

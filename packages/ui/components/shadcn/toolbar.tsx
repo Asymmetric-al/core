@@ -27,9 +27,9 @@ function focusToolbarEdge(event: KeyboardEvent<HTMLElement>) {
     return;
   }
 
-  const controls = Array.from(
-    event.currentTarget.querySelectorAll<HTMLElement>("[tabindex]"),
-  ).filter(
+  const controls = [
+    ...event.currentTarget.querySelectorAll<HTMLElement>("[tabindex]"),
+  ].filter(
     (control) =>
       !control.matches(":disabled, [data-base-ui-focus-guard]") &&
       !control.closest('[aria-hidden="true"]'),

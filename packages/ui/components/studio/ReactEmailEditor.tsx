@@ -72,7 +72,7 @@ function normalizeInitialDesign(
     }
   }
 
-  return design as EmailEditorProps["content"];
+  return design;
 }
 
 function asRecord(value: unknown): Record<string, unknown> {

@@ -658,9 +658,7 @@ function AsymSwitchField({
         id={controlId}
         name={name ?? field.name}
         onBlur={field.handleBlur}
-        onCheckedChange={(checked: boolean) =>
-          field.handleChange(checked as never)
-        }
+        onCheckedChange={(checked: boolean) => field.handleChange(checked)}
       />
     </AsymFieldShell>
   );

@@ -1,7 +1,6 @@
 "use client";
 
 import { getCroppedImg } from "@asym/lib/image-utils";
-import type { CropArea } from "@asym/lib/image-utils";
 import {
   AlertCircle,
   Loader2,
@@ -154,7 +153,7 @@ export function ImageCropper({
     try {
       const croppedImage = await getCroppedImg(
         image,
-        state.croppedAreaPixels as CropArea,
+        state.croppedAreaPixels,
         state.rotation,
         { horizontal: false, vertical: false },
         { outputFormat, quality },

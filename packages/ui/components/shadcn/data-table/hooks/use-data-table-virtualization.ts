@@ -104,7 +104,7 @@ export function getVirtualPadding(
   }
 
   const first = virtualItems[0];
-  const last = virtualItems[virtualItems.length - 1];
+  const last = virtualItems.at(-1);
 
   return {
     paddingTop: first?.start ?? 0,

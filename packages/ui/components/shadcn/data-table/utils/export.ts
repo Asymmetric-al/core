@@ -150,7 +150,7 @@ export function downloadCSV(
     filename.endsWith(".csv") ? filename : `${filename}.csv`,
   );
   link.style.visibility = "hidden";
-  document.body.appendChild(link);
+  document.body.append(link);
   link.click();
   document.body.removeChild(link);
   URL.revokeObjectURL(url);

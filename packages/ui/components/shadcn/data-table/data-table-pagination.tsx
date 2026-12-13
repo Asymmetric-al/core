@@ -214,12 +214,10 @@ function PaginationPageSize<TData extends RowData>({
   return (
     <div className="flex items-center gap-2">
       <Select
-        items={[
-          ...availablePageSizes.map((pageSize) => ({
-            value: `${pageSize}`,
-            label: pageSize,
-          })),
-        ]}
+        items={availablePageSizes.map((pageSize) => ({
+          value: `${pageSize}`,
+          label: pageSize,
+        }))}
         value={`${pagination.pageSize}`}
         onValueChange={(value) => {
           if (value === null) {

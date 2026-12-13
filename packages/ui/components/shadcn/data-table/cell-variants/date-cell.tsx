@@ -30,7 +30,7 @@ export function DateCell<TData extends RowData>({
 
   const dateValue = useMemo(() => {
     if (!value) {
-      return undefined;
+      return;
     }
 
     if (value instanceof Date) {
@@ -43,7 +43,7 @@ export function DateCell<TData extends RowData>({
       return isValid(parsed) ? parsed : undefined;
     }
 
-    return undefined;
+    return;
   }, [value]);
 
   const displayFormat = showTime ? "MMM d, yyyy h:mm a" : format;

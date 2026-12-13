@@ -43,7 +43,7 @@ export function DateRangeFilter({
 
   const dateRange: DateRange | undefined = useMemo(() => {
     if (!value?.from) {
-      return undefined;
+      return;
     }
 
     return {

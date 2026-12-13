@@ -29,7 +29,7 @@ const EMPTY_FILTER_FIELDS: DataTableFilterField<unknown>[] = [];
 
 export function DataTableToolbar<TData extends RowData>({
   table,
-  filterFields = EMPTY_FILTER_FIELDS as DataTableFilterField<TData>[],
+  filterFields = EMPTY_FILTER_FIELDS,
   searchKey,
   searchPlaceholder = "Search...",
   enableColumnVisibility = true,

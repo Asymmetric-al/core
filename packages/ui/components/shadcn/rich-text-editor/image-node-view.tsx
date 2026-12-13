@@ -29,7 +29,7 @@ type ImageMeasurements = {
 };
 
 function initialImageBounds({ width, image, parent }: ImageMeasurements) {
-  const pixels = width.match(/^(\d+(?:\.\d+)?)px$/);
+  const pixels = /^(\d+(?:\.\d+)?)px$/.exec(width);
 
   const currentWidthPx = pixels
     ? Number(pixels[1])
@@ -114,7 +114,7 @@ export function ResizableImageView({
   const [resizing, setResizing] = useState(false);
 
   const resizeState = useRef({
-    side: "right" as "left" | "right",
+    side: "right",
     startX: 0,
     startWidth: 0,
   });

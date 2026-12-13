@@ -32,9 +32,9 @@ const ROW_CONTROL_SELECTOR = [
 ].join(",");
 
 function primaryTargets(container: HTMLElement): HTMLElement[] {
-  return Array.from(
-    container.querySelectorAll<HTMLElement>(PRIMARY_SELECTOR),
-  ).filter((element) => !element.closest("[hidden]"));
+  return [...container.querySelectorAll<HTMLElement>(PRIMARY_SELECTOR)].filter(
+    (element) => !element.closest("[hidden]"),
+  );
 }
 
 function rowOf(element: Element): Element | null {
@@ -196,9 +196,7 @@ export function handleDataGridRowKeyDown(
         afterRender(() => {
           const edgeTargets = primaryTargets(container);
 
-          const edge = toEnd
-            ? edgeTargets[edgeTargets.length - 1]
-            : edgeTargets[0];
+          const edge = toEnd ? edgeTargets.at(-1) : edgeTargets[0];
 
           if (!edge) {
             return;

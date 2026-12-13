@@ -57,7 +57,7 @@ export function DataTableFacetedFilter<TData extends RowData, TValue>({
       multiple
       disabled={disabled}
       items={items}
-      value={Array.from(selectedValues)}
+      value={[...selectedValues]}
       onValueChange={(values) =>
         column?.setFilterValue(values.length ? values : undefined)
       }

@@ -60,9 +60,7 @@ export function DataTableResponsive<TData extends RowData, TValue>({
   urlState,
   searchKey,
   searchColumnId,
-  initialState = EMPTY_RESPONSIVE_INITIAL_STATE as NonNullable<
-    DataTableResponsiveProps<TData, TValue>["initialState"]
-  >,
+  initialState = EMPTY_RESPONSIVE_INITIAL_STATE,
   ...rest
 }: DataTableResponsiveProps<TData, TValue>) {
   const urlStateConfig = React.useMemo<

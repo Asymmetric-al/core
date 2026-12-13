@@ -62,7 +62,7 @@ export function parseContent(value: string): JSONContent | string {
       typeof parsed === "object" &&
       (parsed as { type?: string }).type === "doc"
     ) {
-      return parsed as JSONContent;
+      return parsed;
     }
   } catch {
     // Not valid JSON — legacy plain text or HTML
