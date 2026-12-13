@@ -1,6 +1,6 @@
 {
   "command": "CORE_LINT_AUDIT_PENDING=1 node tooling/quality/lint.mts --typed --format json",
-  "revision": "d56867cfde6579a8338cf58debaa33043f2ca5e3",
+  "revision": "13f21f27327e7e73ed4284217a05b8d704628746",
   "counts": [
     {
       "rule": "anti-slop/no-array-filter-map",
@@ -366,7 +366,7 @@
       "rule": "anti-slop/no-module-mocking",
       "workspace": "tests",
       "scope": "tests",
-      "count": 2554
+      "count": 2555
     },
     {
       "rule": "anti-slop/no-object-parameters",
@@ -2448,7 +2448,7 @@
       "rule": "import/first",
       "workspace": "packages/api",
       "scope": "tests",
-      "count": 14
+      "count": 13
     },
     {
       "rule": "import/first",
@@ -4368,7 +4368,7 @@
       "rule": "typescript/no-unnecessary-type-assertion",
       "workspace": "apps/admin",
       "scope": "product",
-      "count": 35
+      "count": 34
     },
     {
       "rule": "typescript/no-unnecessary-type-assertion",
@@ -4512,7 +4512,7 @@
       "rule": "typescript/no-unnecessary-type-conversion",
       "workspace": "tests",
       "scope": "tests",
-      "count": 140
+      "count": 141
     },
     {
       "rule": "typescript/no-unnecessary-type-parameters",
@@ -4680,7 +4680,7 @@
       "rule": "typescript/no-unsafe-assignment",
       "workspace": "tests",
       "scope": "tests",
-      "count": 3329
+      "count": 3328
     },
     {
       "rule": "typescript/no-unsafe-call",
@@ -4722,7 +4722,7 @@
       "rule": "typescript/no-unsafe-call",
       "workspace": "tests",
       "scope": "tests",
-      "count": 1034
+      "count": 1035
     },
     {
       "rule": "typescript/no-unsafe-enum-comparison",
@@ -4824,7 +4824,7 @@
       "rule": "typescript/no-unsafe-member-access",
       "workspace": "tests",
       "scope": "tests",
-      "count": 5503
+      "count": 5504
     },
     {
       "rule": "typescript/no-unsafe-return",
@@ -4908,7 +4908,7 @@
       "rule": "typescript/no-unsafe-type-assertion",
       "workspace": "apps/admin",
       "scope": "product",
-      "count": 212
+      "count": 211
     },
     {
       "rule": "typescript/no-unsafe-type-assertion",
@@ -5016,7 +5016,7 @@
       "rule": "typescript/no-unsafe-type-assertion",
       "workspace": "tests",
       "scope": "tests",
-      "count": 6071
+      "count": 6072
     },
     {
       "rule": "typescript/no-useless-default-assignment",
@@ -5448,7 +5448,7 @@
       "rule": "typescript/return-await",
       "workspace": "tests",
       "scope": "tests",
-      "count": 581
+      "count": 580
     },
     {
       "rule": "typescript/strict-boolean-expressions",
@@ -7764,7 +7764,7 @@
       "rule": "unicorn/text-encoding-identifier-case",
       "workspace": "tests",
       "scope": "tests",
-      "count": 2359
+      "count": 2360
     },
     {
       "rule": "unicorn/text-encoding-identifier-case",
@@ -7992,7 +7992,7 @@
       "rule": "vitest/prefer-mock-return-shorthand",
       "workspace": "tests",
       "scope": "tests",
-      "count": 164
+      "count": 163
     },
     {
       "rule": "vitest/prefer-spy-on",
