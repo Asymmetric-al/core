@@ -2,6 +2,13 @@
 -- Run only after rolling back application builds that call
 -- public.tenant_membership_invitations_list(uuid) or read revocation_reason.
 -- Revocations already performed by triggers or one-time cleanup remain revoked.
+-- Security warning: rolling back drops the administrator-loss triggers and
+-- reopens the window where an issuer losing administrator status leaves
+-- previously issued member invitations usable until 20270174010000 is reapplied.
+-- Recovery note: pause releases/rebuilds, verify schema vs ledger drift, and
+-- remove 20270174010000 from supabase_migrations.schema_migrations only when it
+-- is still the newest recorded entry (otherwise stop and repair forward) before
+-- redispatching db push.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

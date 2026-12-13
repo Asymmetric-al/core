@@ -236,9 +236,14 @@ BEGIN
    END IF;
    PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(
      p_tenant::text||':'||e.provider_account_id||':'||e.livemode::text||':'||pi,2681));
+   SELECT d.id INTO intake FROM public.donations d WHERE d.tenant_id=p_tenant
+    AND d.provider_account_ref=e.provider_account_id AND d.livemode=e.livemode AND d.stripe_payment_intent_id=pi;
+   unmatched:=intake IS NULL;
  END IF;
- IF NOT EXISTS (SELECT 1 FROM public.mission_control_tasks t
-   WHERE t.tenant_id=p_tenant AND t.id=previous AND t.status IN ('open','in_progress')) THEN
+ PERFORM 1 FROM public.mission_control_tasks t
+  WHERE t.tenant_id=p_tenant AND t.id=previous AND t.status IN ('open','in_progress')
+  FOR NO KEY UPDATE;
+ IF NOT FOUND THEN
    -- Retain the staff member's earlier completion as history.
    previous:=private.deferred_payment_task(p_tenant,p_event,intake,pi);
    task:=previous;

@@ -1023,5 +1023,150 @@ describe.skipIf(!ADMIN_URL)(
           [orphanNotAdmin.invitation_id, orphanNullIssuer.invitation_id].sort(),
         );
       }));
+
+    it("serializes concurrent demotions of two admin memberships so the open invitation is revoked", async () => {
+      const i = makeIds();
+      const secondAdminRowId = randomUUID();
+      const tx1 = new pg.Client({ connectionString: ADMIN_URL });
+      const tx2 = new pg.Client({ connectionString: ADMIN_URL });
+      await Promise.all([tx1.connect(), tx2.connect()]);
+      let inviteId = "";
+      try {
+        await db.query("begin");
+        try {
+          await db.query(seedFixtureSql(i));
+          await db.query(
+            "insert into authz.memberships (id, user_id, tenant_id, role, staff_role, is_tenant_admin, is_active, granted_by) values ($1, $2, $3, 'staff', 'finance', true, true, $4)",
+            [secondAdminRowId, i.adminA, i.tenantA, i.adminB],
+          );
+          const issued = await inviteViaRpc(
+            i.tenantA,
+            i.adminA,
+            i.mAdminA,
+            i.emailX,
+            "staff",
+            "finance",
+            false,
+            "Concurrent dual-admin demotion race check",
+          );
+          inviteId = issued.invitation_id;
+          await db.query("commit");
+        } catch (err) {
+          await db.query("rollback").catch(() => {});
+          throw err;
+        }
+
+        await tx1.query("begin");
+        await tx2.query("begin");
+        await tx1.query(
+          "update authz.memberships set is_tenant_admin = false where id = $1",
+          [i.mAdminA],
+        );
+
+        let tx2Completed = false;
+        const tx2Update = tx2
+          .query(
+            "update authz.memberships set is_tenant_admin = false where id = $1",
+            [secondAdminRowId],
+          )
+          .then((res) => {
+            tx2Completed = true;
+            return res;
+          });
+
+        await new Promise((resolve) => setTimeout(resolve, 120));
+        expect(
+          tx2Completed,
+          "second concurrent demotion must wait on the issuer/tenant advisory lock until tx1 commits",
+        ).toBe(false);
+
+        await tx1.query("commit");
+        await tx2Update;
+        await tx2.query("commit");
+
+        const invAfter = await db.query<{
+          status: string;
+          revocation_reason: string | null;
+        }>(
+          "select status, revocation_reason from public.membership_invitations where id = $1",
+          [inviteId],
+        );
+        expect(invAfter.rows[0]).toEqual({
+          status: "revoked",
+          revocation_reason: ADMIN_LOSS_REASON,
+        });
+
+        const auditRows = await db.query<{ resource_id: string }>(
+          "select resource_id from public.audit_logs where tenant_id = $1 and action = 'membership_invitation_revoked' and resource_id = $2",
+          [i.tenantA, inviteId],
+        );
+        expect(auditRows.rows).toHaveLength(1);
+      } finally {
+        await tx1.query("rollback").catch(() => {});
+        await tx2.query("rollback").catch(() => {});
+        await Promise.all([
+          tx1.end().catch(() => {}),
+          tx2.end().catch(() => {}),
+        ]);
+        await db
+          .query(
+            "delete from public.audit_logs where tenant_id = any($1::uuid[])",
+            [[i.tenantA, i.tenantB, i.tenantNoAdmin]],
+          )
+          .catch(() => {});
+        await db
+          .query(
+            "delete from public.membership_invitations where tenant_id = any($1::uuid[])",
+            [[i.tenantA, i.tenantB, i.tenantNoAdmin]],
+          )
+          .catch(() => {});
+        await db
+          .query(
+            "delete from authz.memberships where tenant_id = any($1::uuid[])",
+            [[i.tenantA, i.tenantB, i.tenantNoAdmin]],
+          )
+          .catch(() => {});
+        await db
+          .query("delete from authz.platform_operators where user_id = $1", [
+            i.operatorUser,
+          ])
+          .catch(() => {});
+        await db
+          .query("delete from public.tenants where id = any($1::uuid[])", [
+            [i.tenantA, i.tenantB, i.tenantNoAdmin],
+          ])
+          .catch(() => {});
+        await db
+          .query("delete from auth.sessions where user_id = any($1::uuid[])", [
+            [
+              i.adminA,
+              i.adminB,
+              i.staffA,
+              i.donorA,
+              i.inviteeX,
+              i.inviteeY,
+              i.inviteeZ,
+              i.inviteeB,
+              i.operatorUser,
+            ],
+          ])
+          .catch(() => {});
+        await db
+          .query("delete from auth.users where id = any($1::uuid[])", [
+            [
+              i.adminA,
+              i.adminB,
+              i.staffA,
+              i.donorA,
+              i.inviteeX,
+              i.inviteeY,
+              i.inviteeZ,
+              i.inviteeB,
+              i.operatorUser,
+            ],
+          ])
+          .catch(() => {});
+      }
+    });
   },
 );

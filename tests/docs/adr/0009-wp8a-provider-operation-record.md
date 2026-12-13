@@ -435,7 +435,7 @@ writes a line-based intake, a provider request or a connected payment event.
     claims deferred refunds and disputes and checks the winning attempt again
     before writing. The default eight attempts include the first claim.
     With no failed leases the first deferred claim can run immediately, then
-    six waits of 30 minutes give three hours between deferred claims two
+    six waits of 30 minutes give three hours between overall attempts two
     and eight. Scheduling and contention can lengthen that interval. Delivery
     order has no guaranteed upper bound.
 

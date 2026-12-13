@@ -90,6 +90,13 @@ BEGIN
     END IF;
   END IF;
 
+  PERFORM pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended(
+      'al2676_admin_loss:' || OLD.tenant_id::TEXT || ':' || OLD.user_id::TEXT,
+      0
+    )
+  );
+
   IF EXISTS (
     SELECT 1
       FROM authz.memberships AS m

@@ -225,19 +225,21 @@ END $$;
 REVOKE ALL ON FUNCTION private.refresh_deferred_payment_attention(uuid,uuid,boolean),
   private.deferred_payment_attention_changed() FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 
+CREATE TRIGGER deferred_payment_attention_task
+AFTER UPDATE OF status, urgency, issue_type, description ON public.mission_control_tasks
+FOR EACH ROW WHEN (NEW.source_module = 'payments')
+EXECUTE FUNCTION private.deferred_payment_attention_changed();
+
 -- Neither the task-id index nor the other flows' partial indexes can serve
 -- a reverse lookup from one donation or one accepted dispute event.
+-- Lock public.mission_control_tasks above before public.mission_control_task_links
+-- below to match live deferral writes and avoid an AB/BA lock cycle.
 CREATE INDEX mission_control_deferred_links_by_record
   ON public.mission_control_task_links (tenant_id, record_type, record_id, task_id)
   WHERE relationship = 'payment_event_deferred';
 
 CREATE INDEX mission_control_attention_by_task
   ON public.mission_control_attention_items (tenant_id, task_id) WHERE task_id IS NOT NULL;
-
-CREATE TRIGGER deferred_payment_attention_task
-AFTER UPDATE OF status, urgency, issue_type, description ON public.mission_control_tasks
-FOR EACH ROW WHEN (NEW.source_module = 'payments')
-EXECUTE FUNCTION private.deferred_payment_attention_changed();
 
 -- The event link follows task creation. A donation can attach later.
 CREATE TRIGGER deferred_payment_attention_link
